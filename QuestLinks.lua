@@ -1,0 +1,247 @@
+-- Better Quest Tracker: quest links in chat, and quest progress announced to the party (off by default).
+--
+-- Links: chat shows every quest link with its level, coloured by difficulty: "[[12] Name]". Understood formats:
+--   * the game's own links:   |Hquest:<id>:<level>|h[Name]|h
+--   * Questie's plain text:   [Name (<id>)] and [[<level>] Name (<id>)] (what Questie sends when no native link works)
+-- Both become a game quest link, so a click opens the quest in the link tooltip; we add the quest's details there
+-- (level, status, our and the party's progress, who starts and ends it). Shift-click in the tracker sends the
+-- game's link when there is one, else Questie's text format, so Questie users get a link either way.
+-- With Questie loaded, chat and link tooltips are Questie's: we only send links then.
+--
+-- Announce: an objective that moves on, or a quest that gets done, is told to the party chat, like Questie does,
+-- marked with our own name: "{rt1} Better Quest Tracker: Kobold Vermin slain: 5/8 - [Quest]".
+local ADDON, ns = ...
+local L = ns.L
+
+local function settings()
+    return ns.InitDB().quests
+end
+
+local function questieLoaded()
+    local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+    return loaded and loaded("Questie") and true or false
+end
+
+local function dbField(entity, id, key)
+    local QDB = _G.LibQuestieDB
+    if not (QDB and QDB[entity] and id) then return nil end
+    local ok, v = pcall(QDB[entity].Get, id, key)
+    return ok and v or nil
+end
+
+-- The level the quest is done at (scaling quests, level -1, at the player's level).
+local function questLevel(questID, given)
+    local level = tonumber(given)
+    if not level or level <= 0 then level = tonumber(dbField("Quest", questID, "questLevel")) end
+    if not level or level <= 0 then level = UnitLevel("player") end
+    return level
+end
+
+local function colorHex(level)
+    local c = GetQuestDifficultyColor and GetQuestDifficultyColor(level)
+    if not c then return "ffffd100" end
+    return ("ff%02x%02x%02x"):format(math.floor(c.r * 255), math.floor(c.g * 255), math.floor(c.b * 255))
+end
+
+-- Our chat form of a quest: the game's link with the level in front of the name.
+local function chatLink(questID, level, name)
+    level = questLevel(questID, level)
+    return ("|c%s|Hquest:%d:%d|h[[%d] %s]|h|r"):format(colorHex(level), questID, level, level, name)
+end
+
+local function title(questID)
+    return (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID))
+        or dbField("Quest", questID, "name")
+end
+
+-- What to put into chat for a quest: the game's link (everyone sees it), else Questie's text format.
+function ns.QuestChatLink(questID, name)
+    local link = (C_QuestLog.GetQuestLink and C_QuestLog.GetQuestLink(questID))
+        or (GetQuestLink and GetQuestLink(questID))
+    if link then return link end
+    name = name or title(questID) or tostring(questID)
+    return ("[[%d] %s (%d)]"):format(questLevel(questID), name, questID)
+end
+
+---------------------------------------------------------------------------
+-- Incoming chat
+---------------------------------------------------------------------------
+
+local function known(questID)
+    return questID and dbField("Quest", questID, "name") ~= nil
+end
+
+local function rewrite(msg)
+    -- The game's links: add the level (skip ones already showing it).
+    msg = msg:gsub("|c%x+|Hquest:(%d+):(%-?%d+)|h%[(.-)%]|h|r", function(id, level, name)
+        id = tonumber(id)
+        if name:match("^%[%d+%] ") then return nil end
+        return chatLink(id, level, name)
+    end)
+    -- Questie's text format, with and without the level.
+    msg = msg:gsub("%[%[(%d+)%] ([^%[%]|]-) %((%d+)%)%]", function(level, name, id)
+        id = tonumber(id)
+        if not known(id) then return nil end
+        return chatLink(id, level, name)
+    end)
+    msg = msg:gsub("%[([^%[%]|]-) %((%d+)%)%]", function(name, id)
+        id = tonumber(id)
+        if not known(id) then return nil end
+        return chatLink(id, nil, name)
+    end)
+    return msg
+end
+
+local function filter(_, _, msg, ...)
+    if questieLoaded() or settings().questLinks == false or type(msg) ~= "string" then return false end
+    if issecretvalue and issecretvalue(msg) then return false end
+    if not (msg:find("|Hquest:", 1, true) or msg:find("%(%d+%)%]")) then return false end
+    return false, rewrite(msg), ...
+end
+
+---------------------------------------------------------------------------
+-- The link tooltip: the quest's details
+---------------------------------------------------------------------------
+
+local function npcText(id)
+    local name = dbField("Npc", id, "name")
+    if not name then return nil end
+    local zone = dbField("Npc", id, "zoneID")
+    local zoneName = zone and C_Map and C_Map.GetAreaInfo and C_Map.GetAreaInfo(zone)
+    return zoneName and (name .. " (" .. zoneName .. ")") or name
+end
+
+local function whoText(pair)
+    if type(pair) ~= "table" then return nil end
+    for _, id in ipairs(pair[1] or {}) do
+        local t = npcText(id)
+        if t then return t end
+    end
+    for _, id in ipairs(pair[2] or {}) do
+        local name = dbField("Object", id, "name")
+        if name then return name end
+    end
+end
+
+local function addDetails(tip, questID, level)
+    local name = title(questID)
+    if not name then return end
+    if tip:NumLines() == 0 then tip:AddLine(name, 1, 0.82, 0) end
+    level = questLevel(questID, level)
+    local req = tonumber(dbField("Quest", questID, "requiredLevel"))
+    local line = L.QL_LEVEL:format(level)
+    if req and req > 0 then line = line .. "  " .. L.QL_REQUIRES:format(req) end
+    tip:AddLine(" ")
+    tip:AddLine(line, 1, 1, 1)
+    -- Our status, and the objectives while it is in the log.
+    local onQuest = C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(questID)
+    local done = C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(questID)
+    if done then
+        tip:AddLine(L.QL_DONE, 0.42, 0.88, 0.5)
+    elseif onQuest then
+        tip:AddLine(L.QL_IN_LOG, 0.55, 0.76, 1)
+        for _, o in ipairs(C_QuestLog.GetQuestObjectives(questID) or {}) do
+            if o.text and o.text ~= "" then
+                if o.finished then
+                    tip:AddLine("   " .. o.text, 0.42, 0.88, 0.5)
+                else
+                    tip:AddLine("   " .. o.text, 1, 1, 1)
+                end
+            end
+        end
+    else
+        tip:AddLine(L.QL_NOT_TAKEN, 0.56, 0.58, 0.64)
+    end
+    -- The party's progress (from QuestProgress.lua).
+    for _, p in ipairs(ns.PartyProgress and ns.PartyProgress.Get(questID) or {}) do
+        local parts = {}
+        for i, o in pairs(p.objectives) do
+            parts[#parts + 1] = { i, ("%d/%d"):format(o.ful, o.req) }
+        end
+        table.sort(parts, function(a, b) return a[1] < b[1] end)
+        local text = {}
+        for _, v in ipairs(parts) do text[#text + 1] = v[2] end
+        tip:AddLine(("%s: %s"):format(p.name:match("^[^%-]+") or p.name, table.concat(text, ", ")), 0.55, 0.76, 1)
+    end
+    local starts, ends = whoText(dbField("Quest", questID, "startedBy")), whoText(dbField("Quest", questID, "finishedBy"))
+    if starts or ends then tip:AddLine(" ") end
+    if starts then tip:AddDoubleLine(L.QL_STARTS, starts, 0.56, 0.58, 0.64, 1, 1, 1) end
+    if ends then tip:AddDoubleLine(L.QL_ENDS, ends, 0.56, 0.58, 0.64, 1, 1, 1) end
+    tip:Show()
+end
+
+local function onSetHyperlink(tip, link)
+    if questieLoaded() or settings().questLinks == false or type(link) ~= "string" then return end
+    local id, level = link:match("^quest:(%d+):?(%-?%d*)")
+    id = tonumber(id)
+    if id and known(id) then addDetails(tip, id, level) end
+end
+
+---------------------------------------------------------------------------
+-- Announce to the party (off by default)
+---------------------------------------------------------------------------
+
+-- SendChatMessage refuses the |4singular:plural; grammar escape some localized objective texts carry: resolve it.
+local function grammar(text, count)
+    return (text:gsub("|4([^;]*);", function(forms)
+        local list = {}
+        for f in (forms .. ":"):gmatch("([^:]*):") do list[#list + 1] = f end
+        local pick = 1
+        if #list == 2 then
+            pick = count == 1 and 1 or 2
+        elseif #list == 3 then
+            local d, dd = count % 10, count % 100
+            if d == 1 and dd ~= 11 then
+                pick = 1
+            elseif d >= 2 and d <= 4 and (dd < 12 or dd > 14) then
+                pick = 2
+            else
+                pick = 3
+            end
+        end
+        return list[pick] or list[1] or ""
+    end))
+end
+
+local said = {}
+
+-- Called by QuestProgress.lua for each objective that moved on (text: the game's objective text).
+function ns.AnnounceProgress(questID, text, count)
+    if not settings().announceProgress or not IsInGroup() or IsInRaid() or ns.Conflicts.Yields("announce") then return end
+    if UnitInBattleground and UnitInBattleground("player") then return end
+    local msg = ("{rt1} %s: %s - %s"):format(ns.AddonTitle(), grammar(text or "", count or 0), ns.QuestChatLink(questID))
+    if said[msg] then return end
+    said[msg] = true
+    SendChatMessage(msg, IsInGroup(LE_PARTY_CATEGORY_INSTANCE) and not IsInGroup(LE_PARTY_CATEGORY_HOME)
+        and "INSTANCE_CHAT" or "PARTY")
+end
+
+function ns.AnnounceDone(questID)
+    ns.AnnounceProgress(questID, L.QT_COMPLETE, 0)
+end
+
+-- Our name as the .toc gives it (colour codes stripped): it changes with the .toc.
+function ns.AddonTitle()
+    local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    local t = get and get(ADDON, "Title") or ADDON
+    return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+
+---------------------------------------------------------------------------
+
+local CHAT_EVENTS = {
+    "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_RAID_WARNING",
+    "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER", "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER",
+    "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_BN_WHISPER", "CHAT_MSG_BN_WHISPER_INFORM",
+    "CHAT_MSG_CHANNEL", "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_EMOTE",
+}
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("PLAYER_LOGIN")
+events:SetScript("OnEvent", function()
+    local add = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
+    if add then
+        for _, e in ipairs(CHAT_EVENTS) do add(e, filter) end
+    end
+    if ItemRefTooltip then hooksecurefunc(ItemRefTooltip, "SetHyperlink", onSetHyperlink) end
+end)

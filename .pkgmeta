@@ -1,0 +1,19 @@
+package-as: BetterQuestTracker
+
+enable-toc-creation: no
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+ignore:
+  - ".github"
+  - ".gitignore"
+  - ".pkgmeta"
+  - "AGENTS.md"
+  - "CURSEFORGE.md"
+  - "dist"
+  - "images"
+
+required-dependencies:
+  - questiedb

@@ -1,0 +1,5483 @@
+-- Better Quest Tracker: a small movable tracker that lists the quests belonging to where the player
+-- is: the open world zone, or the dungeon itself while inside one. Two sections: quests in the log that belong here
+-- (with their objectives), and quests of this area the player could still pick up.
+--
+-- All quest data (zones, objectives, spawns, quest givers, requirements) comes from QuestieDB, a hard dependency.
+-- What counts as "here" combines the two addons this mirrors:
+--   * EllesmereUI's tracker: the quest log header names the current zone or instance;
+--   * Questie: the quest's zone (zoneOrSort), and the areas its objectives spawn in, or its turn-in NPC when the
+--     quest is complete. The player's area is read the way Questie reads it (instance ID first, then the map).
+local _, ns = ...
+local L = ns.L
+
+local CONTRACT = 5          -- the QuestieDB contract this file was written against (Questie 12.16 uses 5 too)
+local WIDTH, MAX_HEIGHT = 300, 460 -- WIDTH follows the text size (applyFonts)
+local HEADER_H, PAD, LINE_GAP, OBJ_INDENT = 26, 8, 2, 14
+local ITEM_SOURCES = 25     -- drop sources read per item objective
+local ITEM_SIZE, BIG_SIZE = 20, 44
+local NEAR = 0.7            -- map percent: fallback "use it here" distance when world positions are unavailable
+local NEAR_YARDS = 20       -- yards: this close to a quest spot counts as "use it here"
+local ALERT_AGAIN = 20      -- seconds before the same quest alerts again
+local INDEX_STEP = 400      -- quests read per frame while the zone index is built
+local TOO_HARD = 4          -- quest levels above the player: too hard to do yet (take it, do it later)
+
+local QDB = _G.LibQuestieDB
+local dbError
+if type(QDB) ~= "table" or type(QDB.Quest) ~= "table" then
+    dbError = "QuestieDB is not loaded."
+elseif type(QDB.RequireContract) == "function" then
+    local ok, msg = QDB.RequireContract(CONTRACT)
+    if not ok then dbError = msg end
+end
+
+-- One field of a QuestieDB entity, or nil (an unknown ID or field never raises here).
+local function field(entity, id, key)
+    if not (entity and id) then return nil end
+    local ok, value = pcall(entity.Get, id, key)
+    if ok then return value end
+    return nil
+end
+
+local function settings()
+    return ns.InitDB().quests
+end
+
+-- The look: one palette for the tracker and the details window (dark slate with a faint blue cast, gold accent;
+-- green / orange / blue only for meaning: done, warning, hint), plus shared marks and sizes.
+local C = {
+    abandonW = 12, -- the X that abandons a quest
+    bg = { 0.035, 0.04, 0.055, 0.84 }, band = { 0.075, 0.085, 0.115, 0.96 }, border = { 0.55, 0.62, 0.8, 0.16 },
+    accent = { 1, 0.78, 0.28, 1 }, text = { 0.93, 0.93, 0.9 }, dim = { 0.56, 0.58, 0.64 },
+    done = { 0.42, 0.88, 0.5 }, warn = { 1, 0.55, 0.25 }, info = { 0.55, 0.76, 1 }, shop = { 1, 0.76, 0.3 },
+    purple = { 0.72, 0.6, 1 }, hover = { 1, 1, 1, 0.06 }, barBg = { 1, 1, 1, 0.09 }, rule = { 1, 0.78, 0.28, 0.22 },
+    chipW = 24, markW = 15,
+    arrow = "Interface\\ChatFrame\\ChatFrameExpandArrow", check = "Interface\\RaidFrame\\ReadyCheck-Ready",
+    fail = "Interface\\RaidFrame\\ReadyCheck-NotReady", dot = "Interface\\Buttons\\WHITE8X8",
+    coin = "Interface\\MoneyFrame\\UI-GoldIcon", none = {},
+}
+
+-- The tracker's own fonts, sized from the settings (Font objects: changing them updates every line at once).
+local FONT_TEXT, FONT_TITLE, FONT_HEAD = "BetterQTTextFont", "BetterQTTitleFont", "BetterQTHeadFont"
+local FONT_MIN, FONT_MAX = 10, 18
+
+local function applyFonts()
+    local size = math.max(FONT_MIN, math.min(FONT_MAX, settings().fontSize or 13))
+    local path, _, flags = GameFontHighlight:GetFont()
+    local function make(name, base, s)
+        local f = _G[name] or CreateFont(name)
+        f:CopyFontObject(base)
+        if path then f:SetFont(path, s, flags or "") end
+    end
+    make(FONT_TEXT, GameFontHighlightSmall, size)
+    make(FONT_TITLE, GameFontHighlight, size + 1)
+    make(FONT_HEAD, GameFontNormal, size + 2)
+    WIDTH = math.floor(196 + size * 8)
+end
+
+---------------------------------------------------------------------------
+-- Zones (QuestieDB support data, decoded the way Questie's ZoneDB does it)
+---------------------------------------------------------------------------
+
+local zone = {}
+
+local function decode(source)
+    if type(source) == "table" then return source end
+    if type(source) ~= "string" then return {} end
+    local chunk = loadstring(source)
+    if not chunk then return {} end
+    local ok, t = pcall(chunk)
+    return ok and type(t) == "table" and t or {}
+end
+
+local function merged(base, override)
+    local t = decode(base)
+    for k, v in pairs(decode(override)) do t[k] = v end
+    return t
+end
+
+local function loadZones()
+    if zone.ready then return end
+    local data = QDB.Support and QDB.Support.Get and QDB.Support.Get("ZoneDB") or {}
+    local p = type(data.private) == "table" and data.private or {}
+    zone.areaToMap = merged(p.areaIdToUiMapId, p.areaIdToUiMapIdOverride)
+    zone.mapToArea = merged(p.uiMapIdToAreaId, p.uiMapIdToAreaIdOverride)
+    zone.parent = merged(p.subZoneToParentZone, p.subZoneToParentZoneOverride)
+    zone.dungeons = type(p.dungeons) == "table" and p.dungeons or {}
+    zone.instance = type(data.instanceIdToAreaId) == "table" and data.instanceIdToAreaId or {}
+    -- A dungeon's other area IDs (wings, floors, the ID its quests use) all mean the dungeon.
+    zone.alt = {}
+    for areaId, entry in pairs(zone.dungeons) do
+        if type(entry[2]) == "table" then
+            for _, other in ipairs(entry[2]) do zone.alt[other] = areaId end
+        end
+    end
+    zone.ready = true
+end
+
+-- The area an ID stands for: a dungeon's main ID, or the zone a sub-zone lies in.
+local function canon(area)
+    if not area then return nil end
+    for _ = 1, 4 do
+        if zone.dungeons[area] then return area end
+        local up = zone.alt[area] or zone.parent[area]
+        if not up or up == area then return area end
+        area = up
+    end
+    return area
+end
+
+local nameToArea -- built on first use, C_Map.GetAreaInfo needs a loaded client
+local function areaByName(name)
+    if not name or name == "" then return nil end
+    if not nameToArea then
+        nameToArea = {}
+        for areaId in pairs(zone.areaToMap) do
+            local n = C_Map.GetAreaInfo(areaId)
+            -- Sub areas can share their zone's name; the zone has the lower ID.
+            if n and (not nameToArea[n] or areaId < nameToArea[n]) then nameToArea[n] = areaId end
+        end
+        for areaId, entry in pairs(zone.dungeons) do
+            local n = C_Map.GetAreaInfo(areaId) or entry[1]
+            if n and not nameToArea[n] then nameToArea[n] = areaId end
+        end
+    end
+    return nameToArea[name]
+end
+
+local function areaName(area)
+    if not area then return GetRealZoneText() or "?" end
+    local dungeon = zone.dungeons[area]
+    return C_Map.GetAreaInfo(area) or (dungeon and dungeon[1]) or ("#" .. area)
+end
+
+-- Where the player is. here.area is a canonical area ID (nil if unknown).
+local here = { zoneText = "" }
+
+local function readHere()
+    loadZones()
+    local inInstance = IsInInstance() and true or false
+    here.inInstance = inInstance
+    here.zoneText = GetRealZoneText() or ""
+    here.instanceName = inInstance and GetInstanceInfo() or nil
+    local area
+    if inInstance then
+        local instanceID = select(8, GetInstanceInfo())
+        area = instanceID and zone.instance[instanceID]
+    end
+    if not area then
+        local mapID = C_Map.GetBestMapForUnit("player")
+        local info = mapID and C_Map.GetMapInfo(mapID)
+        local continent = Enum and Enum.UIMapType and Enum.UIMapType.Continent or 2
+        -- Caves and dungeon entrances have no map of their own: the client reports the continent.
+        if info and info.mapType and info.mapType <= continent then area = areaByName(here.zoneText) end
+        area = area or (mapID and zone.mapToArea[mapID])
+    end
+    area = area or areaByName(here.zoneText) or areaByName(here.instanceName)
+    here.area = canon(area)
+    here.dungeon = inInstance or (here.area ~= nil and zone.dungeons[here.area] ~= nil)
+end
+
+---------------------------------------------------------------------------
+-- Where a quest takes place (cached per quest; the data does not change)
+---------------------------------------------------------------------------
+
+local objectiveCache, finisherCache = {}, {}
+
+local function addSpawns(set, spawns)
+    if type(spawns) ~= "table" then return end
+    for area in pairs(spawns) do
+        local c = canon(area)
+        if c then set[c] = true end
+    end
+end
+
+local function addNpc(set, id)
+    if not id then return end
+    addSpawns(set, field(QDB.Npc, id, "spawns"))
+    local z = field(QDB.Npc, id, "zoneID")
+    if type(z) == "number" and z > 0 then set[canon(z)] = true end
+end
+
+local function addObject(set, id)
+    if not id then return end
+    addSpawns(set, field(QDB.Object, id, "spawns"))
+    local z = field(QDB.Object, id, "zoneID")
+    if type(z) == "number" and z > 0 then set[canon(z)] = true end
+end
+
+local function addItem(set, id)
+    if not id then return end
+    local npcs = field(QDB.Item, id, "npcDrops")
+    if type(npcs) == "table" then
+        for i = 1, math.min(#npcs, ITEM_SOURCES) do addNpc(set, npcs[i]) end
+    end
+    local objects = field(QDB.Item, id, "objectDrops")
+    if type(objects) == "table" then
+        for i = 1, math.min(#objects, ITEM_SOURCES) do addObject(set, objects[i]) end
+    end
+end
+
+local function objectiveAreas(questID)
+    local set = objectiveCache[questID]
+    if set then return set end
+    set = {}
+    local o = field(QDB.Quest, questID, "objectives")
+    if type(o) == "table" then
+        for _, e in ipairs(o[1] or {}) do addNpc(set, e[1]) end
+        for _, e in ipairs(o[2] or {}) do addObject(set, e[1]) end
+        for _, e in ipairs(o[3] or {}) do addItem(set, e[1]) end
+        for _, e in ipairs(o[5] or {}) do
+            for _, npc in ipairs(e[1] or {}) do addNpc(set, npc) end
+            addNpc(set, e[2])
+        end
+    end
+    local trigger = field(QDB.Quest, questID, "triggerEnd")
+    if type(trigger) == "table" then addSpawns(set, trigger[2]) end
+    local extra = field(QDB.Quest, questID, "extraObjectives")
+    if type(extra) == "table" then
+        for _, e in ipairs(extra) do addSpawns(set, e[1]) end
+    end
+    objectiveCache[questID] = set
+    return set
+end
+
+local function finisherAreas(questID)
+    local set = finisherCache[questID]
+    if set then return set end
+    set = {}
+    local by = field(QDB.Quest, questID, "finishedBy")
+    if type(by) == "table" then
+        for _, id in ipairs(by[1] or {}) do addNpc(set, id) end
+        for _, id in ipairs(by[2] or {}) do addObject(set, id) end
+    end
+    finisherCache[questID] = set
+    return set
+end
+
+local function questZone(questID)
+    local z = field(QDB.Quest, questID, "zoneOrSort")
+    if type(z) == "number" and z > 0 then return canon(z) end
+    return nil
+end
+
+local function logQuestHere(e)
+    local header = e.header
+    if header and (header == here.zoneText or (here.instanceName and header == here.instanceName)) then
+        return true
+    end
+    local a = here.area
+    if a then
+        if questZone(e.id) == a then return true end
+        if e.complete then
+            if finisherAreas(e.id)[a] then return true end
+        elseif objectiveAreas(e.id)[a] then
+            return true
+        end
+    end
+    -- In the open world a quest whose objectives are on the current map counts too (Ellesmere's rule); inside an
+    -- instance that flag also matches the parent zone's quests, so it is not used there.
+    return not here.inInstance and e.info.isOnMap == true
+end
+
+---------------------------------------------------------------------------
+-- Quests the player could pick up here
+---------------------------------------------------------------------------
+
+local index, indexState -- canonical area -> quest IDs; nil / "building" / "ready" / "failed"
+local builder = CreateFrame("Frame")
+builder:Hide()
+local queueRender -- defined below
+
+local function buildIndex()
+    if indexState then return end
+    indexState = "building"
+    loadZones()
+    local co = coroutine.create(function()
+        local result, unlocks = {}, {}
+        local ids = QDB.Quest.GetAllIds()
+        for i = 1, #ids do
+            local id = ids[i]
+            -- Which quests each quest opens (the reverse of their prerequisites): the chains.
+            for _, key in ipairs({ "preQuestSingle", "preQuestGroup" }) do
+                local pre = field(QDB.Quest, id, key)
+                if type(pre) == "table" then
+                    for _, p in ipairs(pre) do
+                        local list = unlocks[p]
+                        if not list then
+                            list = {}
+                            unlocks[p] = list
+                        end
+                        list[#list + 1] = id
+                    end
+                end
+            end
+            local z = field(QDB.Quest, id, "zoneOrSort")
+            if type(z) == "number" and z > 0 then
+                local c = canon(z)
+                local list = result[c]
+                if not list then
+                    list = {}
+                    result[c] = list
+                end
+                list[#list + 1] = id
+            end
+            if i % INDEX_STEP == 0 then coroutine.yield() end
+        end
+        -- Equipment each quest rewards (items name the quests they come from).
+        local rewardsOf = {}
+        local items = QDB.Item.GetAllIds and QDB.Item.GetAllIds() or {}
+        for i = 1, #items do
+            local it = items[i]
+            local cls = field(QDB.Item, it, "class")
+            if cls == 2 or cls == 4 then
+                local qs = field(QDB.Item, it, "questRewards")
+                if type(qs) == "table" then
+                    for _, q in ipairs(qs) do
+                        local list = rewardsOf[q]
+                        if not list then
+                            list = {}
+                            rewardsOf[q] = list
+                        end
+                        list[#list + 1] = it
+                    end
+                end
+            end
+            if i % INDEX_STEP == 0 then coroutine.yield() end
+        end
+        index = result
+        zone.unlocks = unlocks
+        zone.rewardsOf = rewardsOf
+    end)
+    builder:SetScript("OnUpdate", function(self)
+        local ok, err = coroutine.resume(co)
+        if not ok then
+            self:Hide()
+            indexState = "failed"
+            geterrorhandler()(err)
+        elseif coroutine.status(co) == "dead" then
+            self:Hide()
+            indexState = "ready"
+            queueRender(true)
+        end
+    end)
+    builder:Show()
+end
+
+local raceFlag, classFlag
+local turnedIn = {} -- turned in this session; the completed flag can lag behind QUEST_TURNED_IN
+
+local function hasFlag(mask, flag)
+    if not mask or mask == 0 or not flag then return true end
+    return (mask % (2 * flag)) >= flag
+end
+
+local function done(id)
+    if turnedIn[id] then return true end
+    return C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(id) or false
+end
+
+local function onQuest(id)
+    return C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(id) or false
+end
+
+-- Questie's blacklist (removed, event and unavailable quests), when Questie is loaded.
+local function questieHidden()
+    local loader = _G.QuestieLoader
+    if type(loader) ~= "table" or type(loader.ImportModule) ~= "function" then return nil end
+    local ok, corrections = pcall(loader.ImportModule, loader, "QuestieCorrections")
+    local hidden = ok and type(corrections) == "table" and corrections.hiddenQuests
+    return type(hidden) == "table" and next(hidden) and hidden or nil
+end
+
+-- Too hard for the player yet: done once readyAt(questLevel) is reached.
+local function tooHard(questLevel, level)
+    return type(questLevel) == "number" and questLevel > 0 and questLevel - level >= TOO_HARD
+end
+
+local function readyAt(questLevel)
+    return questLevel - TOO_HARD + 1
+end
+
+local function canTake(id, level, hidden)
+    if onQuest(id) or done(id) then return false end
+    if hidden and hidden[id] then return false end
+    local Q = QDB.Quest
+    if not hasFlag(field(Q, id, "requiredRaces"), raceFlag) then return false end
+    if not hasFlag(field(Q, id, "requiredClasses"), classFlag) then return false end
+    local minLevel = field(Q, id, "requiredLevel")
+    if minLevel and minLevel > level then return false end
+    local maxLevel = field(Q, id, "requiredMaxLevel")
+    if maxLevel and maxLevel > 0 and level > maxLevel then return false end
+    if field(Q, id, "requiredSkill") then return false end -- profession quests: not worth guessing
+    local group = field(Q, id, "preQuestGroup")
+    if type(group) == "table" then
+        for _, q in ipairs(group) do
+            if not done(q) then return false end
+        end
+    end
+    local single = field(Q, id, "preQuestSingle")
+    if type(single) == "table" and #single > 0 then
+        local any = false
+        for _, q in ipairs(single) do
+            if done(q) then
+                any = true
+                break
+            end
+        end
+        if not any then return false end
+    end
+    local exclusive = field(Q, id, "exclusiveTo")
+    if type(exclusive) == "table" then
+        for _, q in ipairs(exclusive) do
+            if done(q) or onQuest(q) then return false end
+        end
+    end
+    local untilDone = field(Q, id, "availableUntilCompleted")
+    if untilDone and done(untilDone) then return false end
+    local disabledBy = field(Q, id, "disabledByQuest")
+    if disabledBy and onQuest(disabledBy) then return false end
+    local leadsTo = field(Q, id, "breadcrumbForQuestId")
+    if leadsTo and leadsTo > 0 and (done(leadsTo) or onQuest(leadsTo)) then return false end
+    -- Nobody hands it out: nothing to go and get.
+    local starters = field(Q, id, "startedBy")
+    if type(starters) ~= "table" then return false end
+    if not (next(starters[1] or {}) or next(starters[2] or {}) or next(starters[3] or {})) then return false end
+    return true
+end
+
+---------------------------------------------------------------------------
+-- Actions
+---------------------------------------------------------------------------
+
+-- Abandon a quest of the log, through the game's own confirmation (it names the quest items that go with it).
+-- In the C table: the main chunk is at Lua's 200-locals limit.
+function C.abandonQuest(questID)
+    if not questID or InCombatLockdown() then return end
+    local Q = C_QuestLog
+    local index = Q.GetLogIndexForQuestID and Q.GetLogIndexForQuestID(questID)
+        or GetQuestLogIndexByID and GetQuestLogIndexByID(questID)
+    if not index or index == 0 then return end
+    local prev = Q.GetSelectedQuest and Q.GetSelectedQuest()
+    if Q.SetSelectedQuest then
+        Q.SetSelectedQuest(questID)
+    elseif SelectQuestLogEntry then
+        SelectQuestLogEntry(index)
+    end
+    local setAbandon = SetAbandonQuest or Q.SetAbandonQuest
+    if not setAbandon then return end
+    setAbandon()
+    local getName = GetAbandonQuestName or Q.GetAbandonQuestName
+    local name = getName and getName() or ""
+    local items = GetAbandonQuestItems and GetAbandonQuestItems()
+    if items then
+        StaticPopup_Hide("ABANDON_QUEST")
+        StaticPopup_Show("ABANDON_QUEST_WITH_ITEMS", name, items)
+    else
+        StaticPopup_Hide("ABANDON_QUEST_WITH_ITEMS")
+        StaticPopup_Show("ABANDON_QUEST", name)
+    end
+    -- The abandon target stays set; give the quest log its selection back.
+    if prev and prev ~= 0 and Q.SetSelectedQuest then Q.SetSelectedQuest(prev) end
+end
+
+-- Forever: opening the quest map from addon code in combat taints it, and QuestMapFrame_OpenToQuestDetails taints it
+-- for the session (see Questie's TrackerUtils:ShowQuestLog). Select the quest and let the client open the map.
+-- The map opens where the next thing to do is (the nearest objective still open, or the turn-in), from QuestieDB;
+-- the quest's areas are the red circles there (setupMapAreas).
+local function showInLog(questID)
+    if InCombatLockdown() then
+        ns.say(L.QT_MAP_COMBAT)
+        return
+    end
+    if C_QuestLog.SetSelectedQuest then C_QuestLog.SetSelectedQuest(questID) end
+    local p = C.nextStep and C.nextStep(questID)
+    local mapID = p and p.map
+    if not mapID or mapID == 0 then mapID = GetQuestUiMapID and GetQuestUiMapID(questID) end
+    if not mapID or mapID == 0 then mapID = C_Map.GetBestMapForUnit("player") end
+    C.mapFocus = questID
+    if C.redrawMapAreas then C.redrawMapAreas() end
+    if C_Map.OpenWorldMap then
+        if mapID then C_Map.OpenWorldMap(mapID) end
+    elseif ToggleQuestLog then
+        ToggleQuestLog()
+    end
+end
+
+-- The game's link, else Questie's text format (QuestLinks.lua): Questie users get a link either way.
+local function linkQuest(questID, name)
+    ChatEdit_InsertLink(ns.QuestChatLink and ns.QuestChatLink(questID, name) or ("[" .. (name or questID) .. "]"))
+end
+
+---------------------------------------------------------------------------
+-- Blizzard's tracker, muted while ours is on
+---------------------------------------------------------------------------
+-- The way EllesmereUI's custom tracker does it (EQT.MuteBlizzardTracker): Blizzard's tracker stays shown but at
+-- alpha 0 and click-through. No Hide(): its OnHide relayouts the managed frame container from our code, which
+-- taints it. Only the tracker's named click sinks are switched off (never by walking children), and only frames
+-- that were on, so the restore cannot turn on something Blizzard left off. EnableMouse runs no script and these
+-- frames are not protected, so it is taint-free and legal in combat.
+
+local setBlizzardMuted
+do
+local SUB_TRACKERS = { "ScenarioObjectiveTracker", "UIWidgetObjectiveTracker", "CampaignQuestObjectiveTracker",
+    "QuestObjectiveTracker", "AdventureObjectiveTracker", "AchievementObjectiveTracker",
+    "MonthlyActivitiesObjectiveTracker", "ProfessionsRecipeTracker", "BonusObjectiveTracker",
+    "WorldQuestObjectiveTracker", "InitiativeTasksObjectiveTracker" }
+
+-- These two draw through the UI widget pool GameTooltip shares; touching their blocks taints it.
+local function sharesWidgetPool(tracker)
+    return tracker == _G.ScenarioObjectiveTracker or tracker == _G.UIWidgetObjectiveTracker
+end
+
+local mouseOffSet = setmetatable({}, { __mode = "k" }) -- frame -> 1 clicks, 2 motion, 3 both
+local hookedTrackers = setmetatable({}, { __mode = "k" })
+local muted, blizzardHooked = false, false
+
+local function mouseOff(f)
+    if not (f and f.IsMouseEnabled) or mouseOffSet[f] then return end
+    local mode
+    if f.IsMouseClickEnabled and f.IsMouseMotionEnabled then
+        mode = (f:IsMouseClickEnabled() and 1 or 0) + (f:IsMouseMotionEnabled() and 2 or 0)
+    else
+        mode = f:IsMouseEnabled() and 3 or 0
+    end
+    if mode == 0 then return end
+    mouseOffSet[f] = mode
+    f:EnableMouse(false)
+end
+
+local function blockMouseOff(block)
+    mouseOff(block)
+    mouseOff(block.HeaderButton)
+    mouseOff(block.ItemButton)
+    mouseOff(block.poiButton)
+    if type(block.usedLines) == "table" then
+        for _, line in pairs(block.usedLines) do
+            if type(line) == "table" then mouseOff(line) end
+        end
+    end
+    if type(block.addedRegions) == "table" then
+        for region in pairs(block.addedRegions) do
+            if type(region) == "table" then
+                mouseOff(region)
+                mouseOff(region.Bar)
+            end
+        end
+    end
+end
+
+local function eachTracker(fn)
+    local seen = {}
+    local otf = _G.ObjectiveTrackerFrame
+    local modules = otf and (otf.modules or otf.MODULES)
+    if type(modules) == "table" then
+        for _, t in ipairs(modules) do
+            if t and not seen[t] then
+                seen[t] = true
+                fn(t)
+            end
+        end
+    end
+    for _, name in ipairs(SUB_TRACKERS) do
+        local t = _G[name]
+        if t and not seen[t] then
+            seen[t] = true
+            fn(t)
+        end
+    end
+end
+
+local function trackerMouseOff(tracker)
+    if tracker.Header then mouseOff(tracker.Header.MinimizeButton) end
+    if sharesWidgetPool(tracker) or type(tracker.usedBlocks) ~= "table" then return end
+    for _, byTemplate in pairs(tracker.usedBlocks) do
+        if type(byTemplate) == "table" then
+            for _, block in pairs(byTemplate) do
+                if type(block) == "table" then blockMouseOff(block) end
+            end
+        end
+    end
+end
+
+-- Blocks Blizzard hands out while muted come through AddBlock already laid out.
+local function hookTracker(tracker)
+    if hookedTrackers[tracker] or sharesWidgetPool(tracker) or not tracker.AddBlock then return end
+    hookedTrackers[tracker] = true
+    hooksecurefunc(tracker, "AddBlock", function(_, block)
+        if muted and block then blockMouseOff(block) end
+    end)
+end
+
+-- Classic clients have QuestWatchFrame instead of the modern ObjectiveTrackerFrame.
+local function blizzardTracker()
+    return _G.ObjectiveTrackerFrame or _G.QuestWatchFrame
+end
+
+function setBlizzardMuted(on)
+    local otf = blizzardTracker()
+    if not otf then return end
+    if not on and not muted then return end
+    if on and not blizzardHooked then
+        blizzardHooked = true
+        -- Edit Mode, managed frames and other addons set the alpha back.
+        hooksecurefunc(otf, "SetAlpha", function(self, a)
+            if muted and a ~= 0 then self:SetAlpha(0) end
+        end)
+        if otf == _G.ObjectiveTrackerFrame then
+            eachTracker(hookTracker)
+            if otf.AddModule then
+                hooksecurefunc(otf, "AddModule", function(_, module)
+                    if not module then return end
+                    C_Timer.After(0, function()
+                        hookTracker(module)
+                        if muted then trackerMouseOff(module) end
+                    end)
+                end)
+            end
+        end
+    end
+    muted = on
+    if on then
+        otf:SetAlpha(0)
+        local master = otf.HeaderMenu or otf.Header
+        if master then
+            mouseOff(master.MinimizeButton)
+            mouseOff(master.FilterButton)
+        end
+        if otf == _G.ObjectiveTrackerFrame then eachTracker(trackerMouseOff) else mouseOff(otf) end
+    else
+        -- Restore exactly what was switched off, wherever Blizzard's pools moved those frames since.
+        for f, mode in pairs(mouseOffSet) do
+            mouseOffSet[f] = nil
+            if mode == 3 or not f.SetMouseClickEnabled then
+                f:EnableMouse(true)
+            elseif mode == 1 then
+                pcall(f.SetMouseClickEnabled, f, true)
+            else
+                pcall(f.SetMouseMotionEnabled, f, true)
+            end
+        end
+        otf:SetAlpha(1)
+    end
+end
+end -- muting
+
+---------------------------------------------------------------------------
+-- The tracker frame
+---------------------------------------------------------------------------
+
+local frame, head, scroll, content, scrollBar
+local lines, used = {}, 0
+
+-- The overlay scroll bar: only when the quests do not fit; the thumb follows the scroll.
+local function updateScrollBar()
+    if not scrollBar then return end
+    local h, total = scroll:GetHeight(), content:GetHeight()
+    local maxScroll = total - h
+    if not scroll:IsShown() or maxScroll <= 1 or h <= 8 then
+        scrollBar:Hide()
+        return
+    end
+    local barH = h - 4
+    scrollBar:SetHeight(barH)
+    scrollBar:Show()
+    local thumbH = math.max(20, barH * h / total)
+    scrollBar.thumbH = thumbH
+    local offset = (scroll:GetVerticalScroll() / maxScroll) * (barH - thumbH)
+    scrollBar.thumb:SetHeight(thumbH)
+    scrollBar.thumb:ClearAllPoints()
+    scrollBar.thumb:SetPoint("TOP", scrollBar, "TOP", 0, -offset)
+end
+
+-- Scroll the tracker to an absolute offset (clamped) and move the thumb along. Callers move the item buttons.
+local function scrollTo(value)
+    local maxScroll = math.max(0, content:GetHeight() - scroll:GetHeight())
+    scroll:SetVerticalScroll(math.min(maxScroll, math.max(0, value)))
+    if scrollBar then scrollBar.lastScroll = GetTime() end
+    updateScrollBar()
+end
+
+---------------------------------------------------------------------------
+-- Quest items: a button beside each quest that has one, a big button (with a key binding) for the item that
+-- matters now, and a "use it NOW" signal. Secure buttons are children of UIParent placed by absolute position (as
+-- EllesmereUI's tracker does), so the tracker frame never becomes protected; they move and change only out of
+-- combat. Their glow and labels are textures and font strings, free to change in combat.
+---------------------------------------------------------------------------
+
+local getCount = (C_Item and C_Item.GetItemCount) or GetItemCount
+local getItemSpell = (C_Item and C_Item.GetItemSpell) or GetItemSpell
+local getIcon = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+local getCooldown = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
+
+local wants = {}        -- this render's quests with an item: { questID, item, line (nil if folded away) }
+local nowState = {}     -- questID -> true while its item should be used right here
+local lastAlert = {}
+local itemButtons, big = {}, nil
+local syncPending = false
+
+local function owned(id)
+    return id and (getCount(id) or 0) > 0
+end
+
+-- The quest's usable item, Questie's way: Blizzard's own quest item first, then usable items from the database
+-- (the item the quest gives, items needed to start it, item and spell objectives).
+local function questItem(questID, complete)
+    local logIndex = C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(questID)
+    if GetQuestLogSpecialItemInfo and logIndex then
+        local link, tex, _, showDone = GetQuestLogSpecialItemInfo(logIndex)
+        local id = link and tonumber(link:match("item:(%d+)"))
+        if id and (not complete or showDone) and owned(id) then
+            return { itemID = id, tex = tex, special = true, logIndex = logIndex }
+        end
+    end
+    if complete then return nil end
+    local function try(id)
+        if type(id) == "number" and owned(id) and getItemSpell and getItemSpell(id) then
+            return { itemID = id, tex = getIcon and getIcon(id), logIndex = logIndex }
+        end
+    end
+    local found = try(field(QDB.Quest, questID, "sourceItemId"))
+    if found then return found end
+    for _, id in ipairs(field(QDB.Quest, questID, "requiredSourceItems") or {}) do
+        found = try(id)
+        if found then return found end
+    end
+    local o = field(QDB.Quest, questID, "objectives")
+    if type(o) == "table" then
+        for _, e in ipairs(o[3] or {}) do
+            found = try(e[1])
+            if found then return found end
+        end
+        for _, e in ipairs(o[6] or {}) do
+            found = try(e[3])
+            if found then return found end
+        end
+    end
+    return nil
+end
+
+-- Where and on what a quest's item is used: objective NPCs (the target signal) and spots on the map (objective
+-- objects, the explore trigger, Questie's extra objectives). Cached; the data does not change.
+local useCache = {}
+
+local function addPoints(points, spawns)
+    if type(spawns) ~= "table" then return end
+    for area, coords in pairs(spawns) do
+        local mapID = zone.areaToMap[area]
+        if mapID and mapID ~= 0 and type(coords) == "table" then
+            for _, c in ipairs(coords) do
+                if #points >= 80 then return end
+                if type(c) == "table" and c[1] and c[1] >= 0 then
+                    points[#points + 1] = { map = mapID, x = c[1], y = c[2] }
+                end
+            end
+        end
+    end
+end
+
+local function useData(questID)
+    local d = useCache[questID]
+    if d then return d end
+    d = { targets = {}, points = {} }
+    local o = field(QDB.Quest, questID, "objectives")
+    if type(o) == "table" then
+        for _, e in ipairs(o[1] or {}) do
+            if e[1] then d.targets[e[1]] = true end
+        end
+        for _, e in ipairs(o[5] or {}) do
+            for _, npc in ipairs(e[1] or {}) do d.targets[npc] = true end
+            if e[2] then d.targets[e[2]] = true end
+        end
+        for _, e in ipairs(o[2] or {}) do addPoints(d.points, field(QDB.Object, e[1], "spawns")) end
+    end
+    local trigger = field(QDB.Quest, questID, "triggerEnd")
+    if type(trigger) == "table" then addPoints(d.points, trigger[2]) end
+    for _, e in ipairs(field(QDB.Quest, questID, "extraObjectives") or {}) do addPoints(d.points, e[1]) end
+    useCache[questID] = d
+    return d
+end
+
+-- The game hides some unit data from addons (a "secret" value: nameplates, units in combat). Such a value cannot be
+-- split, compared or joined into text, so it counts as unknown.
+local function known(value)
+    if value == nil or (issecretvalue and issecretvalue(value)) then return nil end
+    return value
+end
+
+local function unitName(unit)
+    return known(UnitName(unit))
+end
+
+local function npcIdOf(unit)
+    local guid = known(UnitGUID(unit))
+    if not guid then return nil end
+    local kind, _, _, _, _, id = strsplit("-", guid)
+    if kind == "Creature" or kind == "Vehicle" then return tonumber(id) end
+    return nil
+end
+
+-- A map point (percent) in world yards: continent, x, y. nil where the client cannot tell (instances).
+local function toWorld(mapID, x, y)
+    if not (C_Map.GetWorldPosFromMapPos and CreateVector2D and mapID and x) then return nil end
+    local ok, cont, pos = pcall(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(x / 100, y / 100))
+    if not (ok and cont and pos) then return nil end
+    local wx, wy
+    if pos.GetXY then wx, wy = pos:GetXY() else wx, wy = pos.x, pos.y end
+    if not wx then return nil end
+    return cont, wx, wy
+end
+
+-- Where the player stands: { map, x, y (percent), cont, wx, wy (world yards, when known) } or nil.
+local function playerPos()
+    local mapID = C_Map.GetBestMapForUnit("player")
+    if not mapID then return nil end
+    local pos = C_Map.GetPlayerMapPosition(mapID, "player")
+    if not pos then return nil end
+    local x, y = pos:GetXY()
+    if not x then return nil end
+    local p = { map = mapID, x = x * 100, y = y * 100 }
+    p.cont, p.wx, p.wy = toWorld(mapID, p.x, p.y)
+    return p
+end
+
+-- NPCs around the player: target, focus, mouseover and every shown nameplate. { id, name, unit } each.
+local NEAR_UNITS = { "target", "focus", "mouseover" }
+local function nearbyNpcs()
+    local out = {}
+    local function add(unit)
+        if UnitExists(unit) and not UnitIsPlayer(unit) then
+            local id = npcIdOf(unit)
+            if id then out[#out + 1] = { id = id, name = unitName(unit) or "?", unit = unit } end
+        end
+    end
+    for _, unit in ipairs(NEAR_UNITS) do add(unit) end
+    for i = 1, 40 do add("nameplate" .. i) end
+    return out
+end
+
+-- Whether the item reaches the unit: true / false, or nil when the client cannot tell (the item has no range of
+-- its own, or the check is not allowed right now).
+local itemInRange = (C_Item and C_Item.IsItemInRange) or IsItemInRange
+local function itemReach(itemID, unit)
+    if not itemInRange then return nil end
+    local ok, r = pcall(itemInRange, itemID, unit)
+    if not ok then return nil end
+    r = known(r)
+    if r == nil then return nil end
+    return r == true or r == 1
+end
+
+-- Close to the unit when the item cannot tell: the interact distance (about 28 yards). Where that check is not
+-- allowed (combat), the target counts.
+local function unitClose(unit)
+    if not CheckInteractDistance then return true end
+    local ok, close = pcall(CheckInteractDistance, unit, 4)
+    if not ok then return true end
+    close = known(close)
+    if close == nil then return true end
+    return close == true or close == 1
+end
+
+-- True when the quest's item should be used right now; then the mob to use it on, or the distance to the spot.
+local function isNow(w, npcs, pos)
+    local item = w.item
+    -- Blizzard's own range check: the item's target is in range.
+    if item.special and item.logIndex and IsQuestLogSpecialItemInRange then
+        local ok, inRange = pcall(IsQuestLogSpecialItemInRange, item.logIndex)
+        if ok and (inRange == 1 or inRange == true) then return true, unitName("target") end
+    end
+    local use = useData(w.questID)
+    -- A mob for it: only once the item reaches it (a nameplate far away is not "now").
+    for _, n in ipairs(npcs) do
+        if use.targets[n.id] then
+            local reach = itemReach(item.itemID, n.unit)
+            if reach == nil and n.unit == "target" then reach = unitClose("target") end
+            if reach then return true, n.name end
+        end
+    end
+    if pos then
+        local best
+        for _, p in ipairs(use.points) do
+            if p.world == nil then
+                p.cont, p.wx, p.wy = toWorld(p.map, p.x, p.y)
+                p.world = p.cont ~= nil
+            end
+            local d
+            if pos.cont and p.world and p.cont == pos.cont then
+                local dx, dy = p.wx - pos.wx, p.wy - pos.wy
+                d = math.sqrt(dx * dx + dy * dy)
+                if d > NEAR_YARDS then d = nil end
+            elseif p.map == pos.map then
+                local dx, dy = p.x - pos.x, p.y - pos.y
+                if dx * dx + dy * dy < NEAR * NEAR then d = -1 end
+            end
+            if d and (not best or d < best) then best = d end
+        end
+        if best then return true, nil, best >= 0 and best or nil end
+    end
+    return false
+end
+
+local function itemName(id)
+    local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+    return name or (GetItemInfo and GetItemInfo(id)) or ("#" .. id)
+end
+
+---------------------------------------------------------------------------
+-- The alert: our own movable frame (drag it; right-click closes), shown only where something is to be done.
+---------------------------------------------------------------------------
+
+local ALERT_HOLD = 10        -- seconds the alert stays after the reason for it is gone
+local ALERT_MAX = 45         -- it never stays longer than this
+local alertFrame
+
+-- An NPC's face: a portrait model of the creature, on a dark square. Shown for the NPC a quest is turned in to.
+local FACE_ZOOM = 0.75      -- portrait camera: 1 = the face only (odd creatures crop badly), 0 = the whole body
+local FACE_DISTANCE = 1.1   -- a little further back, so heads and horns are not cut off
+
+local function framePortrait(m)
+    pcall(m.SetPortraitZoom, m, FACE_ZOOM)
+    if m.SetCamDistanceScale then pcall(m.SetCamDistanceScale, m, FACE_DISTANCE) end
+    if m.SetPosition then pcall(m.SetPosition, m, 0, 0, 0) end
+    if m.SetFacing then pcall(m.SetFacing, m, 0) end
+end
+
+local function makePortrait(parent, size)
+    local m = CreateFrame("PlayerModel", nil, parent)
+    m:SetSize(size, size)
+    local bg = m:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.06, 0.07, 0.1, 1)
+    -- force: a new NPC. Shown again: only after a real hide (the tracker hides and shows its lines on every
+    -- redraw within one frame; reloading the model then would cost and flicker), and only when it was dropped.
+    local function frame(self, force)
+        if not self.npc then return end
+        if force ~= true then
+            if self.hiddenAt and GetTime() - self.hiddenAt < 0.5 then return end
+            if self.GetModelFileID then
+                local ok, id = pcall(self.GetModelFileID, self)
+                if ok and id and id ~= 0 then return end
+            end
+        end
+        pcall(self.SetCreature, self, self.npc)
+        framePortrait(self)
+    end
+    m:SetScript("OnShow", frame)
+    m:SetScript("OnHide", function(self) self.hiddenAt = GetTime() end)
+    -- The model arrives later when the client has not seen the creature yet.
+    pcall(m.SetScript, m, "OnModelLoaded", framePortrait)
+    m.refresh = frame
+    return m
+end
+
+local function setPortrait(m, npc)
+    if m.npc == npc then return end
+    m.npc = npc
+    if m.ClearModel then m:ClearModel() end
+    m.refresh(m, true)
+end
+
+-- The NPC a quest is turned in to (nil when it is an object).
+local function finisherNpc(questID)
+    local by = field(QDB.Quest, questID, "finishedBy")
+    return type(by) == "table" and by[1] and by[1][1] or nil
+end
+
+local function placeAlert()
+    local pos = settings().alertPos
+    alertFrame:ClearAllPoints()
+    if pos then
+        alertFrame:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+    else
+        alertFrame:SetPoint("TOP", UIParent, "TOP", 0, -170)
+    end
+end
+
+local function makeAlert()
+    local f = CreateFrame("Frame", "BetterQuestAlertFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    f:SetSize(440, 58)
+    f:SetFrameStrata("HIGH")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    -- Click-through, except while shown for placing: an alert in the middle of the screen must not eat clicks
+    -- meant for the world, in a fight least of all.
+    f:EnableMouse(false)
+    f:RegisterForDrag("LeftButton")
+    if f.SetBackdrop then
+        f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        f:SetBackdropColor(0, 0, 0, 0.75)
+        f:SetBackdropBorderColor(0.3, 1, 0.3, 0.9)
+    end
+    f.icon = f:CreateTexture(nil, "ARTWORK")
+    f.icon:SetSize(42, 42)
+    f.icon:SetPoint("LEFT", 8, 0)
+    f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    f.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    f.text:SetJustifyH("LEFT")
+    f.sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f.sub:SetPoint("TOPLEFT", f.text, "BOTTOMLEFT", 0, -3)
+    f.sub:SetPoint("RIGHT", -8, 0)
+    f.sub:SetJustifyH("LEFT")
+    f.sub:SetTextColor(0.8, 0.8, 0.8)
+    f:SetScript("OnDragStart", function(self)
+        self.held = true
+        self:StartMoving()
+    end)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        self.held = false
+        self.hideAt = GetTime() + ALERT_HOLD
+        local point, _, relativePoint, x, y = self:GetPoint()
+        settings().alertPos = { point, relativePoint, x, y }
+    end)
+    f:SetScript("OnMouseUp", function(self, mouse)
+        if mouse == "RightButton" then self:Hide() end
+    end)
+    f:SetScript("OnHide", function(self)
+        self.pinned = false
+        self:EnableMouse(false)
+    end)
+    -- Fades out after a few seconds; not while dragged or shown for placing.
+    f:SetScript("OnUpdate", function(self)
+        if self.held or self.pinned then
+            self:SetAlpha(1)
+            return
+        end
+        local t = GetTime()
+        -- Stays while the item is still to be used right here.
+        if self.questID and nowState[self.questID] and t - self.shownAt < ALERT_MAX then
+            self.hideAt = math.max(self.hideAt, t + 3)
+        end
+        local left = self.hideAt - t
+        if left <= 0 then
+            self:Hide()
+        else
+            self:SetAlpha(math.min(1, left))
+        end
+    end)
+    f:Hide()
+    alertFrame = f
+    placeAlert()
+end
+
+-- pinned: stays until right-clicked (used to place it). sub: a second, smaller line. questID: the alert stays
+-- while that quest's item is still to be used right here.
+local function showAlert(msg, icon, pinned, sub, questID)
+    if not alertFrame then return end
+    local f = alertFrame
+    f.text:ClearAllPoints()
+    f.text:SetPoint("RIGHT", -8, 0)
+    -- Without an icon (a general note): no picture, a smaller frame.
+    f.icon:SetShown(icon ~= nil)
+    f:SetHeight(icon and 58 or (sub and 48 or 36))
+    if sub then
+        if icon then f.text:SetPoint("TOPLEFT", f.icon, "TOPRIGHT", 10, -2) else f.text:SetPoint("TOPLEFT", 12, -8) end
+    else
+        if icon then f.text:SetPoint("LEFT", f.icon, "RIGHT", 10, 0) else f.text:SetPoint("LEFT", 12, 0) end
+    end
+    f.text:SetText(msg)
+    f.sub:SetText(sub or "")
+    f.sub:SetShown(sub ~= nil)
+    if icon then f.icon:SetTexture(icon) end
+    f.questID = questID
+    f.shownAt = GetTime()
+    alertFrame.hideAt = GetTime() + ALERT_HOLD
+    alertFrame.pinned = pinned
+    alertFrame:EnableMouse(pinned and true or false)
+    alertFrame:SetAlpha(1)
+    alertFrame:Show()
+    if not pinned then PlaySound((SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959, "Master") end
+end
+
+local function alertNow(w, mob, dist)
+    if not settings().itemAlert then return end
+    local t = GetTime()
+    if lastAlert[w.questID] and t - lastAlert[w.questID] < ALERT_AGAIN then return end
+    lastAlert[w.questID] = t
+    local name = itemName(w.item.itemID)
+    local msg = mob and L.QT_USE_ON:format(name, mob) or L.QT_USE_HERE:format(name)
+    local sub = (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(w.questID)) or ("#" .. w.questID)
+    if dist then sub = sub .. "  -  " .. L.QT_YARDS:format(dist) end
+    showAlert(msg, w.item.tex or (getIcon and getIcon(w.item.itemID)), false, sub, w.questID)
+end
+
+---------------------------------------------------------------------------
+-- Toasts: small notes under the alert (moves with it) - a quest item picked up, an objective done, a quest ready
+-- to turn in, something to buy in this town for a quest elsewhere. Click-through, fade on their own.
+---------------------------------------------------------------------------
+
+local toast, makeToasts, queueProgress
+local progressQuiet = 0        -- GetTime() before which changes are only recorded (log still loading)
+do
+local TOAST_ROWS, TOAST_HOLD, TOAST_W, TOAST_H, TOAST_GAP = 5, 7, 330, 48, 5
+local TOAST_H_PLAIN = 38    -- a card without a picture
+local SLIDE, FADE = 0.22, 0.8
+local toastFrame
+local toasts = {} -- newest first: { key, title, sub, right, frac, icon, color, at, flash }
+
+local function placeToasts()
+    local pos = settings().toastPos
+    toastFrame:ClearAllPoints()
+    if pos then
+        toastFrame:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+    else
+        toastFrame:SetPoint("TOP", UIParent, "TOP", 0, -72)
+    end
+end
+
+-- The card's look: "npc" (the NPC's face), "icon", or "plain" (no picture, a lower card).
+local function setLook(row, look)
+    if row.look == look then return end
+    row.look = look
+    local plain = look == "plain"
+    local h = plain and TOAST_H_PLAIN or TOAST_H
+    row:SetHeight(h)
+    row.sheen:SetHeight(h / 2)
+    row.frame:SetShown(not plain)
+    row.icon:SetShown(look == "icon")
+    row.face:SetShown(look == "npc")
+    row.title:ClearAllPoints()
+    row.barBg:ClearAllPoints()
+    if plain then
+        row.title:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -7)
+        row.barBg:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 12, 6)
+    else
+        row.title:SetPoint("TOPLEFT", row.frame, "TOPRIGHT", 10, -3)
+        row.barBg:SetPoint("BOTTOMLEFT", row.frame, "BOTTOMRIGHT", 10, 0)
+    end
+    row.title:SetPoint("RIGHT", row.right, "LEFT", -8, 0)
+    row.barBg:SetPoint("RIGHT", -10, 0)
+end
+
+local function paintRow(row, e, t)
+    local c = e.color or C.accent
+    setLook(row, e.npc and "npc" or (e.icon and "icon" or "plain"))
+    if e.npc then
+        setPortrait(row.face, e.npc)
+    elseif e.icon then
+        row.icon:SetTexture(e.icon)
+    end
+    row.frame:SetColorTexture(c[1], c[2], c[3], 0.85)
+    row.title:SetText(e.title or "")
+    row.sub:SetText(e.sub or "")
+    row.right:SetText(e.right or "")
+    row.right:SetTextColor(c[1], c[2], c[3])
+    if e.done then
+        row.check:Show()
+        row.right:SetPoint("RIGHT", row.check, "LEFT", -3, 0)
+    else
+        row.check:Hide()
+        row.right:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+    end
+    if e.frac then
+        row.barBg:Show()
+        local f = math.max(0, math.min(1, e.frac))
+        row.bar:SetShown(f > 0)
+        row.bar:SetWidth(math.max(1, row.barBg:GetWidth() * f))
+        row.bar:SetColorTexture(c[1], c[2], c[3], 0.95)
+    else
+        row.barBg:Hide()
+        row.bar:Hide()
+    end
+    -- Slide in from the right and fade in; fade out at the end; a fresh pick-up on the same card flashes it.
+    local age = t - e.at
+    local a, dx = 1, 0
+    if e.slide and age < SLIDE then
+        local p = age / SLIDE
+        a = p
+        dx = (1 - p) * (1 - p) * 24
+    end
+    local left = TOAST_HOLD - age
+    if not e.pinned and left < FADE then a = math.max(0, left / FADE) end
+    row:SetAlpha(a)
+    row.offset = dx
+    local glow = e.flash and math.max(0, 1 - (t - e.flash) / 0.45) or 0
+    row.glow:SetAlpha(glow * 0.35)
+end
+
+local function layoutToasts()
+    local t = GetTime()
+    for i = #toasts, 1, -1 do
+        if not toasts[i].pinned and t - toasts[i].at > TOAST_HOLD then table.remove(toasts, i) end
+    end
+    local y = 0
+    for i, row in ipairs(toastFrame.rows) do
+        local e = toasts[i]
+        if e then
+            paintRow(row, e, t)
+            row:ClearAllPoints()
+            row:SetPoint("TOP", toastFrame, "TOP", row.offset or 0, -y)
+            row:Show()
+            y = y + row:GetHeight() + TOAST_GAP
+        else
+            row:Hide()
+        end
+    end
+    if #toasts == 0 then toastFrame:Hide() end
+end
+
+function makeToasts()
+    local f = CreateFrame("Frame", "BetterQuestToastFrame", UIParent)
+    f:SetSize(TOAST_W, TOAST_H)
+    f:SetFrameStrata("HIGH")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(false)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local point, _, relativePoint, x, y = self:GetPoint()
+        settings().toastPos = { point, relativePoint, x, y }
+    end)
+    f:SetScript("OnMouseUp", function(self, mouse)
+        if mouse ~= "RightButton" then return end
+        for i = #toasts, 1, -1 do
+            if toasts[i].pinned then table.remove(toasts, i) end
+        end
+        self:EnableMouse(false)
+        layoutToasts()
+    end)
+    f.rows = {}
+    for i = 1, TOAST_ROWS do
+        local r = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        r:SetSize(TOAST_W, TOAST_H)
+        r:EnableMouse(false)
+        if r.SetBackdrop then
+            r:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+            r:SetBackdropColor(C.bg[1], C.bg[2], C.bg[3], 0.93)
+            r:SetBackdropBorderColor(C.border[1], C.border[2], C.border[3], 0.35)
+        end
+        -- A soft light from the top edge, so the card is not a flat slab.
+        local sheen = r:CreateTexture(nil, "BACKGROUND", nil, 1)
+        r.sheen = sheen
+        sheen:SetPoint("TOPLEFT", 1, -1)
+        sheen:SetPoint("TOPRIGHT", -1, -1)
+        sheen:SetHeight(TOAST_H / 2)
+        sheen:SetColorTexture(1, 1, 1, 1)
+        if sheen.SetGradient and CreateColor then
+            sheen:SetGradient("VERTICAL", CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, 0.05))
+        else
+            sheen:SetAlpha(0.03)
+        end
+        -- The item icon in a thin frame of the toast's color.
+        local isz = TOAST_H - 14
+        r.frame = r:CreateTexture(nil, "BORDER")
+        r.frame:SetSize(isz + 2, isz + 2)
+        r.frame:SetPoint("LEFT", 7, 0)
+        r.icon = r:CreateTexture(nil, "ARTWORK")
+        r.icon:SetSize(isz, isz)
+        r.icon:SetPoint("CENTER", r.frame, "CENTER")
+        r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        r.face = makePortrait(r, isz)
+        r.face:SetPoint("CENTER", r.frame, "CENTER")
+        r.face:Hide()
+        r.check = r:CreateTexture(nil, "OVERLAY")
+        r.check:SetTexture(C.check)
+        r.check:SetSize(16, 16)
+        r.check:SetPoint("RIGHT", -8, 2)
+        r.right = r:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        r.right:SetPoint("RIGHT", -10, 2)
+        r.right:SetJustifyH("RIGHT")
+        r.title = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        r.title:SetJustifyH("LEFT")
+        r.title:SetWordWrap(false)
+        r.title:SetTextColor(C.text[1], C.text[2], C.text[3])
+        r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        r.sub:SetPoint("TOPLEFT", r.title, "BOTTOMLEFT", 0, -3)
+        r.sub:SetPoint("RIGHT", -10, 0)
+        r.sub:SetJustifyH("LEFT")
+        r.sub:SetWordWrap(false)
+        r.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+        r.barBg = r:CreateTexture(nil, "ARTWORK")
+        r.barBg:SetHeight(3)
+        r.barBg:SetColorTexture(C.barBg[1], C.barBg[2], C.barBg[3], C.barBg[4])
+        r.bar = r:CreateTexture(nil, "OVERLAY")
+        r.bar:SetPoint("TOPLEFT", r.barBg, "TOPLEFT")
+        r.bar:SetHeight(3)
+        r.glow = r:CreateTexture(nil, "BACKGROUND", nil, 2)
+        r.glow:SetPoint("TOPLEFT", 1, -1)
+        r.glow:SetPoint("BOTTOMRIGHT", -1, 1)
+        r.glow:SetColorTexture(1, 1, 1, 1)
+        r.glow:SetAlpha(0)
+        setLook(r, "icon")
+        r:Hide()
+        f.rows[i] = r
+    end
+    f:SetScript("OnUpdate", layoutToasts)
+    f:Hide()
+    toastFrame = f
+    placeToasts()
+end
+
+-- e = { title, sub, right (short text at the right, e.g. "3/10"), frac (progress 0-1), done, icon, npc (the NPC's
+-- face instead of the icon), color }. Neither icon nor npc: a smaller card without a picture.
+-- key: a toast with the same key is updated in place and flashes (several pick-ups make one card).
+function toast(key, e)
+    if not toastFrame then return end
+    local t = GetTime()
+    local old
+    for i = #toasts, 1, -1 do
+        if toasts[i].key == key then old = table.remove(toasts, i) end
+    end
+    e.key, e.at = key, t
+    if old then
+        e.flash = t
+    else
+        e.slide = true
+    end
+    table.insert(toasts, 1, e)
+    while #toasts > TOAST_ROWS do table.remove(toasts) end
+    toastFrame:Show()
+    layoutToasts()
+end
+
+-- Shows a sample card that stays until right-clicked, to drag the notifications where they should appear.
+function C.placeToasts(reset)
+    if not toastFrame then return end
+    if reset then
+        placeToasts()
+        return
+    end
+    toast("demo", { title = L.QT_TOAST_DEMO, sub = L.QT_ALERT_DEMO, right = "3/10", frac = 0.3,
+        icon = "Interface\\Icons\\INV_Fabric_Linen_01", pinned = true })
+    toastFrame:EnableMouse(true)
+end
+
+-- The icon of the item an objective names (the quest's item objectives, matched by name).
+local function objectiveIcon(questID, text)
+    local o = field(QDB.Quest, questID, "objectives")
+    if type(o) ~= "table" or not getIcon then return nil end
+    local lower = text:lower()
+    for _, e in ipairs(o[3] or {}) do
+        local n = itemName(e[1])
+        if n and lower:find(n:lower(), 1, true) then return getIcon(e[1]) end
+        n = field(QDB.Item, e[1], "name")
+        if n and lower:find(n:lower(), 1, true) then return getIcon(e[1]) end
+    end
+    return nil
+end
+
+-- Objective progress: each look compares with the last one. Item and object objectives (something picked up)
+-- show a toast; any quest that turns complete shows one too.
+local progress = {}            -- questID -> { complete, [i] = numFulfilled }
+local function finisherName(questID)
+    local by = field(QDB.Quest, questID, "finishedBy")
+    if type(by) ~= "table" then return nil end
+    local npc = by[1] and by[1][1]
+    local obj = by[2] and by[2][1]
+    return (npc and field(QDB.Npc, npc, "name")) or (obj and field(QDB.Object, obj, "name"))
+end
+
+local function checkProgress()
+    local show = settings().lootToast and GetTime() >= progressQuiet
+    local seen = {}
+    for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+        local info = C_QuestLog.GetInfo(i)
+        if info and not info.isHeader and info.questID and not info.isHidden then
+            local id = info.questID
+            seen[id] = true
+            local old = progress[id]
+            local now = { complete = C_QuestLog.IsComplete(id) and true or false }
+            local title = info.title or ("#" .. id)
+            for k, obj in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
+                now[k] = obj.numFulfilled or 0
+                if show and old and old[k] and now[k] > old[k] and obj.text and obj.text ~= ""
+                    and (obj.type == "item" or obj.type == "object") then
+                    -- "Linen Cloth: 3/10" -> name and count, shown apart.
+                    local need = obj.numRequired or 0
+                    local name = obj.text:gsub("%s*:?%s*%d+%s*/%s*%d+%s*", " "):gsub("^%s+", ""):gsub("%s+$", "")
+                    if name == "" then name = obj.text end
+                    toast("p:" .. id .. ":" .. k, {
+                        title = name, sub = title, icon = objectiveIcon(id, obj.text),
+                        right = need > 0 and (now[k] .. "/" .. need) or nil,
+                        frac = need > 0 and now[k] / need or nil,
+                        done = obj.finished, color = obj.finished and C.done or C.accent })
+                end
+            end
+            if show and old and now.complete and not old.complete then
+                local who = finisherName(id)
+                toast("c:" .. id, { title = title, sub = who and L.QT_ENDS:format(who) or L.QT_COMPLETE,
+                    right = L.QT_TOAST_READY, done = true, color = C.done, npc = finisherNpc(id) })
+                PlaySound((SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_COMPLETE) or 878, "Master")
+            end
+            progress[id] = now
+        end
+    end
+    for id in pairs(progress) do
+        if not seen[id] then progress[id] = nil end
+    end
+end
+
+local progressPending = false
+function queueProgress()
+    if progressPending then return end
+    progressPending = true
+    C_Timer.After(0.1, function()
+        progressPending = false
+        checkProgress()
+    end)
+end
+end -- toasts
+
+-- Blizzard's own quest messages (the yellow text at the top of the screen: "Linen Cloth: 3/10", an objective or
+-- quest done) while our notifications show the same. Every other message still goes to Blizzard's frame.
+do
+    local NAMES = { ERR_QUEST_ADD_ITEM_SII = true, ERR_QUEST_ADD_FOUND_SII = true,
+        ERR_QUEST_OBJECTIVE_COMPLETE_S = true, ERR_QUEST_UNKNOWN_COMPLETE = true }
+    local patterns
+    -- A format string as a whole-message pattern: "%s: %d/%d" -> "^.-: .-/.-$".
+    local function toPattern(fmt)
+        local p = fmt:gsub("%%%d?%$?[sd]", "\001"):gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("\001", ".-")
+        return "^" .. p .. "$"
+    end
+    local function questMessage(msgType, msg)
+        if msgType and GetGameMessageInfo then
+            local ok, name = pcall(GetGameMessageInfo, msgType)
+            if ok and type(name) == "string" then return NAMES[name] == true end
+        end
+        if type(msg) ~= "string" then return false end
+        if not patterns then
+            patterns = {}
+            for name in pairs(NAMES) do
+                local fmt = _G[name]
+                if type(fmt) == "string" and fmt ~= "" then patterns[#patterns + 1] = toPattern(fmt) end
+            end
+        end
+        for _, p in ipairs(patterns) do
+            if msg:match(p) then return true end
+        end
+        return false
+    end
+    local relay = CreateFrame("Frame")
+    relay:SetScript("OnEvent", function(_, event, ...)
+        local msgType, msg = ...
+        if type(msgType) == "string" then msgType, msg = nil, msgType end -- older clients: the message only
+        if questMessage(msgType, msg) then return end
+        local handler = UIErrorsFrame and UIErrorsFrame:GetScript("OnEvent")
+        if handler then handler(UIErrorsFrame, event, ...) end
+    end)
+    local hidden = false
+    function C.hideBlizzQuestMessages(on)
+        on = on and UIErrorsFrame ~= nil
+        if on == hidden then return end
+        hidden = on
+        if on then
+            UIErrorsFrame:UnregisterEvent("UI_INFO_MESSAGE")
+            relay:RegisterEvent("UI_INFO_MESSAGE")
+        else
+            relay:UnregisterEvent("UI_INFO_MESSAGE")
+            UIErrorsFrame:RegisterEvent("UI_INFO_MESSAGE")
+        end
+    end
+end
+
+local function setGlow(b, on)
+    if on then
+        b.glow:Show()
+        if not b.pulse:IsPlaying() then b.pulse:Play() end
+    else
+        b.pulse:Stop()
+        b.glow:Hide()
+    end
+end
+
+local function updateCooldown(b)
+    if not (b.itemID and getCooldown) then return end
+    local start, duration, enable = getCooldown(b.itemID)
+    if start and CooldownFrame_Set then CooldownFrame_Set(b.cd, start, duration, enable) end
+end
+
+local function itemEnter(self)
+    if not self.itemID then return end
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    if self.logIndex and self.special and GameTooltip.SetQuestLogSpecialItem then
+        GameTooltip:SetQuestLogSpecialItem(self.logIndex)
+    else
+        GameTooltip:SetItemByID(self.itemID)
+    end
+    if nowState[self.questID] then GameTooltip:AddLine(L.QT_USE_NOW, 0.3, 1, 0.3) end
+    GameTooltip:AddLine(L.QT_ITEM_TIP, 0.4, 1, 0.4, true)
+    GameTooltip:Show()
+end
+
+local function makeItemButton(name, size)
+    local b = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
+    b:SetSize(size, size)
+    b:SetFrameStrata("MEDIUM")
+    -- The secure template picks the down or up edge itself, following the ActionButtonUseKeyDown setting.
+    b:RegisterForClicks("AnyUp", "AnyDown")
+    b:SetAttribute("type", "item")
+    local bg = b:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0, 0, 0, 1)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetPoint("TOPLEFT", 1, -1)
+    b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+    b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    b.cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
+    b.cd:SetAllPoints(b.icon)
+    b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    b.count:SetPoint("BOTTOMRIGHT", -1, 1)
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b.glow = b:CreateTexture(nil, "OVERLAY")
+    b.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+    b.glow:SetBlendMode("ADD")
+    b.glow:SetVertexColor(0.3, 1, 0.3)
+    b.glow:SetPoint("CENTER")
+    b.glow:SetSize(size * 1.9, size * 1.9)
+    b.glow:Hide()
+    b.pulse = b.glow:CreateAnimationGroup()
+    b.pulse:SetLooping("BOUNCE")
+    local fade = b.pulse:CreateAnimation("Alpha")
+    fade:SetFromAlpha(1)
+    fade:SetToAlpha(0.25)
+    fade:SetDuration(0.5)
+    b:SetScript("OnEnter", itemEnter)
+    b:SetScript("OnLeave", ns.HideTooltip)
+    b:Hide()
+    return b
+end
+
+-- Out of combat only: points a button at a wanted item.
+local function armItem(b, w)
+    if b.itemID ~= w.item.itemID then
+        b:SetAttribute("item", "item:" .. w.item.itemID)
+        b.itemID = w.item.itemID
+    end
+    b.questID, b.logIndex, b.special = w.questID, w.item.logIndex, w.item.special
+    b.icon:SetTexture(w.item.tex or (getIcon and getIcon(w.item.itemID)) or 134400)
+    local n = getCount(w.item.itemID) or 0
+    b.count:SetText(n > 1 and n or "")
+    updateCooldown(b)
+end
+
+local function bigLabel()
+    if not big or not big:IsShown() then return end
+    if nowState[big.questID] then
+        big.label:SetText(L.QT_USE_NOW)
+        big.label:SetTextColor(0.3, 1, 0.3)
+    else
+        local w
+        for _, x in ipairs(wants) do
+            if x.questID == big.questID then w = x end
+        end
+        big.label:SetText(w and itemName(w.item.itemID) or "")
+        big.label:SetTextColor(0.8, 0.8, 0.8)
+    end
+end
+
+local function refreshGlows()
+    for _, b in ipairs(itemButtons) do
+        if b:IsShown() then setGlow(b, nowState[b.questID]) end
+    end
+    if big and big:IsShown() then
+        setGlow(big, nowState[big.questID])
+        bigLabel()
+    end
+end
+
+local function placeBig()
+    local pos = settings().itemPos
+    big:ClearAllPoints()
+    if pos then
+        big:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+    else
+        big:SetPoint("CENTER", UIParent, "CENTER", 0, -190)
+    end
+end
+
+local function makeBig()
+    big = makeItemButton("BetterQuestItemNow", BIG_SIZE)
+    big:SetFrameStrata("HIGH")
+    big:SetMovable(true)
+    big:SetClampedToScreen(true)
+    big:RegisterForDrag("LeftButton")
+    big.label = big:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    big.label:SetPoint("BOTTOM", big, "TOP", 0, 6)
+    big:SetScript("OnDragStart", function(self)
+        if IsShiftKeyDown() and not InCombatLockdown() then
+            self.moving = true
+            self:StartMoving()
+        end
+    end)
+    -- Only after a real move: a secure button must not be touched in combat (a drag without Shift ends here too).
+    big:SetScript("OnDragStop", function(self)
+        if not self.moving then return end
+        self.moving = false
+        self:StopMovingOrSizing()
+        local point, _, relativePoint, x, y = self:GetPoint()
+        settings().itemPos = { point, relativePoint, x, y }
+    end)
+    placeBig()
+end
+
+-- Places the small buttons beside their quest titles and picks the big button's item. Out of combat only;
+-- in combat it waits for PLAYER_REGEN_ENABLED.
+local function syncItems()
+    if InCombatLockdown() then
+        syncPending = true
+        return
+    end
+    syncPending = false
+    local n = 0
+    if frame and frame:IsShown() and scroll:IsShown() then
+        local top, bottom = scroll:GetTop(), scroll:GetBottom()
+        for _, w in ipairs(wants) do
+            local l = w.line
+            local lt, ll = l and l:IsShown() and l:GetTop(), l and l:GetLeft()
+            if top and lt and ll and lt <= top + 0.5 and lt - ITEM_SIZE >= bottom - 0.5 then
+                n = n + 1
+                local b = itemButtons[n]
+                if not b then
+                    b = makeItemButton(nil, ITEM_SIZE)
+                    itemButtons[n] = b
+                end
+                local s = l:GetEffectiveScale() / b:GetEffectiveScale()
+                b:SetFrameLevel(frame:GetFrameLevel() + 20)
+                b:ClearAllPoints()
+                -- The line's coordinates are in its own scale; the button's size and gaps in the button's.
+                b:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", ll * s - ITEM_SIZE - 4, lt * s + 2)
+                armItem(b, w)
+                b:Show()
+            end
+        end
+    end
+    for i = n + 1, #itemButtons do itemButtons[i]:Hide() end
+
+    if big then
+        -- Only where it is to be used (a mob for it in sight, the spot, the target in range).
+        local pick
+        if settings().itemButton and frame and frame:IsShown() then
+            for _, w in ipairs(wants) do
+                if nowState[w.questID] then
+                    pick = w
+                    break
+                end
+            end
+        end
+        if pick then
+            armItem(big, pick)
+            big:Show()
+        else
+            big:Hide()
+            -- The key binding clicks the button even when hidden: it must not use a stale item.
+            if big.itemID then
+                big:SetAttribute("item", nil)
+                big.itemID = nil
+            end
+        end
+    end
+    refreshGlows()
+end
+
+-- Runs a few times a second: which items should be used right here, right now.
+local function checkNow()
+    local changed = false
+    if #wants == 0 then
+        if next(nowState) then
+            wipe(nowState)
+            changed = true
+        end
+    else
+        local npcs = nearbyNpcs()
+        local pos = playerPos()
+        local seen = {}
+        for _, w in ipairs(wants) do
+            seen[w.questID] = true
+            local now, mob, dist = isNow(w, npcs, pos)
+            if now ~= (nowState[w.questID] == true) then
+                nowState[w.questID] = now or nil
+                changed = true
+                if now then alertNow(w, mob, dist) end
+            end
+        end
+        for questID in pairs(nowState) do
+            if not seen[questID] then
+                nowState[questID] = nil
+                changed = true
+            end
+        end
+    end
+    if changed then
+        refreshGlows()
+        queueRender() -- the "USE NOW" mark on the title; also lets the big button switch items out of combat
+    end
+end
+
+---------------------------------------------------------------------------
+-- Where objectives come from (shown in dungeons, optionally everywhere)
+---------------------------------------------------------------------------
+
+local isBoss -- defined with the journal below
+local objectiveSources
+do
+local npcAreaCache, sourceCache = {}, {}
+
+local function npcAreas(id)
+    local set = npcAreaCache[id]
+    if not set then
+        set = {}
+        addNpc(set, id)
+        npcAreaCache[id] = set
+    end
+    return set
+end
+
+-- Up to three names, the ones in the current area first (inside a dungeon: its own mobs), bosses first.
+local function dropNames(npcs)
+    local inArea, other, seen = {}, {}, {}
+    for i = 1, math.min(#npcs, 40) do
+        local npc = npcs[i]
+        local n = field(QDB.Npc, npc, "name")
+        if n and not seen[n] then
+            seen[n] = true
+            local boss = isBoss(npc)
+            local entry = { name = boss and (n .. " (" .. L.QT_BOSS .. ")") or n, boss = boss }
+            if here.area and npcAreas(npc)[here.area] then
+                inArea[#inArea + 1] = entry
+            else
+                other[#other + 1] = entry
+            end
+        end
+    end
+    local list = #inArea > 0 and inArea or other
+    table.sort(list, function(a, b)
+        if a.boss ~= b.boss then return a.boss end
+        return a.name < b.name
+    end)
+    local out = {}
+    for i = 1, math.min(3, #list) do out[i] = list[i].name end
+    if #out == 0 then return nil end
+    local text = table.concat(out, ", ")
+    if #list > 3 then text = text .. " +" .. (#list - 3) end
+    return text
+end
+
+local function objectNames(objects)
+    local out, seen = {}, {}
+    for i = 1, math.min(#objects, 20) do
+        local n = field(QDB.Object, objects[i], "name")
+        if n and not seen[n] then
+            seen[n] = true
+            out[#out + 1] = n
+            if #out == 3 then break end
+        end
+    end
+    return #out > 0 and table.concat(out, ", ") or nil
+end
+
+-- { key = lowercased name found in the objective text, text = hint } per objective with a source worth naming.
+function objectiveSources(questID)
+    local key = questID .. ":" .. tostring(here.area)
+    local cached = sourceCache[key]
+    if cached then return cached end
+    local list = {}
+    local o = field(QDB.Quest, questID, "objectives")
+    if type(o) == "table" then
+        for _, e in ipairs(o[3] or {}) do
+            local name = field(QDB.Item, e[1], "name")
+            if name then
+                local parts = {}
+                local drops = dropNames(field(QDB.Item, e[1], "npcDrops") or {})
+                if drops then parts[#parts + 1] = L.QT_DROP:format(drops) end
+                local objects = objectNames(field(QDB.Item, e[1], "objectDrops") or {})
+                if objects then parts[#parts + 1] = L.QT_FROM_OBJECT:format(objects) end
+                if #parts > 0 then list[#list + 1] = { key = name:lower(), text = table.concat(parts, "; ") } end
+            end
+        end
+        for _, e in ipairs(o[2] or {}) do
+            local name = field(QDB.Object, e[1], "name")
+            if name then list[#list + 1] = { key = name:lower(), text = L.QT_FROM_OBJECT:format(name) } end
+        end
+        for _, e in ipairs(o[1] or {}) do
+            local name = field(QDB.Npc, e[1], "name")
+            if name and isBoss(e[1]) then
+                list[#list + 1] = { key = name:lower(), text = L.QT_BOSS_HINT }
+            end
+        end
+    end
+    sourceCache[key] = list
+    return list
+end
+end -- objective sources
+
+---------------------------------------------------------------------------
+-- Dungeon Journal (ForeverDungeonJournal, optional): its hand-written quest guide - what exactly to do, notes,
+-- warnings, where to pick the quest up and turn it in. Checked by its author against Wowhead, Icy Veins and the
+-- game, so it is preferred over anything derived here. Read straight from its data tables.
+---------------------------------------------------------------------------
+
+local journalIndex -- questID -> { dungeon = journal dungeon key or nil, q = entry }
+
+local function journal()
+    local fdj = _G.ForeverDungeonJournal_NS
+    if type(fdj) == "table" and type(fdj.DB) == "table" then return fdj end
+    return nil
+end
+
+local function journalQuest(questID)
+    local fdj = journal()
+    if not fdj then return nil end
+    if not journalIndex then
+        journalIndex = {}
+        for dungeon, d in pairs(fdj.DB) do
+            if type(d) == "table" and type(d.quests) == "table" then
+                for _, q in ipairs(d.quests) do
+                    if type(q) == "table" and q.id and not journalIndex[q.id] then
+                        journalIndex[q.id] = { dungeon = dungeon, q = q }
+                    end
+                end
+            end
+        end
+        -- Steps of the chains leading to dungeon quests (often done outside the dungeon).
+        if type(fdj.QUEST_PREREQ_DETAILS) == "table" then
+            for id, q in pairs(fdj.QUEST_PREREQ_DETAILS) do
+                if type(q) == "table" and not journalIndex[id] then journalIndex[id] = { q = q } end
+            end
+        end
+    end
+    return journalIndex[questID]
+end
+
+-- A boss: the journal's boss list, else QuestieDB's rank 3. The database alone is not enough: it comes from the
+-- classic data, where most dungeon bosses are plain elites (rank 1).
+local journalBosses
+isBoss = function(npc)
+    if not npc then return false end
+    if not journalBosses then
+        journalBosses = {}
+        local fdj = journal()
+        for _, d in pairs(fdj and fdj.DB or {}) do
+            for _, b in ipairs(type(d) == "table" and type(d.bosses) == "table" and d.bosses or {}) do
+                if type(b) == "table" and b.npcID then journalBosses[b.npcID] = true end
+            end
+        end
+    end
+    return journalBosses[npc] == true or field(QDB.Npc, npc, "rank") == 3
+end
+
+-- One text field of a journal quest, in the client's language when the journal has it translated.
+local function journalText(questID, entry, key)
+    local fdj = journal()
+    local loc = fdj and type(fdj.ContentLocales) == "table" and fdj.ContentLocales[GetLocale()]
+    local quests = type(loc) == "table" and loc.quests
+    local t = type(quests) == "table" and quests[questID]
+    local text = (type(t) == "table" and t[key]) or entry.q[key]
+    if type(text) == "string" and text ~= "" then return text end
+    return nil
+end
+
+-- An item reference in the journal: { itemID, name, count, how to get it }.
+local function journalItem(ref)
+    if type(ref) ~= "table" or not ref[2] then return nil end
+    return ref[4] and (ref[2] .. " - " .. ref[4]) or ref[2]
+end
+
+local function openJournal(questID)
+    local entry = journalQuest(questID)
+    local fdj = journal()
+    if not (entry and entry.dungeon and fdj and type(fdj.OpenQuestPage) == "function") then return false end
+    if InCombatLockdown() then return false end
+    pcall(fdj.OpenQuestPage, entry.dungeon, questID)
+    return true
+end
+
+-- A journal map point { mapID, x, y (0-1), label } as a TomTom waypoint.
+local function journalWaypoint(point, title)
+    local tom = _G.TomTom
+    if not (tom and tom.AddWaypoint and type(point) == "table" and point.mapID and point.x) then return false end
+    tom:AddWaypoint(point.mapID, point.x, point.y, { title = point.label or title, from = L.QT_TITLE, crazy = true })
+    return true
+end
+
+local function journalStartPoint(questID)
+    local fdj = journal()
+    local maps = fdj and fdj.QUEST_START_MAPS
+    local point = type(maps) == "table" and maps[questID]
+    if point then return point end
+    local entry = journalQuest(questID)
+    return entry and (entry.q.startMap or entry.q.map)
+end
+
+---------------------------------------------------------------------------
+-- Dungeon reminders: dungeon quests are easy to miss - one is picked up only inside, a boss drops the item that
+-- starts another, a starter item sits unread in the bags, or the player walks out with a quest half done.
+---------------------------------------------------------------------------
+
+-- Which area each journal dungeon is: the area most of its quests belong to in QuestieDB. Works in every client
+-- language (the journal's keys are English, "Scarlet Monastery: Library" and so on).
+local playerFaction, playerClass
+local lastChecklist
+local dungeonChecklist, dungeonReminders, nearReminder
+do
+local journalArea
+
+local function journalDungeonArea(dungeon)
+    if not journalArea then
+        journalArea = {}
+        local fdj = journal()
+        for name, d in pairs(fdj and fdj.DB or {}) do
+            local votes, best, bestN = {}, nil, 0
+            for _, q in ipairs(type(d) == "table" and d.quests or {}) do
+                local a = q.id and questZone(q.id)
+                if a then
+                    votes[a] = (votes[a] or 0) + 1
+                    if votes[a] > bestN then best, bestN = a, votes[a] end
+                end
+            end
+            journalArea[name] = best or false
+        end
+    end
+    return journalArea[dungeon] or nil
+end
+
+local function journalFits(q)
+    if q.faction and q.faction ~= "Both" and q.faction ~= playerFaction then return false end
+    if type(q.classOnly) == "string" and q.classOnly ~= playerClass then return false end
+    if type(q.classOnly) == "table" then
+        local fits = false
+        for _, c in pairs(q.classOnly) do
+            if c == playerClass then fits = true end
+        end
+        if not fits then return false end
+    end
+    return true
+end
+
+-- What not to miss in the current dungeon: { have = {}, inside = {}, drops = {} }, each a list of
+-- { id, entry, name, item = journal item ref }.
+function dungeonChecklist()
+    local list = { have = {}, inside = {}, drops = {} }
+    local fdj = journal()
+    if not (fdj and here.area) then return list end
+    local level = UnitLevel("player")
+    local seen = {}
+    for dungeon, d in pairs(fdj.DB) do
+        if type(d) == "table" and type(d.quests) == "table" and journalDungeonArea(dungeon) == here.area then
+            for _, q in ipairs(d.quests) do
+                local id = q.id
+                if id and not seen[id] and not q.hideFromMainList and journalFits(q)
+                    and not done(id) and not onQuest(id) and (q.requires or 0) <= level then
+                    seen[id] = true
+                    local entry = { dungeon = dungeon, q = q }
+                    local row = { id = id, entry = entry, name = journalText(id, entry, "name") or q.name or ("#" .. id),
+                        item = q.startItem }
+                    local starter = type(q.startItem) == "table" and q.startItem[1]
+                    if starter and owned(starter) then
+                        list.have[#list.have + 1] = row
+                    elseif starter then
+                        list.drops[#list.drops + 1] = row
+                    elseif q.startsInDungeon then
+                        list.inside[#list.inside + 1] = row
+                    end
+                end
+            end
+        end
+    end
+    return list
+end
+
+-- Pop-ups only where the thing is to be done: a starter item just looted (the player stands where it dropped),
+-- the mob that drops one, the quest giver inside the dungeon. Everything else stays in the tracker.
+local reminded = {}         -- "kind:id" -> true, once per session
+local enteredArea           -- the dungeon the player is in (nil outside)
+local lastDungeon           -- { name, open = quest names still to do } while inside one
+local haveSeen = {}         -- starter items already in the bags at the last look
+
+local function remindOnce(key, msg, icon)
+    if reminded[key] then return end
+    reminded[key] = true
+    showAlert(msg, icon)
+end
+
+function dungeonReminders(checklist, mine)
+    local on = settings().reminders
+    if here.dungeon and here.area then
+        local fresh = enteredArea ~= here.area
+        enteredArea = here.area
+        for _, r in ipairs(checklist.have) do
+            -- Just looted - not already there on arrival or after a reload.
+            if on and not fresh and not haveSeen[r.id] then
+                remindOnce("have:" .. r.id, L.QT_HAVE_ITEM:format(r.item[2] or "?", r.name), getIcon and getIcon(r.item[1]))
+            end
+            haveSeen[r.id] = true
+        end
+        local open = {}
+        for _, e in ipairs(mine) do
+            if not e.complete then open[#open + 1] = e.info.title or ("#" .. e.id) end
+        end
+        lastDungeon = { name = areaName(here.area), open = open }
+    else
+        enteredArea = nil
+        wipe(haveSeen)
+        local left = lastDungeon
+        lastDungeon = nil
+        -- One chat line, no pop-up. Released spirit or died: the player is coming back, no warning.
+        if on and left and #left.open > 0 and not UnitIsDeadOrGhost("player") then
+            ns.say(L.QT_LEFT:format(left.name, #left.open) .. " " .. table.concat(left.open, ", "))
+        end
+    end
+end
+
+local giverCache = {}
+local function giversOf(questID)
+    local set = giverCache[questID]
+    if not set then
+        set = {}
+        local by = field(QDB.Quest, questID, "startedBy")
+        for _, npc in ipairs(type(by) == "table" and by[1] or {}) do set[npc] = true end
+        giverCache[questID] = set
+    end
+    return set
+end
+
+-- A unit came close (target, mouseover, a nameplate): the boss that drops a quest starter the player does not
+-- have yet, or a quest giver inside the dungeon.
+function nearReminder(unit)
+    if not (settings().reminders and lastChecklist and here.dungeon and unit) then return end
+    if not UnitExists(unit) or UnitIsPlayer(unit) then return end
+    local name, npc = unitName(unit), npcIdOf(unit)
+    for _, r in ipairs(lastChecklist.drops) do
+        local how = type(r.item) == "table" and r.item[4]
+        if name and type(how) == "string" and how:find(name, 1, true) then
+            remindOnce("loot:" .. r.id, L.QT_LOOT:format(r.item[2] or "?", r.name), getIcon and getIcon(r.item[1]))
+        end
+    end
+    for _, r in ipairs(lastChecklist.inside) do
+        if npc and giversOf(r.id)[npc] then
+            remindOnce("take:" .. r.id, L.QT_TAKE_HERE:format(r.name, name or "?"))
+        end
+    end
+end
+end -- dungeon reminders
+
+---------------------------------------------------------------------------
+-- Bags and bank: a quest item left in the bank (the quest cannot be finished with it there), and the clean-up of
+-- quest items nothing needs any more.
+---------------------------------------------------------------------------
+
+local getNumSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
+local pickupItem = (C_Container and C_Container.PickupContainerItem) or PickupContainerItem
+local itemInfoInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+local itemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+local QUEST_CLASS = (Enum and Enum.ItemClass and Enum.ItemClass.Questitem) or 12
+
+-- itemID, count, link, icon, locked of one bag slot (the modern API returns a table, the old one values).
+local function slotInfo(bag, slot)
+    if C_Container and C_Container.GetContainerItemInfo then
+        local t = C_Container.GetContainerItemInfo(bag, slot)
+        if type(t) == "table" then return t.itemID, t.stackCount, t.hyperlink, t.iconFileID, t.isLocked end
+        return nil
+    end
+    local icon, count, locked, _, _, _, link, _, _, id = GetContainerItemInfo(bag, slot)
+    return id, count, link, icon, locked
+end
+
+-- The quest an item in the bags starts, and whether the player is on it.
+local function slotQuest(bag, slot)
+    if C_Container and C_Container.GetContainerItemQuestInfo then
+        local t = C_Container.GetContainerItemQuestInfo(bag, slot)
+        if type(t) == "table" then return t.questID, t.isActive end
+    elseif GetContainerItemQuestInfo then
+        local _, questID, active = GetContainerItemQuestInfo(bag, slot)
+        return questID, active
+    end
+    return nil
+end
+
+local function itemLabel(id)
+    return (itemInfo and itemInfo(id)) or field(QDB.Item, id, "name") or ("#" .. id)
+end
+
+local function playerBags()
+    local list = {}
+    for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do list[#list + 1] = bag end
+    return list
+end
+
+-- The classic bank (main slots + bank bags), plus any bank container the client names in Enum.BagIndex (newer
+-- clients have bank tabs instead). A container that does not exist just has no slots.
+local function bankBags()
+    local list, seen = {}, {}
+    local function add(bag)
+        if type(bag) == "number" and not seen[bag] then
+            seen[bag] = true
+            list[#list + 1] = bag
+        end
+    end
+    add(BANK_CONTAINER or -1)
+    local first = (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) + 1
+    for bag = first, first + (NUM_BANKBAGSLOTS or 7) - 1 do add(bag) end
+    if Enum and type(Enum.BagIndex) == "table" then
+        for name, bag in pairs(Enum.BagIndex) do
+            if type(name) == "string" and name:find("Bank") then add(bag) end
+        end
+    end
+    return list
+end
+
+-- The bank can only be read while it is open: its contents are kept per character until the next visit.
+local bankOpen = false
+local function scanBank()
+    local items = {}
+    for _, bag in ipairs(bankBags()) do
+        for slot = 1, getNumSlots(bag) or 0 do
+            local id, count = slotInfo(bag, slot)
+            if id then items[id] = (items[id] or 0) + (count or 1) end
+        end
+    end
+    ns.InitDB().bank = items
+end
+
+-- Whether the log objective naming this item is done already (then extra copies in the bank do not matter).
+local function objectiveDone(questID, name)
+    if not name then return false end
+    local lower = name:lower()
+    for _, obj in ipairs(C_QuestLog.GetQuestObjectives(questID) or {}) do
+        if obj.text and obj.text:lower():find(lower, 1, true) then return obj.finished == true end
+    end
+    return false
+end
+
+-- Items an unfinished quest still needs that sit in the bank: { { id, name, count } } or nil.
+local function bankNeeds(questID)
+    local bank = ns.InitDB().bank
+    if type(bank) ~= "table" or not next(bank) then return nil end
+    local out, seen
+    local function check(id, isObjective)
+        if type(id) ~= "number" or (bank[id] or 0) == 0 or (seen and seen[id]) then return end
+        local name = itemLabel(id)
+        if isObjective and objectiveDone(questID, name) then return end
+        -- Only when the bags lack it: a spare copy in the bank is fine.
+        if not isObjective and owned(id) then return end
+        out, seen = out or {}, seen or {}
+        seen[id] = true
+        out[#out + 1] = { id = id, name = name, count = bank[id] }
+    end
+    local o = field(QDB.Quest, questID, "objectives")
+    if type(o) == "table" then
+        for _, e in ipairs(o[3] or {}) do check(e[1], true) end
+        for _, e in ipairs(o[6] or {}) do check(e[3], false) end
+    end
+    check(field(QDB.Quest, questID, "sourceItemId"), false)
+    for _, id in ipairs(field(QDB.Quest, questID, "requiredSourceItems") or {}) do check(id, false) end
+    local entry = journalQuest(questID)
+    if entry and type(entry.q.requiredItem) == "table" then check(entry.q.requiredItem[1], false) end
+    return out
+end
+
+local function bankText(needs)
+    local parts = {}
+    for _, n in ipairs(needs) do parts[#parts + 1] = n.name .. (n.count > 1 and (" x" .. n.count) or "") end
+    return table.concat(parts, ", ")
+end
+
+---------------------------------------------------------------------------
+-- Shopping: items a quest in the log still needs that a vendor in the current area sells (a quest of another
+-- zone can need something bought in a city). Cached per item and area; whether it is still needed is read live.
+---------------------------------------------------------------------------
+
+local buysHere, pointTo, buyText, shopReminders
+do
+local vendorCache, buyItems = {}, {}
+
+-- A vendor in the current area selling the item: { npc, name, area, x, y } or nil.
+local function vendorHere(itemID)
+    if not here.area then return nil end
+    local key = itemID .. ":" .. here.area
+    local v = vendorCache[key]
+    if v ~= nil then return v or nil end
+    v = false
+    local vendors = field(QDB.Item, itemID, "vendors")
+    if type(vendors) == "table" then
+        for i = 1, math.min(#vendors, 60) do
+            local npc = vendors[i]
+            local spawns = field(QDB.Npc, npc, "spawns")
+            if type(spawns) == "table" then
+                for area, coords in pairs(spawns) do
+                    if canon(area) == here.area then
+                        local c = type(coords) == "table" and coords[1]
+                        v = { npc = npc, name = field(QDB.Npc, npc, "name") or "?", area = area,
+                            x = c and c[1], y = c and c[2] }
+                        break
+                    end
+                end
+            end
+            if v then break end
+        end
+    end
+    vendorCache[key] = v
+    return v or nil
+end
+
+-- The items a quest may need bought: { id, objective = true for an item objective }.
+local function buyCandidates(questID)
+    local list = buyItems[questID]
+    if list then return list end
+    list = {}
+    local seen = {}
+    local function add(id, objective)
+        if type(id) == "number" and not seen[id] then
+            seen[id] = true
+            list[#list + 1] = { id = id, objective = objective }
+        end
+    end
+    local o = field(QDB.Quest, questID, "objectives")
+    if type(o) == "table" then
+        for _, e in ipairs(o[3] or {}) do add(e[1], true) end
+    end
+    add(field(QDB.Quest, questID, "sourceItemId"), false)
+    for _, id in ipairs(field(QDB.Quest, questID, "requiredSourceItems") or {}) do add(id, false) end
+    buyItems[questID] = list
+    return list
+end
+
+-- What to buy here for an unfinished quest: { { itemID, name, vendor } } or nil.
+function buysHere(questID)
+    if not here.area then return nil end
+    local out
+    for _, c in ipairs(buyCandidates(questID)) do
+        local v = vendorHere(c.id)
+        if v then
+            local name = itemLabel(c.id)
+            local needed
+            if c.objective then needed = not objectiveDone(questID, name) else needed = not owned(c.id) end
+            if needed then
+                out = out or {}
+                out[#out + 1] = { itemID = c.id, name = name, vendor = v }
+            end
+        end
+    end
+    return out
+end
+
+-- A waypoint: TomTom when installed, else the game's own map pin.
+function pointTo(area, x, y, title)
+    if not (area and x and x >= 0) then return end
+    local mapID = zone.areaToMap[area] or zone.areaToMap[canon(area)]
+    if not mapID or mapID == 0 then return end
+    local tom = _G.TomTom
+    if tom and tom.AddWaypoint then
+        tom:AddWaypoint(mapID, x / 100, y / 100, { title = title, from = L.QT_TITLE, crazy = true })
+        return
+    end
+    if C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates
+        and (not C_Map.CanSetUserWaypointOnMap or C_Map.CanSetUserWaypointOnMap(mapID)) then
+        C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(mapID, x / 100, y / 100))
+        if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
+    end
+end
+
+function buyText(b)
+    local v = b.vendor
+    local where = (v.x and v.x >= 0) and (" (%.0f, %.0f)"):format(v.x, v.y) or ""
+    return L.QT_BUY:format(b.name, v.name .. where)
+end
+
+-- Entering an area (or taking a quest in it): a toast per thing to buy here, once per visit.
+local shopArea, shopTold = nil, {}
+function shopReminders(all, buys)
+    if shopArea ~= here.area then
+        shopArea = here.area
+        wipe(shopTold)
+    end
+    if not settings().reminders then return end
+    local sound = false
+    for _, e in ipairs(all) do
+        for _, b in ipairs(buys[e.id] or {}) do
+            local key = e.id .. ":" .. b.itemID
+            if not shopTold[key] then
+                shopTold[key] = true
+                toast("b:" .. key, { title = L.QT_TOAST_BUY:format(b.name),
+                    sub = b.vendor.name .. "  -  " .. (e.info.title or ("#" .. e.id)),
+                    icon = getIcon and getIcon(b.itemID), color = C.shop })
+                sound = true
+            end
+        end
+    end
+    if sound then PlaySound((SOUNDKIT and SOUNDKIT.MAP_PING) or 3175, "Master") end
+end
+
+end -- shopping
+
+-- At the bank: everything the quests in the log still need from it.
+local function bankReminder()
+    if not settings().reminders then return end
+    local all = {}
+    for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+        local info = C_QuestLog.GetInfo(i)
+        if info and not info.isHeader and info.questID and not C_QuestLog.IsComplete(info.questID) then
+            local needs = bankNeeds(info.questID)
+            if needs then
+                for _, n in ipairs(needs) do all[#all + 1] = n end
+                ns.say(L.QB_IN_BANK:format(bankText(needs)) .. " - " .. (info.title or ""))
+            end
+        end
+    end
+    if #all > 0 then showAlert(L.QB_TAKE:format(bankText(all)), getIcon and getIcon(all[1].id)) end
+end
+
+-- At the quest giver, turning in a quest that lacks an item the bank holds.
+local function turnInReminder()
+    local questID = GetQuestID and GetQuestID()
+    if not (settings().reminders and questID and questID > 0) then return end
+    local needs = bankNeeds(questID)
+    if needs then showAlert(L.QB_TURNIN:format(bankText(needs)), getIcon and getIcon(needs[1].id)) end
+end
+
+-- Quest items in the bags worth deleting: no sell value, and no quest of this character needs them.
+-- sure = every quest the database ties the item to is done (or not for this character); otherwise the use is
+-- unknown and the player decides.
+local cleanFrame, refreshCleanup, openCleanup
+do
+local function fitsPlayer(questID)
+    return hasFlag(field(QDB.Quest, questID, "requiredRaces"), raceFlag)
+        and hasFlag(field(QDB.Quest, questID, "requiredClasses"), classFlag)
+end
+
+local function neededItems()
+    local need = {}
+    local function add(id)
+        if type(id) == "number" then need[id] = true end
+    end
+    for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+        local info = C_QuestLog.GetInfo(i)
+        if info and not info.isHeader and info.questID then
+            local q = info.questID
+            add(field(QDB.Quest, q, "sourceItemId"))
+            for _, id in ipairs(field(QDB.Quest, q, "requiredSourceItems") or {}) do add(id) end
+            local o = field(QDB.Quest, q, "objectives")
+            if type(o) == "table" then
+                for _, e in ipairs(o[3] or {}) do add(e[1]) end
+                for _, e in ipairs(o[6] or {}) do add(e[3]) end
+            end
+            if GetQuestLogSpecialItemInfo then
+                local link = GetQuestLogSpecialItemInfo(i)
+                add(link and tonumber(link:match("item:(%d+)")))
+            end
+            local entry = journalQuest(q)
+            if entry then
+                for _, key in ipairs({ "requiredItem", "startItem", "noteItem" }) do
+                    if type(entry.q[key]) == "table" then add(entry.q[key][1]) end
+                end
+            end
+        end
+    end
+    return need
+end
+
+local function cleanupCandidates()
+    local need = neededItems()
+    local out = {}
+    for _, bag in ipairs(playerBags()) do
+        for slot = 1, getNumSlots(bag) or 0 do
+            local id, count, link, icon, locked = slotInfo(bag, slot)
+            local classID = id and itemInfoInstant and select(6, itemInfoInstant(id))
+            local sellPrice = id and itemInfo and select(11, itemInfo(id))
+            -- Quest items with no vendor value only; an item not loaded yet is left for the next look.
+            if classID == QUEST_CLASS and sellPrice == 0 and not locked and not need[id] then
+                local keep, sure, reason = false, false, nil
+                local startsID, active = slotQuest(bag, slot)
+                local related = {}
+                for _, q in ipairs(field(QDB.Item, id, "relatedQuests") or {}) do related[#related + 1] = q end
+                local starts = field(QDB.Item, id, "startQuest")
+                if type(starts) == "number" and starts > 0 then related[#related + 1] = starts end
+                if startsID and startsID > 0 then related[#related + 1] = startsID end
+                if active then keep = true end
+                for _, q in ipairs(related) do
+                    -- On it, or still to do: keep. (Repeatable quests never count as done, so they keep theirs.)
+                    if onQuest(q) or (not done(q) and fitsPlayer(q)) then keep = true end
+                end
+                if not keep then
+                    if #related > 0 then
+                        sure, reason = true, L.QC_DONE
+                    else
+                        reason = L.QC_UNKNOWN
+                    end
+                    out[#out + 1] = { bag = bag, slot = slot, id = id, count = count or 1, link = link, icon = icon,
+                        name = itemLabel(id), sure = sure, reason = reason, checked = sure }
+                end
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.sure ~= b.sure then return a.sure end
+        return a.name < b.name
+    end)
+    return out
+end
+
+local cleanRows, cleanList = {}, {}
+
+local function cleanChecked()
+    local n = 0
+    for _, r in ipairs(cleanList) do
+        if r.checked then n = n + 1 end
+    end
+    return n
+end
+
+local function deleteChecked()
+    if InCombatLockdown() then
+        ns.say(L.QC_COMBAT)
+        return
+    end
+    ClearCursor()
+    for _, r in ipairs(cleanList) do
+        if r.checked then
+            -- Still the same item in the same slot (the bags may have changed since the list was made).
+            local id, _, _, _, locked = slotInfo(r.bag, r.slot)
+            if id == r.id and not locked then
+                pickupItem(r.bag, r.slot)
+                if CursorHasItem() then
+                    DeleteCursorItem()
+                    ns.say(L.QC_DELETED:format(r.link or r.name))
+                end
+                ClearCursor()
+            end
+        end
+    end
+    C_Timer.After(0.5, function() refreshCleanup() end)
+end
+
+StaticPopupDialogs.BETTER_QUEST_CLEANUP = {
+    text = L.QC_CONFIRM,
+    button1 = YES,
+    button2 = NO,
+    OnAccept = deleteChecked,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
+local CLEAN_ROW_H = 26
+
+local function cleanRow(i)
+    local r = cleanRows[i]
+    if r then return r end
+    r = CreateFrame("Button", nil, cleanFrame.content)
+    r:SetSize(320, CLEAN_ROW_H)
+    r:SetPoint("TOPLEFT", 0, -(i - 1) * CLEAN_ROW_H)
+    r.check = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
+    r.check:SetSize(22, 22)
+    r.check:SetPoint("LEFT", 0, 0)
+    r.check:SetScript("OnClick", function(self)
+        if r.entry then r.entry.checked = self:GetChecked() and true or false end
+        refreshCleanup(true)
+    end)
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(20, 20)
+    r.icon:SetPoint("LEFT", r.check, "RIGHT", 2, 0)
+    r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 6, 1)
+    r.name:SetPoint("RIGHT", -4, 0)
+    r.name:SetJustifyH("LEFT")
+    r.reason = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    r.reason:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -1)
+    r.reason:SetPoint("RIGHT", -4, 0)
+    r.reason:SetJustifyH("LEFT")
+    r:SetScript("OnEnter", function(self)
+        if not self.entry then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetBagItem(self.entry.bag, self.entry.slot)
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", ns.HideTooltip)
+    cleanRows[i] = r
+    return r
+end
+
+-- keep: only repaint (a tick changed), do not scan the bags again.
+function refreshCleanup(keep)
+    if not (cleanFrame and cleanFrame:IsShown()) then return end
+    if not keep then cleanList = cleanupCandidates() end
+    for i, e in ipairs(cleanList) do
+        local r = cleanRow(i)
+        r.entry = e
+        r.check:SetChecked(e.checked)
+        r.icon:SetTexture(e.icon or (getIcon and getIcon(e.id)) or 134400)
+        r.name:SetText((e.link or e.name) .. (e.count > 1 and (" x" .. e.count) or ""))
+        r.reason:SetText(e.reason or "")
+        r:Show()
+    end
+    for i = #cleanList + 1, #cleanRows do
+        cleanRows[i]:Hide()
+        cleanRows[i].entry = nil
+    end
+    cleanFrame.content:SetHeight(math.max(1, #cleanList * CLEAN_ROW_H))
+    cleanFrame.empty:SetShown(#cleanList == 0)
+    local n = cleanChecked()
+    cleanFrame.delete:SetText(L.QC_DELETE:format(n))
+    cleanFrame.delete:SetEnabled(n > 0)
+end
+
+function openCleanup()
+    if not cleanFrame then
+        local f = CreateFrame("Frame", "BetterQuestCleanupFrame", UIParent, "BasicFrameTemplateWithInset")
+        f:SetSize(380, 430)
+        f:SetFrameStrata("HIGH")
+        f:SetClampedToScreen(true)
+        f:SetMovable(true)
+        f:EnableMouse(true)
+        f:RegisterForDrag("LeftButton")
+        f:SetScript("OnDragStart", f.StartMoving)
+        f:SetScript("OnDragStop", function(self)
+            self:StopMovingOrSizing()
+            local point, _, relativePoint, x, y = self:GetPoint()
+            settings().cleanPos = { point, relativePoint, x, y }
+        end)
+        local pos = settings().cleanPos
+        if pos then f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else f:SetPoint("CENTER") end
+        tinsert(UISpecialFrames, "BetterQuestCleanupFrame")
+        local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        title:SetPoint("TOP", 0, -5)
+        title:SetText(L.QC_TITLE)
+        local hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        hint:SetPoint("TOPLEFT", 14, -32)
+        hint:SetPoint("RIGHT", -14, 0)
+        hint:SetJustifyH("LEFT")
+        hint:SetText(L.QC_HINT)
+        local scrollFrame = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+        scrollFrame:SetPoint("TOPLEFT", 12, -70)
+        scrollFrame:SetPoint("BOTTOMRIGHT", -32, 44)
+        f.content = CreateFrame("Frame", nil, scrollFrame)
+        f.content:SetSize(320, 1)
+        scrollFrame:SetScrollChild(f.content)
+        f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+        f.empty:SetPoint("CENTER", scrollFrame, "CENTER")
+        f.empty:SetText(L.QC_EMPTY)
+        f.delete = ns.MakeButton(f, "", 170)
+        f.delete:SetPoint("BOTTOMRIGHT", -12, 12)
+        f.delete:SetScript("OnClick", function()
+            local n = cleanChecked()
+            if n > 0 then StaticPopup_Show("BETTER_QUEST_CLEANUP", n) end
+        end)
+        local again = ns.MakeButton(f, L.QC_REFRESH, 100)
+        again:SetPoint("BOTTOMLEFT", 12, 12)
+        again:SetScript("OnClick", function() refreshCleanup() end)
+        f:SetScript("OnShow", function() refreshCleanup() end)
+        f:Hide()
+        cleanFrame = f
+    end
+    cleanFrame:Show()
+end
+
+end -- clean-up
+
+local function hintFor(sources, text)
+    local lower = text:lower()
+    for _, s in ipairs(sources) do
+        if lower:find(s.key, 1, true) then return s.text end
+    end
+    return nil
+end
+
+local function difficultyRGB(level)
+    if GetQuestDifficultyColor and level and level > 0 then
+        local c = GetQuestDifficultyColor(level)
+        if c then return c.r, c.g, c.b end
+    end
+    return 1, 0.82, 0
+end
+
+local function names(entity, ids)
+    local out = {}
+    for _, id in ipairs(ids or {}) do
+        local n = field(entity, id, "name")
+        if n then out[#out + 1] = n end
+        if #out == 3 then break end
+    end
+    return table.concat(out, ", ")
+end
+
+---------------------------------------------------------------------------
+-- Rewards and upgrades: what a quest gives and whether it is an upgrade for this character - Pawn's percentage
+-- (its best scale) and GearQuest's upgrade mark. A 20%+ upgrade makes the quest, and the chain leading to it,
+-- worth doing. Everything hangs off C so the file stays under Lua's 200 locals.
+---------------------------------------------------------------------------
+
+do
+    local BIG = 0.20
+    local cache, waiting = {}, {}
+
+    -- Every value of fn(...), or nothing when fn is missing or raises.
+    local function call(fn, ...)
+        if not fn then return nil end
+        local r = { pcall(fn, ...) }
+        if not r[1] then return nil end
+        return select(2, unpack(r))
+    end
+
+    local function linkOf(itemID)
+        local link = itemInfo and select(2, call(itemInfo, itemID))
+        if link then return link end
+        if not waiting[itemID] then
+            waiting[itemID] = true
+            if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemID) end
+        end
+        return nil
+    end
+
+    -- { pct = Pawn's best upgrade (0.15 = 15%), empty = fills an empty slot, gq = GearQuest marks it } or nil.
+    function C.upgrade(itemID)
+        local u = cache[itemID]
+        if u ~= nil then return u or nil end
+        local link = linkOf(itemID)
+        if not link then return nil end -- asked again once the item has loaded
+        local equippable = (C_Item and C_Item.IsEquippableItem) or IsEquippableItem
+        if equippable and not call(equippable, itemID) then
+            cache[itemID] = false
+            return nil
+        end
+        local pct, empty, scale, existing
+        if PawnGetItemData and PawnIsItemAnUpgrade then
+            local item = call(PawnGetItemData, link)
+            if not item then return nil end -- Pawn has not read it yet
+            local info = call(PawnIsItemAnUpgrade, item)
+            for _, e in ipairs(type(info) == "table" and info or {}) do
+                local p = e.PercentUpgrade
+                if p then
+                    if PawnBigUpgradeThreshold and p >= PawnBigUpgradeThreshold then
+                        empty, scale = true, scale or e.LocalizedScaleName
+                    elseif not pct or p > pct then
+                        pct, scale, existing = p, e.LocalizedScaleName, e.ExistingItemLink
+                    end
+                end
+            end
+        end
+        -- GearQuest's list: its top picks per slot from the hunt list, kept only while they beat what is worn.
+        local gq = _G.GearQuest
+        local ind = type(gq) == "table" and gq.Indicator
+        local gqKnown = ind and ind.IsUpgradeItem and type(ind.upgradeItems) == "table" and next(ind.upgradeItems) ~= nil
+        local gqUp = gqKnown and call(ind.IsUpgradeItem, ind, itemID) == true or false
+        u = (pct or empty or gqUp) and { pct = pct, empty = empty, gq = gqUp, gqKnown = gqKnown and true or false,
+            scale = scale, existing = existing, link = link } or false
+        cache[itemID] = u
+        return u or nil
+    end
+
+    function C.upgradeBig(u)
+        return u ~= nil and (u.empty or (u.pct ~= nil and u.pct >= BIG)) or false
+    end
+
+    -- A number to compare upgrades by.
+    function C.upgradeScore(u)
+        if not u then return 0 end
+        if u.empty then return 10 end
+        return u.pct or 0.01
+    end
+
+    -- "+23%" with Pawn's green arrow in front (plain: without it), and GearQuest's badge when it recommends it.
+    local ARROW_UP = "|TInterface\\AddOns\\Pawn\\Textures\\UpgradeArrow:0|t"
+    local GQ_BADGE = " |cffffd100GQ|r"
+    function C.upgradeText(u, plain)
+        if not u then return nil end
+        local a = (not plain and PawnGetItemData) and ARROW_UP or ""
+        local text
+        if u.empty then
+            text = a .. L.QT_UP_EMPTY
+        elseif u.pct then
+            text = a .. ("+%d%%"):format(math.floor(u.pct * 100 + 0.5))
+        else
+            return plain and L.QT_UP_GQ or (L.QT_UP_GQ .. GQ_BADGE)
+        end
+        if u.gq and not plain then text = text .. GQ_BADGE end
+        return text
+    end
+
+    -- Gear or level changed: every comparison is stale.
+    function C.forgetUpgrades()
+        wipe(cache)
+        if C.forgetChains then C.forgetChains() end
+    end
+
+    -- An item the client was asked for has arrived: true if it was one of ours.
+    function C.itemArrived(itemID)
+        if itemID and waiting[itemID] then
+            waiting[itemID] = nil
+            return true
+        end
+        return false
+    end
+
+    -- Reward items: { itemID, name, tex, count, quality, choice }. From the quest log when the quest is in it,
+    -- else from QuestieDB (equipment that names the quest as its source).
+    local dbRewards = {}
+    function C.rewards(questID)
+        local out = {}
+        if onQuest(questID) and GetNumQuestLogRewards then
+            local function read(n, info, choice)
+                for i = 1, n or 0 do
+                    local name, tex, count, quality, _, itemID = call(info, i, questID)
+                    if itemID then
+                        out[#out + 1] = { itemID = itemID, name = name, tex = tex, count = count, quality = quality,
+                            choice = choice, index = i, questID = questID }
+                    end
+                end
+            end
+            read(call(GetNumQuestLogRewards, questID), GetQuestLogRewardInfo, false)
+            read(call(GetNumQuestLogChoices, questID), GetQuestLogChoiceInfo, true)
+            return out
+        end
+        local ids = zone.rewardsOf and zone.rewardsOf[questID]
+        if not ids then return out end
+        local list = dbRewards[questID]
+        if not list then
+            list = {}
+            for _, id in ipairs(ids) do list[#list + 1] = { itemID = id } end
+            dbRewards[questID] = list
+        end
+        for _, r in ipairs(list) do
+            r.name = r.name or itemName(r.itemID)
+            r.tex = r.tex or (getIcon and getIcon(r.itemID))
+            r.quality = r.quality or (itemInfo and select(3, call(itemInfo, r.itemID)))
+            out[#out + 1] = r
+        end
+        return out
+    end
+
+    -- The best upgrade among a quest's rewards: upgrade, reward.
+    function C.bestUpgrade(questID)
+        local best, bestR
+        for _, r in ipairs(C.rewards(questID)) do
+            local u = C.upgrade(r.itemID)
+            if u and C.upgradeScore(u) > C.upgradeScore(best) then best, bestR = u, r end
+        end
+        return best, bestR
+    end
+
+    -- Chains, from QuestieDB: nextQuestInChain plus the quests that need this one done (built with the index).
+    local chainCache = {}
+    local function fits(id)
+        return hasFlag(field(QDB.Quest, id, "requiredRaces"), raceFlag)
+            and hasFlag(field(QDB.Quest, id, "requiredClasses"), classFlag)
+    end
+
+    local function nextOf(id)
+        local out, seen = {}, {}
+        local n = field(QDB.Quest, id, "nextQuestInChain")
+        if type(n) == "number" and n > 0 and fits(n) then
+            out[1] = n
+            seen[n] = true
+        end
+        for _, q in ipairs(zone.unlocks and zone.unlocks[id] or {}) do
+            if not seen[q] and fits(q) then
+                seen[q] = true
+                out[#out + 1] = q
+            end
+        end
+        return out
+    end
+    C.nextOf = nextOf
+
+    -- { before, after, next = quests it opens, last, best = best upgrade further on, bestQuest, breadcrumbTo }.
+    function C.chain(id)
+        if not zone.unlocks and indexState == nil then buildIndex() end
+        local c = chainCache[id]
+        if c then return c end
+        c = { before = 0, after = 0, next = nextOf(id) }
+        local seen = { [id] = true }
+        local cur = id
+        for _ = 1, 25 do
+            local pre = field(QDB.Quest, cur, "preQuestSingle")
+            local p = type(pre) == "table" and pre[1]
+            if not p then
+                local group = field(QDB.Quest, cur, "preQuestGroup")
+                p = type(group) == "table" and group[1]
+            end
+            if not p or seen[p] then break end
+            seen[p] = true
+            c.before = c.before + 1
+            cur = p
+        end
+        cur = id
+        local following = c.next
+        for _ = 1, 25 do
+            local n = following[1]
+            if not n or seen[n] then break end
+            seen[n] = true
+            c.after = c.after + 1
+            cur = n
+            local u = C.bestUpgrade(n)
+            if u and C.upgradeScore(u) > C.upgradeScore(c.best) then c.best, c.bestQuest = u, n end
+            following = nextOf(n)
+        end
+        if c.after > 0 then c.last = cur end
+        local b = field(QDB.Quest, id, "breadcrumbForQuestId")
+        if type(b) == "number" and b > 0 then c.breadcrumbTo = b end
+        -- Kept only once the index (and its reverse links) is complete.
+        if zone.unlocks then chainCache[id] = c end
+        return c
+    end
+
+    function C.forgetChains()
+        wipe(chainCache)
+    end
+
+    -- The upgrade that matters most for a quest - its own reward, or a bigger one later in its chain:
+    -- upgrade, reward, quest it comes from.
+    function C.bestFor(id)
+        local own, r = C.bestUpgrade(id)
+        local c = C.chain(id)
+        if c.best and C.upgradeScore(c.best) > C.upgradeScore(own) and (C.upgradeBig(c.best) or not own) then
+            local _, br = C.bestUpgrade(c.bestQuest)
+            return c.best, br, c.bestQuest
+        end
+        if own then return own, r, id end
+        return nil
+    end
+
+    -- The tag beside a quest's title, most important first: text, color.
+    function C.tag(id)
+        local own = C.bestUpgrade(id)
+        local c = C.chain(id)
+        -- Bright green when GearQuest agrees (or is not there to ask); paler when only Pawn calls it an upgrade.
+        local function upColor(u)
+            if u.gq or not u.gqKnown then return C.done end
+            return { 0.72, 0.84, 0.5 }
+        end
+        if C.upgradeBig(own) then return L.QT_TAG_UP:format(C.upgradeText(own)), upColor(own) end
+        if C.upgradeBig(c.best) then return L.QT_TAG_CHAIN_UP:format(C.upgradeText(c.best)), C.purple end
+        if own then return C.upgradeText(own), { 0.55, 0.75, 0.55 } end
+        if c.before + c.after > 0 then
+            return L.QT_TAG_CHAIN:format(c.before + 1, c.before + c.after + 1), { 0.6, 0.55, 0.8 }
+        end
+        if c.breadcrumbTo then return L.QT_TAG_CRUMB, C.dim end
+        return nil
+    end
+
+    -- The details window's "why do it" lines: { text, color }.
+    function C.worth(id)
+        local out = {}
+        local own, r = C.bestUpgrade(id)
+        if own then
+            local src = own.pct and "Pawn" or (own.gq and "GearQuest" or "Pawn")
+            out[#out + 1] = { L.QT_WORTH_REWARD:format(r.name or itemName(r.itemID), C.upgradeText(own), src),
+                C.upgradeBig(own) and C.done or C.text }
+            if own.gq then
+                out[#out + 1] = { L.QT_GQ_YES, C.accent }
+            elseif own.gqKnown then
+                out[#out + 1] = { L.QT_GQ_NO, C.dim }
+            end
+        end
+        local c = C.chain(id)
+        if c.before + c.after > 0 then
+            local text = L.QT_WORTH_STEP:format(c.before + 1, c.before + c.after + 1)
+            if c.last then text = text .. " " .. L.QT_WORTH_LEADS:format(field(QDB.Quest, c.last, "name") or ("#" .. c.last)) end
+            out[#out + 1] = { text, C.purple }
+        end
+        if c.best and c.bestQuest then
+            local _, br = C.bestUpgrade(c.bestQuest)
+            out[#out + 1] = { L.QT_WORTH_LATER:format(br and (br.name or itemName(br.itemID)) or "?",
+                C.upgradeText(c.best), field(QDB.Quest, c.bestQuest, "name") or ("#" .. c.bestQuest)),
+                C.upgradeBig(c.best) and C.done or C.text }
+        end
+        if #c.next > 1 then
+            local n = {}
+            for i = 1, math.min(4, #c.next) do n[i] = field(QDB.Quest, c.next[i], "name") or ("#" .. c.next[i]) end
+            out[#out + 1] = { L.QT_WORTH_OPENS:format(table.concat(n, ", ")), C.info }
+        end
+        if c.breadcrumbTo then
+            out[#out + 1] = { L.QT_WORTH_CRUMB:format(field(QDB.Quest, c.breadcrumbTo, "name") or ("#" .. c.breadcrumbTo)), C.dim }
+        end
+        return out
+    end
+end
+
+---------------------------------------------------------------------------
+-- "Go there": the nearest place the quest needs the player now - an objective (its mobs, objects, the mobs and
+-- chests its items come from, the explore spot), the turn-in once complete, or the quest giver before taking it.
+---------------------------------------------------------------------------
+
+-- The upgrade item: the item's own tooltip (stats, armor, everything the game shows) in a second tooltip beside
+-- the quest's, with the upgrade below it - how big (Pawn, with its arrow), what it replaces, whether GearQuest
+-- recommends getting it, and which quest of the chain gives it.
+do
+    local tip
+
+    -- The upgrade lines, added to any tooltip.
+    function C.addUpgradeLines(t, u, r, fromQuest)
+        if not u then return end
+        t:AddLine(" ")
+        local scale = u.scale and ("  |cff8f949e(Pawn: " .. u.scale .. ")|r") or ""
+        t:AddLine(L.QT_CARD_HEAD .. "  " .. (C.upgradeText(u) or "") .. scale, C.done[1], C.done[2], C.done[3])
+        if u.gq then
+            t:AddLine(L.QT_GQ_YES, C.accent[1], C.accent[2], C.accent[3], true)
+        elseif u.gqKnown then
+            t:AddLine(L.QT_GQ_NO, C.dim[1], C.dim[2], C.dim[3], true)
+        end
+        if fromQuest then
+            t:AddLine(L.QT_CARD_FROM:format(field(QDB.Quest, fromQuest, "name") or ("#" .. fromQuest)),
+                C.purple[1], C.purple[2], C.purple[3], true)
+        end
+        if r and r.choice then t:AddLine(L.QT_CARD_CHOICE, C.dim[1], C.dim[2], C.dim[3], true) end
+    end
+
+    -- side: "left" puts it left of the tooltip it goes with, "right" right of it.
+    function C.showCard(owner, u, r, fromQuest, side)
+        if not (u and r and r.itemID) then return end
+        if not tip then
+            tip = CreateFrame("GameTooltip", "BetterUpgradeTooltip", UIParent, "GameTooltipTemplate")
+            tip:SetFrameStrata("TOOLTIP")
+        end
+        tip:SetOwner(UIParent, "ANCHOR_NONE")
+        -- The exact reward from the quest log when there is one (random suffixes), else the item.
+        local ok = false
+        if r.index and tip.SetQuestLogItem and fromQuest == nil then
+            ok = pcall(tip.SetQuestLogItem, tip, r.choice and "choice" or "reward", r.index, r.questID)
+            ok = ok and tip:NumLines() > 0
+        end
+        if not ok then
+            if u.link and tip.SetHyperlink then tip:SetHyperlink(u.link) else tip:SetItemByID(r.itemID) end
+        end
+        C.addUpgradeLines(tip, u, r, fromQuest)
+        tip:ClearAllPoints()
+        if side == "right" then
+            tip:SetPoint("TOPLEFT", owner, "TOPRIGHT", 4, 0)
+        else
+            tip:SetPoint("TOPRIGHT", owner, "TOPLEFT", -4, 0)
+        end
+        tip:Show()
+    end
+
+    function C.hideCard()
+        if tip then tip:Hide() end
+    end
+end
+
+-- Hides the tooltip and the upgrade card beside it.
+function C.hideTips()
+    GameTooltip:Hide()
+    C.hideCard()
+end
+
+local goThere
+do
+    local MAX_POINTS = 600
+    local cache = {} -- "questID:mode" -> groups
+
+    -- A spawn list as points, with world positions worked out once.
+    local function addSpawnList(pts, spawns)
+        if type(spawns) ~= "table" then return end
+        for area, coords in pairs(spawns) do
+            local d = zone.dungeons[canon(area)]
+            for _, c in ipairs(type(coords) == "table" and coords or {}) do
+                if #pts >= MAX_POINTS then return end
+                if type(c) == "table" and c[1] then
+                    local p
+                    if c[1] >= 0 then
+                        p = { area = area, x = c[1], y = c[2] }
+                    elseif d and type(d[4]) == "table" and d[4][1] then
+                        -- Inside a dungeon: its entrance.
+                        local en = d[4][1]
+                        p = { area = en[1], x = en[2], y = en[3] }
+                    end
+                    if p then
+                        p.map = zone.areaToMap[p.area] or zone.areaToMap[canon(p.area)]
+                        if p.map then p.cont, p.wx, p.wy = toWorld(p.map, p.x, p.y) end
+                        pts[#pts + 1] = p
+                        if c[1] < 0 then break end
+                    end
+                end
+            end
+        end
+    end
+
+    -- Patrol routes ({ [area] = { { {x, y}, ... }, ... } } in percent) as { map, pts = { {x, y} (0..1) } }.
+    local function addPaths(paths, routes)
+        if type(routes) ~= "table" then return end
+        for area, list in pairs(routes) do
+            local m = zone.areaToMap[area] or zone.areaToMap[canon(area)]
+            if m and type(list) == "table" then
+                for _, route in ipairs(list) do
+                    if type(route) == "table" then
+                        local pts = {}
+                        for _, c in ipairs(route) do
+                            if type(c) == "table" and c[1] and c[2] and c[1] >= 0 then
+                                pts[#pts + 1] = { c[1] / 100, c[2] / 100 }
+                            end
+                        end
+                        if #pts >= 2 then paths[#paths + 1] = { map = m, pts = pts } end
+                    end
+                end
+            end
+        end
+    end
+
+    -- Where a quest is done, in groups: { key = the objective's name (to skip it once finished), label, pts,
+    -- paths (where its NPCs walk) }.
+    local function groups(questID, mode)
+        local ck = questID .. ":" .. mode
+        local list = cache[ck]
+        if list then return list end
+        list = {}
+        local function group(key, label)
+            local g = { key = key, label = label or key, pts = {}, npcs = {}, paths = {} }
+            list[#list + 1] = g
+            return g
+        end
+        -- noCombo: a vendor or quest giver, not a mob the objective is done on.
+        local function entity(g, ent, id, noCombo)
+            if not id then return end
+            addSpawnList(g.pts, field(ent, id, "spawns"))
+            addPaths(g.paths, field(ent, id, "waypoints"))
+            if ent == QDB.Npc and not noCombo then g.npcs[id] = true end
+        end
+        if mode == "giver" or mode == "turnin" then
+            local by = field(QDB.Quest, questID, mode == "giver" and "startedBy" or "finishedBy")
+            if type(by) == "table" then
+                for _, id in ipairs(by[1] or {}) do entity(group(nil, field(QDB.Npc, id, "name")), QDB.Npc, id) end
+                for _, id in ipairs(by[2] or {}) do entity(group(nil, field(QDB.Object, id, "name")), QDB.Object, id) end
+            end
+        else
+            local o = field(QDB.Quest, questID, "objectives")
+            if type(o) == "table" then
+                for _, e in ipairs(o[1] or {}) do
+                    local n = field(QDB.Npc, e[1], "name")
+                    entity(group(n), QDB.Npc, e[1])
+                end
+                for _, e in ipairs(o[2] or {}) do
+                    local n = field(QDB.Object, e[1], "name")
+                    entity(group(n), QDB.Object, e[1])
+                end
+                for _, e in ipairs(o[3] or {}) do
+                    local item = field(QDB.Item, e[1], "name")
+                    local g = group(item)
+                    local npcs = field(QDB.Item, e[1], "npcDrops") or {}
+                    for i = 1, math.min(#npcs, 15) do entity(g, QDB.Npc, npcs[i]) end
+                    local objects = field(QDB.Item, e[1], "objectDrops") or {}
+                    for i = 1, math.min(#objects, 10) do entity(g, QDB.Object, objects[i]) end
+                    -- Bought, not dropped: the vendors.
+                    if #g.pts == 0 then
+                        local vendors = field(QDB.Item, e[1], "vendors") or {}
+                        for i = 1, math.min(#vendors, 10) do entity(g, QDB.Npc, vendors[i], true) end
+                    end
+                end
+                for _, e in ipairs(o[5] or {}) do
+                    local g = group(type(e[3]) == "string" and e[3] or field(QDB.Npc, e[2], "name"))
+                    for _, npc in ipairs(e[1] or {}) do entity(g, QDB.Npc, npc) end
+                    entity(g, QDB.Npc, e[2])
+                end
+            end
+            local trigger = field(QDB.Quest, questID, "triggerEnd")
+            if type(trigger) == "table" then addSpawnList(group(trigger[1]).pts, trigger[2]) end
+            for _, e in ipairs(field(QDB.Quest, questID, "extraObjectives") or {}) do
+                addSpawnList(group(nil, type(e[3]) == "string" and e[3] or nil).pts, e[1])
+            end
+        end
+        cache[ck] = list
+        return list
+    end
+
+    -- The nearest point still to be done: point, label, distance in yards (nil when it cannot be told).
+    local function nearest(questID, mode, pos)
+        local best, bestLabel, bestD, bestRank, bestG
+        for _, g in ipairs(groups(questID, mode)) do
+            if not (mode == "objective" and g.key and objectiveDone(questID, g.key)) then
+                for _, p in ipairs(g.pts) do
+                    local d, rank
+                    if pos and pos.cont and p.cont == pos.cont then
+                        d, rank = math.sqrt((p.wx - pos.wx) ^ 2 + (p.wy - pos.wy) ^ 2), 0
+                    elseif pos and p.map == pos.map then
+                        d, rank = math.sqrt((p.x - pos.x) ^ 2 + (p.y - pos.y) ^ 2) * 40, 1
+                    else
+                        rank = canon(p.area) == here.area and 2 or 3
+                    end
+                    if not bestRank or rank < bestRank or (rank == bestRank and d and (not bestD or d < bestD)) then
+                        best, bestLabel, bestD, bestRank, bestG = p, g.label, d, rank, g
+                    end
+                end
+            end
+        end
+        return best, bestLabel, bestD, bestG
+    end
+
+    -- The mobs a quest still needs (kill targets, droppers of items still missing): npcID -> objective label.
+    function C.questNpcs(questID)
+        local out = {}
+        for _, g in ipairs(groups(questID, "objective")) do
+            if not (g.key and objectiveDone(questID, g.key)) then
+                for npc in pairs(g.npcs) do out[npc] = out[npc] or g.label or true end
+            end
+        end
+        return out
+    end
+
+    -- Mobs that count for two or more of the given quests: { npc, name, quests = { { id, title, label } } },
+    -- most quests first. Also a map questID -> cluster (quests linked through shared mobs share one).
+    function C.combos(entries)
+        local byNpc = {}
+        for _, e in ipairs(entries) do
+            if not e.complete then
+                for npc, label in pairs(C.questNpcs(e.id)) do
+                    local list = byNpc[npc]
+                    if not list then
+                        list = {}
+                        byNpc[npc] = list
+                    end
+                    list[#list + 1] = { id = e.id, title = e.info.title or ("#" .. e.id), label = label ~= true and label or nil }
+                end
+            end
+        end
+        local out, parent = {}, {}
+        local function root(id)
+            while parent[id] and parent[id] ~= id do id = parent[id] end
+            return id
+        end
+        -- Only mobs of this zone: a combo is something to do here.
+        local function spawnsHere(npc)
+            if not here.area then return true end
+            local spawns = field(QDB.Npc, npc, "spawns")
+            if type(spawns) ~= "table" then return false end
+            for area in pairs(spawns) do
+                if canon(area) == here.area then return true end
+            end
+            return false
+        end
+        for npc, list in pairs(byNpc) do
+            if #list >= 2 and spawnsHere(npc) then
+                out[#out + 1] = { npc = npc, name = field(QDB.Npc, npc, "name") or ("#" .. npc), quests = list }
+                for _, q in ipairs(list) do parent[q.id] = parent[q.id] or q.id end
+                local first = root(list[1].id)
+                for i = 2, #list do
+                    local r = root(list[i].id)
+                    if r ~= first then parent[r] = first end
+                end
+            end
+        end
+        table.sort(out, function(a, b)
+            if #a.quests ~= #b.quests then return #a.quests > #b.quests end
+            return a.name < b.name
+        end)
+        local cluster = {}
+        for id in pairs(parent) do cluster[id] = root(id) end
+        return out, cluster
+    end
+
+    -- A waypoint to the nearest spawn of one mob.
+    function C.goNpc(npc, title)
+        local pts = {}
+        addSpawnList(pts, field(QDB.Npc, npc, "spawns"))
+        local pos = playerPos()
+        local best, bestD
+        for _, p in ipairs(pts) do
+            local d
+            if pos and pos.cont and p.cont == pos.cont then
+                d = math.sqrt((p.wx - pos.wx) ^ 2 + (p.wy - pos.wy) ^ 2)
+            else
+                d = canon(p.area) == here.area and 1e6 or 1e9
+            end
+            if not bestD or d < bestD then best, bestD = p, d end
+        end
+        if not best then
+            ns.say(L.QT_GO_NONE)
+            return
+        end
+        local name = field(QDB.Npc, npc, "name") or "?"
+        pointTo(best.area, best.x, best.y, name .. (title and (" - " .. title) or ""))
+        ns.say(L.QT_GO_SET:format(name, areaName(canon(best.area)), best.x, best.y))
+    end
+
+    -- How far the player is from the next thing to do for a quest (yards), or nil when unknown.
+    function C.questDistance(questID, mode, pos)
+        local _, _, d = nearest(questID, mode, pos)
+        return d
+    end
+
+    -- The nearest spot still to do for a quest in the log (the turn-in once it is complete): { area, x, y, map }.
+    function C.nextStep(questID)
+        local pos = playerPos()
+        local complete = C_QuestLog.IsComplete(questID)
+        local p = nearest(questID, complete and "turnin" or "objective", pos)
+        if not p and not complete then p = nearest(questID, "turnin", pos) end
+        return p
+    end
+
+    -- Where a quest in the log is still to be done (the turn-in once it is complete): { { label, pts, paths } },
+    -- complete.
+    function C.questAreas(questID)
+        local complete = C_QuestLog.IsComplete(questID)
+        local out = {}
+        for _, g in ipairs(groups(questID, complete and "turnin" or "objective")) do
+            if complete or not (g.key and objectiveDone(questID, g.key)) then
+                out[#out + 1] = { label = g.label, pts = g.pts, paths = g.paths }
+            end
+        end
+        return out, complete
+    end
+
+    -- mode: "objective", "turnin" or "giver". Says where it points to.
+    function goThere(questID, mode, title)
+        local p, label = nearest(questID, mode, playerPos())
+        if not p then
+            ns.say(L.QT_GO_NONE)
+            return
+        end
+        label = label or title or ""
+        pointTo(p.area, p.x, p.y, label .. (title and title ~= label and (" - " .. title) or ""))
+        ns.say(L.QT_GO_SET:format(label, areaName(canon(p.area)), p.x, p.y))
+    end
+
+    -----------------------------------------------------------------------
+    -- "Turn in first": finished quests whose turn-in is worth the trip now rather than more questing - it is on
+    -- the way, nothing is left to do here, it levels the player up, or it opens the next quests of a chain.
+    -----------------------------------------------------------------------
+    local HUB_YARDS = 120     -- turn-ins this close together are one stop
+    local NEAR_STOP = 250     -- a stop this close is always worth it
+    local LEVEL_TRIP = 1500   -- how far a level-up is worth walking
+    local CHAIN_TRIP = 1000   -- how far follow-up quests are worth walking
+    local MANY_TRIP = 700     -- how far a stop with MANY_QUESTS is worth walking
+    local MANY_QUESTS = 3
+
+    local function rewardXP(id)
+        if not GetQuestLogRewardXP then return 0 end
+        local ok, xp = pcall(GetQuestLogRewardXP, id)
+        return ok and type(xp) == "number" and xp or 0
+    end
+
+    local function yardsApart(a, b)
+        if a.cont and a.cont == b.cont then return math.sqrt((a.wx - b.wx) ^ 2 + (a.wy - b.wy) ^ 2) end
+        if a.map and a.map == b.map then return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) * 40 end
+        return nil
+    end
+
+    -- Quests that become available once the stop's quests are turned in (at the new level): ids to do now,
+    -- ids too hard yet (to take along for later).
+    local function followUps(stop, level)
+        local hidden = questieHidden()
+        local marked = {}
+        for _, r in ipairs(stop.quests) do
+            if not turnedIn[r.id] then
+                turnedIn[r.id] = true
+                marked[#marked + 1] = r.id
+            end
+        end
+        local out, later, seen = {}, {}, {}
+        local ok, err = pcall(function()
+            for _, r in ipairs(stop.quests) do
+                for _, n in ipairs(C.nextOf(r.id)) do
+                    if not seen[n] then
+                        seen[n] = true
+                        if canTake(n, level, hidden) then
+                            if tooHard(field(QDB.Quest, n, "questLevel"), level) then
+                                later[#later + 1] = n
+                            else
+                                out[#out + 1] = n
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+        for _, id in ipairs(marked) do turnedIn[id] = nil end
+        if not ok then geterrorhandler()(err) end
+        return out, later
+    end
+
+    -- Quests of this area that open at the next level (counted once per area and level).
+    local newCache = {}
+    local function newAtLevel(level)
+        local list = index and here.area and index[here.area]
+        if not list then return 0 end
+        local key = here.area .. ":" .. level
+        if newCache[key] then return newCache[key] end
+        local hidden, n = questieHidden(), 0
+        for _, id in ipairs(list) do
+            local req = field(QDB.Quest, id, "requiredLevel")
+            if req == level and canTake(id, level, hidden)
+                and not tooHard(field(QDB.Quest, id, "questLevel"), level) then
+                n = n + 1
+            end
+        end
+        newCache[key] = n
+        return n
+    end
+
+    -- all: every quest of the log (with .complete), mine: the quests here (with .dist to their next objective).
+    -- Returns nil, or { key, point, name, dist, quests = { { id, title } }, xp, reasons = { text }, next = { ids } }.
+    function C.turnInAdvice(all, mine, pos)
+        if here.inInstance or not pos then return nil end
+        local level = UnitLevel("player")
+        -- Finished quests with a turn-in point the distance to is known.
+        local ready = {}
+        for _, e in ipairs(all) do
+            if e.complete then
+                local p, label, d, g = nearest(e.id, "turnin", pos)
+                if p and d and here.area and canon(p.area) == here.area then
+                    ready[#ready + 1] = { id = e.id, title = e.info.title or ("#" .. e.id), p = p, label = label, d = d,
+                        npc = g and next(g.npcs) }
+                end
+            end
+        end
+        if #ready == 0 then return nil end
+        table.sort(ready, function(a, b) return a.d < b.d end)
+        -- Stops: the nearest turn-in left, with every other one close to it.
+        local stops, taken = {}, {}
+        for i, r in ipairs(ready) do
+            if not taken[i] then
+                local stop = { point = r.p, name = r.label, dist = r.d, npc = r.npc, quests = {} }
+                for j = i, #ready do
+                    local o = ready[j]
+                    local apart = not taken[j] and yardsApart(r.p, o.p)
+                    if apart and apart <= HUB_YARDS then
+                        taken[j] = true
+                        stop.quests[#stop.quests + 1] = { id = o.id, title = o.title }
+                    end
+                end
+                stops[#stops + 1] = stop
+            end
+        end
+        -- The open work here: the nearest objective still to do (quests too hard yet do not count).
+        local openD, open = nil, 0
+        for _, e in ipairs(mine) do
+            if not e.complete and not e.later then
+                open = open + 1
+                if e.dist and (not openD or e.dist < openD) then openD = e.dist end
+            end
+        end
+        local maxLevel = GetMaxPlayerLevel and GetMaxPlayerLevel() or 60
+        local xpLeft = (UnitXPMax("player") or 0) - (UnitXP("player") or 0)
+        local best, bestScore
+        for _, stop in ipairs(stops) do
+            local xp = 0
+            for _, q in ipairs(stop.quests) do xp = xp + rewardXP(q.id) end
+            stop.xp = xp
+            local levelUp = level < maxLevel and xp > 0 and xpLeft > 0 and xp >= xpLeft
+            stop.next, stop.later = followUps(stop, levelUp and level + 1 or level)
+            local reasons, d, n = {}, stop.dist, #stop.quests
+            if d <= NEAR_STOP or (openD and d < openD) then
+                reasons[#reasons + 1] = L.QT_TURNIN_WAY
+            elseif open == 0 then
+                reasons[#reasons + 1] = L.QT_TURNIN_NOTHING
+            end
+            if levelUp and (#reasons > 0 or d <= LEVEL_TRIP) then
+                local new = newAtLevel(level + 1)
+                reasons[#reasons + 1] = new > 0 and L.QT_TURNIN_LEVEL_NEW:format(level + 1, new)
+                    or L.QT_TURNIN_LEVEL:format(level + 1)
+            end
+            if #stop.next > 0 and (#reasons > 0 or d <= CHAIN_TRIP) then
+                reasons[#reasons + 1] = L.QT_TURNIN_CHAIN:format(#stop.next)
+            end
+            if n >= MANY_QUESTS and (#reasons > 0 or d <= MANY_TRIP) then
+                reasons[#reasons + 1] = L.QT_TURNIN_MANY:format(n)
+            end
+            if #reasons > 0 then
+                stop.reasons = reasons
+                -- Worth more the more it brings, less the farther it is.
+                local score = (n + #stop.next * 2 + (levelUp and 4 or 0) + #reasons) / (1 + d / 300)
+                if not bestScore or score > bestScore then best, bestScore = stop, score end
+            end
+        end
+        if not best then return nil end
+        local ids = {}
+        for _, q in ipairs(best.quests) do ids[#ids + 1] = q.id end
+        table.sort(ids)
+        best.key = table.concat(ids, ",")
+        return best
+    end
+end
+
+---------------------------------------------------------------------------
+-- Quest details: our own window (Blizzard's map and quest frames taint when opened from addon code on Forever).
+-- What the quest is about, its objectives, why it is worth doing (rewards, upgrades, chain), and buttons to go.
+-- Built from quest log reads for quests in the log, from QuestieDB for the others. Works in combat.
+---------------------------------------------------------------------------
+
+local showDetails
+do
+    local DW, DH, DP, BAND = 390, 500, 14, 58
+    local win, sf, child
+    local texts, rows, marks = {}, {}, {}
+    local usedT, usedR, usedM = 0, 0, 0
+    local current
+
+    local function text(y, x, s, font, color)
+        usedT = usedT + 1
+        local fs = texts[usedT]
+        if not fs then
+            fs = child:CreateFontString(nil, "OVERLAY")
+            fs:SetJustifyH("LEFT")
+            fs:SetJustifyV("TOP")
+            texts[usedT] = fs
+        end
+        fs:SetFontObject(font or FONT_TEXT)
+        fs:ClearAllPoints()
+        fs:SetPoint("TOPLEFT", x, -y)
+        fs:SetWidth(DW - 2 * DP - x - 4)
+        fs:SetText(s)
+        local c = color or C.text
+        fs:SetTextColor(c[1], c[2], c[3])
+        fs:Show()
+        return y + math.ceil(fs:GetStringHeight()) + 4
+    end
+
+    local function mark(y, tex, color, size)
+        usedM = usedM + 1
+        local t = marks[usedM]
+        if not t then
+            t = child:CreateTexture(nil, "ARTWORK")
+            marks[usedM] = t
+        end
+        size = size or 12
+        t:SetTexture(tex)
+        t:SetSize(size, size)
+        t:ClearAllPoints()
+        t:SetPoint("CENTER", child, "TOPLEFT", C.markW / 2 - 2, -y - 7)
+        local c = color or { 1, 1, 1 }
+        t:SetVertexColor(c[1], c[2], c[3])
+        t:Show()
+    end
+
+    local function section(y, label)
+        y = y + 6
+        local ny = text(y, 0, label:upper(), FONT_TEXT, C.accent)
+        usedM = usedM + 1
+        local t = marks[usedM]
+        if not t then
+            t = child:CreateTexture(nil, "ARTWORK")
+            marks[usedM] = t
+        end
+        t:SetTexture(C.dot)
+        t:SetVertexColor(C.rule[1], C.rule[2], C.rule[3], C.rule[4])
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -(ny - 1))
+        t:SetSize(DW - 2 * DP, 1)
+        t:Show()
+        return ny + 5
+    end
+
+    local function rowEnter(self)
+        if not self.itemID then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetItemByID(self.itemID)
+        GameTooltip:Show()
+        local u = C.upgrade(self.itemID)
+        if u then
+            C.addUpgradeLines(GameTooltip, u, self.reward, nil)
+            GameTooltip:Show()
+        end
+    end
+
+    local function reward(y, r)
+        usedR = usedR + 1
+        local b = rows[usedR]
+        if not b then
+            b = CreateFrame("Button", nil, child)
+            b.icon = b:CreateTexture(nil, "ARTWORK")
+            b.icon:SetSize(26, 26)
+            b.icon:SetPoint("LEFT", 0, 0)
+            b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            b.name = b:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+            b.name:SetPoint("LEFT", b.icon, "RIGHT", 8, 0)
+            b.name:SetJustifyH("LEFT")
+            b.tag = b:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+            b.tag:SetPoint("RIGHT", -4, 0)
+            b.tag:SetJustifyH("RIGHT")
+            b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+            b.hl:SetAllPoints()
+            b.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
+            b:SetScript("OnEnter", rowEnter)
+            b:SetScript("OnLeave", C.hideTips)
+            rows[usedR] = b
+        end
+        b.itemID, b.reward = r.itemID, r
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
+        b:SetSize(DW - 2 * DP, 30)
+        b.icon:SetTexture(r.tex or (getIcon and getIcon(r.itemID)) or 134400)
+        local q = r.quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[r.quality]
+        local name = (r.name or itemName(r.itemID)) .. ((r.count or 1) > 1 and (" x" .. r.count) or "")
+        b.name:SetText(name)
+        if q then b.name:SetTextColor(q.r, q.g, q.b) else b.name:SetTextColor(C.text[1], C.text[2], C.text[3]) end
+        local u = C.upgrade(r.itemID)
+        b.tag:SetText(u and C.upgradeText(u) or "")
+        local tc = C.upgradeBig(u) and C.done or C.dim
+        b.tag:SetTextColor(tc[1], tc[2], tc[3])
+        b.name:SetPoint("RIGHT", b.tag, "LEFT", -6, 0)
+        b:Show()
+        return y + 32
+    end
+
+    local function refresh()
+        if not (win and win:IsShown() and current) then return end
+        usedT, usedR, usedM = 0, 0, 0
+        local id = current
+        local logIndex = C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(id)
+        local inLog = logIndex and logIndex > 0 and onQuest(id)
+        local complete = inLog and C_QuestLog.IsComplete(id)
+        local level = field(QDB.Quest, id, "questLevel")
+        if inLog then
+            local info = C_QuestLog.GetInfo(logIndex)
+            level = info and (info.level or info.difficultyLevel) or level
+        end
+        local title = (inLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id))
+            or field(QDB.Quest, id, "name") or ("#" .. id)
+        win.title:SetText(title)
+        win.title:SetTextColor(difficultyRGB(level))
+        local meta = {}
+        meta[#meta + 1] = L.QT_D_LEVEL:format(level or 0)
+        local z = questZone(id)
+        if z then meta[#meta + 1] = areaName(z) end
+        if complete then
+            meta[#meta + 1] = "|cff6be080" .. L.QT_COMPLETE .. "|r"
+        elseif not inLog then
+            meta[#meta + 1] = "|cffffc850" .. L.QT_D_NOT_TAKEN .. "|r"
+        end
+        win.meta:SetText(table.concat(meta, "  ·  "))
+
+        local y = 0
+        -- Why it matters, first: upgrades and the chain.
+        local worth = C.worth(id)
+        if #worth > 0 then
+            y = section(y, L.QT_D_WORTH)
+            for _, w in ipairs(worth) do
+                mark(y, C.dot, w[2], 5)
+                y = text(y, C.markW, w[1], FONT_TEXT, w[2])
+            end
+        end
+
+        y = section(y, L.QT_D_OBJECTIVES)
+        local description, objectivesText
+        if inLog and GetQuestLogQuestText then
+            local ok, d, o = pcall(GetQuestLogQuestText, logIndex)
+            if ok then description, objectivesText = d, o end
+        end
+        if inLog then
+            for _, o in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
+                if o.text and o.text ~= "" then
+                    if o.finished then
+                        mark(y, C.check, nil, 13)
+                        y = text(y, C.markW, o.text, FONT_TEXT, C.dim)
+                    else
+                        mark(y, C.dot, C.accent, 5)
+                        y = text(y, C.markW, o.text, FONT_TEXT, C.text)
+                    end
+                end
+            end
+        end
+        if not (objectivesText and objectivesText ~= "") then
+            local t = field(QDB.Quest, id, "objectivesText")
+            if type(t) == "table" then objectivesText = table.concat(t, "\n") end
+        end
+        if objectivesText and objectivesText ~= "" then y = text(y + 2, 0, objectivesText, FONT_TEXT, C.dim) end
+
+        -- The Dungeon Journal's guide, when it has this quest.
+        local entry = journalQuest(id)
+        if entry then
+            for _, key in ipairs({ "objective", "note", "warning" }) do
+                local s = journalText(id, entry, key)
+                if s then y = text(y, 0, s, FONT_TEXT, key == "warning" and C.warn or C.info) end
+            end
+        end
+
+        y = section(y, L.QT_D_WHERE)
+        local by = field(QDB.Quest, id, inLog and "finishedBy" or "startedBy")
+        if type(by) == "table" then
+            local who = names(QDB.Npc, by[1])
+            if who == "" then who = names(QDB.Object, by[2]) end
+            if who == "" and not inLog then who = names(QDB.Item, by[3]) end
+            if who ~= "" then y = text(y, 0, (inLog and L.QT_ENDS or L.QT_STARTS):format(who), FONT_TEXT, C.text) end
+        end
+        local minLevel = field(QDB.Quest, id, "requiredLevel")
+        if not inLog and minLevel and minLevel > 0 then y = text(y, 0, L.QT_REQ_LEVEL:format(minLevel), FONT_TEXT, C.dim) end
+
+        if description and description ~= "" then
+            y = section(y, L.QT_D_DESCRIPTION)
+            y = text(y, 0, description, FONT_TEXT, { 0.85, 0.84, 0.8 })
+        end
+
+        local rewards = C.rewards(id)
+        local xp = inLog and GetQuestLogRewardXP and select(2, pcall(GetQuestLogRewardXP, id))
+        local money = inLog and GetQuestLogRewardMoney and select(2, pcall(GetQuestLogRewardMoney, id))
+        xp = type(xp) == "number" and xp or 0
+        money = type(money) == "number" and money or 0
+        if #rewards > 0 or xp > 0 or money > 0 then
+            y = section(y, L.QT_D_REWARDS)
+            local line = {}
+            if xp > 0 then line[#line + 1] = L.QT_D_XP:format(xp) end
+            if money > 0 then line[#line + 1] = ns.FormatMoney(money) end
+            if #line > 0 then y = text(y, 0, table.concat(line, "   "), FONT_TEXT, C.text) end
+            local choiceShown = false
+            for _, r in ipairs(rewards) do
+                if r.choice and not choiceShown then
+                    choiceShown = true
+                    y = text(y + 2, 0, L.QT_D_CHOICE, FONT_TEXT, C.dim)
+                end
+                y = reward(y, r)
+            end
+            if not inLog and #rewards > 0 then y = text(y, 0, L.QT_D_DB_REWARDS, FONT_TEXT, C.dim) end
+        end
+
+        for i = usedT + 1, #texts do texts[i]:Hide() end
+        for i = usedR + 1, #rows do rows[i]:Hide() end
+        for i = usedM + 1, #marks do marks[i]:Hide() end
+        child:SetHeight(math.max(1, y))
+        local maxScroll = math.max(0, y - sf:GetHeight())
+        if sf:GetVerticalScroll() > maxScroll then sf:SetVerticalScroll(maxScroll) end
+
+        -- Buttons: map (in the log), go there, link.
+        win.mode = complete and "turnin" or (inLog and "objective" or "giver")
+        win.go:SetText(complete and L.QT_D_GO_TURNIN or (inLog and L.QT_D_GO or L.QT_D_GO_GIVER))
+        win.map:SetEnabled(inLog and not InCombatLockdown() or false)
+        win.inLog = inLog
+        win.abandon:SetEnabled(inLog and not InCombatLockdown() or false)
+    end
+
+    local function place()
+        local pos = settings().detailPos
+        win:ClearAllPoints()
+        if pos then
+            win:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+        elseif frame and frame:IsShown() then
+            -- Beside the tracker, on the side facing the middle of the screen.
+            local left = frame:GetCenter() and frame:GetCenter() > UIParent:GetWidth() / 2
+            if left then
+                win:SetPoint("TOPRIGHT", frame, "TOPLEFT", -8, 0)
+            else
+                win:SetPoint("TOPLEFT", frame, "TOPRIGHT", 8, 0)
+            end
+        else
+            win:SetPoint("CENTER")
+        end
+    end
+
+    local function build()
+        win = CreateFrame("Frame", "BetterQuestDetailsFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        win:SetSize(DW, DH)
+        win:SetFrameStrata("HIGH")
+        win:SetClampedToScreen(true)
+        win:SetMovable(true)
+        win:EnableMouse(true)
+        win:RegisterForDrag("LeftButton")
+        win:SetScript("OnDragStart", win.StartMoving)
+        win:SetScript("OnDragStop", function(self)
+            self:StopMovingOrSizing()
+            local point, _, relativePoint, x, y = self:GetPoint()
+            settings().detailPos = { point, relativePoint, x, y }
+        end)
+        if win.SetBackdrop then
+            win:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+            win:SetBackdropColor(C.bg[1], C.bg[2], C.bg[3], 0.96)
+            win:SetBackdropBorderColor(C.border[1], C.border[2], C.border[3], C.border[4])
+        end
+        local band = win:CreateTexture(nil, "BACKGROUND", nil, 1)
+        band:SetPoint("TOPLEFT", 1, -1)
+        band:SetPoint("TOPRIGHT", -1, -1)
+        band:SetHeight(BAND)
+        band:SetColorTexture(C.band[1], C.band[2], C.band[3], C.band[4])
+        local line = win:CreateTexture(nil, "BORDER")
+        line:SetPoint("TOPLEFT", band, "BOTTOMLEFT")
+        line:SetPoint("TOPRIGHT", band, "BOTTOMRIGHT")
+        line:SetHeight(1)
+        line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.45)
+        win.title = win:CreateFontString(nil, "OVERLAY", FONT_HEAD)
+        win.title:SetPoint("TOPLEFT", DP, -12)
+        win.title:SetPoint("RIGHT", -34, 0)
+        win.title:SetJustifyH("LEFT")
+        win.title:SetWordWrap(false)
+        win.meta = win:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        win.meta:SetPoint("TOPLEFT", win.title, "BOTTOMLEFT", 0, -5)
+        win.meta:SetPoint("RIGHT", -DP, 0)
+        win.meta:SetJustifyH("LEFT")
+        win.meta:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+        local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
+        close:SetPoint("TOPRIGHT", 2, 2)
+
+        sf = CreateFrame("ScrollFrame", nil, win)
+        sf:SetPoint("TOPLEFT", DP, -(BAND + 10))
+        sf:SetPoint("BOTTOMRIGHT", -DP, 46)
+        child = CreateFrame("Frame", nil, sf)
+        child:SetSize(DW - 2 * DP, 1)
+        sf:SetScrollChild(child)
+        sf:EnableMouseWheel(true)
+        sf:SetScript("OnMouseWheel", function(self, delta)
+            local maxScroll = math.max(0, child:GetHeight() - self:GetHeight())
+            self:SetVerticalScroll(math.min(maxScroll, math.max(0, self:GetVerticalScroll() - delta * 40)))
+        end)
+
+        local foot = win:CreateTexture(nil, "BORDER")
+        foot:SetPoint("BOTTOMLEFT", 1, 40)
+        foot:SetPoint("BOTTOMRIGHT", -1, 40)
+        foot:SetHeight(1)
+        foot:SetColorTexture(C.border[1], C.border[2], C.border[3], 0.5)
+        local bw = math.floor((DW - 2 * DP - 18) / 4)
+        win.go = ns.MakeButton(win, L.QT_D_GO, bw)
+        win.go:SetPoint("BOTTOMLEFT", DP, 10)
+        win.go:SetScript("OnClick", function()
+            if current then goThere(current, win.mode, win.title:GetText()) end
+        end)
+        win.map = ns.MakeButton(win, L.QT_D_MAP, bw)
+        win.map:SetPoint("LEFT", win.go, "RIGHT", 6, 0)
+        win.map:SetScript("OnClick", function()
+            if current and win.inLog then showInLog(current) end
+        end)
+        local link = ns.MakeButton(win, L.QT_D_LINK, bw)
+        link:SetPoint("LEFT", win.map, "RIGHT", 6, 0)
+        link:SetScript("OnClick", function()
+            if current then linkQuest(current, win.title:GetText()) end
+        end)
+        win.abandon = ns.MakeButton(win, L.QT_D_ABANDON, bw)
+        win.abandon:SetPoint("LEFT", link, "RIGHT", 6, 0)
+        win.abandon:SetScript("OnClick", function()
+            if current and win.inLog then C.abandonQuest(current) end
+        end)
+
+        win:SetScript("OnShow", function(self)
+            self:RegisterEvent("QUEST_LOG_UPDATE")
+            self:RegisterEvent("PLAYER_REGEN_DISABLED")
+            self:RegisterEvent("PLAYER_REGEN_ENABLED")
+        end)
+        win:SetScript("OnHide", function(self)
+            self:UnregisterAllEvents()
+            current = nil
+        end)
+        win:SetScript("OnEvent", function() refresh() end)
+        tinsert(UISpecialFrames, "BetterQuestDetailsFrame")
+        win:Hide()
+    end
+
+    -- Opens the window on a quest; the same quest again closes it. nil: just repaint (rewards loaded).
+    function showDetails(id)
+        if id == nil then
+            refresh()
+            return
+        end
+        if not win then build() end
+        if win:IsShown() and current == id then
+            win:Hide()
+            return
+        end
+        current = id
+        place()
+        win:Show()
+        sf:SetVerticalScroll(0)
+        refresh()
+    end
+end
+
+---------------------------------------------------------------------------
+-- Tracker lines
+---------------------------------------------------------------------------
+
+-- "85 yd", "1.2k yd".
+function C.yards(d)
+    if d < 1000 then return ("%d yd"):format(d) end
+    return ("%.1fk yd"):format(d / 1000)
+end
+
+-- Targeting a combo mob: one note saying which quests it counts for (once per mob per session).
+local comboTold = {}
+function C.comboTarget()
+    if not (settings().lootToast and C.comboByNpc) then return end
+    local npc = npcIdOf("target")
+    local c = npc and C.comboByNpc[npc]
+    if not c or comboTold[npc] then return end
+    comboTold[npc] = true
+    local titles = {}
+    for _, q in ipairs(c.quests) do titles[#titles + 1] = q.title end
+    toast("combo:" .. npc, { title = L.QT_TOAST_COMBO:format(c.name, #c.quests), sub = table.concat(titles, "  +  "),
+        icon = "Interface\\Icons\\Ability_DualWield", color = C.purple })
+end
+
+local function lineEnter(self)
+    if self.kind == "turnin" and self.advice then
+        local a = self.advice
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(L.QT_TURNIN_AT:format(a.name or "?"), C.done[1], C.done[2], C.done[3])
+        for _, q in ipairs(a.quests) do GameTooltip:AddLine("- " .. q.title, 0.9, 0.9, 0.9, true) end
+        if a.xp > 0 then GameTooltip:AddLine(L.QT_D_XP:format(a.xp), 0.7, 0.7, 0.7) end
+        GameTooltip:AddLine(" ")
+        for _, r in ipairs(a.reasons) do GameTooltip:AddLine(r, C.info[1], C.info[2], C.info[3], true) end
+        if #a.next > 0 then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(L.QT_TURNIN_NEXT_TIP, C.purple[1], C.purple[2], C.purple[3])
+            for _, id in ipairs(a.next) do
+                GameTooltip:AddLine("- " .. (field(QDB.Quest, id, "name") or ("#" .. id)), 0.9, 0.9, 0.9, true)
+            end
+        end
+        if #a.later > 0 then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(L.QT_TURNIN_LATER_TIP, C.warn[1], C.warn[2], C.warn[3])
+            for _, id in ipairs(a.later) do
+                local ql = field(QDB.Quest, id, "questLevel") or 0
+                GameTooltip:AddLine("- " .. (field(QDB.Quest, id, "name") or ("#" .. id)) .. "  |cff8f949e("
+                    .. L.QT_LATER_LOG:format(readyAt(ql)) .. ")|r", 0.9, 0.9, 0.9, true)
+            end
+        end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L.QT_CLICK_TURNIN, 0.4, 1, 0.4)
+        GameTooltip:Show()
+        return
+    end
+    if self.kind == "combo" and self.combo then
+        local c = self.combo
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(c.name, C.purple[1], C.purple[2], C.purple[3])
+        GameTooltip:AddLine(L.QT_COMBO_TIP:format(#c.quests), 1, 1, 1, true)
+        for _, q in ipairs(c.quests) do
+            GameTooltip:AddLine("- " .. q.title .. (q.label and ("  |cff8f949e(" .. q.label .. ")|r") or ""), 0.9, 0.9, 0.9, true)
+        end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L.QT_CLICK_COMBO, 0.4, 1, 0.4)
+        GameTooltip:Show()
+        return
+    end
+    local id = self.questID
+    if not id then return end
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    if self.kind == "buy" and self.buy then
+        GameTooltip:SetText(self.title or ("#" .. id), 1, 0.82, 0)
+        GameTooltip:AddLine(buyText(self.buy), 1, 0.75, 0.3, true)
+        local z = questZone(id)
+        if z then GameTooltip:AddLine(L.QT_QUEST_IN:format(areaName(z)), 0.7, 0.7, 0.7) end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L.QT_CLICK_VENDOR, 0.4, 1, 0.4)
+        GameTooltip:AddLine(L.QT_CLICK_LINK, 0.4, 1, 0.4)
+        GameTooltip:Show()
+        return
+    end
+    GameTooltip:SetText(self.title or field(QDB.Quest, id, "name") or ("#" .. id), 1, 0.82, 0)
+    local z = questZone(id)
+    if z then GameTooltip:AddLine(areaName(z), 0.7, 0.7, 0.7) end
+    for _, w in ipairs(C.worth(id)) do GameTooltip:AddLine(w[1], w[2][1], w[2][2], w[2][3], true) end
+    -- Mobs it shares with other quests.
+    for _, c in pairs(C.comboByNpc or {}) do
+        local others = {}
+        local mine = false
+        for _, q in ipairs(c.quests) do
+            if q.id == id then mine = true else others[#others + 1] = q.title end
+        end
+        if mine then
+            GameTooltip:AddLine(L.QT_COMBO_LINE:format(c.name, table.concat(others, ", ")), C.purple[1], C.purple[2], C.purple[3], true)
+        end
+    end
+    local text = field(QDB.Quest, id, "objectivesText")
+    if type(text) == "table" and text[1] then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(text[1], 0.9, 0.9, 0.9, true)
+    end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine(L.QT_CLICK_DETAILS, 0.4, 1, 0.4)
+    GameTooltip:AddLine(self.kind == "avail" and L.QT_CLICK_GO_GIVER or L.QT_CLICK_GO, 0.4, 1, 0.4)
+    if self.kind ~= "avail" then
+        GameTooltip:AddLine(L.QT_CLICK_MAP, 0.4, 1, 0.4)
+        GameTooltip:AddLine(L.QT_CLICK_ABANDON, 1, 0.5, 0.4)
+    end
+    local entry = journalQuest(id)
+    if entry and entry.dungeon then GameTooltip:AddLine(L.QT_CLICK_JOURNAL, 0.4, 1, 0.4) end
+    GameTooltip:AddLine(L.QT_CLICK_LINK, 0.4, 1, 0.4)
+    GameTooltip:Show()
+    -- The upgrade it leads to, in a small card beside the tooltip.
+    local u, r, from = C.bestFor(id)
+    if u then C.showCard(GameTooltip, u, r, from ~= id and from or nil, "left") end
+end
+
+local function lineClick(self, mouse)
+    if self.section then
+        local s = settings()
+        s.closed[self.section] = not s.closed[self.section]
+        queueRender(true)
+        return
+    end
+    if self.kind == "combo" and self.combo then
+        C.goNpc(self.combo.npc, self.combo.name)
+        return
+    end
+    if self.kind == "turnin" and self.advice then
+        local a = self.advice
+        pointTo(a.point.area, a.point.x, a.point.y, (a.name or "?") .. " - " .. L.QT_TURNIN)
+        ns.say(L.QT_GO_SET:format(a.name or "?", areaName(canon(a.point.area)), a.point.x, a.point.y))
+        return
+    end
+    local id = self.questID
+    if not id then return end
+    if mouse == "RightButton" and IsControlKeyDown() then
+        if self.kind ~= "avail" then C.abandonQuest(id) end
+    elseif IsShiftKeyDown() then
+        linkQuest(id, self.title)
+    elseif self.kind == "buy" and self.buy then
+        local v = self.buy.vendor
+        pointTo(v.area, v.x, v.y, v.name .. " - " .. self.buy.name)
+    elseif IsControlKeyDown() then
+        openJournal(id)
+    elseif mouse == "RightButton" then
+        if self.kind ~= "avail" then showInLog(id) end
+    elseif IsAltKeyDown() then
+        if self.kind == "avail" then
+            if not journalWaypoint(journalStartPoint(id), self.title) then goThere(id, "giver", self.title) end
+        else
+            local complete = C_QuestLog.IsComplete(id)
+            local entry = journalQuest(id)
+            if complete or not (entry and journalWaypoint(entry.q.objectiveMap, self.title)) then
+                goThere(id, complete and "turnin" or "objective", self.title)
+            end
+        end
+    else
+        showDetails(id)
+    end
+end
+
+local function acquire()
+    used = used + 1
+    local l = lines[used]
+    if not l then
+        l = CreateFrame("Button", nil, content)
+        l:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        l.hl = l:CreateTexture(nil, "HIGHLIGHT")
+        l.hl:SetPoint("TOPLEFT", -4, 2)
+        l.hl:SetPoint("BOTTOMRIGHT", 2, -1)
+        l.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
+        l.chipBg = l:CreateTexture(nil, "BACKGROUND")
+        l.chip = l:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        l.chip:SetJustifyH("CENTER")
+        l.mark = l:CreateTexture(nil, "ARTWORK")
+        l.text = l:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        l.text:SetJustifyH("LEFT")
+        l.text:SetJustifyV("TOP")
+        l.right = l:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        l.right:SetJustifyH("RIGHT")
+        -- The X at the right of a quest's title: abandon it (the game asks first).
+        local x = CreateFrame("Button", nil, l)
+        x:SetSize(C.abandonW, C.abandonW)
+        x:SetPoint("TOPRIGHT", 0, 0)
+        x.icon = x:CreateTexture(nil, "ARTWORK")
+        x.icon:SetAllPoints()
+        x.icon:SetTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up")
+        x.icon:SetAlpha(0.45)
+        x:SetScript("OnEnter", function(self)
+            self.icon:SetAlpha(1)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L.QT_ABANDON_TIP, 1, 0.5, 0.4)
+            GameTooltip:Show()
+        end)
+        x:SetScript("OnLeave", function(self)
+            self.icon:SetAlpha(0.45)
+            GameTooltip:Hide()
+        end)
+        x:SetScript("OnClick", function(self) C.abandonQuest(self:GetParent().questID) end)
+        l.abandon = x
+        l.right:SetWordWrap(false)
+        l.barBg = l:CreateTexture(nil, "BACKGROUND")
+        l.barBg:SetColorTexture(C.barBg[1], C.barBg[2], C.barBg[3], C.barBg[4])
+        l.bar = l:CreateTexture(nil, "ARTWORK")
+        l.rule = l:CreateTexture(nil, "BACKGROUND")
+        l.rule:SetColorTexture(C.rule[1], C.rule[2], C.rule[3], C.rule[4])
+        l.rule:SetHeight(1)
+        l:SetScript("OnClick", lineClick)
+        l:SetScript("OnEnter", lineEnter)
+        l:SetScript("OnLeave", C.hideTips)
+        lines[used] = l
+    end
+    l.kind, l.questID, l.section, l.title, l.buy, l.combo, l.advice = nil, nil, nil, nil, nil, nil, nil
+    l.chip:Hide()
+    l.chipBg:Hide()
+    l.mark:Hide()
+    l.right:Hide()
+    l.abandon:Hide()
+    l.barBg:Hide()
+    l.bar:Hide()
+    l.rule:Hide()
+    if l.face then l.face:Hide() end
+    l:Show()
+    return l
+end
+
+-- Adds one line at y (from the top of the content) and returns the y below it, and the line.
+-- color: { r, g, b }. o (optional): chip = level text + chipColor; icon (+ iconSize, iconColor, rotate) in the
+-- mark column; right = text at the right edge (+ rightColor); bar = progress 0-1 (+ barColor); rule = a divider
+-- below; flat = no hover highlight; npc = the NPC's face at the left (FACE_SIZE).
+local FACE_SIZE = 30
+local function addLine(y, x, text, font, color, o)
+    o = o or C.none
+    local l = acquire()
+    local w = WIDTH - 2 * PAD - x
+    local fo = _G[font]
+    local size = fo and select(2, fo:GetFont()) or 12
+    local tx = 0
+    if o.npc then
+        if not l.face then
+            l.face = makePortrait(l, FACE_SIZE)
+            l.face:SetPoint("TOPLEFT", 0, 0)
+            l.face:EnableMouse(false)
+        end
+        setPortrait(l.face, o.npc)
+        l.face:Show()
+        tx = FACE_SIZE + 7
+    elseif o.chip then
+        local c = o.chipColor or C.text
+        l.chip:SetFontObject(FONT_TEXT)
+        l.chip:SetText(o.chip)
+        l.chip:SetTextColor(c[1], c[2], c[3])
+        l.chip:ClearAllPoints()
+        l.chip:SetPoint("TOPLEFT", 0, -1)
+        l.chip:SetWidth(C.chipW)
+        l.chipBg:ClearAllPoints()
+        l.chipBg:SetPoint("TOPLEFT", l.chip, "TOPLEFT", 0, 2)
+        l.chipBg:SetPoint("BOTTOMRIGHT", l.chip, "BOTTOMRIGHT", 0, -2)
+        l.chipBg:SetColorTexture(c[1], c[2], c[3], 0.16)
+        l.chip:Show()
+        l.chipBg:Show()
+        tx = C.chipW + 6
+    elseif o.icon then
+        local s = o.iconSize or math.floor(size * 0.95)
+        local c = o.iconColor or { 1, 1, 1 }
+        l.mark:SetTexture(o.icon)
+        l.mark:SetSize(s, s)
+        l.mark:SetVertexColor(c[1], c[2], c[3])
+        if l.mark.SetRotation then l.mark:SetRotation(o.rotate or 0) end
+        l.mark:ClearAllPoints()
+        l.mark:SetPoint("CENTER", l, "TOPLEFT", C.markW / 2 - 2, -math.floor(size / 2) - 1)
+        l.mark:Show()
+        tx = C.markW
+    end
+    local rw = 0
+    if o.abandon then
+        l.abandon:Show()
+        rw = C.abandonW + 4
+    end
+    l.right:ClearAllPoints()
+    l.right:SetPoint("TOPRIGHT", -rw, 0)
+    if o.right then
+        local c = o.rightColor or C.dim
+        l.right:SetFontObject(FONT_TEXT)
+        l.right:SetText(o.right)
+        l.right:SetTextColor(c[1], c[2], c[3])
+        l.right:Show()
+        rw = rw + math.ceil(l.right:GetStringWidth()) + 8
+    end
+    local c = color or C.text
+    l.text:SetFontObject(font)
+    l.text:ClearAllPoints()
+    l.text:SetPoint("TOPLEFT", tx, 0)
+    l.text:SetWidth(math.max(40, w - tx - rw))
+    l.text:SetText(text)
+    l.text:SetTextColor(c[1], c[2], c[3])
+    local h = math.max(math.ceil(l.text:GetStringHeight()), size, o.npc and FACE_SIZE or 0)
+    if o.bar then
+        local bw = w - tx
+        l.barBg:ClearAllPoints()
+        l.barBg:SetPoint("TOPLEFT", tx, -(h + 3))
+        l.barBg:SetSize(bw, 3)
+        l.barBg:Show()
+        local f = math.max(0, math.min(1, o.bar))
+        if f > 0 then
+            local bc = o.barColor or C.accent
+            l.bar:ClearAllPoints()
+            l.bar:SetPoint("TOPLEFT", l.barBg, "TOPLEFT")
+            l.bar:SetSize(math.max(1, bw * f), 3)
+            l.bar:SetColorTexture(bc[1], bc[2], bc[3], 0.9)
+            l.bar:Show()
+        end
+        h = h + 7
+    end
+    if o.rule then
+        l.rule:ClearAllPoints()
+        l.rule:SetPoint("BOTTOMLEFT", 0, 0)
+        l.rule:SetPoint("BOTTOMRIGHT", 0, 0)
+        l.rule:Show()
+        h = h + 5
+    end
+    l.hl:SetShown(not o.flat)
+    l:ClearAllPoints()
+    l:SetPoint("TOPLEFT", content, "TOPLEFT", x, -y)
+    l:SetSize(w, h)
+    return y + h + LINE_GAP, l
+end
+
+-- A section header: arrow (down open, right closed), label, count at the right, a divider.
+local function addSection(y, key, label, count)
+    local closed = settings().closed[key]
+    local name = (label:gsub("%s*%(%%d%)", "")):upper()
+    local l
+    y, l = addLine(y + 6, 0, name, FONT_TEXT, C.accent, {
+        icon = C.arrow, iconSize = 12, iconColor = C.accent, rotate = closed and 0 or -math.pi / 2,
+        right = tostring(count), rule = true })
+    l.section = key
+    return y + 2, closed
+end
+
+-- Whether the player tracks the quest (watched in the quest log).
+local function isTracked(e)
+    local Q = C_QuestLog
+    if Q.GetQuestWatchType then return Q.GetQuestWatchType(e.id) ~= nil end
+    if Q.IsQuestWatched then return Q.IsQuestWatched(e.id) and true or false end
+    if IsQuestWatched and e.index then return IsQuestWatched(e.index) and true or false end
+    return false
+end
+
+local function readLog()
+    local list = {}
+    local header
+    for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+        local info = C_QuestLog.GetInfo(i)
+        if info then
+            if info.isHeader then
+                header = info.title
+            elseif info.questID and not info.isHidden then
+                list[#list + 1] = { id = info.questID, info = info, header = header, index = i }
+            end
+        end
+    end
+    return list
+end
+
+local function tagOptions(id, o)
+    local tag, color = C.tag(id)
+    if tag then
+        o.right = tag
+        o.rightColor = color
+    end
+    return o
+end
+
+local function addLogQuest(y, e)
+    local id, info = e.id, e.info
+    local level = info.level or info.difficultyLevel
+    local item = questItem(id, e.complete)
+    local failed = C_QuestLog.IsFailed and C_QuestLog.IsFailed(id)
+    local o = tagOptions(id, { chip = tostring(level or "?"), chipColor = { difficultyRGB(level) }, abandon = true })
+    if e.later then
+        o.right, o.rightColor = L.QT_LATER_LOG:format(readyAt(level)), C.warn
+    elseif not o.right and e.dist then
+        o.right = C.yards(e.dist)
+    end
+    if item and nowState[id] then
+        o.right, o.rightColor = L.QT_USE_NOW, C.done
+    end
+    local top = y
+    local l
+    y, l = addLine(y, item and (ITEM_SIZE + 4) or 0, info.title or ("#" .. id), FONT_TITLE,
+        e.complete and C.done or ((failed and C.warn) or (e.later and C.dim) or C.text), o)
+    l.kind, l.questID, l.title = "quest", id, info.title
+    if item then
+        wants[#wants + 1] = { questID = id, item = item, line = l }
+        y = math.max(y, top + ITEM_SIZE + LINE_GAP)
+    end
+    local ind = C.chipW + 6 -- sub lines start under the title's text
+    local function sub(text, color, opts)
+        local sl
+        y, sl = addLine(y, ind, text, FONT_TEXT, color, opts)
+        sl.kind, sl.questID, sl.title = "quest", id, info.title
+        return sl
+    end
+    if e.where then sub(L.QT_QUEST_IN:format(e.where), C.dim) end
+    -- A quest item left in the bank: the quest cannot be finished with it there.
+    local inBank = not e.complete and bankNeeds(id)
+    if inBank then sub(L.QB_IN_BANK:format(bankText(inBank)), C.warn, { icon = C.dot, iconSize = 5, iconColor = C.warn }) end
+    -- Something for it is sold right here.
+    for _, b in ipairs(e.buys or {}) do
+        local bl = sub(buyText(b), C.shop, { icon = C.coin, iconSize = 11 })
+        bl.kind, bl.buy = "buy", b
+    end
+    -- The journal's guide: what exactly to do here, its note and warning.
+    local entry = (here.dungeon or settings().hintsEverywhere) and journalQuest(id)
+    if entry and not e.complete then
+        for _, key in ipairs({ "objective", "note", "warning" }) do
+            local s = journalText(id, entry, key)
+            if s then sub(s, key == "warning" and C.warn or C.info, { icon = C.dot, iconSize = 4, iconColor = C.info }) end
+        end
+    end
+    if failed then
+        sub(FAILED or "Failed", C.warn, { icon = C.fail })
+        return y
+    end
+    if e.complete then
+        local by = field(QDB.Quest, id, "finishedBy")
+        local who = type(by) == "table" and (names(QDB.Npc, by[1]) ~= "" and names(QDB.Npc, by[1]) or names(QDB.Object, by[2])) or ""
+        sub(L.QT_COMPLETE .. (who ~= "" and ("  |cff8f949e" .. who .. "|r") or ""), C.done, { icon = C.check })
+        return y
+    end
+    local sources = (here.dungeon or settings().hintsEverywhere) and objectiveSources(id)
+    local party = ns.PartyProgress and ns.PartyProgress.Get(id)
+    for i, obj in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
+        if obj.text and obj.text ~= "" then
+            if obj.finished then
+                sub(obj.text, C.dim, { icon = C.check })
+            else
+                local need = obj.numRequired or 0
+                local bar = need > 1 and (obj.numFulfilled or 0) / need or nil
+                sub(obj.text, C.text, { icon = C.dot, iconSize = 5, iconColor = C.accent, bar = bar })
+                local hint = sources and hintFor(sources, obj.text)
+                if hint then sub(hint, C.info, { icon = C.arrow, iconSize = 9, iconColor = C.info }) end
+            end
+            local others = party and C.partyText(party, i)
+            if others then sub(others, C.dim, { icon = C.partyIcon, iconSize = 11 }) end
+        end
+    end
+    return y
+end
+
+-- Party members' progress on one objective: "Name 3/8  Name2 done" (green when they have it).
+function C.partyText(party, index)
+    local parts = {}
+    for _, p in ipairs(party) do
+        local o = p.objectives[index]
+        if o then
+            local name = p.name:match("^[^%-]+") or p.name
+            if o.fin or (o.req > 0 and o.ful >= o.req) then
+                parts[#parts + 1] = ("|cff6be080%s|r"):format(name)
+            else
+                parts[#parts + 1] = ("%s %d/%d"):format(name, o.ful, o.req)
+            end
+        end
+    end
+    return #parts > 0 and table.concat(parts, "  ") or nil
+end
+C.partyIcon = "Interface\\FriendsFrame\\UI-Toast-FriendOnlineIcon"
+
+local function render()
+    if not frame then return end
+    local s = settings()
+    wipe(wants)
+    C.hideBlizzQuestMessages(not dbError and s.enabled and s.lootToast and s.hideBlizzMsgs)
+    if dbError or not s.enabled then
+        frame:Hide()
+        setBlizzardMuted(false)
+        syncItems()
+        return
+    end
+    -- Ours replaces Blizzard's: muted while ours is on (also catches blocks added since the last pass).
+    setBlizzardMuted(true)
+    readHere()
+    for i = 1, used do lines[i]:Hide() end
+    used = 0
+
+    head.text:SetText(areaName(here.area))
+    head.icon:SetTexture(here.dungeon and "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
+        or "Interface\\AddOns\\BetterQuestTracker\\Logo.tga")
+    if head.arrow.SetRotation then head.arrow:SetRotation(s.collapsed and 0 or -math.pi / 2) end
+    frame:Show()
+
+    if indexState == nil then buildIndex() end
+    local all, mine, others, tracked, buys = readLog(), {}, {}, {}, {}
+    for _, e in ipairs(all) do
+        e.complete = C_QuestLog.IsComplete(e.id) and true or false
+        e.buys = not e.complete and not here.inInstance and buysHere(e.id) or nil
+        buys[e.id] = e.buys
+        if logQuestHere(e) then
+            mine[#mine + 1] = e
+        elseif isTracked(e) then
+            -- Tracked in the quest log: shown wherever the player is (under this zone's quests once here).
+            tracked[#tracked + 1] = e
+        elseif e.buys then
+            -- A quest of somewhere else that needs something sold here.
+            others[#others + 1] = e
+        end
+    end
+    head.count:SetText(#mine > 0 and tostring(#mine) or "")
+    shopReminders(all, buys)
+
+    -- Nearest first: the next objective still open, or the turn-in once complete. Quests that share a mob
+    -- (combos) stay together, at the place of the nearest of them.
+    local pos = playerPos()
+    C.sortPos = pos
+    -- Too hard yet: listed last, left out of combos and advice; a note once the player's level is right.
+    local level = UnitLevel("player")
+    local doable = {}
+    C.laterQuests = C.laterQuests or {}
+    for _, e in ipairs(mine) do
+        e.later = not e.complete and tooHard(e.info.level or e.info.difficultyLevel, level) or false
+        if not e.later then doable[#doable + 1] = e end
+    end
+    for _, e in ipairs(all) do
+        local lvl = e.info.level or e.info.difficultyLevel
+        local later = not e.complete and tooHard(lvl, level)
+        if C.laterQuests[e.id] and not later and not e.complete and s.lootToast then
+            toast("ready:" .. e.id, { title = e.info.title or ("#" .. e.id), sub = L.QT_TOAST_LEVEL_OK:format(lvl),
+                color = C.done })
+        end
+        C.laterQuests[e.id] = later or nil
+    end
+    local combos, cluster = C.combos(doable)
+    C.comboByNpc = {}
+    for _, c in ipairs(combos) do C.comboByNpc[c.npc] = c end
+    local clusterD = {}
+    for i, e in ipairs(mine) do
+        e.order = i
+        e.dist = C.questDistance(e.id, e.complete and "turnin" or "objective", pos)
+        local c = cluster[e.id] or e.id
+        local d = e.dist or 1e9
+        if not clusterD[c] or d < clusterD[c] then clusterD[c] = d end
+    end
+    table.sort(mine, function(a, b)
+        if a.later ~= b.later then return b.later end
+        local ca, cb = cluster[a.id] or a.id, cluster[b.id] or b.id
+        if clusterD[ca] ~= clusterD[cb] then return clusterD[ca] < clusterD[cb] end
+        if ca ~= cb then return ca < cb end
+        local da, db = a.dist or 1e9, b.dist or 1e9
+        if da ~= db then return da < db end
+        return a.order < b.order
+    end)
+    -- Finished quests worth turning in before going on (a note once per new advice).
+    local advice = s.turnInAdvice and C.turnInAdvice(all, mine, pos) or nil
+    C.adviceTold = C.adviceTold or {}
+    if advice and not C.adviceTold[advice.key] and s.lootToast then
+        C.adviceTold[advice.key] = true
+        toast("turnin", { title = L.QT_TOAST_TURNIN:format(advice.name or "?"), sub = advice.reasons[1],
+            right = C.yards(advice.dist), color = C.done, npc = advice.npc })
+    end
+    local checklist = here.dungeon and dungeonChecklist() or { have = {}, inside = {}, drops = {} }
+    lastChecklist = checklist
+    -- Reminders run folded or not.
+    dungeonReminders(checklist, mine)
+
+    if s.collapsed then
+        scroll:Hide()
+        updateScrollBar()
+        frame:SetHeight(HEADER_H)
+        -- Folded: no small buttons, but the big one still offers the items of the quests here.
+        for _, e in ipairs(mine) do
+            local item = questItem(e.id, e.complete)
+            if item then wants[#wants + 1] = { questID = e.id, item = item } end
+        end
+        syncItems()
+        return
+    end
+    scroll:Show()
+
+    local y = 0
+    local closed
+    -- Turn in first: the stop, why, and what it opens next.
+    if advice then
+        y, closed = addSection(y, "turnin", L.QT_TURNIN, #advice.quests)
+        if not closed then
+            local l
+            local titles = {}
+            for _, q in ipairs(advice.quests) do titles[#titles + 1] = q.title end
+            -- The NPC's face, its name and the quests beside it.
+            y, l = addLine(y, 0, (advice.name or "?") .. "\n|cffedede6" .. table.concat(titles, "  +  ") .. "|r",
+                FONT_TITLE, C.done, { npc = advice.npc, right = C.yards(advice.dist), rightColor = C.done })
+            l.kind, l.advice = "turnin", advice
+            local ind = C.markW + 4
+            for _, r in ipairs(advice.reasons) do
+                y, l = addLine(y, ind, r, FONT_TEXT, C.info, { icon = C.dot, iconSize = 4, iconColor = C.info })
+                l.kind, l.advice = "turnin", advice
+            end
+            if #advice.next > 0 then
+                local n = {}
+                for i = 1, math.min(3, #advice.next) do
+                    n[i] = field(QDB.Quest, advice.next[i], "name") or ("#" .. advice.next[i])
+                end
+                if #advice.next > 3 then n[#n + 1] = "..." end
+                y, l = addLine(y, ind, L.QT_TURNIN_NEXT:format(table.concat(n, ", ")), FONT_TEXT, C.purple,
+                    { icon = C.arrow, iconSize = 9, iconColor = C.purple })
+                l.kind, l.advice = "turnin", advice
+            end
+        end
+        y = y + 4
+    end
+    -- Inside a dungeon, first what is easy to miss.
+    local missable = #checklist.have + #checklist.inside + #checklist.drops
+    if missable > 0 then
+        y, closed = addSection(y, "missable", L.QT_MISSABLE, missable)
+        if not closed then
+            local function row(text, color, entry)
+                local l
+                y, l = addLine(y, 0, text, FONT_TEXT, color, { icon = C.dot, iconSize = 5, iconColor = color })
+                l.kind, l.questID, l.title = "avail", entry.id, entry.name
+            end
+            for _, r in ipairs(checklist.have) do row(L.QT_HAVE_ITEM:format(r.item[2] or "?", r.name), C.warn, r) end
+            for _, r in ipairs(checklist.inside) do
+                row(L.QT_TAKE_INSIDE:format(r.name, journalText(r.id, r.entry, "pickup") or "?"), C.accent, r)
+            end
+            for _, r in ipairs(checklist.drops) do row(L.QT_LOOT:format(journalItem(r.item) or "?", r.name), C.text, r) end
+        end
+    end
+
+    -- Combos: one mob, several quests.
+    if #combos > 0 then
+        y, closed = addSection(y, "combo", L.QT_COMBO, #combos)
+        if not closed then
+            for _, c in ipairs(combos) do
+                local titles = {}
+                for _, q in ipairs(c.quests) do titles[#titles + 1] = q.title end
+                local l
+                y, l = addLine(y, 0, c.name, FONT_TEXT, C.purple,
+                    { icon = C.dot, iconSize = 6, iconColor = C.purple, right = "x" .. #c.quests, rightColor = C.purple })
+                l.kind, l.combo = "combo", c
+                y, l = addLine(y, C.markW, table.concat(titles, "  +  "), FONT_TEXT, C.dim)
+                l.kind, l.combo = "combo", c
+            end
+        end
+        y = y + 4
+    end
+
+    y, closed = addSection(y, "log", L.QT_IN_LOG, #mine)
+    if not closed then
+        for i, e in ipairs(mine) do y = addLogQuest(y, e) + (i < #mine and 7 or 0) end
+    else
+        for _, e in ipairs(mine) do
+            local item = questItem(e.id, e.complete)
+            if item then wants[#wants + 1] = { questID = e.id, item = item } end
+        end
+    end
+
+    if #tracked > 0 then
+        y, closed = addSection(y + 4, "tracked", L.QT_TRACKED, #tracked)
+        for _, e in ipairs(tracked) do
+            e.later = not e.complete and tooHard(e.info.level or e.info.difficultyLevel, level) or false
+            e.dist = C.questDistance(e.id, e.complete and "turnin" or "objective", pos)
+            local z = e.complete and finisherAreas(e.id) and next(finisherAreas(e.id)) or questZone(e.id)
+            e.where = z and areaName(z) or nil
+        end
+        table.sort(tracked, function(a, b)
+            local da, db = a.dist or 1e9, b.dist or 1e9
+            if da ~= db then return da < db end
+            return (a.info.title or "") < (b.info.title or "")
+        end)
+        if not closed then
+            for i, e in ipairs(tracked) do y = addLogQuest(y, e) + (i < #tracked and 7 or 0) end
+        else
+            for _, e in ipairs(tracked) do
+                local item = questItem(e.id, e.complete)
+                if item then wants[#wants + 1] = { questID = e.id, item = item } end
+            end
+        end
+    end
+
+    if #others > 0 then
+        y, closed = addSection(y + 4, "shop", L.QT_SHOP, #others)
+        if not closed then
+            for _, e in ipairs(others) do
+                local level = e.info.level or e.info.difficultyLevel
+                local l
+                y, l = addLine(y, 0, e.info.title or ("#" .. e.id), FONT_TITLE, C.text,
+                    { chip = tostring(level or "?"), chipColor = { difficultyRGB(level) }, abandon = true })
+                l.kind, l.questID, l.title = "quest", e.id, e.info.title
+                local ind = C.chipW + 6
+                local z = questZone(e.id)
+                if z then
+                    y, l = addLine(y, ind, L.QT_QUEST_IN:format(areaName(z)), FONT_TEXT, C.dim, { flat = true })
+                end
+                for _, b in ipairs(e.buys) do
+                    y, l = addLine(y, ind, buyText(b), FONT_TEXT, C.shop, { icon = C.coin, iconSize = 11 })
+                    l.kind, l.questID, l.title, l.buy = "buy", e.id, e.info.title, b
+                end
+                y = y + 6
+            end
+        end
+    end
+
+    y = y + 2
+    content:SetHeight(math.max(y, 1))
+    local h = math.min(y, MAX_HEIGHT)
+    scroll:SetHeight(math.max(h, 1))
+    local maxScroll = math.max(0, y - h)
+    if scroll:GetVerticalScroll() > maxScroll then scroll:SetVerticalScroll(maxScroll) end
+    frame:SetHeight(HEADER_H + 6 + h + PAD)
+    updateScrollBar()
+    -- Next frame, once the new lines have their positions.
+    C_Timer.After(0, syncItems)
+end
+
+local pending = false
+function queueRender(now)
+    if now then
+        pending = false
+        render()
+        return
+    end
+    if pending then return end
+    pending = true
+    C_Timer.After(0.2, function()
+        if pending then
+            pending = false
+            render()
+        end
+    end)
+end
+
+local function placeFrame()
+    local pos = settings().pos
+    frame:ClearAllPoints()
+    if pos then
+        frame:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+    else
+        frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -80, -260)
+    end
+end
+
+local function createFrame()
+    frame = CreateFrame("Frame", "BetterQuestTrackerFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    frame:SetSize(WIDTH, HEADER_H)
+    frame:SetFrameStrata("MEDIUM")
+    frame:SetClampedToScreen(true)
+    frame:SetMovable(true)
+    if frame.SetBackdrop then
+        frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8",
+            edgeSize = 1 })
+        frame:SetBackdropColor(C.bg[1], C.bg[2], C.bg[3], C.bg[4])
+        frame:SetBackdropBorderColor(C.border[1], C.border[2], C.border[3], C.border[4])
+    end
+    placeFrame()
+    frame:Hide()
+
+    head = CreateFrame("Button", nil, frame)
+    head:SetPoint("TOPLEFT", 1, -1)
+    head:SetPoint("TOPRIGHT", -1, -1)
+    head:SetHeight(HEADER_H - 2)
+    head:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    head:RegisterForDrag("LeftButton")
+    local band = head:CreateTexture(nil, "BACKGROUND")
+    band:SetAllPoints()
+    band:SetColorTexture(C.band[1], C.band[2], C.band[3], C.band[4])
+    local line = head:CreateTexture(nil, "BORDER")
+    line:SetPoint("BOTTOMLEFT")
+    line:SetPoint("BOTTOMRIGHT")
+    line:SetHeight(1)
+    line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.45)
+    head.icon = head:CreateTexture(nil, "ARTWORK")
+    head.icon:SetSize(18, 18)
+    head.icon:SetPoint("LEFT", PAD - 1, 0)
+    head.arrow = head:CreateTexture(nil, "ARTWORK")
+    head.arrow:SetTexture(C.arrow)
+    head.arrow:SetSize(12, 12)
+    head.arrow:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
+    head.arrow:SetPoint("RIGHT", -PAD, 0)
+    head.count = head:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+    head.count:SetPoint("RIGHT", head.arrow, "LEFT", -8, 0)
+    head.count:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+    head.text = head:CreateFontString(nil, "OVERLAY", FONT_HEAD)
+    head.text:SetPoint("LEFT", head.icon, "RIGHT", 6, 0)
+    head.text:SetPoint("RIGHT", head.count, "LEFT", -6, 0)
+    head.text:SetJustifyH("LEFT")
+    head.text:SetWordWrap(false)
+    head:SetScript("OnDragStart", function()
+        if not settings().locked then frame:StartMoving() end
+    end)
+    head:SetScript("OnDragStop", function()
+        frame:StopMovingOrSizing()
+        local point, _, relativePoint, x, y = frame:GetPoint()
+        settings().pos = { point, relativePoint, x, y }
+    end)
+    head:SetScript("OnClick", function(_, mouse)
+        if mouse == "RightButton" then
+            if ns.OpenWindow then ns.OpenWindow() end
+        else
+            local s = settings()
+            s.collapsed = not s.collapsed
+            queueRender(true)
+        end
+    end)
+    head:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(L.QT_TITLE)
+        GameTooltip:AddLine(L.QT_AREA:format(areaName(here.area) .. (here.area and (" (" .. here.area .. ")") or "")),
+            1, 1, 1)
+        GameTooltip:AddLine(L.QT_DRAG, 0.4, 1, 0.4)
+        GameTooltip:Show()
+    end)
+    head:SetScript("OnLeave", ns.HideTooltip)
+
+    scroll = CreateFrame("ScrollFrame", nil, frame)
+    scroll:SetPoint("TOPLEFT", PAD, -(HEADER_H + 6))
+    scroll:SetWidth(WIDTH - 2 * PAD)
+    scroll:SetHeight(1)
+    content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(WIDTH - 2 * PAD, 1)
+    scroll:SetScrollChild(content)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        scrollTo(self:GetVerticalScroll() - delta * 30)
+        syncItems()
+    end)
+
+    -- Overlay scroll bar in the right padding, as in modern UIs: a thin pill without a track that fades in while the
+    -- mouse is over the tracker or it scrolls, and fades out after. Drag the thumb, or click above/below it to page.
+    scrollBar = CreateFrame("Frame", nil, frame)
+    scrollBar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -(HEADER_H + 8))
+    scrollBar:SetWidth(8) -- the hit area; the pill drawn inside is thinner
+    scrollBar:EnableMouse(true)
+    scrollBar:EnableMouseWheel(true)
+    scrollBar:SetAlpha(0)
+    scrollBar:Hide()
+    local thumb = CreateFrame("Frame", nil, scrollBar)
+    thumb:SetWidth(8)
+    thumb:EnableMouse(true)
+    thumb.tex = thumb:CreateTexture(nil, "ARTWORK")
+    thumb.tex:SetPoint("TOPRIGHT", -2, 0)
+    thumb.tex:SetPoint("BOTTOMRIGHT", -2, 0)
+    thumb.tex:SetWidth(3)
+    local function tint(hot)
+        if hot then
+            thumb.tex:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.75)
+            thumb.tex:SetWidth(4)
+        else
+            thumb.tex:SetColorTexture(C.text[1], C.text[2], C.text[3], 0.22)
+            thumb.tex:SetWidth(3)
+        end
+    end
+    tint(false)
+    scrollBar.thumb = thumb
+    scrollBar:SetScript("OnUpdate", function(self, elapsed)
+        local want = (frame:IsMouseOver() or thumb.dragging or GetTime() - (self.lastScroll or 0) < 1.2) and 1 or 0
+        local a = self:GetAlpha()
+        if a ~= want then
+            local step = elapsed * (want > a and 8 or 3)
+            self:SetAlpha(want > a and math.min(want, a + step) or math.max(want, a - step))
+        end
+    end)
+    thumb:SetScript("OnEnter", function() tint(true) end)
+    thumb:SetScript("OnLeave", function(self) if not self.dragging then tint(false) end end)
+    thumb:SetScript("OnMouseDown", function(self, mouse)
+        if mouse ~= "LeftButton" then return end
+        local _, cy = GetCursorPosition()
+        self.dragging = { y = cy / self:GetEffectiveScale(), start = scroll:GetVerticalScroll() }
+        self:SetScript("OnUpdate", function(me)
+            local _, ny = GetCursorPosition()
+            local range = scrollBar:GetHeight() - (scrollBar.thumbH or 20)
+            local maxScroll = content:GetHeight() - scroll:GetHeight()
+            if range <= 0 or maxScroll <= 0 then return end
+            local moved = me.dragging.y - ny / me:GetEffectiveScale()
+            scrollTo(me.dragging.start + moved * maxScroll / range)
+            syncItems()
+        end)
+    end)
+    thumb:SetScript("OnMouseUp", function(self)
+        self.dragging = nil
+        self:SetScript("OnUpdate", nil)
+        if not self:IsMouseOver() then tint(false) end
+    end)
+    scrollBar:SetScript("OnMouseDown", function(self, mouse)
+        if mouse ~= "LeftButton" then return end
+        local _, cy = GetCursorPosition()
+        cy = cy / self:GetEffectiveScale()
+        local page = scroll:GetHeight() * 0.9
+        if cy > thumb:GetTop() then
+            scrollTo(scroll:GetVerticalScroll() - page)
+        elseif cy < thumb:GetBottom() then
+            scrollTo(scroll:GetVerticalScroll() + page)
+        end
+        syncItems()
+    end)
+    scrollBar:SetScript("OnMouseWheel", function(_, delta)
+        scrollTo(scroll:GetVerticalScroll() - delta * 30)
+        syncItems()
+    end)
+end
+
+---------------------------------------------------------------------------
+-- Auto quests (both off by default): clicks through the NPC dialogs.
+--   * turn in: pick the finished quest, "Continue", "Complete Quest";
+--   * accept: pick the offered quest, "Accept" (turn-ins first).
+-- Never inside instances, never while Shift is held, never for repeatable quests. Turn in: never for quests that
+-- take money, never when the reward needs a choice (the player picks it). Accept: never grey or escort quests.
+-- When Questie automates the same step, the player's choice decides who does it (Conflicts.lua).
+---------------------------------------------------------------------------
+
+-- A function, not a do-block: the main chunk is at Lua's 200-locals limit.
+function C.setupAutoQuests()
+    local stopped = false -- the player took over this conversation (Shift held, or a quest we leave alone)
+    local tried = {}      -- quests already picked in this conversation: never picked twice (no loops)
+    local ESCORT = 84     -- the game's quest tag ID of escort quests
+
+    -- kind: "turnIn" or "accept".
+    local function allowed(kind)
+        if stopped or dbError then return false end
+        local s = settings()
+        if not (kind == "accept" and s.autoAccept or kind == "turnIn" and s.autoTurnIn) then return false end
+        if IsShiftKeyDown() then
+            stopped = true
+            return false
+        end
+        if IsInInstance() then return false end
+        return not ns.Conflicts.Yields(kind == "accept" and "autoAccept" or "autoTurnIn")
+    end
+
+    local function repeatable(id)
+        if not id or id == 0 then return false end
+        local flags = field(QDB.Quest, id, "specialFlags")
+        return type(flags) == "number" and flags % 2 == 1
+    end
+
+    local function escort(id)
+        if not id or id == 0 then return false end
+        local tag
+        if C_QuestLog and C_QuestLog.GetQuestTagInfo then
+            local ok, info = pcall(C_QuestLog.GetQuestTagInfo, id)
+            tag = ok and type(info) == "table" and info.tagID or nil
+        end
+        if not tag and GetQuestTagInfo then
+            local ok, t = pcall(GetQuestTagInfo, id)
+            tag = ok and t or nil
+        end
+        return tag == ESCORT
+    end
+
+    -- Grey for the player: no experience worth the click (the game's own flag when there is one).
+    local function trivial(id, isTrivial)
+        if isTrivial then return true end
+        local level = id and id > 0 and field(QDB.Quest, id, "questLevel")
+        if type(level) ~= "number" or level <= 0 or not GetQuestGreenRange then return false end
+        return level < UnitLevel("player") - GetQuestGreenRange()
+    end
+
+    local function takeable(id, isTrivial)
+        return not (repeatable(id) or escort(id) or trivial(id, isTrivial))
+    end
+
+    local function finished(id, isComplete)
+        if isComplete then return true end
+        return id and C_QuestLog.IsComplete and C_QuestLog.IsComplete(id) or false
+    end
+
+    local function onGossip()
+        if not (C_GossipInfo and C_GossipInfo.GetActiveQuests) then return end
+        if allowed("turnIn") then
+            for _, q in ipairs(C_GossipInfo.GetActiveQuests() or {}) do
+                local id = q.questID
+                if id and not tried[id] and finished(id, q.isComplete) and not repeatable(id) then
+                    tried[id] = true
+                    C_GossipInfo.SelectActiveQuest(id)
+                    return
+                end
+            end
+        end
+        if allowed("accept") and C_GossipInfo.GetAvailableQuests then
+            for _, q in ipairs(C_GossipInfo.GetAvailableQuests() or {}) do
+                local id = q.questID
+                if id and not tried[id] and not q.repeatable and takeable(id, q.isTrivial) then
+                    tried[id] = true
+                    C_GossipInfo.SelectAvailableQuest(id)
+                    return
+                end
+            end
+        end
+    end
+
+    local function onGreeting()
+        if allowed("turnIn") then
+            for i = 1, GetNumActiveQuests() do
+                local title, isComplete = GetActiveTitle(i)
+                local id = GetActiveQuestID and GetActiveQuestID(i) or nil
+                local key = id or title
+                if key and not tried[key] and isComplete and not repeatable(id) then
+                    tried[key] = true
+                    SelectActiveQuest(i)
+                    return
+                end
+            end
+        end
+        if allowed("accept") then
+            for i = 1, GetNumAvailableQuests() do
+                local isTrivial, _, isRepeatable, _, id
+                if GetAvailableQuestInfo then
+                    isTrivial, _, isRepeatable, _, id = GetAvailableQuestInfo(i)
+                end
+                if type(id) ~= "number" then id = nil end
+                local key = id or GetAvailableTitle(i)
+                if key and not tried[key] and not isRepeatable and takeable(id, isTrivial) then
+                    tried[key] = true
+                    SelectAvailableQuest(i)
+                    return
+                end
+            end
+        end
+    end
+
+    local function onDetail()
+        if not allowed("accept") then return end
+        local id = GetQuestID()
+        if not id or id == 0 then return end
+        if not takeable(id) then
+            stopped = true
+            return
+        end
+        AcceptQuest()
+    end
+
+    local function onProgress()
+        if not allowed("turnIn") or not IsQuestCompletable() then return end
+        local id = GetQuestID()
+        if repeatable(id) or (GetQuestMoneyToGet and GetQuestMoneyToGet() > 0) then
+            stopped = true
+            return
+        end
+        CompleteQuest()
+    end
+
+    local function onComplete()
+        if not allowed("turnIn") then return end
+        if repeatable(GetQuestID()) or GetNumQuestChoices() > 1 then
+            stopped = true -- a reward to choose: the player picks it
+            return
+        end
+        GetQuestReward(1)
+    end
+
+    local function anyOpen()
+        for _, name in ipairs({ "GossipFrame", "QuestFrame", "ImmersionFrame" }) do
+            local f = _G[name]
+            if f and f:IsVisible() then return true end
+        end
+        return false
+    end
+
+    -- Between two dialogs of one NPC every window is closed for a moment: wait before calling it the end.
+    local function closed()
+        C_Timer.After(0.5, function()
+            if not anyOpen() then
+                stopped = false
+                wipe(tried)
+            end
+        end)
+    end
+
+    local handlers = {
+        GOSSIP_SHOW = onGossip, QUEST_GREETING = onGreeting, QUEST_DETAIL = onDetail, QUEST_PROGRESS = onProgress,
+        QUEST_COMPLETE = onComplete, GOSSIP_CLOSED = closed, QUEST_FINISHED = closed,
+    }
+    local auto = CreateFrame("Frame")
+    for e in pairs(handlers) do pcall(auto.RegisterEvent, auto, e) end
+    auto:SetScript("OnEvent", function(_, event) handlers[event]() end)
+end
+C.setupAutoQuests()
+
+---------------------------------------------------------------------------
+-- Quest areas on the world map, for the quest right-clicked in the tracker only (until the map closes): a
+-- see-through red circle over each place it is still done (the turn-in once it is complete), and a red line along
+-- the whole route of NPCs that walk around. Hovering one tells the quest and the objectives under the mouse.
+---------------------------------------------------------------------------
+
+function C.setupMapAreas()
+    local map = _G.WorldMapFrame
+    if not (map and map.GetCanvas and map.GetMapID) then return end
+    local LINK = 0.07       -- points this close (share of the map width) are one area
+    local PAD = 0.015       -- room around an area's outer points
+    local MIN_R, MAX_R = 0.02, 0.16
+    local RED = { 1, 0.15, 0.1 }
+    local ROUTE = 0.008      -- a patrol route's width (share of the map width)
+    local MAX_SEGMENTS = 3000
+    local pool, used = {}, 0
+    local lines, linesUsed = {}, 0
+    local routes             -- the frame the patrol routes are drawn on
+    -- What is drawn now: circles { x, y, r (canvas units), ... } and route segments { x, y, x2, y2, r (half
+    -- the width), ... }, each with questID, title, label, turnin.
+    local shown = {}
+    local hasRoutes = false
+    local pending
+    local hover              -- the circle the mouse came in by: it alone keeps the tooltip up to date
+    local routeTip           -- the tooltip is up for a route (not over a circle)
+
+    -- How far the point (px, py) is from a circle's center or a route segment.
+    local function distance(c, px, py)
+        if not c.x2 then return math.sqrt((px - c.x) ^ 2 + (py - c.y) ^ 2) end
+        local vx, vy = c.x2 - c.x, c.y2 - c.y
+        local len = vx * vx + vy * vy
+        local t = len > 0 and math.max(0, math.min(1, ((px - c.x) * vx + (py - c.y) * vy) / len)) or 0
+        return math.sqrt((px - c.x - t * vx) ^ 2 + (py - c.y - t * vy) ^ 2)
+    end
+
+    -- Whether anything drawn is under the cursor.
+    local function anyUnderCursor()
+        local nx, ny = map:GetNormalizedCursorPosition()
+        local canvas = map:GetCanvas()
+        local w, h = canvas:GetWidth(), canvas:GetHeight()
+        if not (nx and w > 0) then return false end
+        for _, c in ipairs(shown) do
+            if distance(c, nx * w, ny * h) <= c.r then return true end
+        end
+        return false
+    end
+
+    local function tipUnderCursor(owner)
+        local nx, ny = map:GetNormalizedCursorPosition()
+        local canvas = map:GetCanvas()
+        local w, h = canvas:GetWidth(), canvas:GetHeight()
+        if not (nx and w > 0) then return end
+        GameTooltip:SetOwner(owner, "ANCHOR_CURSOR")
+        local seen, any = {}, false
+        for _, c in ipairs(shown) do
+            if distance(c, nx * w, ny * h) <= c.r then
+                if not seen[c.questID] then
+                    seen[c.questID] = true
+                    GameTooltip:AddLine(c.title, 1, 0.82, 0)
+                end
+                local key = c.questID .. ":" .. (c.label or "")
+                if not seen[key] then
+                    seen[key] = true
+                    local text = c.turnin and L.QT_MAP_TURNIN:format(c.label or "?") or c.label
+                    if text then GameTooltip:AddLine("  " .. text, 1, 1, 1) end
+                end
+                any = true
+            end
+        end
+        if any then GameTooltip:Show() else GameTooltip:Hide() end
+    end
+
+    local function circle()
+        used = used + 1
+        local f = pool[used]
+        if not f then
+            f = CreateFrame("Frame", nil, map:GetCanvas())
+            f.tex = f:CreateTexture(nil, "BACKGROUND")
+            f.tex:SetAllPoints()
+            f.tex:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+            -- Hover only: clicks go on to the map.
+            if f.SetMouseClickEnabled then
+                f:SetMouseClickEnabled(false)
+                f:SetMouseMotionEnabled(true)
+            else
+                f:EnableMouse(true)
+            end
+            f:SetScript("OnEnter", function(self)
+                hover = self
+                tipUnderCursor(self)
+            end)
+            -- Circles overlap: what is under the mouse changes without a new OnEnter.
+            f:SetScript("OnUpdate", function(self)
+                if hover == self then tipUnderCursor(self) end
+            end)
+            f:SetScript("OnLeave", function(self)
+                if hover == self then hover = nil end
+                GameTooltip:Hide()
+            end)
+            pool[used] = f
+        end
+        return f
+    end
+
+    -- The patrol routes' frame: over the map, never in the mouse's way. It shows the tooltip of a route under
+    -- the mouse (a circle's own tooltip goes first).
+    local function routeFrame()
+        if routes then return routes end
+        local canvas = map:GetCanvas()
+        routes = CreateFrame("Frame", nil, canvas)
+        routes:SetAllPoints(canvas)
+        if routes.EnableMouse then routes:EnableMouse(false) end
+        routes:SetScript("OnUpdate", function(self)
+            if not hasRoutes or hover then
+                routeTip = nil
+                return
+            end
+            local over = canvas:IsMouseOver() and anyUnderCursor()
+            if over then
+                -- Another pin's tooltip (a quest icon) stays.
+                if routeTip or not GameTooltip:IsShown() then
+                    routeTip = true
+                    tipUnderCursor(self)
+                end
+            elseif routeTip then
+                routeTip = nil
+                if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
+            end
+        end)
+        return routes
+    end
+
+    local function line()
+        linesUsed = linesUsed + 1
+        local l = lines[linesUsed]
+        if not l then
+            l = routeFrame():CreateLine(nil, "ARTWORK")
+            l:SetColorTexture(RED[1], RED[2], RED[3], 1)
+            lines[linesUsed] = l
+        end
+        return l
+    end
+
+    -- OpenMap's stitched world map (when it shows): its art covers the canvas, and the map under the view is a
+    -- continent. Its API places a zone's point on that map and tells the level its art reaches.
+    local function stitched()
+        local api = _G.OpenMapAPI
+        if api and api.IsStitched and api.WorldFromMap and api.MapFromWorld then
+            local ok, on = pcall(api.IsStitched)
+            if ok and on then return api end
+        end
+    end
+
+    -- A point of a zone (0..1) on the map shown now (0..1 of its canvas, may lie past it), or nil.
+    local function toShown(api, from, here, x, y)
+        if from == here then return x, y end
+        if api then
+            local ok, u, v = pcall(api.WorldFromMap, from, x, y)
+            if not (ok and u) then return end
+            local ok2, mx, my = pcall(api.MapFromWorld, here, u, v)
+            if ok2 and mx then return mx, my end
+            return
+        end
+        -- Blizzard's map: a zone on its continent (or the other way round), through world positions.
+        if not (C_Map.GetWorldPosFromMapPos and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return end
+        local ok, cont, world = pcall(C_Map.GetWorldPosFromMapPos, from, CreateVector2D(x, y))
+        if not (ok and cont and world) then return end
+        local ok2, _, pos = pcall(C_Map.GetMapPosFromWorldPos, cont, world, here)
+        if not (ok2 and pos) then return end
+        local px, py = pos:GetXY()
+        if px < -0.05 or px > 1.05 or py < -0.05 or py > 1.05 then return end
+        return px, py
+    end
+
+    -- One quest area's points in groups of nearby points, worked out on each point's own zone (0..1), then put
+    -- on the map shown now: { x, y, r } in canvas units.
+    local function clusters(pts, here, w, h, api)
+        local groupsOf = {}
+        for _, p in ipairs(pts) do
+            if p.map and p.x and p.x >= 0 then
+                local px, py = p.x / 100, p.y / 100
+                local list = groupsOf[p.map]
+                if not list then
+                    list = {}
+                    groupsOf[p.map] = list
+                end
+                local into
+                for _, c in ipairs(list) do
+                    local dx, dy = px - c.sx / c.n, py - c.sy / c.n
+                    if dx * dx + dy * dy <= LINK * LINK then
+                        into = c
+                        break
+                    end
+                end
+                if not into then
+                    into = { sx = 0, sy = 0, n = 0, pts = {} }
+                    list[#list + 1] = into
+                end
+                into.sx, into.sy, into.n = into.sx + px, into.sy + py, into.n + 1
+                into.pts[#into.pts + 1] = { px, py }
+            end
+        end
+        local out = {}
+        for from, list in pairs(groupsOf) do
+            for _, c in ipairs(list) do
+                local cx, cy = c.sx / c.n, c.sy / c.n
+                local r = 0
+                for _, q in ipairs(c.pts) do
+                    r = math.max(r, math.sqrt((q[1] - cx) ^ 2 + (q[2] - cy) ^ 2))
+                end
+                r = math.max(MIN_R, math.min(MAX_R, r + PAD))
+                local x, y = toShown(api, from, here, cx, cy)
+                local ex, ey = toShown(api, from, here, cx + r, cy)
+                if x and ex then
+                    local cr = math.sqrt(((ex - x) * w) ^ 2 + ((ey - y) * h) ^ 2)
+                    -- Never smaller than a dot one can point at, whatever the zoom.
+                    out[#out + 1] = { x = x * w, y = y * h, r = math.max(cr, 6) }
+                end
+            end
+        end
+        return out
+    end
+
+    local function draw()
+        pending = nil
+        for i = 1, used do pool[i]:Hide() end
+        for i = 1, linesUsed do lines[i]:Hide() end
+        hover = nil
+        used, linesUsed = 0, 0
+        hasRoutes = false
+        wipe(shown)
+        local focus = C.mapFocus
+        if dbError or not focus or not settings().mapAreas or not map:IsShown() then return end
+        local mapID = map:GetMapID()
+        local canvas = map:GetCanvas()
+        local w, h = canvas:GetWidth(), canvas:GetHeight()
+        if not mapID or w <= 0 then return end
+        local api = stitched()
+        -- Over the map art: OpenMap's reaches up to its own level.
+        local level = canvas:GetFrameLevel() + 2
+        if api and api.ArtTopLevel then
+            local ok, top = pcall(api.ArtTopLevel)
+            if ok and type(top) == "number" then level = math.max(level, top + 1) end
+        end
+        local rf = routeFrame()
+        if not InCombatLockdown() then rf:SetFrameLevel(level) end
+        rf:SetAlpha(0.45)
+        for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+            local info = C_QuestLog.GetInfo(i)
+            if info and not info.isHeader and info.questID == focus then
+                local id = focus
+                local ok, areas, complete = pcall(C.questAreas, id)
+                if ok and areas then
+                    for _, a in ipairs(areas) do
+                        for _, c in ipairs(clusters(a.pts, mapID, w, h, api)) do
+                            local f = circle()
+                            f:ClearAllPoints()
+                            f:SetPoint("CENTER", canvas, "TOPLEFT", c.x, -c.y)
+                            f:SetSize(2 * c.r, 2 * c.r)
+                            -- (a frame level on the map cannot change in combat)
+                            if not InCombatLockdown() then f:SetFrameLevel(level) end
+                            f.tex:SetVertexColor(RED[1], RED[2], RED[3], 0.3)
+                            f:Show()
+                            shown[#shown + 1] = { x = c.x, y = c.y, r = c.r, questID = id,
+                                title = info.title or ("#" .. id), label = a.label, turnin = complete }
+                        end
+                        -- Where its NPCs walk: the whole route, not just where they stand.
+                        local width = math.max(4, ROUTE * w)
+                        for _, path in ipairs(a.paths or {}) do
+                            local px, py
+                            for _, q in ipairs(path.pts) do
+                                local x, y = toShown(api, path.map, mapID, q[1], q[2])
+                                if x then x, y = x * w, y * h end
+                                if x and px and linesUsed < MAX_SEGMENTS then
+                                    local l = line()
+                                    l:SetStartPoint("TOPLEFT", canvas, px, -py)
+                                    l:SetEndPoint("TOPLEFT", canvas, x, -y)
+                                    l:SetThickness(width)
+                                    l:Show()
+                                    shown[#shown + 1] = { x = px, y = py, x2 = x, y2 = y, r = width / 2 + 2,
+                                        questID = id, title = info.title or ("#" .. id), label = a.label,
+                                        turnin = complete }
+                                    hasRoutes = true
+                                end
+                                px, py = x, y
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- Many changes come at once (map change, quest log): draw once, a moment later.
+    local function queue()
+        if pending then return end
+        pending = true
+        C_Timer.After(0.05, draw)
+    end
+    C.redrawMapAreas = queue
+
+    if map.OnMapChanged then hooksecurefunc(map, "OnMapChanged", queue) end
+    map:HookScript("OnShow", queue)
+    map:HookScript("OnHide", function() C.mapFocus = nil end)
+    -- OpenMap: its view moves the map underneath, or switches between its map and Blizzard's.
+    local api = _G.OpenMapAPI
+    if api and api.RegisterCallback then
+        local owner = {}
+        pcall(api.RegisterCallback, owner, "OpenMap_StitchedChanged", function() queue() end)
+        pcall(api.RegisterCallback, owner, "OpenMap_ViewChanged", function() queue() end)
+    end
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("QUEST_LOG_UPDATE")
+    ev:SetScript("OnEvent", function()
+        if map:IsShown() then queue() end
+    end)
+end
+
+---------------------------------------------------------------------------
+-- Settings page in the main window
+---------------------------------------------------------------------------
+
+local page
+local fitPage
+
+local function refreshPage()
+    if not page then return end
+    local s = settings()
+    for key, cb in pairs(page.checks) do cb:SetChecked(s[key] and true or false) end
+    if dbError then
+        page.status:SetText("|cffff6060" .. L.QT_NO_DB:format(dbError) .. "|r")
+        fitPage()
+        return
+    end
+    readHere()
+    local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    local version = getMeta and getMeta("QuestieDB", "Version") or "?"
+    local state = indexState == "ready" and "" or ("  " .. L.QT_LOADING)
+    page.status:SetText(("QuestieDB %s\n%s%s"):format(version,
+        L.QT_AREA:format(areaName(here.area) .. (here.area and (" (" .. here.area .. ")") or "")), state))
+    fitPage()
+end
+
+-- The page scrolls: the options do not fit the window's height, and long labels wrap to its width.
+local PAGE_W = 386          -- the scroll child's width (the window's 420, less the scroll bar)
+local LABEL_W = PAGE_W - 14 - 26 - 8
+
+-- Fits the scroll child's height to what is on it (the status text changes).
+function fitPage()
+    if not (page and page.status) then return end
+    local _, _, _, _, top = page.status:GetPoint(1)
+    page:SetHeight(math.max(1, -top + page.status:GetStringHeight() + 12))
+end
+
+local function build(p)
+    local sf = CreateFrame("ScrollFrame", nil, p, "UIPanelScrollFrameTemplate")
+    sf:SetPoint("TOPLEFT", 4, -2)
+    sf:SetPoint("BOTTOMRIGHT", -30, 8)
+    page = CreateFrame("Frame", nil, sf)
+    page:SetSize(PAGE_W, 1)
+    sf:SetScrollChild(page)
+    page.checks = {}
+    local y = -6
+    local function check(key, text)
+        local cb = ns.MakeCheck(page, 10, y, text, function(self)
+            settings()[key] = self:GetChecked() and true or false
+            if settings()[key] then ns.Conflicts.OurSettingOn(key) end
+            if C.redrawMapAreas then C.redrawMapAreas() end
+            queueRender(true)
+        end)
+        -- A long label wraps under itself, next to the box.
+        cb.label:ClearAllPoints()
+        cb.label:SetPoint("TOPLEFT", cb, "TOPRIGHT", 2, -5)
+        cb.label:SetWidth(LABEL_W)
+        cb.label:SetJustifyH("LEFT")
+        cb.label:SetWordWrap(true)
+        page.checks[key] = cb
+        y = y - math.max(24, cb.label:GetStringHeight() + 10)
+    end
+    check("enabled", L.QT_ENABLE)
+    check("locked", L.QT_LOCK)
+    check("itemButton", L.QT_ITEM_BIG)
+    check("itemAlert", L.QT_ITEM_ALERT)
+    check("hintsEverywhere", L.QT_HINTS)
+    check("reminders", L.QT_REMINDERS)
+    check("lootToast", L.QT_LOOT_TOAST)
+    check("hideBlizzMsgs", L.QT_HIDE_BLIZZ)
+    check("turnInAdvice", L.QT_TURNIN_OPT)
+    check("autoTurnIn", L.QT_AUTO_TURNIN)
+    check("autoAccept", L.QT_AUTO_ACCEPT)
+    check("partyProgress", L.QT_PARTY_OPT)
+    check("questTooltips", L.QT_TOOLTIPS_OPT)
+    check("questLinks", L.QT_LINKS_OPT)
+    check("announceProgress", L.QT_ANNOUNCE_OPT)
+    check("mapAreas", L.QT_MAP_AREAS)
+
+    -- Text size of the tracker: - / + buttons.
+    local sizeLabel = page:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    sizeLabel:SetPoint("TOPLEFT", 14, y - 6)
+    local function showSize()
+        sizeLabel:SetText(L.QT_FONT_SIZE:format(settings().fontSize or 13))
+    end
+    local function setSize(delta)
+        local s = settings()
+        s.fontSize = math.max(FONT_MIN, math.min(FONT_MAX, (s.fontSize or 13) + delta))
+        applyFonts()
+        if frame then
+            frame:SetWidth(WIDTH)
+            scroll:SetWidth(WIDTH - 2 * PAD)
+            content:SetWidth(WIDTH - 2 * PAD)
+        end
+        showSize()
+        queueRender(true)
+    end
+    local smaller = ns.MakeButton(page, "-", 28)
+    smaller:SetPoint("LEFT", sizeLabel, "RIGHT", 10, 0)
+    smaller:SetScript("OnClick", function() setSize(-1) end)
+    local bigger = ns.MakeButton(page, "+", 28)
+    bigger:SetPoint("LEFT", smaller, "RIGHT", 4, 0)
+    bigger:SetScript("OnClick", function() setSize(1) end)
+    showSize()
+    y = y - 30
+
+    local reset = ns.MakeButton(page, L.QT_RESET, 170)
+    reset:SetPoint("TOPLEFT", 12, y - 4)
+    reset:SetScript("OnClick", function()
+        settings().pos = nil
+        settings().itemPos = nil
+        settings().alertPos = nil
+        settings().toastPos = nil
+        C.placeToasts(true)
+        if frame then placeFrame() end
+        if big and not InCombatLockdown() then placeBig() end
+        if alertFrame then placeAlert() end
+    end)
+    -- Shows the alert until right-clicked, to drag it where it should appear.
+    local moveAlert = ns.MakeButton(page, L.QT_ALERT_MOVE, 170)
+    moveAlert:SetPoint("LEFT", reset, "RIGHT", 8, 0)
+    moveAlert:SetScript("OnClick", function()
+        showAlert(L.QT_ALERT_DEMO, nil, true)
+        C.placeToasts()
+    end)
+    local clean = ns.MakeButton(page, L.QC_OPEN, 348)
+    clean:SetPoint("TOPLEFT", reset, "BOTTOMLEFT", 0, -6)
+    clean:SetScript("OnClick", function()
+        if not dbError then openCleanup() end
+    end)
+    -- Who does the features another addon (Questie) does too.
+    local shared = ns.MakeButton(page, L.CF_OPEN, 348)
+    shared:SetPoint("TOPLEFT", clean, "BOTTOMLEFT", 0, -6)
+    shared:SetScript("OnClick", function() ns.Conflicts.Open() end)
+    shared:SetScript("OnShow", function(self) self:SetEnabled(ns.Conflicts.Any()) end)
+
+    page.status = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    page.status:SetPoint("TOPLEFT", 12, y - 92)
+    page.status:SetWidth(PAGE_W - 24)
+    page.status:SetJustifyH("LEFT")
+
+    p:HookScript("OnShow", refreshPage)
+    fitPage()
+end
+
+ns.AddPage({ key = "quests", label = L.TAB_QUESTS, build = build, refresh = refreshPage })
+
+-- Other files (party progress) ask the tracker to redraw.
+ns.QT_Refresh = function() queueRender() end
+-- Conflicts.lua changed our settings.
+ns.QT_SettingsChanged = function()
+    queueRender(true)
+    refreshPage()
+end
+
+---------------------------------------------------------------------------
+-- Events
+---------------------------------------------------------------------------
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("ADDON_LOADED")
+events:SetScript("OnEvent", function(self, event, arg1)
+    if event == "PLAYER_LOGIN" then
+        if dbError then
+            ns.say(L.QT_NO_DB:format(dbError))
+            return
+        end
+        local raceID = select(3, UnitRace("player"))
+        raceFlag = QDB.Enum and QDB.Enum.raceMaskById and QDB.Enum.raceMaskById[raceID]
+        local classID = select(3, UnitClass("player"))
+        classFlag = classID and 2 ^ (classID - 1)
+        playerFaction = UnitFactionGroup("player")
+        playerClass = select(2, UnitClass("player"))
+        applyFonts()
+        C.setupMapAreas()
+        createFrame()
+        makeBig()
+        makeAlert()
+        makeToasts()
+        progressQuiet = GetTime() + 5
+        for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED",
+            "ZONE_CHANGED_INDOORS", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
+            "QUEST_WATCH_UPDATE", "QUEST_WATCH_LIST_CHANGED", "PLAYER_LEVEL_UP", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED",
+            "PLAYER_TARGET_CHANGED", "BAG_UPDATE_COOLDOWN", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED",
+            "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "QUEST_PROGRESS",
+            "GET_ITEM_INFO_RECEIVED", "PLAYER_EQUIPMENT_CHANGED" }) do
+            pcall(self.RegisterEvent, self, name)
+        end
+        C_Timer.NewTicker(0.25, checkNow)
+        -- Walked 30+ yards since the last sort: sort again by distance.
+        C_Timer.NewTicker(3, function()
+            local p, last = playerPos(), C.sortPos
+            if not (p and p.cont) then return end
+            if not (last and last.cont == p.cont) or (p.wx - last.wx) ^ 2 + (p.wy - last.wy) ^ 2 > 900 then
+                queueRender()
+            end
+        end)
+        queueRender()
+        return
+    end
+    if event == "PLAYER_REGEN_ENABLED" then
+        if syncPending then syncItems() end
+        return
+    end
+    if event == "PLAYER_TARGET_CHANGED" then
+        C.comboTarget()
+        checkNow()
+        nearReminder("target")
+        return
+    end
+    if event == "UPDATE_MOUSEOVER_UNIT" then
+        nearReminder("mouseover")
+        return
+    end
+    if event == "NAME_PLATE_UNIT_ADDED" then
+        nearReminder(arg1)
+        return
+    end
+    if event == "BANKFRAME_OPENED" then
+        bankOpen = true
+        -- The bank's slots fill in right after the event.
+        C_Timer.After(0.3, function()
+            if not bankOpen then return end
+            scanBank()
+            bankReminder()
+            queueRender()
+        end)
+        return
+    end
+    if event == "BANKFRAME_CLOSED" then
+        if bankOpen then scanBank() end
+        bankOpen = false
+        queueRender()
+        return
+    end
+    if event == "PLAYERBANKSLOTS_CHANGED" then
+        if bankOpen then
+            scanBank()
+            queueRender()
+        end
+        return
+    end
+    if event == "GET_ITEM_INFO_RECEIVED" then
+        if C.itemArrived(arg1) then
+            C.forgetChains()
+            queueRender()
+            showDetails(nil)
+        end
+        return
+    end
+    if event == "PLAYER_EQUIPMENT_CHANGED" then
+        C.forgetUpgrades()
+        queueRender()
+        showDetails(nil)
+        return
+    end
+    if event == "QUEST_PROGRESS" then
+        turnInReminder()
+        return
+    end
+    if event == "BAG_UPDATE_DELAYED" then
+        -- Bank bags count as bags: taking an item out or putting one in changes the kept contents.
+        if bankOpen then scanBank() end
+        if cleanFrame and cleanFrame:IsShown() then refreshCleanup() end
+    end
+    if event == "BAG_UPDATE_COOLDOWN" then
+        for _, b in ipairs(itemButtons) do
+            if b:IsShown() then updateCooldown(b) end
+        end
+        if big and big:IsShown() then updateCooldown(big) end
+        return
+    end
+    if event == "ADDON_LOADED" then
+        -- Blizzard's tracker can load after us: mute it as soon as it exists.
+        if arg1 == "Blizzard_ObjectiveTracker" and frame then queueRender() end
+        return
+    end
+    if event == "PLAYER_ENTERING_WORLD" then progressQuiet = GetTime() + 3 end
+    if event == "QUEST_LOG_UPDATE" or event == "QUEST_WATCH_UPDATE" or event == "QUEST_ACCEPTED"
+        or event == "PLAYER_ENTERING_WORLD" then
+        queueProgress()
+    end
+    if event == "QUEST_TURNED_IN" and arg1 then turnedIn[arg1] = true end
+    if event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN"
+        or event == "PLAYER_LEVEL_UP" then
+        C.forgetChains()
+        if event == "PLAYER_LEVEL_UP" then C.forgetUpgrades() end
+    end
+    queueRender()
+    if page and page:IsVisible() then refreshPage() end
+end)
+
+-- Key binding (Bindings.xml): clicks the big quest item button.
+BINDING_HEADER_BETTERQUESTTRACKER = L.TITLE
+_G["BINDING_NAME_CLICK BetterQuestItemNow:LeftButton"] = L.QT_BIND_USE
+
+local function toggleTracker()
+    local s = settings()
+    s.enabled = not s.enabled
+    ns.say(L.QT_TITLE .. " - " .. (s.enabled and L.MSG_ON or L.MSG_OFF))
+    queueRender(true)
+    refreshPage()
+end
+
+SLASH_BETTERQUESTTRACKER1 = "/bqt"
+SLASH_BETTERQUESTTRACKER2 = "/betterquesttracker"
+SlashCmdList.BETTERQUESTTRACKER = function(msg)
+    local word = (msg or ""):lower():match("^%s*(%S*)") or ""
+    if word == "clean" then
+        if not dbError then openCleanup() end
+    elseif word == "toggle" then
+        toggleTracker()
+    elseif word == "shared" or word == "conflicts" then
+        if ns.Conflicts.Any() then ns.Conflicts.Open() end
+    else
+        if ns.OpenWindow then ns.OpenWindow() end
+    end
+end
+
+SLASH_MONRAQUESTTRACKER1 = "/mqt"
+SlashCmdList.MONRAQUESTTRACKER = function(msg)
+    -- /mqt clean: the quest item clean-up.
+    if (msg or ""):lower():match("^%s*clean") then
+        if not dbError then openCleanup() end
+        return
+    end
+    toggleTracker()
+end

@@ -1,0 +1,62 @@
+# Changelog
+
+## 1.0.0.10
+
+- Split out into standalone **Better Quest Tracker** (`BetterQuestTrackerDB`, `/bqt` for settings, `/mqt` to toggle the tracker); existing quest tracker settings are migrated from `MonraUtilitiesDB` automatically on first load.
+- Mount trinkets, Disenchant and Comprehend remain in the separate **Monra Utilities** addon.
+
+## 1.0.0.9
+
+- Quest settings page fits the window again: it scrolls, and long option labels wrap.
+- World map quest areas: NPCs that walk around show their whole route as a red line (hover it for the quest).
+- Shorter button labels in the quest details window.
+
+## 1.0.0.8
+
+- Quest Tracker: an X at the right of each quest abandons it (the game asks first).
+- Right-click a quest in the tracker: the world map opens where its next step is and shows its areas as red circles; hover one to see the quest and objective. Works with Blizzard's map and with OpenMap (can be turned off in the settings).
+- The world map no longer opens silently in combat: you are told it opens after combat.
+
+## 1.0.0.7
+
+- Fixed: the addon's party progress file failed to load in game.
+- With Questie installed, you pick per character who does each shared feature (quest tracker, quest tooltips, announcing progress, auto accept, auto turn in); the other side is turned off, so nothing shows twice. Asked after login; changed later with "Shared with Questie: who does what..." in the Quest settings.
+- Announce quest progress now works with Questie installed when Questie does not announce.
+- Abandon a quest from the tracker: Ctrl-right-click it, or the "Abandon" button in its details window.
+
+## 1.0.0.6
+
+- QuestieDB is now installed together with the addon by the CurseForge app.
+- Party quest progress: works with party members who use Questie (or this addon). You see their progress under each objective in the tracker, they see yours.
+- Tooltips of mobs, items and objects your quests need show the objective with your and your party's progress.
+- Quest links in chat show the quest level; a click shows the quest's details. Shift-click a quest in the tracker to link it (Questie users get a link too).
+- Auto turn in and auto accept quests (both off by default, never in dungeons, hold Shift to skip). Grey, escort and repeatable quests are left to you, and so are rewards you have to choose.
+- Announce quest progress in party chat (off by default).
+- Quest Tracker: a scroll bar when your quests do not fit; quests you track in the quest log show at the bottom wherever you are; the "available here" list is gone.
+
+## 1.0.0.5
+
+- Quest Tracker: the NPC you turn a quest in to shows with their face (in "Turn in first" and in the quest done notification).
+- Notifications without a picture of their own are smaller and no longer show a question mark.
+- Blizzard's yellow quest progress text is hidden while these notifications show it (can be turned off in the settings).
+
+## 1.0.0.4
+
+- Quest Tracker: your level counts. Quests too hard yet are no longer pushed on you: one whose giver is on your way shows as "take now, do at N", too-hard quests in the log move to the bottom, and a note tells you when your level is right for them.
+- Turn in first: follow-ups too hard yet are listed as ones to take along for later.
+
+## 1.0.0.3
+
+- Quest Tracker: new "Turn in first" section - tells you when handing in finished quests is faster than questing on (on your way, nothing left here, a level-up, follow-up quests of a chain, several quests at one stop), with the quests it opens next. Click for a waypoint; can be turned off in the settings.
+
+## 1.0.0.2
+
+- First build published on CurseForge (1.0.0.1 was released on GitHub only).
+
+## 1.0.0.1
+
+- First CurseForge release.
+- Mount: wears mount speed trinkets while mounted (only where they work) and puts the normal ones back on foot.
+- Disenchant: lists gear worth more as materials than as an item (auction house prices); one click disenchants the next one.
+- Comprehend: one click comprehends the next scroll in the bags.
+- Monra Quest Tracker (`/mqt`): quests of the current zone or dungeon, quests still to pick up, objective hints, quest item button with a key binding, upgrade tags, dungeon reminders and quest item clean-up.

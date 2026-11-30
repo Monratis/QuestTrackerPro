@@ -1,0 +1,839 @@
+-- Better Quest Tracker: quest progress - shared with the party, and shown in tooltips.
+--
+-- Party: talks with party members who run Questie (or this addon), using Questie's party protocol ("questie" addon
+-- messages, msgVer 5) so both sides see each other's objective progress (the tracker shows theirs).
+-- Tooltips: a mob, item or world object one of our quests needs shows the objective with our and the party's progress.
+--
+-- We do not pretend to be Questie: every packet carries our own addon title and version (read from the .toc), in the
+-- "addon" and "ver" fields; Questie ignores the extra field and our version never asks its users to update.
+--
+-- Wire format (as Questie's QuestieSerializer + QuestieStreamLib "1short" + AceComm framing):
+--   * a value is a type byte and its data; type bytes above 31 are small numbers (value + 32);
+--   * "1short": byte 0 travels as 238, bytes 237 and 238 as 237 followed by 1 or 2;
+--   * the payload is a one-entry table { [1] = packet }, written without its header: key 1, then the packet;
+--   * messages over 255 bytes are split: "\001" first part, "\002" next parts, "\003" last part.
+-- Packets: 1 quest update { quest = { id, objectives = { { id, typ, fin, ful, req } } } }, 2 quest removed { id },
+-- 11 request full quest list, 12 full quest list { [1] = flat block }.
+--
+-- When Questie itself is loaded it already speaks for the player: we only listen then.
+local ADDON, ns = ...
+
+local PREFIX = "questie"
+local MSG_VER = 5
+local MAX_GROUP = 5        -- party only: no broadcasts to raids
+local BLOCK_BYTES = 200    -- full quest list: bytes of quest data per packet (as Questie)
+local SEND_EVERY = 0.4     -- seconds between two addon messages we send
+local REQUEST_AGAIN = 10   -- seconds before we ask the group for their quest logs again
+
+-- No Lua 5.3 bitwise operators: the game's parser rejects them. The fallback only masks to 32 bits (b = 2^32 - 1).
+local band = bit and bit.band or function(a) return a % 4294967296 end
+local char, byte, floor = string.char, string.byte, math.floor
+
+local P = {}
+ns.PartyProgress = P
+
+-- remote[questID][player] = { [objectiveIndex] = { ful, req, fin } }
+local remote = {}
+
+local function settings()
+    return ns.InitDB().quests
+end
+
+local function enabled()
+    return settings().partyProgress ~= false
+end
+
+local function questieLoaded()
+    local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+    return loaded and loaded("Questie") and true or false
+end
+
+local function meta(key)
+    local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    return get and get(ADDON, key) or nil
+end
+
+-- Our title (colour codes stripped) and version: "major.minor.patch" is what Questie compares.
+local function identity()
+    local title = (meta("Title") or ADDON):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    local a, b, c = (meta("Version") or ""):match("^(%d+)%.(%d+)%.(%d+)")
+    return title, a and (a .. "." .. b .. "." .. c) or "0.0.0"
+end
+
+---------------------------------------------------------------------------
+-- Serializer (QuestieSerializer, "1short" stream)
+---------------------------------------------------------------------------
+
+-- Strings longer than 4 characters may come back as a hash of an earlier string of the same message.
+local function hash(s)
+    local h = 5381
+    for i = 1, #s do h = band(31 * h + byte(s, i), 4294967295) end
+    return h
+end
+
+local Writer = {}
+Writer.__index = Writer
+
+function Writer.new() return setmetatable({ out = {} }, Writer) end
+
+function Writer:byte(b)
+    local out = self.out
+    if b == 0 then
+        out[#out + 1] = char(238)
+    elseif b == 237 or b == 238 then
+        out[#out + 1] = char(237)
+        out[#out + 1] = char(b == 237 and 1 or 2)
+    else
+        out[#out + 1] = char(b)
+    end
+end
+
+function Writer:short(v)
+    self:byte(floor(v / 256) % 256)
+    self:byte(v % 256)
+end
+
+function Writer:int(v)
+    self:byte(floor(v / 16777216) % 256)
+    self:byte(floor(v / 65536) % 256)
+    self:byte(floor(v / 256) % 256)
+    self:byte(v % 256)
+end
+
+function Writer:number(v)
+    v = floor(v + 0.5) -- only whole numbers travel here
+    local sign = 0
+    if v < 0 then
+        v, sign = -v, 1
+    end
+    v = math.min(v, 2147483646)
+    if v < 222 and sign == 0 then
+        self:byte(32 + v)
+    elseif v < 255 then
+        self:byte(12 + sign)
+        self:byte(v)
+    elseif v < 65530 then
+        self:byte(14 + sign)
+        self:short(v)
+    else
+        self:byte(2 + sign)
+        self:int(v)
+    end
+end
+
+function Writer:string(s)
+    s = s:sub(1, 254)
+    self:byte(7)
+    self:byte(#s)
+    for i = 1, #s do self:byte(byte(s, i)) end
+end
+
+local function count(t)
+    local n, array = 0, true
+    for k, v in pairs(t) do
+        if k ~= nil and v then n = n + 1 end
+    end
+    for i = 1, n do
+        if t[i] == nil then
+            array = false
+            break
+        end
+    end
+    return n, array
+end
+
+function Writer:value(v)
+    local kind = type(v)
+    if kind == "number" then
+        self:number(v)
+    elseif kind == "string" then
+        self:string(v)
+    elseif kind == "boolean" then
+        self:byte(v and 17 or 16)
+    elseif kind == "table" then
+        local n, array = count(v)
+        if array then
+            self:byte(20)
+            self:byte(n)
+            for i = 1, n do self:value(v[i]) end
+        else
+            self:byte(10)
+            self:byte(n)
+            for k, x in pairs(v) do
+                if x then
+                    self:value(k)
+                    self:value(x)
+                end
+            end
+        end
+    else
+        self:byte(1) -- nil
+    end
+end
+
+local function serialize(packet)
+    local w = Writer.new()
+    w:number(1)
+    w:value(packet)
+    return table.concat(w.out)
+end
+
+local Reader = {}
+Reader.__index = Reader
+
+function Reader.new(data)
+    return setmetatable({ bin = { byte(data, 1, -1) }, pos = 1, hashes = {} }, Reader)
+end
+
+function Reader:raw()
+    local b = self.bin[self.pos]
+    if not b then error("end of data") end
+    self.pos = self.pos + 1
+    return b
+end
+
+function Reader:byte()
+    local v = self:raw()
+    if v == 238 then return 0 end
+    if v == 237 then return (self:raw() == 1) and 237 or 238 end
+    return v
+end
+
+function Reader:short() return self:byte() * 256 + self:byte() end
+
+function Reader:int()
+    return ((self:byte() * 256 + self:byte()) * 256 + self:byte()) * 256 + self:byte()
+end
+
+function Reader:string(len)
+    local t = {}
+    for i = 1, len do t[i] = self:byte() end
+    return char(unpack(t))
+end
+
+function Reader:remember(s)
+    if type(s) == "string" then
+        local h = hash(s)
+        if not self.hashes[h] then self.hashes[h] = s end
+    end
+end
+
+local function toFloat(i)
+    local b1, b2 = floor(i / 16777216) % 256, floor(i / 65536) % 256
+    local sign = b1 > 127 and -1 or 1
+    local expo = (b1 % 128) * 2 + floor(b2 / 128)
+    local mant = i % 8388608
+    if mant == 0 and expo == 0 then return 0 end
+    return sign * math.ldexp(1 + mant / 8388608, expo - 127)
+end
+
+function Reader:object()
+    local t = self:byte()
+    if t > 31 then return t - 32 end
+    if t == 2 then return self:int() end
+    if t == 3 then return -self:int() end
+    if t == 4 or t == 5 then
+        local v = self:int() * 4294967296 + self:int()
+        return t == 4 and v or -v
+    end
+    if t == 6 then return toFloat(self:int()) end
+    if t == 7 then return self:string(self:byte()) end
+    if t == 8 then return self:string(self:short()) end
+    if t == 9 then return self.hashes[self:int()] end
+    if t == 10 then return self:table(self:byte()) end
+    if t == 11 then return self:table(self:short()) end
+    if t == 12 then return self:byte() end
+    if t == 13 then return -self:byte() end
+    if t == 14 then return self:short() end
+    if t == 15 then return -self:short() end
+    if t == 16 then return false end
+    if t == 17 then return true end
+    if t == 20 then return self:array(self:byte()) end
+    if t == 21 then return self:array(self:short()) end
+    if t == 22 then return self:array(self:int()) end
+    if t == 1 or t == 18 or t == 19 then return nil end
+    error("unknown type " .. t)
+end
+
+function Reader:table(n)
+    local out = {}
+    for _ = 1, n do
+        local k = self:object()
+        self:remember(k)
+        local v = self:object()
+        self:remember(v)
+        if k ~= nil then out[k] = v end
+    end
+    return out
+end
+
+function Reader:array(n)
+    local out = {}
+    for i = 1, n do
+        local v = self:object()
+        self:remember(v)
+        out[i] = v
+    end
+    return out
+end
+
+local function deserialize(data)
+    local ok, t = pcall(function() return Reader.new(data):table(1)[1] end)
+    return ok and type(t) == "table" and t or nil
+end
+
+---------------------------------------------------------------------------
+-- Sending: AceComm-style framing, a small throttled queue
+---------------------------------------------------------------------------
+
+local queue, sending = {}, false
+
+local function pump()
+    local m = table.remove(queue, 1)
+    if not m then
+        sending = false
+        return
+    end
+    local send = C_ChatInfo and C_ChatInfo.SendAddonMessage or SendAddonMessage
+    pcall(send, PREFIX, m[1], m[2], m[3])
+    C_Timer.After(SEND_EVERY, pump)
+end
+
+local function send(packet, distribution, target)
+    local title, version = identity()
+    packet.ver, packet.msgVer, packet.addon = version, MSG_VER, title
+    local text = serialize(packet)
+    local parts = {}
+    if #text <= 255 then
+        parts[1] = text
+    else
+        local pos = 1
+        while pos <= #text do
+            local chunk = text:sub(pos, pos + 253)
+            pos = pos + 254
+            local mark = (#parts == 0) and "\001" or ((pos > #text) and "\003" or "\002")
+            parts[#parts + 1] = mark .. chunk
+        end
+    end
+    for _, p in ipairs(parts) do queue[#queue + 1] = { p, distribution, target } end
+    if not sending then
+        sending = true
+        pump()
+    end
+end
+
+local function groupChannel()
+    if not IsInGroup() or IsInRaid() or GetNumGroupMembers() > MAX_GROUP then return nil end
+    if UnitInBattleground and UnitInBattleground("player") then return nil end
+    if IsInGroup(LE_PARTY_CATEGORY_INSTANCE) and not IsInGroup(LE_PARTY_CATEGORY_HOME) then return "INSTANCE_CHAT" end
+    return "PARTY"
+end
+
+-- We talk for the player only when Questie does not.
+local function mayTalk()
+    return enabled() and not questieLoaded() and groupChannel() ~= nil
+end
+
+---------------------------------------------------------------------------
+-- Our quest log as Questie packs it
+---------------------------------------------------------------------------
+
+local TYPE_SLOT = { monster = 1, object = 2, item = 3 } -- QuestieDB objectives: creatures, objects, items
+
+local function dbField(entity, id, key)
+    local QDB = _G.LibQuestieDB
+    if not (QDB and QDB[entity] and id) then return nil end
+    local ok, v = pcall(QDB[entity].Get, id, key)
+    return ok and v or nil
+end
+
+-- What each log objective of a quest is about, by its index: { id, npcs = {}, objects = {}, items = {} }. The k-th
+-- objective of a type is the k-th QuestieDB target of that type; monster objectives past the creatures are the
+-- kill credits (any of a group of NPCs counts).
+local function targets(questID, list)
+    local db = dbField("Quest", questID, "objectives")
+    db = type(db) == "table" and db or {}
+    local seen, out = {}, {}
+    for i, o in ipairs(list) do
+        local kind = o.type or "event"
+        seen[kind] = (seen[kind] or 0) + 1
+        local k = seen[kind]
+        local t = { id = 0, npcs = {}, objects = {}, items = {} }
+        local slot = TYPE_SLOT[kind] and db[TYPE_SLOT[kind]]
+        local entry = type(slot) == "table" and slot[k]
+        if type(entry) == "table" and type(entry[1]) == "number" then
+            t.id = entry[1]
+            local into = kind == "monster" and t.npcs or kind == "object" and t.objects or t.items
+            into[1] = entry[1]
+        elseif kind == "monster" and type(db[5]) == "table" then
+            local credit = db[5][k - (type(slot) == "table" and #slot or 0)]
+            if type(credit) == "table" then
+                for _, npc in ipairs(type(credit[1]) == "table" and credit[1] or {}) do t.npcs[#t.npcs + 1] = npc end
+                if type(credit[2]) == "number" then
+                    t.npcs[#t.npcs + 1] = credit[2]
+                    t.id = credit[2]
+                end
+            end
+        end
+        out[i] = t
+    end
+    return out
+end
+
+-- The objectives of one quest: { id, typ (first letter), ful, req, fin } per log objective. The id is the QuestieDB
+-- target (0 when unknown: then Questie only shows the numbers).
+local function ourObjectives(questID)
+    local list = C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(questID)
+    if not list or #list == 0 then return nil end
+    local tg = targets(questID, list)
+    local out = {}
+    for i, o in ipairs(list) do
+        local kind = o.type or "event"
+        local id = tg[i].id
+        out[i] = {
+            id = id, typ = kind:sub(1, 1),
+            ful = o.numFulfilled or (o.finished and 1 or 0), req = o.numRequired or 1,
+            fin = o.finished and true or false, text = o.text,
+        }
+    end
+    return out
+end
+
+local function readLog()
+    local quests = {}
+    for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+        local info = C_QuestLog.GetInfo(i)
+        if info and not info.isHeader and info.questID and info.questID > 0 then
+            quests[info.questID] = ourObjectives(info.questID) or {}
+        end
+    end
+    return quests
+end
+
+local function sameObjectives(a, b)
+    if #a ~= #b then return false end
+    for i = 1, #a do
+        if a[i].ful ~= b[i].ful or a[i].req ~= b[i].req or a[i].fin ~= b[i].fin then return false end
+    end
+    return true
+end
+
+local last = {} -- what the group last heard from us: questID -> objectives
+
+local function updatePacket(questID, objectives)
+    local objs = {}
+    for i, o in ipairs(objectives) do
+        objs[i] = { id = o.id ~= 0 and o.id or nil, typ = o.typ, fin = o.fin or nil, ful = o.ful, req = o.req }
+    end
+    return { msgId = 1, quest = { id = questID, objectives = objs } }
+end
+
+-- The full list in blocks: { count, questID, n, (id, type byte, ful, req) * n, ... } - quests with objectives only.
+local function sendFullList(distribution, target)
+    local blocks, block, n = {}, { 0 }, 0
+    for questID, objectives in pairs(readLog()) do
+        if #objectives > 0 then
+            local start = #block
+            block[#block + 1] = questID
+            block[#block + 1] = #objectives
+            for _, o in ipairs(objectives) do
+                block[#block + 1] = o.id
+                block[#block + 1] = byte(o.typ)
+                block[#block + 1] = o.ful
+                block[#block + 1] = o.req
+            end
+            n = n + 1
+            if #serialize(block) > BLOCK_BYTES and n > 1 then
+                -- Too big: this quest starts the next block.
+                local moved = {}
+                for i = start + 1, #block do moved[#moved + 1] = block[i] end
+                for i = #block, start + 1, -1 do block[i] = nil end
+                block[1] = n - 1
+                blocks[#blocks + 1] = block
+                block, n = { 0 }, 1
+                for _, v in ipairs(moved) do block[#block + 1] = v end
+            end
+        end
+    end
+    if n > 0 then
+        block[1] = n
+        blocks[#blocks + 1] = block
+    end
+    for _, b in ipairs(blocks) do send({ msgId = 12, [1] = b }, distribution, target) end
+end
+
+-- Tell the group what changed since last time.
+local function broadcastChanges()
+    local channel = mayTalk() and groupChannel()
+    local now = readLog()
+    for questID, objectives in pairs(now) do
+        local before = last[questID]
+        -- Progress to announce (QuestLinks.lua decides if it is said): only for quests we already knew.
+        if before and #before > 0 and ns.AnnounceProgress then
+            local allBefore, allNow = true, #objectives > 0
+            for i, o in ipairs(objectives) do
+                local b = before[i]
+                if b and (o.ful > b.ful or (o.fin and not b.fin)) then ns.AnnounceProgress(questID, o.text, o.ful) end
+                allNow = allNow and o.fin
+                allBefore = allBefore and (b and b.fin or false)
+            end
+            if allNow and not allBefore then ns.AnnounceDone(questID) end
+        end
+        if #objectives > 0 and (not before or not sameObjectives(before, objectives)) and channel then
+            send(updatePacket(questID, objectives), channel)
+        end
+    end
+    for questID in pairs(last) do
+        if not now[questID] and channel then send({ msgId = 2, id = questID }, channel) end
+    end
+    last = now
+end
+
+local lastRequest = 0
+local function requestLogs()
+    local channel = groupChannel()
+    if not channel or not enabled() or GetTime() - lastRequest < REQUEST_AGAIN then return end
+    lastRequest = GetTime()
+    -- With Questie loaded it asks and tells by itself (we hear the answers too). Else: ask for their logs (they
+    -- whisper them back) and tell ours to the group.
+    if not questieLoaded() then
+        send({ msgId = 11 }, channel)
+        sendFullList(channel)
+    end
+end
+
+---------------------------------------------------------------------------
+-- Receiving
+---------------------------------------------------------------------------
+
+local function short(name)
+    return (Ambiguate and Ambiguate(name, "none")) or name
+end
+
+local function isMe(name)
+    return name == UnitName("player") or name == GetUnitName("player", true) or short(name) == UnitName("player")
+end
+
+local function inGroup(name)
+    return UnitInParty(name) or UnitInRaid(name) or UnitInParty(short(name)) or UnitInRaid(short(name))
+end
+
+local function changed()
+    if ns.QT_Refresh then ns.QT_Refresh() end
+end
+
+local function store(questID, player, objectives)
+    if type(questID) ~= "number" then return end
+    remote[questID] = remote[questID] or {}
+    remote[questID][player] = objectives
+end
+
+local function readPacket(p, sender)
+    local who = short(sender)
+    if p.msgId == 1 and type(p.quest) == "table" and type(p.quest.objectives) == "table" then
+        local objs = {}
+        for i, o in pairs(p.quest.objectives) do
+            if type(i) == "number" and type(o) == "table" then
+                objs[i] = { ful = tonumber(o.ful) or 0, req = tonumber(o.req) or 0, fin = o.fin and true or false }
+            end
+        end
+        store(p.quest.id, who, objs)
+    elseif p.msgId == 2 then
+        if remote[p.id] then
+            remote[p.id][who] = nil
+            if not next(remote[p.id]) then remote[p.id] = nil end
+        end
+    elseif p.msgId == 11 then
+        if mayTalk() then sendFullList("WHISPER", sender) end
+    elseif p.msgId == 12 and type(p[1]) == "table" then
+        local b = p[1]
+        local pos = 2
+        for _ = 1, tonumber(b[1]) or 0 do
+            local questID, n = b[pos], tonumber(b[pos + 1]) or 0
+            pos = pos + 2
+            local objs = {}
+            for i = 1, n do
+                local ful, req = tonumber(b[pos + 2]) or 0, tonumber(b[pos + 3]) or 0
+                objs[i] = { ful = ful, req = req, fin = ful >= req }
+                pos = pos + 4
+            end
+            store(questID, who, objs)
+        end
+    else
+        return
+    end
+    changed()
+end
+
+local spool = {}
+
+local function onMessage(prefix, text, distribution, sender)
+    if prefix ~= PREFIX or not enabled() or not sender or isMe(sender) then return end
+    if distribution ~= "WHISPER" and distribution ~= "PARTY" and distribution ~= "RAID"
+        and distribution ~= "INSTANCE_CHAT" then return end
+    if not inGroup(sender) then return end
+    local key = distribution .. "\t" .. sender
+    local mark = text:sub(1, 1)
+    if mark == "\001" then
+        spool[key] = { text:sub(2) }
+        return
+    elseif mark == "\002" then
+        if spool[key] then table.insert(spool[key], text:sub(2)) end
+        return
+    elseif mark == "\003" then
+        local parts = spool[key]
+        spool[key] = nil
+        if not parts then return end
+        parts[#parts + 1] = text:sub(2)
+        text = table.concat(parts)
+    elseif mark == "\004" then
+        text = text:sub(2)
+    end
+    local p = deserialize(text)
+    if p and type(p.msgVer) == "number" and floor(p.msgVer) == MSG_VER and type(p.msgId) == "number" then
+        readPacket(p, sender)
+    end
+end
+
+-- Forget players who left the group.
+local function prune()
+    local any = false
+    for questID, players in pairs(remote) do
+        for name in pairs(players) do
+            if not inGroup(name) then
+                players[name] = nil
+                any = true
+            end
+        end
+        if not next(players) then remote[questID] = nil end
+    end
+    if any then changed() end
+end
+
+---------------------------------------------------------------------------
+-- For the tracker
+---------------------------------------------------------------------------
+
+-- Party members on this quest: { { name, objectives = { [index] = { ful, req, fin } } } }, sorted by name.
+function P.Get(questID)
+    local players = enabled() and remote[questID]
+    if not players then return nil end
+    local out = {}
+    for name, objectives in pairs(players) do out[#out + 1] = { name = name, objectives = objectives } end
+    if #out == 0 then return nil end
+    table.sort(out, function(a, b) return a.name < b.name end)
+    return out
+end
+
+function P.Reset()
+    wipe(remote)
+    changed()
+end
+
+---------------------------------------------------------------------------
+-- Tooltips: a mob, item or object one of our quests needs shows the objective, our progress and the party's.
+-- Questie does the same: who shows them is the player's choice (Conflicts.lua).
+---------------------------------------------------------------------------
+
+local MAX_DROPS = 40 -- drop sources read per item objective
+local index          -- { npc = {}, item = {}, object = {} }: id (object: name) -> { { questID, index } }
+
+local function tooltipsOn()
+    return settings().questTooltips ~= false and not ns.Conflicts.Yields("tooltips")
+end
+
+local function addRef(map, key, questID, i)
+    if key == nil then return end
+    local list = map[key]
+    if not list then
+        list = {}
+        map[key] = list
+    end
+    for _, r in ipairs(list) do
+        if r[1] == questID and r[2] == i then return end
+    end
+    list[#list + 1] = { questID, i }
+end
+
+local function buildIndex()
+    index = { npc = {}, item = {}, object = {} }
+    for n = 1, C_QuestLog.GetNumQuestLogEntries() do
+        local info = C_QuestLog.GetInfo(n)
+        local questID = info and not info.isHeader and info.questID
+        local list = questID and questID > 0 and C_QuestLog.GetQuestObjectives(questID)
+        if list and #list > 0 then
+            for i, t in ipairs(targets(questID, list)) do
+                for _, npc in ipairs(t.npcs) do addRef(index.npc, npc, questID, i) end
+                for _, obj in ipairs(t.objects) do addRef(index.object, dbField("Object", obj, "name"), questID, i) end
+                for _, item in ipairs(t.items) do
+                    addRef(index.item, item, questID, i)
+                    local drops = dbField("Item", item, "npcDrops")
+                    for d = 1, math.min(MAX_DROPS, type(drops) == "table" and #drops or 0) do
+                        addRef(index.npc, drops[d], questID, i)
+                    end
+                    drops = dbField("Item", item, "objectDrops")
+                    for d = 1, math.min(MAX_DROPS, type(drops) == "table" and #drops or 0) do
+                        addRef(index.object, dbField("Object", drops[d], "name"), questID, i)
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function secret(v)
+    return issecretvalue and issecretvalue(v) or false
+end
+
+local function done(o)
+    return o.fin or (o.req > 0 and o.ful >= o.req)
+end
+
+-- Adds the quest lines for these references; true when something was added.
+local function addQuestLines(tip, refs)
+    if not refs then return false end
+    local byQuest, order = {}, {}
+    for _, r in ipairs(refs) do
+        if not byQuest[r[1]] then
+            byQuest[r[1]] = {}
+            order[#order + 1] = r[1]
+        end
+        table.insert(byQuest[r[1]], r[2])
+    end
+    local added = false
+    for _, questID in ipairs(order) do
+        local list = C_QuestLog.GetQuestObjectives(questID) or {}
+        local party = P.Get(questID)
+        local lines = {}
+        for _, i in ipairs(byQuest[questID]) do
+            local o = list[i]
+            local mine = o and not o.finished
+            local others = {}
+            for _, p in ipairs(party or {}) do
+                local po = p.objectives[i]
+                if po and not done(po) then
+                    others[#others + 1] = ("%s %d/%d"):format(p.name:match("^[^%-]+") or p.name, po.ful, po.req)
+                end
+            end
+            if o and (mine or #others > 0) then
+                lines[#lines + 1] = { o.text or "", o.finished, others }
+            end
+        end
+        if #lines > 0 then
+            local title = C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID)
+                or dbField("Quest", questID, "name") or ("#" .. questID)
+            tip:AddLine(title, 1, 0.82, 0)
+            for _, l in ipairs(lines) do
+                if l[2] then
+                    tip:AddLine("   " .. l[1], 0.42, 0.88, 0.5)
+                else
+                    tip:AddLine("   " .. l[1], 1, 1, 1)
+                end
+                if #l[3] > 0 then tip:AddLine("      " .. table.concat(l[3], "  "), 0.55, 0.76, 1) end
+            end
+            added = true
+        end
+    end
+    return added
+end
+
+local shown = setmetatable({}, { __mode = "k" }) -- tooltips already given our lines since they were cleared
+
+local function decorate(tip, map, key)
+    if shown[tip] or not tooltipsOn() or key == nil or secret(key) then return end
+    if not index then buildIndex() end
+    if addQuestLines(tip, index[map][key]) then
+        shown[tip] = true
+        tip:Show()
+    end
+end
+
+local function onUnit(tip)
+    local _, unit = tip:GetUnit()
+    if not unit or secret(unit) then return end
+    local guid = UnitGUID(unit)
+    if not guid or secret(guid) then return end
+    local kind, _, _, _, _, npc = strsplit("-", guid)
+    if kind == "Creature" or kind == "Vehicle" then decorate(tip, "npc", tonumber(npc)) end
+end
+
+local function onItem(tip)
+    local _, link = tip:GetItem()
+    if not link or secret(link) then return end
+    decorate(tip, "item", tonumber(link:match("item:(%d+)")))
+end
+
+-- World objects have no ID in the tooltip: their name is the first line, the owner is the world (UIParent).
+local function onShow(tip)
+    if shown[tip] or tip:GetOwner() ~= UIParent or tip:GetUnit() or tip:GetItem() then return end
+    local first = _G[tip:GetName() .. "TextLeft1"]
+    local name = first and first:GetText()
+    if name and not secret(name) then decorate(tip, "object", name) end
+end
+
+local function hookTooltips()
+    for _, tip in ipairs({ GameTooltip, ItemRefTooltip }) do
+        if tip then tip:HookScript("OnTooltipCleared", function(self) shown[self] = nil end) end
+    end
+    local function own(tip) return tip == GameTooltip or tip == ItemRefTooltip end
+    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum.TooltipDataType then
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tip)
+            if own(tip) then onUnit(tip) end
+        end)
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip)
+            if own(tip) then onItem(tip) end
+        end)
+    else
+        GameTooltip:HookScript("OnTooltipSetUnit", onUnit)
+        GameTooltip:HookScript("OnTooltipSetItem", onItem)
+        if ItemRefTooltip then ItemRefTooltip:HookScript("OnTooltipSetItem", onItem) end
+    end
+    GameTooltip:HookScript("OnShow", onShow)
+end
+
+---------------------------------------------------------------------------
+-- Events
+---------------------------------------------------------------------------
+
+local pendingLog = false
+local function logChanged()
+    index = nil
+    if pendingLog then return end
+    pendingLog = true
+    C_Timer.After(0.5, function()
+        pendingLog = false
+        broadcastChanges()
+    end)
+end
+
+local wasInGroup, members = false, 0
+local events = CreateFrame("Frame")
+events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("CHAT_MSG_ADDON")
+events:RegisterEvent("GROUP_ROSTER_UPDATE")
+events:RegisterEvent("QUEST_LOG_UPDATE")
+events:SetScript("OnEvent", function(_, event, ...)
+    if event == "CHAT_MSG_ADDON" then
+        onMessage(...)
+    elseif event == "PLAYER_LOGIN" then
+        if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
+            C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
+        end
+        last = readLog()
+        hookTooltips()
+        wasInGroup, members = IsInGroup(), GetNumGroupMembers()
+        if wasInGroup then C_Timer.After(3, requestLogs) end
+    elseif event == "GROUP_ROSTER_UPDATE" then
+        local inGroupNow, n = IsInGroup(), GetNumGroupMembers()
+        if not inGroupNow then
+            if next(remote) then P.Reset() end
+        else
+            prune()
+            -- Joined a group, or someone joined ours: ask for the quest logs (they answer with theirs).
+            if not wasInGroup or n > members then C_Timer.After(1, requestLogs) end
+        end
+        wasInGroup, members = inGroupNow, n
+    elseif event == "QUEST_LOG_UPDATE" then
+        logChanged()
+    end
+end)
