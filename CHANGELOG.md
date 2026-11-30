@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.11
+
+- Renamed addon to **Quest Tracker Pro** (`QuestTrackerPro`, `/qtp`, `QuestTrackerProDB`; automatically migrates settings from `BetterQuestTrackerDB` / `MonraUtilitiesDB`).
+- Added a minimap button using the new **Quest Tracker Pro** logo (left-click: settings, right-click: toggle tracker).
+- Updated addon logo to **Quest Tracker Pro**.
+
 ## 1.0.0.10
 
 - Split out into standalone **Better Quest Tracker** (`BetterQuestTrackerDB`, `/bqt` for settings, `/mqt` to toggle the tracker); existing quest tracker settings are migrated from `MonraUtilitiesDB` automatically on first load.

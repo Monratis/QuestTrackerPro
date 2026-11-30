@@ -1,6 +1,6 @@
-# Better Quest Tracker
+# Quest Tracker Pro
 
-A quest tracker for **WoW Forever**, built to make levelling faster. Open the settings with **`/bqt`** or by right-clicking the tracker header; toggle the tracker with **`/mqt`** (or `/bqt toggle`).
+A quest tracker for **WoW Forever**, built to make levelling faster. Open the settings with **`/qtp`** or by right-clicking the tracker header; toggle the tracker with **`/mqt`** (or `/qtp toggle`).
 
 - **Quests here** – quests from your log that belong to the zone or dungeon you are in, sorted by distance to the next objective or turn-in, with objectives and progress bars.
 - **Turn in first** – tells you when handing in finished quests in this zone is faster than questing on (follow-up quests and your level taken into account).

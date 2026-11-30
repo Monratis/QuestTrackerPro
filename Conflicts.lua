@@ -1,9 +1,9 @@
--- Better Quest Tracker: features another addon (Questie) does too. Per character the player picks who does each one,
+-- Quest Tracker Pro: features another addon (Questie) does too. Per character the player picks who does each one,
 -- and the other side is turned off, so nothing is done twice.
 --
 -- Our side is our own setting (per character). Their side is a setting in Questie's profile, which is shared by
 -- all characters by default: so on every login we set it for this character's choice. When we turn a Questie
--- setting off we keep its old value in Questie's profile (BetterQuestTrackerOff), and give it back on a character
+-- setting off we keep its old value in Questie's profile (QuestTrackerProOff), and give it back on a character
 -- that leaves the feature to Questie (or after the player picks Questie again).
 local _, ns = ...
 local L = ns.L
@@ -12,8 +12,8 @@ local C = {}
 ns.Conflicts = C
 
 local needReload -- defined with the window below
-local MARKS = "BetterQuestTrackerOff" -- key in Questie's profile: { [feature key] = Questie's value before we changed it }
-local OLD_MARKS = "MonraUtilitiesOff"
+local MARKS = "QuestTrackerProOff" -- key in Questie's profile: { [feature key] = Questie's value before we changed it }
+local OLD_MARKS = { "BetterQuestTrackerOff", "MonraUtilitiesOff" }
 
 local function loaded(name)
     local isLoaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
@@ -87,9 +87,14 @@ end
 
 -- Their setting for this character's choice. Returns true when it changed.
 local function applyOne(e, p)
-    if p[MARKS] == nil and type(p[OLD_MARKS]) == "table" then
-        p[MARKS] = p[OLD_MARKS]
-        p[OLD_MARKS] = nil
+    if p[MARKS] == nil then
+        for _, oldKey in ipairs(OLD_MARKS) do
+            if type(p[oldKey]) == "table" then
+                p[MARKS] = p[oldKey]
+                p[oldKey] = nil
+                break
+            end
+        end
     end
     local marks = type(p[MARKS]) == "table" and p[MARKS] or {}
     local ok, before = pcall(e.get, p)
@@ -181,12 +186,12 @@ local ROW = 26
 local win
 
 function needReload()
-    StaticPopupDialogs.BETTERQUESTTRACKER_RELOAD = StaticPopupDialogs.BETTERQUESTTRACKER_RELOAD or {
+    StaticPopupDialogs.QUESTTRACKERPRO_RELOAD = StaticPopupDialogs.QUESTTRACKERPRO_RELOAD or {
         text = L.CF_RELOAD, button1 = RELOADUI or "Reload", button2 = CANCEL,
         OnAccept = function() ReloadUI() end,
         timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
     }
-    StaticPopup_Show("BETTERQUESTTRACKER_RELOAD")
+    StaticPopup_Show("QUESTTRACKERPRO_RELOAD")
 end
 
 local function pickButton(parent, text)
@@ -198,7 +203,7 @@ end
 local function show(list)
     if #list == 0 then return end
     if not win then
-        local f = CreateFrame("Frame", "BetterQuestTrackerConflicts", UIParent, "BasicFrameTemplateWithInset")
+        local f = CreateFrame("Frame", "QuestTrackerProConflicts", UIParent, "BasicFrameTemplateWithInset")
         f:SetPoint("CENTER", 0, 80)
         f:SetFrameStrata("DIALOG")
         f:SetMovable(true)
@@ -207,7 +212,7 @@ local function show(list)
         f:RegisterForDrag("LeftButton")
         f:SetScript("OnDragStart", f.StartMoving)
         f:SetScript("OnDragStop", f.StopMovingOrSizing)
-        tinsert(UISpecialFrames, "BetterQuestTrackerConflicts")
+        tinsert(UISpecialFrames, "QuestTrackerProConflicts")
         f.title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         f.title:SetPoint("TOP", 0, -5)
         f.title:SetText(L.TITLE)

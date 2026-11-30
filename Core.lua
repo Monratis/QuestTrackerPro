@@ -1,5 +1,5 @@
--- Better Quest Tracker: shared pieces - saved settings (with one-time migration from MonraUtilitiesDB),
--- money text, UI helpers and the options window.
+-- Quest Tracker Pro: shared pieces - saved settings (with one-time migration from BetterQuestTrackerDB or
+-- MonraUtilitiesDB), money text, UI helpers and the options window.
 local ADDON, ns = ...
 local L = ns.L
 
@@ -29,17 +29,18 @@ end
 -- Safe to call more than once; every module that needs the settings calls it on ADDON_LOADED.
 function ns.InitDB()
     if ns.db then return ns.db end
-    local fresh = _G.BetterQuestTrackerDB == nil
-    BetterQuestTrackerDB = BetterQuestTrackerDB or {}
-    local db = BetterQuestTrackerDB
-    -- One-time migration from the old combined MonraUtilitiesDB when upgrading.
-    local old = fresh and _G.MonraUtilitiesDB
+    local fresh = _G.QuestTrackerProDB == nil
+    QuestTrackerProDB = QuestTrackerProDB or {}
+    local db = QuestTrackerProDB
+    -- One-time migration from BetterQuestTrackerDB or the old combined MonraUtilitiesDB when upgrading.
+    local old = fresh and (_G.BetterQuestTrackerDB or _G.MonraUtilitiesDB)
     if type(old) == "table" then
         if db.quests == nil and type(old.quests) == "table" then db.quests = copyTable(old.quests) end
         if db.bank == nil and type(old.bank) == "table" then db.bank = copyTable(old.bank) end
         if db.conflicts == nil and type(old.conflicts) == "table" then db.conflicts = copyTable(old.conflicts) end
         if db.windowPos == nil and type(old.windowPos) == "table" then db.windowPos = copyTable(old.windowPos) end
     end
+    db.minimapAngle = db.minimapAngle or 235
     local q = db.quests or {}
     if q.enabled == nil then q.enabled = true end
     if q.itemButton == nil then q.itemButton = true end
@@ -110,7 +111,7 @@ local WIDTH, HEIGHT = 420, 488
 
 local function createOptionsWindow()
     ns.InitDB()
-    local f = CreateFrame("Frame", "BetterQuestTrackerOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
+    local f = CreateFrame("Frame", "QuestTrackerProOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
     f:SetSize(WIDTH, HEIGHT)
     local pos = ns.db.windowPos
     if pos then
@@ -130,7 +131,7 @@ local function createOptionsWindow()
         ns.db.windowPos = { point, relativePoint, x, y }
     end)
     f:Hide()
-    tinsert(UISpecialFrames, "BetterQuestTrackerOptionsFrame")
+    tinsert(UISpecialFrames, "QuestTrackerProOptionsFrame")
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     title:SetPoint("TOP", 8, -5)
@@ -138,7 +139,7 @@ local function createOptionsWindow()
     local logo = f:CreateTexture(nil, "ARTWORK")
     logo:SetSize(16, 16)
     logo:SetPoint("RIGHT", title, "LEFT", -6, 0)
-    logo:SetTexture("Interface\\AddOns\\BetterQuestTracker\\Logo.tga")
+    logo:SetTexture("Interface\\AddOns\\QuestTrackerPro\\Logo.tga")
 
     local page = CreateFrame("Frame", nil, f)
     page:SetPoint("TOPLEFT", 0, -28)
@@ -154,8 +155,86 @@ function ns.OpenWindow()
     optionsWindow:SetShown(not optionsWindow:IsShown())
 end
 
+---------------------------------------------------------------------------
+-- Minimap button
+---------------------------------------------------------------------------
+
+local ICON = "Interface\\AddOns\\QuestTrackerPro\\Logo.tga"
+local atan2 = math.atan2 or math.atan
+local minimapButton
+
+local function placeMinimapButton()
+    local a = math.rad(ns.db.minimapAngle or 235)
+    local r = Minimap:GetWidth() / 2 + 5
+    minimapButton:ClearAllPoints()
+    minimapButton:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
+end
+
+local function dragMinimapButton()
+    local mx, my = Minimap:GetCenter()
+    local scale = Minimap:GetEffectiveScale()
+    local cx, cy = GetCursorPosition()
+    ns.db.minimapAngle = math.deg(atan2(cy / scale - my, cx / scale - mx))
+    placeMinimapButton()
+end
+
+local function createMinimapButton()
+    local b = CreateFrame("Button", "QuestTrackerProMinimapButton", Minimap)
+    b:SetSize(31, 31)
+    b:SetFrameStrata("MEDIUM")
+    b:SetFrameLevel(8)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:RegisterForDrag("LeftButton")
+    b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
+    local bg = b:CreateTexture(nil, "BACKGROUND")
+    bg:SetSize(20, 20)
+    bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+    bg:SetPoint("TOPLEFT", 7, -5)
+
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(18, 18)
+    b.icon:SetPoint("TOPLEFT", 7, -6)
+    b.icon:SetTexture(ICON)
+    b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+    local border = b:CreateTexture(nil, "OVERLAY")
+    border:SetSize(53, 53)
+    border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    border:SetPoint("TOPLEFT")
+
+    b:SetScript("OnClick", function(_, mouse)
+        if mouse == "RightButton" then
+            if ns.ToggleTracker then ns.ToggleTracker() end
+        else
+            ns.OpenWindow()
+        end
+    end)
+    b:SetScript("OnDragStart", function(self) self:SetScript("OnUpdate", dragMinimapButton) end)
+    b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(L.TITLE)
+        GameTooltip:AddLine(L.QT_TITLE .. ": " .. (ns.db.quests.enabled and L.STATE_ON or L.STATE_OFF))
+        GameTooltip:AddLine(L.MM_LEFT, 1, 1, 1)
+        GameTooltip:AddLine(L.MM_RIGHT, 1, 1, 1)
+        GameTooltip:AddLine(L.MM_DRAG, 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", ns.HideTooltip)
+
+    minimapButton = b
+    placeMinimapButton()
+end
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
-events:SetScript("OnEvent", function(_, _, arg1)
-    if arg1 == ns.ADDON then ns.InitDB() end
+events:RegisterEvent("PLAYER_LOGIN")
+events:SetScript("OnEvent", function(_, event, arg1)
+    if event == "ADDON_LOADED" then
+        if arg1 == ns.ADDON then ns.InitDB() end
+    elseif event == "PLAYER_LOGIN" then
+        ns.InitDB()
+        createMinimapButton()
+    end
 end)
