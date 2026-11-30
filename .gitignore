@@ -1,0 +1,19 @@
+# Build output
+dist/
+release/
+*.zip
+luac.out
+
+# Temporary files
+*.bak
+*.orig
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Local agent instructions (not committed)
+AGENTS.md

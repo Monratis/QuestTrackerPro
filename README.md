@@ -1,0 +1,25 @@
+# Better Quest Tracker
+
+A quest tracker for **WoW Forever**, built to make levelling faster. Open the settings with **`/bqt`** or by right-clicking the tracker header; toggle the tracker with **`/mqt`** (or `/bqt toggle`).
+
+- **Quests here** – quests from your log that belong to the zone or dungeon you are in, sorted by distance to the next objective or turn-in, with objectives and progress bars.
+- **Turn in first** – tells you when handing in finished quests in this zone is faster than questing on (follow-up quests and your level taken into account).
+- **Your level counts** – too-hard quests move to the bottom, and a notification tells you when your level is right for them.
+- **Tracked** – quests tracked in the quest log show at the bottom wherever you are.
+- **Combos** – mobs that count for several of your quests at once.
+- **Quest items** – a button next to each quest with a usable item, plus one big button (with a key binding) where the item should be used right here.
+- **Rewards & upgrades** – upgrade tags using Pawn and GearQuestForever when installed, including upgrades further along a quest chain.
+- **Party progress & tooltips** – shares progress with Questie users and shows quest objectives in tooltips of mobs, items and objects.
+- **Quest links & auto quests** – quest links in chat with level, optional auto turn-in/accept and party progress announcements.
+- **World map areas** – right-click a quest to open the world map and see its objective areas and NPC patrol routes.
+- **Dungeon reminders & clean-up** – missable dungeon quests, bank reminders, vendor items to buy, and quest item clean-up (`/mqt clean`).
+
+Requires **QuestieDB**. Optional: Questie, TomTom, Pawn, GearQuestForever, ForeverDungeonJournal.
+
+## Releases
+
+Pushing a `v*` tag builds the zip with the BigWigs packager and uploads it to CurseForge (project 1842465). The CurseForge API token is the `CURSE` repository secret.
+
+## License
+
+MIT
