@@ -10,11 +10,11 @@ Quest tracker for WoW Forever that tells you what to do next to level faster, wi
 
 # Description
 
-## Better Quest Tracker
+## Quest Tracker Pro
 
 A movable quest tracker for **WoW Forever** that replaces the default one while it is on. It shows the quests that belong to where you are, the open world zone or the dungeon you are in. Quest data (objectives, spawns, quest givers, chains, requirements) comes from **QuestieDB**.
 
-Right-click the tracker header or type **`/bqt`** to open the settings. Type **`/mqt`** (or `/bqt toggle`) to turn the tracker on or off.
+Right-click the tracker header or type **`/qtp`** to open the settings. Type **`/mqt`** (or `/qtp toggle`) to turn the tracker on or off.
 
 ### Features
 
@@ -43,11 +43,11 @@ Right-click the tracker header or type **`/bqt`** to open the settings. Type **`
 
 ### Commands
 
-- `/bqt` opens the settings window (`/bqt toggle` turns the tracker on or off, `/bqt clean` opens the quest item clean-up).
+- `/qtp` (or `/bqt`) opens the settings window (`/qtp toggle` turns the tracker on or off, `/qtp clean` opens the quest item clean-up).
 - `/mqt` turns the quest tracker on or off; `/mqt clean` opens the quest item clean-up.
 
 ### Feedback and source
 
-Bug reports and suggestions are welcome in the issue tracker on GitHub. The source code is on GitHub under the MIT license: https://github.com/Monratis/Better-Quest-Tracker
+Bug reports and suggestions are welcome in the issue tracker on GitHub. The source code is on GitHub under the MIT license: https://github.com/Monratis/QuestTrackerPro
 
-*Better Quest Tracker is a fan-made addon and is not affiliated with Blizzard Entertainment or the WoW Forever team.*
+*Quest Tracker Pro is a fan-made addon and is not affiliated with Blizzard Entertainment or the WoW Forever team.*

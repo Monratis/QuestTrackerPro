@@ -1,4 +1,4 @@
--- Better Quest Tracker: quest progress - shared with the party, and shown in tooltips.
+-- Quest Tracker Pro: quest progress - shared with the party, and shown in tooltips.
 --
 -- Party: talks with party members who run Questie (or this addon), using Questie's party protocol ("questie" addon
 -- messages, msgVer 5) so both sides see each other's objective progress (the tracker shows theirs).

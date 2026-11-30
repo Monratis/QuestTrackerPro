@@ -1,4 +1,4 @@
--- Better Quest Tracker: a small movable tracker that lists the quests belonging to where the player
+-- Quest Tracker Pro: a small movable tracker that lists the quests belonging to where the player
 -- is: the open world zone, or the dungeon itself while inside one. Two sections: quests in the log that belong here
 -- (with their objectives), and quests of this area the player could still pick up.
 --
@@ -57,7 +57,7 @@ local C = {
 }
 
 -- The tracker's own fonts, sized from the settings (Font objects: changing them updates every line at once).
-local FONT_TEXT, FONT_TITLE, FONT_HEAD = "BetterQTTextFont", "BetterQTTitleFont", "BetterQTHeadFont"
+local FONT_TEXT, FONT_TITLE, FONT_HEAD = "QTPTextFont", "QTPTitleFont", "QTPHeadFont"
 local FONT_MIN, FONT_MAX = 10, 18
 
 local function applyFonts()
@@ -994,7 +994,7 @@ local function placeAlert()
 end
 
 local function makeAlert()
-    local f = CreateFrame("Frame", "BetterQuestAlertFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local f = CreateFrame("Frame", "QuestTrackerProAlertFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     f:SetSize(440, 58)
     f:SetFrameStrata("HIGH")
     f:SetClampedToScreen(true)
@@ -1217,7 +1217,7 @@ local function layoutToasts()
 end
 
 function makeToasts()
-    local f = CreateFrame("Frame", "BetterQuestToastFrame", UIParent)
+    local f = CreateFrame("Frame", "QuestTrackerProToastFrame", UIParent)
     f:SetSize(TOAST_W, TOAST_H)
     f:SetFrameStrata("HIGH")
     f:SetClampedToScreen(true)
@@ -1588,7 +1588,7 @@ local function placeBig()
 end
 
 local function makeBig()
-    big = makeItemButton("BetterQuestItemNow", BIG_SIZE)
+    big = makeItemButton("QuestTrackerProItemNow", BIG_SIZE)
     big:SetFrameStrata("HIGH")
     big:SetMovable(true)
     big:SetClampedToScreen(true)
@@ -2441,7 +2441,7 @@ local function deleteChecked()
     C_Timer.After(0.5, function() refreshCleanup() end)
 end
 
-StaticPopupDialogs.BETTER_QUEST_CLEANUP = {
+StaticPopupDialogs.QUESTTRACKERPRO_CLEANUP = {
     text = L.QC_CONFIRM,
     button1 = YES,
     button2 = NO,
@@ -2515,7 +2515,7 @@ end
 
 function openCleanup()
     if not cleanFrame then
-        local f = CreateFrame("Frame", "BetterQuestCleanupFrame", UIParent, "BasicFrameTemplateWithInset")
+        local f = CreateFrame("Frame", "QuestTrackerProCleanupFrame", UIParent, "BasicFrameTemplateWithInset")
         f:SetSize(380, 430)
         f:SetFrameStrata("HIGH")
         f:SetClampedToScreen(true)
@@ -2530,7 +2530,7 @@ function openCleanup()
         end)
         local pos = settings().cleanPos
         if pos then f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else f:SetPoint("CENTER") end
-        tinsert(UISpecialFrames, "BetterQuestCleanupFrame")
+        tinsert(UISpecialFrames, "QuestTrackerProCleanupFrame")
         local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         title:SetPoint("TOP", 0, -5)
         title:SetText(L.QC_TITLE)
@@ -2552,7 +2552,7 @@ function openCleanup()
         f.delete:SetPoint("BOTTOMRIGHT", -12, 12)
         f.delete:SetScript("OnClick", function()
             local n = cleanChecked()
-            if n > 0 then StaticPopup_Show("BETTER_QUEST_CLEANUP", n) end
+            if n > 0 then StaticPopup_Show("QUESTTRACKERPRO_CLEANUP", n) end
         end)
         local again = ns.MakeButton(f, L.QC_REFRESH, 100)
         again:SetPoint("BOTTOMLEFT", 12, 12)
@@ -2919,7 +2919,7 @@ do
     function C.showCard(owner, u, r, fromQuest, side)
         if not (u and r and r.itemID) then return end
         if not tip then
-            tip = CreateFrame("GameTooltip", "BetterUpgradeTooltip", UIParent, "GameTooltipTemplate")
+            tip = CreateFrame("GameTooltip", "QTPUpgradeTooltip", UIParent, "GameTooltipTemplate")
             tip:SetFrameStrata("TOOLTIP")
         end
         tip:SetOwner(UIParent, "ANCHOR_NONE")
@@ -3644,7 +3644,7 @@ do
     end
 
     local function build()
-        win = CreateFrame("Frame", "BetterQuestDetailsFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        win = CreateFrame("Frame", "QuestTrackerProDetailsFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
         win:SetSize(DW, DH)
         win:SetFrameStrata("HIGH")
         win:SetClampedToScreen(true)
@@ -3734,7 +3734,7 @@ do
             current = nil
         end)
         win:SetScript("OnEvent", function() refresh() end)
-        tinsert(UISpecialFrames, "BetterQuestDetailsFrame")
+        tinsert(UISpecialFrames, "QuestTrackerProDetailsFrame")
         win:Hide()
     end
 
@@ -4246,7 +4246,7 @@ local function render()
 
     head.text:SetText(areaName(here.area))
     head.icon:SetTexture(here.dungeon and "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
-        or "Interface\\AddOns\\BetterQuestTracker\\Logo.tga")
+        or "Interface\\AddOns\\QuestTrackerPro\\Logo.tga")
     if head.arrow.SetRotation then head.arrow:SetRotation(s.collapsed and 0 or -math.pi / 2) end
     frame:Show()
 
@@ -4500,7 +4500,7 @@ local function placeFrame()
 end
 
 local function createFrame()
-    frame = CreateFrame("Frame", "BetterQuestTrackerFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    frame = CreateFrame("Frame", "QuestTrackerProFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     frame:SetSize(WIDTH, HEADER_H)
     frame:SetFrameStrata("MEDIUM")
     frame:SetClampedToScreen(true)
@@ -5446,8 +5446,8 @@ events:SetScript("OnEvent", function(self, event, arg1)
 end)
 
 -- Key binding (Bindings.xml): clicks the big quest item button.
-BINDING_HEADER_BETTERQUESTTRACKER = L.TITLE
-_G["BINDING_NAME_CLICK BetterQuestItemNow:LeftButton"] = L.QT_BIND_USE
+BINDING_HEADER_QUESTTRACKERPRO = L.TITLE
+_G["BINDING_NAME_CLICK QuestTrackerProItemNow:LeftButton"] = L.QT_BIND_USE
 
 local function toggleTracker()
     local s = settings()
@@ -5456,10 +5456,12 @@ local function toggleTracker()
     queueRender(true)
     refreshPage()
 end
+ns.ToggleTracker = toggleTracker
 
-SLASH_BETTERQUESTTRACKER1 = "/bqt"
-SLASH_BETTERQUESTTRACKER2 = "/betterquesttracker"
-SlashCmdList.BETTERQUESTTRACKER = function(msg)
+SLASH_QUESTTRACKERPRO1 = "/qtp"
+SLASH_QUESTTRACKERPRO2 = "/questtrackerpro"
+SLASH_QUESTTRACKERPRO3 = "/bqt"
+SlashCmdList.QUESTTRACKERPRO = function(msg)
     local word = (msg or ""):lower():match("^%s*(%S*)") or ""
     if word == "clean" then
         if not dbError then openCleanup() end
