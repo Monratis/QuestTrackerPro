@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.19
+
+- **Quest reward usability & training hints**: rewards are now checked against your class, current level, armor tier (Mail/Plate at 40), Dual Wield level, and learned weapon skills across all 9 classes.
+- Unusable rewards (wrong armor/weapon type, required level too high, or weapon skill not yet unlocked at your level) are no longer suggested as upgrades.
+- Upgrades for weapon types your class can learn right now (such as Swords on a level 15 Hunter, or Axes on a Rogue in Forever) show a `(train)` tag in amber and tell you which Weapon Master and city to visit — click the reward row in the quest details window to drop a waypoint straight to the trainer.
+
 ## 1.0.0.18
 
 - **Quest givers on the map**: battleground quests (Warsong Gulch, Arathi Basin, Alterac Valley) are no longer marked as dungeon quests: no skull, and their tooltip line says "Battleground" instead.
