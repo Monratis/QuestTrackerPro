@@ -354,14 +354,18 @@ local function professionQuest(id, rep)
     return true
 end
 
--- The dungeon or raid a quest is done in (its name), or nil.
+-- Battlegrounds: in the database's list of dungeons too, but PvP (no skull).
+local BATTLEGROUNDS = { [2597] = true, [3277] = true, [3358] = true, [3820] = true, [4384] = true, [4710] = true }
+
+-- The dungeon or raid a quest is done in (its name), or nil; second: true for a battleground.
 local function dungeonOf(id)
     local z = field(QDB.Quest, id, "zoneOrSort")
     if type(z) ~= "number" or z <= 0 then return nil end
     local area = QT.canon(z)
     local d = area and QT.zone.dungeons[area]
     if not d then return nil end
-    return (C_Map.GetAreaInfo and C_Map.GetAreaInfo(area)) or (type(d) == "table" and d[1]) or "?"
+    local name = (C_Map.GetAreaInfo and C_Map.GetAreaInfo(area)) or (type(d) == "table" and d[1]) or "?"
+    return name, BATTLEGROUNDS[area] or false
 end
 
 -- The work is spread over frames: a few milliseconds each (a fixed number of quests without a clock).
@@ -431,7 +435,9 @@ local function work()
             if (showLow or not low) and (showHigh or not high) then
                 local flags = field(Q, id, "specialFlags")
                 local rep = type(flags) == "number" and flags % 2 == 1
-                local dungeon = dungeonOf(id)
+                local dungeon, pvp = dungeonOf(id)
+                if pvp then dungeon = nil end
+                local battleground = pvp and dungeonOf(id) or nil
                 local prof = professionQuest(id, rep)
                 local skip = (rep and not showRepeat) or (prof and not showProf)
                 for _, s in ipairs(skip and {} or c.starters) do
@@ -471,7 +477,7 @@ local function work()
                         end
                         if not seen then
                             g.quests[#g.quests + 1] = { id = id, level = qLevel, low = low, rep = rep,
-                                prof = prof, dungeon = dungeon, item = item }
+                                prof = prof, dungeon = dungeon, pvp = battleground, item = item }
                             if dungeon then g.dungeon = true end
                         end
                     end
@@ -646,6 +652,7 @@ local function addQuestLines(tip, g)
         if q.rep then text = text .. " |cff73bfff(" .. L.QG_REPEAT .. ")|r" end
         tip:AddLine(text, r, gr, b)
         if q.dungeon then tip:AddLine("    " .. L.QG_DUNGEON:format(q.dungeon), 0.72, 0.6, 1) end
+        if q.pvp then tip:AddLine("    " .. L.QG_PVP:format(q.pvp), 1, 0.45, 0.4) end
         if q.item and g.kind ~= 3 then tip:AddLine("    " .. L.QG_DROP:format(itemName(q.item)), 0.8, 0.8, 0.8) end
     end
 end

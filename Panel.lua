@@ -224,6 +224,7 @@ function ns.RegisterPanel()
         AddBool(addons, "wwtIntegration", L.OPT_WWT, L.QT_WWT_OPT)
         AddBool(addons, "plater", L.OPT_PLATER, L.QT_PLATER_OPT)
 
+        if ns.RegisterIntegrations then ns.RegisterIntegrations(main) end
         Settings.RegisterAddOnCategory(main)
         ns.settingsCategory = main
     end)

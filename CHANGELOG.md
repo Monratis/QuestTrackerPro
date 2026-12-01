@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.18
+
+- **Quest givers on the map**: battleground quests (Warsong Gulch, Arathi Basin, Alterac Valley) are no longer marked as dungeon quests: no skull, and their tooltip line says "Battleground" instead.
+- New **Integrations** page in **Options > AddOns > Quest Tracker Pro**: QuestieDB and every optional addon Quest Tracker Pro works with, what each one adds, whether it is active now, and a link to its project page.
+
 ## 1.0.0.17
 
 - **Quest givers on the map**: inactive holiday/event quests are now hidden, and quests 4+ levels above you are hidden by default (with a new setting in **Options > AddOns > Quest Tracker Pro > Map** to show them).

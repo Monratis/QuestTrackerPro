@@ -993,7 +993,7 @@ do
     local ns = loadAddon({
         "Locales.lua", "Core.lua", "Theme.lua", "Conflicts.lua",
         "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua",
-        "Setup.lua", "Panel.lua",
+        "Integrations.lua", "Setup.lua", "Panel.lua",
     })
     fireEvent("ADDON_LOADED", "QuestTrackerPro")
     fireEvent("PLAYER_LOGIN")
@@ -1043,6 +1043,14 @@ do
         checkEq(ns.InitDB().quests.theme, "slate", "Clicking Slate tile in Setup applies slate theme")
         checkColor(slateTile.fill._color, 1.0, 0.78, 0.28, 0.45, "Setup active tile uses current theme accent")
     end
+
+    -- Setup.lua: all 8 visual pages navigate and paint cleanly
+    checkEq(#setup.pages, 8, "Setup guide builds all 8 pages")
+    for i = 1, 8 do
+        setup:Go(i)
+        check(setup.pages[i]:IsShown(), ("Setup step %d shows cleanly"):format(i))
+    end
+    setup:Go(6)
 
     -- QuestTrackerProAPI GetTheme & OnThemeChanged
     local apiNotified = 0
