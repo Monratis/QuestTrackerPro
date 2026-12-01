@@ -62,6 +62,8 @@ function ns.InitDB()
     if q.turnInAdvice == nil then q.turnInAdvice = true end
     if q.hideBlizzMsgs == nil then q.hideBlizzMsgs = true end
     if q.partyProgress == nil then q.partyProgress = true end
+    if q.partyMap == nil then q.partyMap = true end
+    if q.partyMapMinimap == nil then q.partyMapMinimap = true end
     if q.questTooltips == nil then q.questTooltips = true end
     if q.questLinks == nil then q.questLinks = true end
     if q.mapAreas == nil then q.mapAreas = true end

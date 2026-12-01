@@ -20,7 +20,7 @@ local DEFAULTS = {
     questGivers = true, questGiversMinimap = true, questGiversLow = false, questGiversRepeat = true,
     questGiversProf = true, questGiversHigh = false,
     autoAccept = false, autoTurnIn = false, autoShareDungeon = true,
-    partyProgress = true, announceProgress = false, questTooltips = true, questLinks = true,
+    partyProgress = true, partyMap = true, partyMapMinimap = true, announceProgress = false, questTooltips = true, questLinks = true,
     wwtIntegration = true, plater = true,
 }
 
@@ -350,7 +350,14 @@ function ns.RegisterPanel()
 
         -- ===== Party and chat =====
         local group = Page(L.SU_GROUP_TITLE)
-        AddBool(group, "partyProgress", L.OPT_PARTY, L.QT_PARTY_OPT)
+        local party = AddBool(group, "partyProgress", L.OPT_PARTY, L.QT_PARTY_OPT)
+        local partyMap = AddSub(group, party, "partyProgress", "partyMap", L.OPT_PARTY_MAP, L.QT_PARTY_MAP)
+        local partyMini = AddBool(group, "partyMapMinimap", L.OPT_GIVERS_MINIMAP, L.QT_GIVERS_MINIMAP)
+        if partyMini and partyMini.SetParentInitializer and partyMap then
+            partyMini:SetParentInitializer(partyMap, function()
+                return S().partyProgress and S().partyMap and true or false
+            end)
+        end
         AddBool(group, "announceProgress", L.OPT_ANNOUNCE, L.QT_ANNOUNCE_OPT)
         AddBool(group, "questTooltips", L.OPT_TOOLTIPS, L.QT_TOOLTIPS_OPT)
         AddBool(group, "questLinks", L.OPT_LINKS, L.QT_LINKS_OPT)
