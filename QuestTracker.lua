@@ -673,10 +673,14 @@ end
 
 local mouseOffSet = setmetatable({}, { __mode = "k" }) -- frame -> 1 clicks, 2 motion, 3 both
 local hookedTrackers = setmetatable({}, { __mode = "k" })
-local muted, blizzardHooked = false, false
+local muted, blizzardHooked, muteCombatPending = false, false, false
 
 local function mouseOff(f)
     if not (f and f.IsMouseEnabled) or mouseOffSet[f] then return end
+    if InCombatLockdown and InCombatLockdown() and f.IsProtected and f:IsProtected() then
+        muteCombatPending = true
+        return
+    end
     local mode
     if f.IsMouseClickEnabled and f.IsMouseMotionEnabled then
         mode = (f:IsMouseClickEnabled() and 1 or 0) + (f:IsMouseMotionEnabled() and 2 or 0)
@@ -805,14 +809,19 @@ function setBlizzardMuted(on)
         end
     else
         -- Restore exactly what was switched off, wherever Blizzard's pools moved those frames since.
+        local inCombat = InCombatLockdown and InCombatLockdown()
         for f, mode in pairs(mouseOffSet) do
-            mouseOffSet[f] = nil
-            if mode == 3 or not f.SetMouseClickEnabled then
-                f:EnableMouse(true)
-            elseif mode == 1 then
-                pcall(f.SetMouseClickEnabled, f, true)
+            if inCombat and f.IsProtected and f:IsProtected() then
+                muteCombatPending = true
             else
-                pcall(f.SetMouseMotionEnabled, f, true)
+                mouseOffSet[f] = nil
+                if mode == 3 or not f.SetMouseClickEnabled then
+                    f:EnableMouse(true)
+                elseif mode == 1 then
+                    pcall(f.SetMouseClickEnabled, f, true)
+                else
+                    pcall(f.SetMouseMotionEnabled, f, true)
+                end
             end
         end
         otf:SetAlpha(1)
@@ -9229,6 +9238,10 @@ events:SetScript("OnEvent", function(self, event, arg1)
         if syncPending then
             if big then placeBig() end
             syncItems()
+        end
+        if muteCombatPending then
+            muteCombatPending = false
+            setBlizzardMuted(muted)
         end
         return
     end

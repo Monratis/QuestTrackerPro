@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.31
+
+- Fixed a Blizzard UI blocked-action error (`ADDON_ACTION_BLOCKED`) caused by EasyTank's minimap suppression, World Map polling frame, and muting Blizzard's quest item button during combat.
+
 ## 1.0.0.30
 
 - **EasyTank** (off by default, Options > EasyTank, `/et`): dungeon tank routes with numbered boss order, floor transitions and a compact GPS window inside dungeons; route overlay on OpenMap's dungeon view.
