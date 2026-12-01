@@ -61,6 +61,9 @@ local C = {
 -- The tracker's own fonts, sized from the settings (Font objects: changing them updates every line at once).
 local FONT_TEXT, FONT_TITLE, FONT_HEAD = "QTPTextFont", "QTPTitleFont", "QTPHeadFont"
 local FONT_MIN, FONT_MAX = 10, 18
+-- The notifications' fonts (kept in C: this file is at Lua's limit of 200 locals).
+C.nfont = { title = "QTPToastTitleFont", text = "QTPToastTextFont", count = "QTPToastCountFont",
+    alert = "QTPAlertFont" }
 
 function C.applySize()
     local s = settings()
@@ -106,6 +109,11 @@ local function applyFonts()
     make(FONT_TEXT, GameFontHighlightSmall, size)
     make(FONT_TITLE, GameFontHighlight, size + 1)
     make(FONT_HEAD, GameFontNormal, size + 2)
+    -- Notifications keep one size whatever the tracker's text size: their cards are laid out around it.
+    make(C.nfont.title, GameFontHighlight, 13)
+    make(C.nfont.text, GameFontHighlightSmall, 11)
+    make(C.nfont.count, GameFontNormal, 14)
+    make(C.nfont.alert, GameFontNormal, 15)
     C.applySize()
 end
 
@@ -346,7 +354,8 @@ local function logQuestHere(e)
     end
     if here.inInstance and C.currentJournalDungeon then
         local cur = C.currentJournalDungeon()
-        local entry = cur and journalQuest(e.id)
+        -- (journalQuest is defined further down: through C)
+        local entry = cur and C.journalQuest and C.journalQuest(e.id)
         if entry and entry.dungeon == cur then return true end
     end
     -- In the open world a quest whose objectives are on the current map counts too (Ellesmere's rule); inside an
@@ -473,7 +482,8 @@ local function readyAt(questLevel)
     return questLevel - TOO_HARD + 1
 end
 
-local function canTake(id, level, hidden)
+-- allowSkill: profession quests too (the caller checks the skill itself).
+local function canTake(id, level, hidden, allowSkill)
     if onQuest(id) or done(id) then return false end
     if hidden and hidden[id] then return false end
     local Q = QDB.Quest
@@ -483,7 +493,7 @@ local function canTake(id, level, hidden)
     if minLevel and minLevel > level then return false end
     local maxLevel = field(Q, id, "requiredMaxLevel")
     if maxLevel and maxLevel > 0 and level > maxLevel then return false end
-    if field(Q, id, "requiredSkill") then return false end -- profession quests: not worth guessing
+    if not allowSkill and field(Q, id, "requiredSkill") then return false end -- profession quests: not worth guessing
     local group = field(Q, id, "preQuestGroup")
     if type(group) == "table" then
         for _, q in ipairs(group) do
@@ -959,17 +969,17 @@ local function playerPos()
 end
 
 -- NPCs around the player: target, focus, mouseover and every shown nameplate. { id, name, unit } each.
+-- (the unit tokens once: this runs four times a second)
 local NEAR_UNITS = { "target", "focus", "mouseover" }
+for i = 1, 40 do NEAR_UNITS[#NEAR_UNITS + 1] = "nameplate" .. i end
 local function nearbyNpcs()
     local out = {}
-    local function add(unit)
+    for _, unit in ipairs(NEAR_UNITS) do
         if UnitExists(unit) and not UnitIsPlayer(unit) then
             local id = npcIdOf(unit)
             if id then out[#out + 1] = { id = id, name = unitName(unit) or "?", unit = unit } end
         end
     end
-    for _, unit in ipairs(NEAR_UNITS) do add(unit) end
-    for i = 1, 40 do add("nameplate" .. i) end
     return out
 end
 
@@ -1277,15 +1287,15 @@ local function makeAlert()
     f.badgeBg:SetPoint("TOPRIGHT", -10, -9)
     f.badgeBg:SetHeight(18)
     f.badgeBg:SetColorTexture(C.done[1], C.done[2], C.done[3], 0.16)
-    f.badge = f:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+    f.badge = f:CreateFontString(nil, "OVERLAY", C.nfont.text)
     f.badge:SetPoint("CENTER", f.badgeBg, "CENTER", 0, 0)
     f.badge:SetTextColor(C.done[1], C.done[2], C.done[3])
 
-    f.text = f:CreateFontString(nil, "OVERLAY", FONT_HEAD)
+    f.text = f:CreateFontString(nil, "OVERLAY", C.nfont.alert)
     f.text:SetJustifyH("LEFT")
     f.text:SetJustifyV("TOP")
     f.text:SetWordWrap(true)
-    f.sub = f:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+    f.sub = f:CreateFontString(nil, "OVERLAY", C.nfont.text)
     f.sub:SetJustifyH("LEFT")
     f.sub:SetJustifyV("TOP")
     f.sub:SetWordWrap(true)
@@ -1435,9 +1445,12 @@ end
 local toast, makeToasts, queueProgress
 local progressQuiet = 0        -- GetTime() before which changes are only recorded (log still loading)
 do
-local TOAST_ROWS, TOAST_HOLD, TOAST_W, TOAST_H, TOAST_GAP = 5, 8, 330, 50, 5
+local TOAST_ROWS, TOAST_HOLD, TOAST_W, TOAST_H, TOAST_GAP = 5, 8, 340, 52, 6
 local TOAST_HOLD_LOOT = 11  -- a quest item picked up stays a bit longer
-local TOAST_H_PLAIN = 38    -- a card without a picture
+local TOAST_PIC = 34        -- the picture's size
+local TOAST_PAD = 8         -- space above and under a card's content
+local TOAST_BAR_H, TOAST_BAR_GAP = 3, 6
+local TOAST_GAIN_W = 30     -- room kept for the "+N" left of the count
 local SLIDE, FADE, BAR_TWEEN, GAIN_TIME = 0.22, 0.9, 0.45, 1.8
 local toastFrame
 local toasts = {} -- newest first: { key, title, sub, right, frac, icon, color, at, flash, hold, gain, fromFrac }
@@ -1459,33 +1472,17 @@ end
 C.repositionToasts = placeToasts
 C.isToastShown = function() return toastFrame ~= nil and toastFrame:IsShown() == true end
 
--- The card's look: "npc" (the NPC's face), "icon", or "plain" (no picture, a lower card).
-local function setLook(row, look)
-    if row.look == look then return end
-    row.look = look
-    local plain = look == "plain"
-    local h = plain and TOAST_H_PLAIN or TOAST_H
-    row:SetHeight(h)
-    row.sheen:SetHeight(h / 2)
-    row.frame:SetShown(not plain)
+-- A card's layout, worked out once per notification (not every frame): the picture on the left, the title on the
+-- first line with the count (and the "+N" and the check) in a column of its own to its right, the quest under it,
+-- and the progress bar under both. The card is as tall as its text needs, so nothing runs into anything else.
+local function layoutRow(row, e)
+    row.entry = e
+    local c = e.color or C.accent
+    local look = e.npc and "npc" or (e.icon and "icon" or "plain")
+    local pic = look ~= "plain"
+    row.frame:SetShown(pic)
     row.icon:SetShown(look == "icon")
     row.face:SetShown(look == "npc")
-    row.title:ClearAllPoints()
-    row.barBg:ClearAllPoints()
-    if plain then
-        row.title:SetPoint("TOPLEFT", row, "TOPLEFT", 14, -7)
-        row.barBg:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 14, 6)
-    else
-        row.title:SetPoint("TOPLEFT", row.frame, "TOPRIGHT", 10, -3)
-        row.barBg:SetPoint("BOTTOMLEFT", row.frame, "BOTTOMRIGHT", 10, 0)
-    end
-    row.title:SetPoint("RIGHT", row.right, "LEFT", -8, 0)
-    row.barBg:SetPoint("RIGHT", -10, 0)
-end
-
-local function paintRow(row, e, t)
-    local c = e.color or C.accent
-    setLook(row, e.npc and "npc" or (e.icon and "icon" or "plain"))
     if e.npc then
         setPortrait(row.face, e.npc)
     elseif e.icon then
@@ -1493,20 +1490,61 @@ local function paintRow(row, e, t)
     end
     row.frame:SetColorTexture(c[1], c[2], c[3], 0.85)
     row.stripe:SetColorTexture(c[1], c[2], c[3], 0.95)
-    row.title:SetText(e.title or "")
-    row.sub:SetText(e.sub or "")
-    row.right:SetText(e.right or "")
+    row.bar:SetColorTexture(c[1], c[2], c[3], 0.95)
+
+    local left = pic and (12 + TOAST_PIC + 2 + 10) or 14
+    local textW = TOAST_W - left - 12
+
+    -- The right column: count, check, and room for the rising "+N" left of the count.
+    local right = e.right or ""
+    row.right:SetText(right)
     row.right:SetTextColor(c[1], c[2], c[3])
-    if e.done then
-        row.check:Show()
-        row.right:SetPoint("RIGHT", row.check, "LEFT", -3, 0)
-    else
-        row.check:Hide()
-        row.right:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+    local rw = right ~= "" and math.ceil(row.right:GetStringWidth()) or 0
+    if e.done then rw = rw + (rw > 0 and 4 or 0) + 15 end
+    if e.gain then rw = rw + TOAST_GAIN_W end
+    row.title:SetWidth(math.max(60, textW - (rw > 0 and rw + 10 or 0)))
+    row.title:SetText(e.title or "")
+    local sub = e.sub or ""
+    row.sub:SetWidth(textW)
+    row.sub:SetText(sub)
+    row.sub:SetShown(sub ~= "")
+
+    local th = math.ceil(row.title:GetStringHeight())
+    local sh = sub ~= "" and (math.ceil(row.sub:GetStringHeight()) + 3) or 0
+    local bh = e.frac and (TOAST_BAR_GAP + TOAST_BAR_H) or 0
+    local textH = th + sh + bh
+    local h = math.max(pic and (TOAST_PIC + 2 + 2 * TOAST_PAD) or 0, textH + 2 * TOAST_PAD)
+    row:SetHeight(h)
+    row.sheen:SetHeight(math.floor(h / 2))
+    local top = math.floor((h - textH) / 2)
+
+    row.title:ClearAllPoints()
+    row.title:SetPoint("TOPLEFT", row, "TOPLEFT", left, -top)
+    row.sub:ClearAllPoints()
+    row.sub:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -3)
+    -- Count and check sit on the title's line, at the right edge.
+    local mid = -(top + math.floor(th / 2))
+    row.check:ClearAllPoints()
+    row.check:SetPoint("RIGHT", row, "TOPRIGHT", -10, mid)
+    row.check:SetShown(e.done and true or false)
+    row.right:ClearAllPoints()
+    row.right:SetPoint("RIGHT", row, "TOPRIGHT", e.done and -29 or -10, mid)
+
+    row.barBg:ClearAllPoints()
+    row.barBg:SetShown(e.frac ~= nil)
+    row.bar:SetShown(false)
+    if e.frac then
+        row.barBg:SetPoint("TOPLEFT", row, "TOPLEFT", left, -(top + th + sh + TOAST_BAR_GAP))
+        row.barBg:SetWidth(textW)
     end
+    row.barW = textW
+end
+
+-- Every frame: only what moves - the bar, the "+N", sliding in, fading out and the flash.
+local function paintRow(row, e, t)
+    if row.entry ~= e then layoutRow(row, e) end
     local age = t - e.at
     if e.frac then
-        row.barBg:Show()
         -- The bar grows from where it was to the new count.
         local f = math.max(0, math.min(1, e.frac))
         if e.fromFrac and age < BAR_TWEEN then
@@ -1515,19 +1553,15 @@ local function paintRow(row, e, t)
             f = e.fromFrac + (f - e.fromFrac) * p
         end
         row.bar:SetShown(f > 0)
-        row.bar:SetWidth(math.max(1, row.barBg:GetWidth() * f))
-        row.bar:SetColorTexture(c[1], c[2], c[3], 0.95)
-    else
-        row.barBg:Hide()
-        row.bar:Hide()
+        row.bar:SetWidth(math.max(1, (row.barW or 1) * f))
     end
-    -- "+2" next to the count, rising and fading.
+    -- "+2" left of the count (in room kept for it), rising and fading.
     if e.gain and e.gain > 0 and age < GAIN_TIME then
         local p = age / GAIN_TIME
         row.gain:SetText("+" .. e.gain)
         row.gain:SetTextColor(C.done[1], C.done[2], C.done[3])
         row.gain:ClearAllPoints()
-        row.gain:SetPoint("RIGHT", row.right, "LEFT", -5, p * 7)
+        row.gain:SetPoint("RIGHT", row.right, "LEFT", -5, p * 5)
         row.gain:SetAlpha(p < 0.6 and 1 or (1 - (p - 0.6) / 0.4))
         row.gain:Show()
     else
@@ -1548,20 +1582,50 @@ local function paintRow(row, e, t)
     row.glow:SetAlpha(glow * (e.flash and 0.35 or 0.18))
 end
 
+-- How far down the cards may reach: not over the item alert when it shows under them (it matters more); cards
+-- that do not fit wait until it is gone.
+local function roomAboveAlert()
+    local a = alertFrame
+    if not (a and a:IsShown()) then return nil end
+    local tt, at, ab = toastFrame:GetTop(), a:GetTop(), a:GetBottom()
+    local tl, tr, al, ar = toastFrame:GetLeft(), toastFrame:GetRight(), a:GetLeft(), a:GetRight()
+    if not (tt and at and ab and tl and tr and al and ar) then return nil end
+    if al >= tr or ar <= tl or ab >= tt then return nil end -- beside it, or above the cards
+    return math.max(0, tt - at - TOAST_GAP)
+end
+
 local function layoutToasts()
     local t = GetTime()
     for i = #toasts, 1, -1 do
-        if not toasts[i].pinned and t - toasts[i].at > holdOf(toasts[i]) then table.remove(toasts, i) end
+        local e = toasts[i]
+        if not e.pinned and not e.waiting and t - e.at > holdOf(e) then table.remove(toasts, i) end
     end
-    local y = 0
+    local room = roomAboveAlert()
+    local y, full = 0, false
     for i, row in ipairs(toastFrame.rows) do
         local e = toasts[i]
-        if e then
+        if e and full then
+            -- Kept back by the alert: its time starts when it shows.
+            e.waiting = true
+            row:Hide()
+        elseif e then
             paintRow(row, e, t)
-            row:ClearAllPoints()
-            row:SetPoint("TOP", toastFrame, "TOP", row.offset or 0, -y)
-            row:Show()
-            y = y + row:GetHeight() + TOAST_GAP
+            local h = row:GetHeight()
+            if room and y + h > room then
+                full = true
+                e.waiting = true
+                row:Hide()
+            else
+                if e.waiting then
+                    e.waiting = nil
+                    e.at, e.slide, e.flash = t, true, nil
+                    paintRow(row, e, t)
+                end
+                row:ClearAllPoints()
+                row:SetPoint("TOP", toastFrame, "TOP", row.offset or 0, -y)
+                row:Show()
+                y = y + h + TOAST_GAP
+            end
         else
             row:Hide()
         end
@@ -1619,10 +1683,10 @@ function makeToasts()
         r.stripe:SetPoint("BOTTOMLEFT", 1, 1)
         r.stripe:SetWidth(3)
         -- The item icon in a thin frame of the toast's color.
-        local isz = TOAST_H - 14
+        local isz = TOAST_PIC
         r.frame = r:CreateTexture(nil, "BORDER")
         r.frame:SetSize(isz + 2, isz + 2)
-        r.frame:SetPoint("LEFT", 10, 0)
+        r.frame:SetPoint("LEFT", 12, 0)
         r.icon = r:CreateTexture(nil, "ARTWORK")
         r.icon:SetSize(isz, isz)
         r.icon:SetPoint("CENTER", r.frame, "CENTER")
@@ -1632,35 +1696,33 @@ function makeToasts()
         r.face:Hide()
         r.check = r:CreateTexture(nil, "OVERLAY")
         r.check:SetTexture(C.check)
-        r.check:SetSize(16, 16)
-        r.check:SetPoint("RIGHT", -8, 2)
-        r.right = r:CreateFontString(nil, "OVERLAY", FONT_HEAD)
-        r.right:SetPoint("RIGHT", -10, 2)
+        r.check:SetSize(15, 15)
+        r.right = r:CreateFontString(nil, "OVERLAY", C.nfont.count)
         r.right:SetJustifyH("RIGHT")
-        r.title = r:CreateFontString(nil, "OVERLAY", FONT_TITLE)
+        r.right:SetWordWrap(false)
+        r.title = r:CreateFontString(nil, "OVERLAY", C.nfont.title)
         r.title:SetJustifyH("LEFT")
         r.title:SetWordWrap(false)
+        if r.title.SetMaxLines then r.title:SetMaxLines(1) end
         r.title:SetTextColor(C.text[1], C.text[2], C.text[3])
-        r.sub = r:CreateFontString(nil, "OVERLAY", FONT_TEXT)
-        r.sub:SetPoint("TOPLEFT", r.title, "BOTTOMLEFT", 0, -3)
-        r.sub:SetPoint("RIGHT", -10, 0)
+        r.sub = r:CreateFontString(nil, "OVERLAY", C.nfont.text)
         r.sub:SetJustifyH("LEFT")
         r.sub:SetWordWrap(false)
+        if r.sub.SetMaxLines then r.sub:SetMaxLines(1) end
         r.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
-        r.gain = r:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        r.gain = r:CreateFontString(nil, "OVERLAY", C.nfont.text)
         r.gain:Hide()
         r.barBg = r:CreateTexture(nil, "ARTWORK")
-        r.barBg:SetHeight(4)
+        r.barBg:SetHeight(TOAST_BAR_H)
         r.barBg:SetColorTexture(C.barBg[1], C.barBg[2], C.barBg[3], C.barBg[4])
         r.bar = r:CreateTexture(nil, "OVERLAY")
         r.bar:SetPoint("TOPLEFT", r.barBg, "TOPLEFT")
-        r.bar:SetHeight(4)
+        r.bar:SetHeight(TOAST_BAR_H)
         r.glow = r:CreateTexture(nil, "BACKGROUND", nil, 2)
         r.glow:SetPoint("TOPLEFT", 1, -1)
         r.glow:SetPoint("BOTTOMRIGHT", -1, 1)
         r.glow:SetColorTexture(1, 1, 1, 1)
         r.glow:SetAlpha(0)
-        setLook(r, "icon")
         r:Hide()
         f.rows[i] = r
     end
@@ -1679,6 +1741,7 @@ function makeToasts()
             r.title:SetTextColor(C.text[1], C.text[2], C.text[3])
             r.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
             r.barBg:SetColorTexture(C.barBg[1], C.barBg[2], C.barBg[3], C.barBg[4])
+            r.entry = nil -- the font may have changed: lay the card out again
         end
     end
     C.skinToasts()
@@ -1721,6 +1784,44 @@ function C.placeToasts(reset)
     toast("demo", { title = L.QT_TOAST_DEMO, sub = L.QT_ALERT_DEMO, right = "3/10", frac = 0.3,
         icon = "Interface\\Icons\\INV_Fabric_Linen_01", pinned = true })
     toastFrame:EnableMouse(true)
+end
+
+-- /qtp test: every kind of notification, one after another, to see how they look (and that nothing overlaps).
+function C.testNotifications()
+    if not toastFrame then return end
+    local cloth, bramble = "Interface\\Icons\\INV_Fabric_Linen_01", "Interface\\Icons\\INV_Misc_Herb_07"
+    local steps = {
+        { 0, function()
+            showAlert(L.QT_USE_ON:format("Yeh'kinya's Bramble", "Starving Blisterpaw"), bramble, false,
+                "Screecher Spirits", -1, 24)
+        end },
+        { 0.4, function()
+            toast("test:cloth", { title = "Linen Cloth", sub = "Pirate Hats Ahoy!", icon = cloth, right = "3/10",
+                frac = 0.3, color = C.accent, gain = 1, hold = TOAST_HOLD_LOOT })
+        end },
+        { 1.6, function()
+            toast("test:cloth", { title = "Linen Cloth", sub = "Pirate Hats Ahoy!", icon = cloth, right = "5/10",
+                frac = 0.5, color = C.accent, gain = 2, hold = TOAST_HOLD_LOOT })
+        end },
+        { 2.8, function()
+            toast("test:long", { title = "Tapped Dowsing Widget of the Sandsorrow Watch Water Hole",
+                sub = "Gadgetzan Water Survey - a quest with a rather long name to cut", icon = bramble,
+                right = "8/8", frac = 1, done = true, color = C.done, gain = 1, hold = TOAST_HOLD_LOOT })
+        end },
+        { 4.0, function()
+            toast("test:ready", { title = "Screecher Spirits", sub = L.QT_ENDS:format("Yeh'kinya"),
+                right = L.QT_TOAST_READY, done = true, color = C.done, icon = bramble })
+            PlaySound((SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_COMPLETE) or 878, "Master")
+        end },
+        { 5.2, function()
+            toast("test:plain", { title = "More Wastewander Justice", sub = L.QT_COMPLETE })
+        end },
+        { 6.4, function()
+            toast("test:failed", { title = "Rescue OOX-17/TN!", sub = FAILED or "Failed",
+                right = FAILED or "Failed", color = C.warn })
+        end },
+    }
+    for _, st in ipairs(steps) do C_Timer.After(st[1], st[2]) end
 end
 
 -- The icon of the item an objective names (the quest's item objectives, matched by name).
@@ -2305,6 +2406,7 @@ local function journalQuest(questID)
     end
     return journalIndex[questID]
 end
+C.journalQuest = journalQuest
 
 -- A boss: the journal's boss list, else QuestieDB's rank 3. The database alone is not enough: it comes from the
 -- classic data, where most dungeon bosses are plain elites (rank 1).
@@ -2836,6 +2938,7 @@ local function fitsPlayer(questID)
     return hasFlag(field(QDB.Quest, questID, "requiredRaces"), raceFlag)
         and hasFlag(field(QDB.Quest, questID, "requiredClasses"), classFlag)
 end
+C.fitsPlayer = fitsPlayer
 
 local function neededItems()
     local need = {}
@@ -6297,15 +6400,17 @@ function C.setupMapAreas()
             else
                 f:EnableMouse(true)
             end
+            -- Circles overlap: what is under the mouse changes without a new OnEnter (watched only while hovered).
+            local function follow(self)
+                if hover == self then tipUnderCursor(self) end
+            end
             f:SetScript("OnEnter", function(self)
                 hover = self
                 tipUnderCursor(self)
-            end)
-            -- Circles overlap: what is under the mouse changes without a new OnEnter.
-            f:SetScript("OnUpdate", function(self)
-                if hover == self then tipUnderCursor(self) end
+                self:SetScript("OnUpdate", follow)
             end)
             f:SetScript("OnLeave", function(self)
+                self:SetScript("OnUpdate", nil)
                 if hover == self then hover = nil end
                 GameTooltip:Hide()
             end)
@@ -6588,11 +6693,17 @@ end
 function C.settingChanged(key, value)
     settings()[key] = value
     if value then ns.Conflicts.OurSettingOn(key) end
-    if key == "itemAlert" and not value and alertFrame and alertFrame.questID then
-        alertFrame:Hide()
-    end
-    if key == "itemAlert" or key == "itemButton" then checkNow() end
-    if key == "plater" and ns.Plater_Refresh then ns.Plater_Refresh() end
+    C.settingsChanged({ [key] = value })
+end
+
+-- Several settings at once (the settings panel's "Defaults"): everything follows once, not once per setting, and
+-- nothing is taken back from Questie (only a switch turned on by hand does that).
+function C.settingsChanged(changes)
+    local s = settings()
+    for key, value in pairs(changes) do s[key] = value end
+    if changes.itemAlert == false and alertFrame and alertFrame.questID then alertFrame:Hide() end
+    if changes.itemAlert ~= nil or changes.itemButton ~= nil then checkNow() end
+    if changes.plater ~= nil and ns.Plater_Refresh then ns.Plater_Refresh() end
     if C.redrawMapAreas then C.redrawMapAreas() end
     if ns.QG_Refresh then ns.QG_Refresh() end
     queueRender(true)
@@ -6611,6 +6722,37 @@ function C.setSize(delta)
     end
     queueRender(true)
     refreshPage()
+end
+
+-- Every window of the tracker back where it starts.
+function C.resetPositions()
+    settings().pos = nil
+    settings().width = nil
+    settings().maxHeight = nil
+    settings().itemPos = nil
+    settings().alertPos = nil
+    settings().toastPos = nil
+    C.applySize()
+    C.placeToasts(true)
+    if frame then
+        frame:SetWidth(WIDTH)
+        scroll:SetWidth(WIDTH - 2 * PAD)
+        content:SetWidth(WIDTH - 2 * PAD)
+        placeFrame()
+    end
+    if big and not InCombatLockdown() then placeBig() end
+    if alertFrame then placeAlert() end
+    queueRender(true)
+end
+
+-- Shows the alert until right-clicked, to drag it where it should appear.
+function C.moveAlert()
+    showAlert(L.QT_ALERT_DEMO, nil, true)
+    C.placeToasts()
+end
+
+function C.openCleanup()
+    if not dbError then openCleanup() end
 end
 
 -- The page scrolls: the options do not fit the window's height, and long labels wrap to its width.
@@ -6648,6 +6790,9 @@ local function build(p, width)
         pg.checks[key] = cb
         y = y - math.max(24, cb.label:GetStringHeight() + 10)
     end
+    -- With the game's settings panel (Panel.lua) the switches live there: this window is the look editor.
+    local native = ns.settingsCategory ~= nil
+    if not native then
     check("enabled", L.QT_ENABLE)
     check("locked", L.QT_LOCK)
     check("itemButton", L.QT_ITEM_BIG)
@@ -6671,6 +6816,9 @@ local function build(p, width)
     check("questGivers", L.QT_GIVERS)
     check("questGiversMinimap", L.QT_GIVERS_MINIMAP)
     check("questGiversLow", L.QT_GIVERS_LOW)
+    check("questGiversRepeat", L.QT_GIVERS_REPEAT)
+    check("questGiversProf", L.QT_GIVERS_PROF)
+    end
 
     -- Text size of the tracker: - / + buttons.
     local sizeLabel = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -6691,39 +6839,17 @@ local function build(p, width)
         y = ns.Theme.BuildOptions(pg, y, pageW, C.refreshTheme)
     end
 
+    if not native then
     local reset = ns.MakeButton(pg, L.QT_RESET, 170)
     reset:SetPoint("TOPLEFT", 12, y - 4)
-    reset:SetScript("OnClick", function()
-        settings().pos = nil
-        settings().width = nil
-        settings().maxHeight = nil
-        settings().itemPos = nil
-        settings().alertPos = nil
-        settings().toastPos = nil
-        C.applySize()
-        C.placeToasts(true)
-        if frame then
-            frame:SetWidth(WIDTH)
-            scroll:SetWidth(WIDTH - 2 * PAD)
-            content:SetWidth(WIDTH - 2 * PAD)
-            placeFrame()
-        end
-        if big and not InCombatLockdown() then placeBig() end
-        if alertFrame then placeAlert() end
-        queueRender(true)
-    end)
+    reset:SetScript("OnClick", C.resetPositions)
     -- Shows the alert until right-clicked, to drag it where it should appear.
     local moveAlert = ns.MakeButton(pg, L.QT_ALERT_MOVE, 170)
     moveAlert:SetPoint("LEFT", reset, "RIGHT", 8, 0)
-    moveAlert:SetScript("OnClick", function()
-        showAlert(L.QT_ALERT_DEMO, nil, true)
-        C.placeToasts()
-    end)
+    moveAlert:SetScript("OnClick", C.moveAlert)
     local clean = ns.MakeButton(pg, L.QC_OPEN, 348)
     clean:SetPoint("TOPLEFT", reset, "BOTTOMLEFT", 0, -6)
-    clean:SetScript("OnClick", function()
-        if not dbError then openCleanup() end
-    end)
+    clean:SetScript("OnClick", C.openCleanup)
     -- Who does the features another addon (Questie) does too.
     local shared = ns.MakeButton(pg, L.CF_OPEN, 348)
     shared:SetPoint("TOPLEFT", clean, "BOTTOMLEFT", 0, -6)
@@ -6735,9 +6861,11 @@ local function build(p, width)
     guide:SetScript("OnClick", function()
         if ns.ShowSetup then ns.ShowSetup() end
     end)
+    y = y - 114
+    end
 
     pg.status = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    pg.status:SetPoint("TOPLEFT", 12, y - 120)
+    pg.status:SetPoint("TOPLEFT", 12, y - 6)
     pg.status:SetWidth(pageW - 24)
     pg.status:SetJustifyH("LEFT")
 
@@ -6753,12 +6881,18 @@ ns.QT_Refresh = function() queueRender() end
 -- QuestGivers.lua (quest givers on the maps) reads quests through the tracker's own rules.
 ns.QT = {
     dbError = dbError, db = QDB, field = field, settings = settings, loadZones = loadZones, zone = zone,
-    canon = canon, canTake = canTake, hidden = questieHidden, playerPos = playerPos, difficultyRGB = difficultyRGB,
+    canon = canon, canTake = canTake, hidden = questieHidden, done = done, onQuest = onQuest, fits = function(...) return C.fitsPlayer(...) end, playerPos = playerPos, difficultyRGB = difficultyRGB,
     waypoint = function(...) return C.waypoint(...) end,
 }
 -- The setup guide changes the same settings the same way the settings page does.
 ns.QT_SettingChanged = C.settingChanged
+ns.QT_SettingsBatch = function(changes) C.settingsChanged(changes) end
 ns.QT_ChangeFontSize = C.setSize
+-- The game's settings panel (Panel.lua).
+ns.QT_RefreshTheme = function() C.refreshTheme() end
+ns.QT_ResetPositions = function() C.resetPositions() end
+ns.QT_MoveAlert = function() C.moveAlert() end
+ns.QT_OpenCleanup = function() C.openCleanup() end
 -- Conflicts.lua changed our settings.
 ns.QT_SettingsChanged = function()
     if ns.QG_Refresh then ns.QG_Refresh() end
@@ -7429,6 +7563,8 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
         if ns.Conflicts.Any() then ns.Conflicts.Open() end
     elseif word == "setup" or word == "welcome" then
         if ns.ShowSetup then ns.ShowSetup() end
+    elseif word == "test" then
+        if not dbError and C.testNotifications then C.testNotifications() end
     else
         if ns.OpenWindow then ns.OpenWindow() end
     end
@@ -7439,6 +7575,11 @@ SlashCmdList.MONRAQUESTTRACKER = function(msg)
     -- /mqt clean: the quest item clean-up.
     if (msg or ""):lower():match("^%s*clean") then
         if not dbError then openCleanup() end
+        return
+    end
+    -- /mqt test: sample notifications.
+    if (msg or ""):lower():match("^%s*test") then
+        if not dbError and C.testNotifications then C.testNotifications() end
         return
     end
     toggleTracker()

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0.16
+
+- New **settings panel** in the game's **Options > AddOns**: a main page (general, look, tools) and one page per topic; each option has its full description in its tooltip. `/qtp` opens it; the look editor keeps its own window.
+- **Quest givers on the map**: repeatable quests (blue "!") and profession quests (orange "!") can be shown or hidden, dungeon quests get a skull and quests started by a dropped item a sword; NPC tooltips list the quests they have for you; quests later in a chain are no longer shown too early, and Legacy Reward quests are hidden.
+- Redesigned **quest notifications**: cleaner cards that size to their text, they no longer cover the item alert, and cards held back by it now wait instead of expiring unseen. `/qtp test` shows every kind of notification.
+- Fixed quest givers on the minimap being drawn in the wrong direction without Questie or TomTom.
+- Fixed the tracker erroring inside dungeons with ForeverDungeonJournal.
+- Performance: quest givers are no longer recalculated on every reputation gain or weapon skill-up in combat, the work is spread more evenly over frames, the OpenMap world map pans more smoothly, Plater nameplates are refreshed only when quest progress really changes (and not at all with the Plater option off), and the "Defaults" button in the settings panel applies everything in one go.
+
 ## 1.0.0.15
 
 - Added **quest givers on the map**: a "!" over NPCs and objects with a quest you can take now, on the world map and the minimap (low-level quests optional; can be disabled in settings).
