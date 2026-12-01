@@ -18,7 +18,7 @@ local DEFAULTS = {
     hintsEverywhere = false, shopHighlight = true, shopAutoBuy = false,
     autoRepair = true, autoSellJunk = true,
     questGivers = true, questGiversMinimap = true, questGiversLow = false, questGiversRepeat = true,
-    questGiversProf = true, questGiversHigh = false,
+    questGiversProf = true, questGiversHigh = false, escortAlert = true,
     autoAccept = false, autoTurnIn = false, autoShareDungeon = true,
     partyProgress = true, partyMap = true, partyMapMinimap = true, announceProgress = false, questTooltips = true, questLinks = true,
     wwtIntegration = true, plater = true,
@@ -344,6 +344,7 @@ function ns.RegisterPanel()
         AddSub(map, givers, "questGivers", "questGiversProf", L.OPT_GIVERS_PROF, L.QT_GIVERS_PROF)
         AddSub(map, givers, "questGivers", "questGiversLow", L.OPT_GIVERS_LOW, L.QT_GIVERS_LOW)
         AddSub(map, givers, "questGivers", "questGiversHigh", L.OPT_GIVERS_HIGH, L.QT_GIVERS_HIGH)
+        AddBool(map, "escortAlert", L.OPT_ESCORT, L.QT_ESCORT_OPT)
 
         -- ===== Quests on autopilot =====
         local auto = Page(L.SU_AUTO_TITLE)
