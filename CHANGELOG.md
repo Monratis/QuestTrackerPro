@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0.13
+
+- Added **drop chances** of quest items (QuestieDB data: Wowhead, private-server data and manual corrections): on mob tooltips, next to each mob in the objective hints, and next to item objectives in the tracker (can be disabled in settings).
+- Improved quest item notifications: they stay longer, show a rising "+N" for each pick-up, an animated progress bar and an accent bar; the item that finishes a quest now shows only the "ready to turn in" notification.
+- Added **themes**: auto-detects EllesmereUI, ElvUI, Tukui, NDui and GW2 UI, plus Blizzard, Minimal and Slate looks with accent color, background opacity, border, font and outline options.
+- Added **Who Won That** integration: wishlist bosses, end-of-run reminders, quest reward values and quest progress during loot rolls.
+- Quest link tooltips show failed quests and the time left on timed quests.
+- The tracker can be resized by dragging.
+
 ## 1.0.0.12
 
 - Added **Quest Tracker Pro** settings panel to the game's **Options > AddOns** menu (synced with the `/qtp` settings window).

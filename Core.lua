@@ -46,6 +46,7 @@ function ns.InitDB()
     if q.itemButton == nil then q.itemButton = true end
     if q.itemAlert == nil then q.itemAlert = true end
     if q.hintsEverywhere == nil then q.hintsEverywhere = false end
+    if q.dropRates == nil then q.dropRates = true end
     if q.reminders == nil then q.reminders = true end
     if q.lootToast == nil then q.lootToast = true end
     if q.turnInAdvice == nil then q.turnInAdvice = true end
@@ -55,7 +56,13 @@ function ns.InitDB()
     if q.questLinks == nil then q.questLinks = true end
     if q.mapAreas == nil then q.mapAreas = true end
     if q.autoShareDungeon == nil then q.autoShareDungeon = true end
+    if q.wwtIntegration == nil then q.wwtIntegration = true end
     if q.plater == nil then q.plater = true end
+    if q.theme == nil then q.theme = "auto" end
+    if q.themeAccentMode == nil then q.themeAccentMode = "theme" end
+    if q.themeBorder == nil then q.themeBorder = "theme" end
+    if q.themeFont == nil then q.themeFont = "theme" end
+    if q.themeOutline == nil then q.themeOutline = "theme" end
     q.fontSize = q.fontSize or 13
     q.closed = q.closed or {}
     db.quests = q
@@ -80,6 +87,96 @@ function ns.FormatMoney(copper)
 end
 
 ---------------------------------------------------------------------------
+-- Drop chances: QuestieDB ships Wowhead and private-server (cmangos) drop rates for quest items plus manual
+-- corrections. Questie's own DropDB is reused once it has decoded them; without Questie the tables are decoded
+-- here, once, on first use (ns.WarmDropRates does it at a quiet moment).
+---------------------------------------------------------------------------
+
+local dropTables -- false: not available; table: { wowhead, pserver, corrections, keys }
+
+local function decodeDrops(text)
+    if type(text) == "table" then return text end
+    if type(text) ~= "string" then return nil end
+    local chunk = (loadstring or load)(text)
+    if not chunk then return nil end
+    local ok, t = pcall(chunk)
+    return ok and type(t) == "table" and t or nil
+end
+
+local function loadDropTables()
+    local lib = _G.LibQuestieDB
+    local support = type(lib) == "table" and lib.Support
+    if not (support and support.Get) then return false end
+    local src = support.Get("QuestieClassicItemDrops")
+    if type(src) ~= "table" then
+        for _, m in pairs(support.GetAll and support.GetAll() or {}) do
+            if type(m) == "table" and m.wowheadData then
+                src = m
+                break
+            end
+        end
+    end
+    if type(src) ~= "table" then return false end
+    local corr = support.Get("QuestieItemDropCorrections")
+    local keys = (lib.Enum and lib.Enum.dropCorrectionKeys) or { WOWHEAD = -1, PSERVER = -2 }
+    return {
+        wowhead = decodeDrops(src.wowheadData) or {},
+        pserver = decodeDrops(src.cmangosData or src.mangos3Data) or {},
+        corrections = type(corr) == "table" and type(corr.Era) == "table" and corr.Era or {},
+        keys = keys,
+    }
+end
+
+local function questieDropDB()
+    local loader = _G.QuestieLoader
+    if type(loader) ~= "table" or type(loader.ImportModule) ~= "function" then return nil end
+    local ok, db = pcall(loader.ImportModule, loader, "DropDB")
+    if ok and type(db) == "table" and db.tableWowhead and type(db.GetItemDroprate) == "function" then return db end
+    return nil
+end
+
+-- Chance (0-100) that the NPC drops the item, or nil when unknown. Manual corrections > private server > Wowhead,
+-- the same order Questie uses.
+function ns.DropRate(itemID, npcID)
+    if not itemID or not npcID then return nil end
+    local qdb = dropTables == nil and questieDropDB()
+    if qdb then
+        local ok, r = pcall(qdb.GetItemDroprate, itemID, npcID)
+        if ok and type(r) == "table" and type(r[1]) == "number" then return r[1] end
+        if ok then return nil end
+    end
+    if dropTables == nil then dropTables = loadDropTables() end
+    if not dropTables then return nil end
+    local d = dropTables
+    local c = d.corrections[itemID] and d.corrections[itemID][npcID]
+    if c then
+        if c >= 0 then return c end
+        if c == d.keys.WOWHEAD and d.wowhead[itemID] and d.wowhead[itemID][npcID] then return d.wowhead[itemID][npcID] end
+        if c == d.keys.PSERVER and d.pserver[itemID] and d.pserver[itemID][npcID] then return d.pserver[itemID][npcID] end
+    end
+    local p = d.pserver[itemID] and d.pserver[itemID][npcID]
+    if p then return math.abs(p) end
+    local w = d.wowhead[itemID] and d.wowhead[itemID][npcID]
+    return w and math.abs(w) or nil
+end
+
+-- Decodes the tables now (out of combat) unless Questie already has them, so the first tooltip does not hitch.
+function ns.WarmDropRates()
+    if dropTables ~= nil or questieDropDB() then return end
+    if InCombatLockdown and InCombatLockdown() then return end
+    dropTables = loadDropTables()
+end
+
+-- "34%", "4.5%", "0.25%"
+function ns.FormatDropRate(rate)
+    if type(rate) ~= "number" then return nil end
+    if rate >= 10 then return ("%.0f%%"):format(rate) end
+    if rate >= 2 then return ("%.1f%%"):format(rate) end
+    if rate >= 0.01 then return ("%.2f%%"):format(rate) end
+    return "<0.01%"
+end
+
+---------------------------------------------------------------------------
 -- Small UI helpers
 ---------------------------------------------------------------------------
 
@@ -91,6 +188,7 @@ function ns.MakeCheck(parent, x, y, text, onClick)
     cb.label:SetPoint("LEFT", cb, "RIGHT", 2, 0)
     cb.label:SetText(text)
     cb:SetScript("OnClick", onClick)
+    if ns.Theme and ns.Theme.SkinCheck then ns.Theme.SkinCheck(cb) end
     return cb
 end
 
@@ -98,6 +196,7 @@ function ns.MakeButton(parent, text, width)
     local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     b:SetSize(width or 100, 22)
     b:SetText(text)
+    if ns.Theme and ns.Theme.SkinButton then ns.Theme.SkinButton(b) end
     return b
 end
 
@@ -148,6 +247,9 @@ local function createOptionsWindow()
     page:SetPoint("BOTTOMRIGHT", 0, 0)
     if settingsSpec and settingsSpec.build then
         settingsSpec.build(page)
+    end
+    if ns.Theme and ns.Theme.RegisterDialog then
+        ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset })
     end
     optionsWindow = f
 end
@@ -265,6 +367,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         if arg1 == ns.ADDON then ns.InitDB() end
     elseif event == "PLAYER_LOGIN" then
         ns.InitDB()
+        if ns.Theme and ns.Theme.HookExternalEvents then ns.Theme.HookExternalEvents() end
         createMinimapButton()
         registerBlizzardOptions()
     end
