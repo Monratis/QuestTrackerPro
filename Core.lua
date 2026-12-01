@@ -55,6 +55,10 @@ function ns.InitDB()
     if q.dropRates == nil then q.dropRates = true end
     if q.reminders == nil then q.reminders = true end
     if q.lootToast == nil then q.lootToast = true end
+    if q.shopHighlight == nil then q.shopHighlight = true end
+    if q.shopAutoBuy == nil then q.shopAutoBuy = false end
+    if q.autoRepair == nil then q.autoRepair = true end
+    if q.autoSellJunk == nil then q.autoSellJunk = true end
     if q.turnInAdvice == nil then q.turnInAdvice = true end
     if q.hideBlizzMsgs == nil then q.hideBlizzMsgs = true end
     if q.partyProgress == nil then q.partyProgress = true end
