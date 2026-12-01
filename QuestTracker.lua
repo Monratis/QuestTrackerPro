@@ -372,6 +372,9 @@ local builder = CreateFrame("Frame")
 builder:Hide()
 local queueRender -- defined below
 
+-- On a flight path: no notifications and no tracker work (zones fly by); one refresh once landed.
+function C.onTaxi() return UnitOnTaxi and UnitOnTaxi("player") and true or false end
+
 local function buildIndex()
     if indexState then return end
     indexState = "building"
@@ -1370,7 +1373,7 @@ end
 -- pinned: stays until right-clicked (used to place it). sub: a second, smaller line. questID: the alert stays
 -- while that quest's item is still to be used right here. dist: yards shown in a top-right badge.
 local function showAlert(msg, icon, pinned, sub, questID, dist)
-    if not alertFrame then return end
+    if not alertFrame or (not pinned and C.onTaxi()) then return end
     local f = alertFrame
     local w = f:GetWidth() or 420
     local c = questID and C.done or C.accent
@@ -1753,7 +1756,7 @@ end
 -- face instead of the icon), color }. Neither icon nor npc: a smaller card without a picture.
 -- key: a toast with the same key is updated in place and flashes (several pick-ups make one card).
 function toast(key, e)
-    if not toastFrame then return end
+    if not toastFrame or (not e.pinned and C.onTaxi()) then return end
     local t = GetTime()
     local old
     for i = #toasts, 1, -1 do
@@ -5796,6 +5799,10 @@ end
 
 local pending = false
 function queueRender(now)
+    if not now and C.onTaxi() then
+        C.renderAfterTaxi = true
+        return
+    end
     if now then
         pending = false
         render()
@@ -7770,12 +7777,19 @@ events:SetScript("OnEvent", function(self, event, arg1)
             "PLAYER_TARGET_CHANGED", "BAG_UPDATE_COOLDOWN", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED",
             "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "QUEST_PROGRESS",
             "GET_ITEM_INFO_RECEIVED", "PLAYER_EQUIPMENT_CHANGED", "SKILL_LINES_CHANGED", "SPELLS_CHANGED",
-            "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do
+            "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED", "PLAYER_CONTROL_GAINED" }) do
             pcall(self.RegisterEvent, self, name)
         end
         C_Timer.NewTicker(0.25, checkNow)
         -- Walked 30+ yards since the last sort: sort again by distance.
         C_Timer.NewTicker(3, function()
+            if C.onTaxi() then return end
+            -- Landed (in case PLAYER_CONTROL_GAINED did not come): the refresh put off during the flight.
+            if C.renderAfterTaxi then
+                C.renderAfterTaxi = nil
+                queueRender()
+                return
+            end
             local p, last = playerPos(), C.sortPos
             if not (p and p.cont) then return end
             if not (last and last.cont == p.cont) or (p.wx - last.wx) ^ 2 + (p.wy - last.wy) ^ 2 > 900 then
@@ -7787,6 +7801,17 @@ events:SetScript("OnEvent", function(self, event, arg1)
     end
     if event == "PLAYER_REGEN_ENABLED" then
         if syncPending then syncItems() end
+        return
+    end
+    if event == "PLAYER_CONTROL_GAINED" then
+        -- Off the flight path: the tracker refresh put off during the flight.
+        if C.renderAfterTaxi then
+            C_Timer.After(0.5, function()
+                if C.onTaxi() or not C.renderAfterTaxi then return end
+                C.renderAfterTaxi = nil
+                queueRender()
+            end)
+        end
         return
     end
     if event == "PLAYER_TARGET_CHANGED" then

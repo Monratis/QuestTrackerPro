@@ -8,8 +8,8 @@
 -- game's link when there is one, else Questie's text format, so Questie users get a link either way.
 -- With Questie loaded, chat and link tooltips are Questie's: we only send links then.
 --
--- Announce: an objective that moves on, or a quest that gets done, is told to the party chat, like Questie does,
--- marked with our own name: "{rt1} Quest Tracker Pro: Kobold Vermin slain: 5/8 - [Quest]".
+-- Announce: milestones only (an objective finished, or the quest done), not every kill, are told to the party chat,
+-- marked with our own name: "{rt1} Quest Tracker Pro: Kobold Vermin slain: 8/8 - [Quest]".
 local ADDON, ns = ...
 local L = ns.L
 
