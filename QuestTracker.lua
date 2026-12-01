@@ -3259,6 +3259,13 @@ do
     }
     local DUAL_WIELD_SPELL = 674
     local DUAL_WIELD_LEVEL = { ROGUE = 10, WARRIOR = 20, HUNTER = 20 }
+    local ARMOR_SPELL = {
+        [1] = { 9078, "Cloth" },
+        [2] = { 9077, "Leather" },
+        [3] = { 8737, "Mail" },
+        [4] = { 750,  "Plate Mail" },
+    }
+    local ARMOR_SLOTS = { 1, 3, 5, 6, 7, 8, 9, 10 }
     local SHIELD_CLASSES = { WARRIOR = true, PALADIN = true, SHAMAN = true }
     local RELIC_CLASSES = { [7] = "PALADIN", [8] = "DRUID", [9] = "SHAMAN" }
     local WEAPON_MASTERS = {
@@ -3290,20 +3297,29 @@ do
         return playerFaction or (UnitFactionGroup and UnitFactionGroup("player"))
     end
 
-    -- Snapshot of known weapon skills + dual wield. Returns (knownBySubClass, anyKnown, dwKnown, stamp).
-    local function readWeaponSkills()
+    -- Snapshot of known weapon/armor skills + dual wield.
+    -- Returns (knownSub, anyWeaponKnown, dwKnown, knownArmor, anyArmorKnown, stamp).
+    local function readSkills()
         local knownSub, anyKnown, parts = {}, false, {}
+        local knownArmor, anyArmor = {}, false
         if isSpellKnownFn then
             for sub, info in pairs(WEAPON_SPELL) do
                 if call(isSpellKnownFn, info[1]) == true then
                     knownSub[sub] = true
                     anyKnown = true
-                    parts[#parts + 1] = tostring(sub)
+                    parts[#parts + 1] = "w" .. sub
+                end
+            end
+            for sub, info in pairs(ARMOR_SPELL) do
+                if call(isSpellKnownFn, info[1]) == true then
+                    knownArmor[sub] = true
+                    anyArmor = true
+                    parts[#parts + 1] = "a" .. sub
                 end
             end
         end
-        local skillLines = {}
         if GetNumSkillLines and GetSkillLineInfo then
+            local skillLines = {}
             local n = call(GetNumSkillLines) or 0
             for i = 1, n do
                 local sname, isHeader, _, rank = call(GetSkillLineInfo, i)
@@ -3318,7 +3334,31 @@ do
                     if skillLines[loc] or skillLines[info[2]] then
                         knownSub[sub] = true
                         anyKnown = true
-                        parts[#parts + 1] = tostring(sub)
+                        parts[#parts + 1] = "w" .. sub
+                    end
+                end
+            end
+            for sub, info in pairs(ARMOR_SPELL) do
+                if not knownArmor[sub] then
+                    local loc = (subClassInfoFn and call(subClassInfoFn, 4, sub))
+                        or (spellNameFn and call(spellNameFn, info[1])) or info[2]
+                    if skillLines[loc] or skillLines[info[2]] then
+                        knownArmor[sub] = true
+                        anyArmor = true
+                        parts[#parts + 1] = "a" .. sub
+                    end
+                end
+            end
+        end
+        if GetInventoryItemID and itemInfoInstant then
+            for _, slot in ipairs(ARMOR_SLOTS) do
+                local eqID = call(GetInventoryItemID, "player", slot)
+                if eqID then
+                    local _, _, _, _, _, cid, scid = call(itemInfoInstant, eqID)
+                    if cid == 4 and scid and ARMOR_SPELL[scid] and not knownArmor[scid] then
+                        knownArmor[scid] = true
+                        anyArmor = true
+                        parts[#parts + 1] = "a" .. scid
                     end
                 end
             end
@@ -3335,21 +3375,21 @@ do
             end
         end
         table.sort(parts)
-        return knownSub, anyKnown, dwKnown, table.concat(parts, ",")
+        return knownSub, anyKnown, dwKnown, knownArmor, anyArmor, table.concat(parts, ",")
     end
 
-    local function weaponSkillName(subClassID, itemSubType)
-        local info = WEAPON_SPELL[subClassID]
+    local function skillNameFor(tableMap, classID, subClassID, itemSubType)
+        local info = tableMap[subClassID]
         local fromSpell = info and spellNameFn and call(spellNameFn, info[1])
         if type(fromSpell) == "string" and fromSpell ~= "" then return fromSpell end
-        local fromApi = subClassInfoFn and call(subClassInfoFn, 2, subClassID)
+        local fromApi = subClassInfoFn and call(subClassInfoFn, classID, subClassID)
         if type(fromApi) == "string" and fromApi ~= "" then return fromApi end
         if type(itemSubType) == "string" and itemSubType ~= "" then return itemSubType end
         return info and info[2] or "?"
     end
 
-    -- Checks whether the player can equip itemID now (or after training a weapon skill / Dual Wield).
-    -- Returns: usable (boolean), trainSubClass (number|"dualWield"|nil), trainSkill (string|nil).
+    -- Checks whether the player can equip itemID now (or after training a weapon/armor skill or Dual Wield).
+    -- Returns: usable (boolean), trainSubClass (number|"classTrainer"|nil), trainSkill (string|nil).
     local function checkItemUsability(itemID)
         if not itemInfoInstant then return true end
         local _, _, _, instSlot, _, classID, subClassID = call(itemInfoInstant, itemID)
@@ -3365,11 +3405,21 @@ do
             if subClassID == 2 then return cls ~= "MAGE" and cls ~= "PRIEST" and cls ~= "WARLOCK" end
             if subClassID == 3 then
                 if cls == "WARRIOR" or cls == "PALADIN" then return true end
-                if cls == "HUNTER" or cls == "SHAMAN" then return lvl >= 40 end
-                return false
+                if cls ~= "HUNTER" and cls ~= "SHAMAN" then return false end
+                if lvl < 40 then return false end
+                local _, _, _, knownArmor, anyArmor = readSkills()
+                if anyArmor and not knownArmor[3] then
+                    return true, "classTrainer", skillNameFor(ARMOR_SPELL, 4, 3, itemSubType)
+                end
+                return true
             end
             if subClassID == 4 then
-                return (cls == "WARRIOR" or cls == "PALADIN") and lvl >= 40
+                if (cls ~= "WARRIOR" and cls ~= "PALADIN") or lvl < 40 then return false end
+                local _, _, _, knownArmor, anyArmor = readSkills()
+                if anyArmor and not knownArmor[4] then
+                    return true, "classTrainer", skillNameFor(ARMOR_SPELL, 4, 4, itemSubType)
+                end
+                return true
             end
             if subClassID == 6 then return SHIELD_CLASSES[cls] == true end
             if RELIC_CLASSES[subClassID] then return cls == RELIC_CLASSES[subClassID] end
@@ -3383,15 +3433,15 @@ do
                 local dwLvl = DUAL_WIELD_LEVEL[cls]
                 if not dwLvl or lvl < dwLvl then return false end
             end
-            local knownSub, anyKnown, dwKnown = readWeaponSkills()
+            local knownSub, anyKnown, dwKnown = readSkills()
             if anyKnown and WEAPON_SPELL[subClassID] and not knownSub[subClassID] then
                 -- Shamans get 2H Axes/Maces from a talent rather than a Weapon Master.
                 if cls == "SHAMAN" and (subClassID == 1 or subClassID == 5) then return false end
-                return true, subClassID, weaponSkillName(subClassID, itemSubType)
+                return true, subClassID, skillNameFor(WEAPON_SPELL, 2, subClassID, itemSubType)
             end
             if equipSlot == "INVTYPE_WEAPONOFFHAND" and anyKnown and not dwKnown then
                 local dwName = (spellNameFn and call(spellNameFn, DUAL_WIELD_SPELL)) or "Dual Wield"
-                return true, "dualWield", dwName
+                return true, "classTrainer", dwName
             end
         end
         return true
@@ -3400,7 +3450,7 @@ do
     -- Nearest Weapon Master(s) or class trainer for an untrained upgrade: text, nearestNpcID.
     function C.trainInfo(u)
         if not (u and u.needsTrain) then return nil end
-        if u.trainSubClass == "dualWield" then
+        if u.trainSubClass == "classTrainer" then
             return L.QT_TRAIN_CLASS, nil
         end
         local list = WEAPON_MASTERS[currentFaction() or ""]
@@ -3438,8 +3488,8 @@ do
     end
 
     function C.checkSkillChange()
-        local _, anyKnown, _, stamp = readWeaponSkills()
-        if not anyKnown then return false end
+        local _, anyKnown, _, _, anyArmor, stamp = readSkills()
+        if not anyKnown and not anyArmor then return false end
         if lastSkillStamp == nil then
             lastSkillStamp = stamp
             return false

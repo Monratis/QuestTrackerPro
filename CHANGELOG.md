@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.20
+
+- **Armor training check at level 40**: Mail for Hunter/Shaman and Plate for Warrior/Paladin at level 40+ now also check whether you have learned the Mail/Plate proficiency from your class trainer yet, showing `(train)` until trained.
+
 ## 1.0.0.19
 
 - **Quest reward usability & training hints**: rewards are now checked against your class, current level, armor tier (Mail/Plate at 40), Dual Wield level, and learned weapon skills across all 9 classes.
