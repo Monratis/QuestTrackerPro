@@ -8453,7 +8453,7 @@ function C.settingsChanged(changes)
     if changes.itemAlert ~= nil or changes.itemButton ~= nil then checkNow() end
     if changes.plater ~= nil and ns.Plater_Refresh then ns.Plater_Refresh() end
     if ns.EasyTank and ns.EasyTank.RefreshAll and (changes.easyTank ~= nil or changes.easyTankGPS ~= nil
-        or changes.easyTankOpenMap ~= nil) then
+        or changes.easyTankOpenMap ~= nil or changes.easyTankHideMinimap ~= nil) then
         ns.EasyTank.RefreshAll()
     end
     if C.redrawMapAreas then C.redrawMapAreas() end
@@ -8584,6 +8584,7 @@ local function build(p, width)
     check("escortAlert", L.QT_ESCORT_OPT)
     check("easyTank", L.OPT_ET_ENABLE)
     check("easyTankGPS", L.OPT_ET_GPS)
+    check("easyTankHideMinimap", L.OPT_ET_HIDEMINI)
     check("easyTankOpenMap", L.OPT_ET_OPENMAP)
     end
 
