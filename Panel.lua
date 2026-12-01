@@ -46,6 +46,136 @@ local function changed(key)
     end
 end
 
+---------------------------------------------------------------------------
+-- Tracker sections: which show and in what order (sectionHidden, sectionOrder), and the dungeon groups
+-- (groupDungeons). Our own small window: the game's settings list cannot reorder rows.
+---------------------------------------------------------------------------
+
+local SEC_ROW = 26
+local secWin
+
+local function sectionsChanged()
+    if ns.QT_Sections then ns.QT_Sections.changed() end
+end
+
+local function buildSectionsWindow()
+    local api = ns.QT_Sections
+    local n = #api.defaults
+    local f = CreateFrame("Frame", "QuestTrackerProSectionsFrame", UIParent, "BasicFrameTemplateWithInset")
+    f:SetSize(320, 118 + n * SEC_ROW)
+    f:SetPoint("CENTER")
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:SetClampedToScreen(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    tinsert(UISpecialFrames, "QuestTrackerProSectionsFrame")
+    if f.TitleText then f.TitleText:SetText(L.SEC_TITLE) end
+
+    local hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hint:SetPoint("TOPLEFT", 14, -32)
+    hint:SetPoint("TOPRIGHT", -14, -32)
+    hint:SetJustifyH("LEFT")
+    hint:SetText(L.SEC_HINT)
+
+    local function move(key, delta)
+        local order = api.order()
+        for i, k in ipairs(order) do
+            if k == key then
+                local j = i + delta
+                if j >= 1 and j <= #order then
+                    order[i], order[j] = order[j], order[i]
+                    S().sectionOrder = order
+                    sectionsChanged()
+                    f:Refresh()
+                end
+                return
+            end
+        end
+    end
+
+    f.rows = {}
+    for i = 1, n do
+        local row = CreateFrame("Frame", nil, f)
+        row:SetSize(292, SEC_ROW)
+        row:SetPoint("TOPLEFT", 14, -48 - (i - 1) * SEC_ROW)
+        row.check = ns.MakeCheck(row, 0, -1, "", function(self)
+            local hidden = S().sectionHidden
+            hidden[row.key] = not self:GetChecked() or nil
+            sectionsChanged()
+        end)
+        local function arrow(rot, delta, x)
+            local b = CreateFrame("Button", nil, row)
+            b:SetSize(20, 20)
+            b:SetPoint("RIGHT", x, 0)
+            local t = b:CreateTexture(nil, "ARTWORK")
+            t:SetAllPoints()
+            t:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
+            if t.SetRotation then t:SetRotation(rot) end
+            b.tex = t
+            b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+            b:SetScript("OnClick", function() move(row.key, delta) end)
+            return b
+        end
+        row.up = arrow(math.pi / 2, -1, -24)
+        row.down = arrow(-math.pi / 2, 1, 0)
+        f.rows[i] = row
+    end
+
+    local y = -48 - n * SEC_ROW - 6
+    f.group = ns.MakeCheck(f, 14, y, L.SEC_GROUP, function(self)
+        S().groupDungeons = self:GetChecked() and true or false
+        sectionsChanged()
+    end)
+    f.group:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L.SEC_GROUP, 1, 1, 1)
+        GameTooltip:AddLine(L.SEC_GROUP_TIP, nil, nil, nil, true)
+        GameTooltip:Show()
+    end)
+    f.group:SetScript("OnLeave", ns.HideTooltip)
+
+    local reset = ns.MakeButton(f, L.SEC_RESET, 100)
+    reset:SetPoint("BOTTOMRIGHT", -12, 10)
+    reset:SetScript("OnClick", function()
+        local s = S()
+        s.sectionOrder = nil
+        s.sectionHidden = {}
+        s.groupDungeons = true
+        sectionsChanged()
+        f:Refresh()
+    end)
+
+    function f:Refresh()
+        local s = S()
+        local order = api.order()
+        for i, key in ipairs(order) do
+            local row = self.rows[i]
+            if row then
+                row.key = key
+                row.check:SetChecked(not s.sectionHidden[key])
+                row.check.label:SetText(api.label(key))
+                row.up:SetEnabled(i > 1)
+                row.up.tex:SetAlpha(i > 1 and 1 or 0.25)
+                row.down:SetEnabled(i < #order)
+                row.down.tex:SetAlpha(i < #order and 1 or 0.25)
+            end
+        end
+        self.group:SetChecked(s.groupDungeons ~= false)
+    end
+    f:SetScript("OnShow", f.Refresh)
+    f:Hide()
+    return f
+end
+
+function ns.OpenSectionsWindow()
+    if not ns.QT_Sections then return end
+    secWin = secWin or buildSectionsWindow()
+    if secWin:IsShown() then secWin:Refresh() else secWin:Show() end
+end
+
 -- Opens Esc > Options > AddOns > Quest Tracker Pro. Returns false if the panel is unavailable.
 function ns.OpenPanel()
     if ns.settingsCategory and Settings and Settings.OpenToCategory then
@@ -187,6 +317,7 @@ function ns.RegisterPanel()
         AddBool(tracker, "turnInAdvice", L.OPT_TURNIN, L.QT_TURNIN_OPT)
         AddBool(tracker, "reminders", L.OPT_REMINDERS, L.QT_REMINDERS)
         AddBool(tracker, "mapAreas", L.OPT_MAP_AREAS, L.QT_MAP_AREAS)
+        AddButton(tracker, L.OPT_SECTIONS, L.OPT_OPEN, function() ns.OpenSectionsWindow() end, L.OPT_SECTIONS_TIP)
 
         -- ===== Quest items =====
         local items = Page(L.SU_ITEMS_TITLE)

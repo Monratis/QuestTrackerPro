@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0.23
+
+- **Dungeon sections**: dungeons you are in the level range of get their own section in the tracker, named after the dungeon with its level range. It lists your quests for it (and the quests leading to it), plus the ones you have not picked up yet: a "!" for quests taken outside (click for a waypoint to the quest giver, or to the first step of its chain), a portal icon for quests picked up inside (click for a waypoint to the entrance).
+- **Inside a dungeon**: "Quests here" is named after the dungeon and also lists the quests you can still pick up or loot there.
+- **Party badge** on dungeon quests: how many of your party have the quest (e.g. 2/5); hover to see each member's progress.
+- **Tracker sections** window (Options > Tracker > Tracker sections): show or hide each section, change their order, and turn dungeon grouping on or off.
+- Zone name and section headers are now centred.
+- **Dungeon auto-share**: picking up a quest inside shares only that quest, not your whole log again; a new party member who joins inside gets your dungeon quests once they arrive.
+- The upgrade card now shows under the quest tooltip instead of beside it.
+
 ## 1.0.0.22
 
 - **Quest givers on the map**: a grey (low-level) quest that starts a chain leading to a dungeon quest is still shown while that dungeon quest is not grey for you (e.g. Rear Guard Patrol leading to The Wrath of Rath'mael).
