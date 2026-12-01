@@ -466,8 +466,10 @@ end
 local function broadcastChanges()
     local channel = mayTalk() and groupChannel()
     local now = readLog()
+    local moved = false
     for questID, objectives in pairs(now) do
         local before = last[questID]
+        if not before or not sameObjectives(before, objectives) then moved = true end
         -- Progress to announce (QuestLinks.lua decides if it is said): only for quests we already knew.
         if before and #before > 0 and ns.AnnounceProgress then
             local allBefore, allNow = true, #objectives > 0
@@ -484,9 +486,14 @@ local function broadcastChanges()
         end
     end
     for questID in pairs(last) do
-        if not now[questID] and channel then send({ msgId = 2, id = questID }, channel) end
+        if not now[questID] then
+            moved = true
+            if channel then send({ msgId = 2, id = questID }, channel) end
+        end
     end
     last = now
+    -- The nameplates follow only a real change of progress (the quest log tells of much more).
+    if moved and ns.Plater_LogChanged then ns.Plater_LogChanged() end
 end
 
 local lastRequest = 0
@@ -1069,6 +1076,9 @@ local function refreshPlater(now)
     end)
 end
 ns.Plater_Refresh = function() refreshPlater(true) end
+ns.Plater_LogChanged = function()
+    if platerOn() then refreshPlater() end
+end
 
 local function hookPlater()
     if platerHooked then return end
@@ -1129,7 +1139,6 @@ end
 local pendingLog = false
 local function logChanged()
     index = nil
-    refreshPlater()
     if pendingLog then return end
     pendingLog = true
     C_Timer.After(0.5, function()

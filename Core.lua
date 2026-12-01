@@ -64,6 +64,8 @@ function ns.InitDB()
     if q.questGivers == nil then q.questGivers = true end
     if q.questGiversMinimap == nil then q.questGiversMinimap = true end
     if q.questGiversLow == nil then q.questGiversLow = false end
+    if q.questGiversRepeat == nil then q.questGiversRepeat = true end
+    if q.questGiversProf == nil then q.questGiversProf = true end
     if q.autoShareDungeon == nil then q.autoShareDungeon = true end
     if q.wwtIntegration == nil then q.wwtIntegration = true end
     if q.plater == nil then q.plater = true end
@@ -263,9 +265,16 @@ local function createOptionsWindow()
     optionsWindow = f
 end
 
-function ns.OpenWindow()
+-- The look editor (theme cards with their preview); with no settings panel in the game, every setting.
+function ns.OpenLookWindow()
     if not optionsWindow then createOptionsWindow() end
     optionsWindow:SetShown(not optionsWindow:IsShown())
+end
+
+-- /qtp and the minimap button: the game's settings panel (Panel.lua), else our own window.
+function ns.OpenWindow()
+    if ns.OpenPanel and ns.OpenPanel() then return end
+    ns.OpenLookWindow()
 end
 
 ---------------------------------------------------------------------------
@@ -378,7 +387,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
         ns.InitDB()
         if ns.Theme and ns.Theme.HookExternalEvents then ns.Theme.HookExternalEvents() end
         createMinimapButton()
-        registerBlizzardOptions()
+        -- The game's settings panel (Panel.lua), like Who Won That's; our window on a client without it.
+        if not (ns.RegisterPanel and ns.RegisterPanel()) then registerBlizzardOptions() end
         if not ns.db.setupDone and ns.ShowSetupSoon then
             ns.ShowSetupSoon() -- first use: the setup guide
         end

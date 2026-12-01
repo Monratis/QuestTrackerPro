@@ -1,10 +1,16 @@
 -- Quest Tracker Pro: quest givers with a quest the player can take now, as a "!" over them on the world map
 -- (Blizzard's, or OpenMap's stitched one) and on the minimap - the way Questie shows its available quests.
 --
--- Which quests: the tracker's own rules (canTake in QuestTracker.lua, through ns.QT): race, class, level,
--- prerequisites, exclusive and breadcrumb quests, not done, not in the log, not on Questie's blacklist. Low-level
--- (grey) quests only when asked for. Givers are NPCs and objects (wanted posters); quests started by items are not
--- drawn (an item drops anywhere).
+-- Only quests the player can really take: the tracker's own rules (canTake in QuestTracker.lua, through ns.QT:
+-- race, class, level, prerequisites, exclusive and breadcrumb quests, not done, not in the log, not on Questie's
+-- blacklist), plus Questie's (QuestieDB.IsDoable's) other ones: a quest with no level to take it is not shown
+-- before its own level, reputation, learned spells, the parent quest in the log, the follow-up not done yet, a
+-- breadcrumb in the log; with Questie loaded its IsDoable has the last word (professions, achievements, dailies).
+-- An NPC friendly only to the other faction gives nothing. Low-level (grey) quests only when asked for.
+--
+-- Givers: NPCs and objects (wanted posters), and mobs that drop an item starting a quest - only when few kinds
+-- drop it (DROPPERS); an item that drops from everything (a world drop) is not drawn. Dungeon and raid quests get
+-- a skull, quests from a drop a sword.
 --
 -- The world map: our own frames on the map's canvas (as the red quest areas, setupMapAreas), placed through
 -- OpenMapAPI while OpenMap's stitched map shows. Not drawn for a zone that is shown too small to read (zoomed far
@@ -19,6 +25,9 @@ if type(QT) ~= "table" or QT.dbError then return end
 local QDB, field = QT.db, QT.field
 local STEP = 300            -- quests checked per frame
 local SPAWNS = 30           -- places drawn for one giver on one map
+local DROPPERS = 6          -- kinds of mobs / objects an item may drop from to be drawn; more: a world drop
+local DROP_LINK = 10        -- map percent: a drop's spawns this close are one place
+local DROP_PLACES = 3       -- places drawn for one drop on one map (where most of its mobs stand)
 local PIN = 16              -- UI units: a mark on the world map
 local MINI_PIN = 12         -- UI units: a mark on the minimap
 local MIN_ZONE = 220        -- UI units: a zone shown smaller than this on the world map gets no marks
@@ -27,11 +36,22 @@ local MINI_RANGE = 600      -- yards: givers this close are put on the minimap
 local MINI_MOVE = 150       -- yards walked before the minimap's set is chosen again
 local TIP_LINES = 10        -- quests named in a giver's tooltip, then "and n more"
 
+-- giver kinds: 1 NPC, 2 object, 3 an item that drops (from mobs or objects) and starts the quest
+local NPC_KIND = { true, false }
+
 local LOOK = {
     normal = { atlas = "QuestNormal", texture = "Interface\\GossipFrame\\AvailableQuestIcon" },
     rep = { atlas = "QuestDaily", texture = "Interface\\GossipFrame\\AvailableQuestIcon", tint = { 0.45, 0.75, 1 } },
     low = { atlas = "TrivialQuests", texture = "Interface\\GossipFrame\\AvailableQuestIcon", grey = true },
 }
+-- profession quests: the "!" in orange
+LOOK.prof = { atlas = "QuestNormal", texture = "Interface\\GossipFrame\\AvailableQuestIcon", grey = true,
+    tint = { 1, 0.5, 0.12 } }
+-- quest categories (zoneOrSort) of professions and skills
+local PROFESSION_SORT = { [-398] = true, [-377] = true, [-373] = true, [-371] = true, [-324] = true, [-304] = true,
+    [-264] = true, [-201] = true, [-182] = true, [-181] = true, [-121] = true, [-101] = true, [-24] = true }
+local SKULL = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
+local SWORD = "Interface\\CURSOR\\Attack"
 
 local function settings() return QT.settings() end
 
@@ -47,24 +67,154 @@ local function miniOn()
     return mapOn() and settings().questGiversMinimap
 end
 
+-- An NPC's tooltip names the quests it has for the player: with the quest tooltips (Questie may do those instead).
+local function tipsOn()
+    return settings().questTooltips ~= false
+        and not (ns.Conflicts and ns.Conflicts.Yields and ns.Conflicts.Yields("tooltips"))
+end
+
+---------------------------------------------------------------------------
+-- Can the player take it: the rules canTake leaves out
+---------------------------------------------------------------------------
+
+-- Questie's own answer (QuestieDB.IsDoable), when Questie is loaded; nil without it.
+local function questieDoable()
+    local loader = _G.QuestieLoader
+    if type(loader) ~= "table" or type(loader.ImportModule) ~= "function" then return nil end
+    local ok, db = pcall(loader.ImportModule, loader, "QuestieDB")
+    if ok and type(db) == "table" and type(db.IsDoable) == "function" then return db.IsDoable end
+    return nil
+end
+
+-- A reputation (neutral 0), 0 for one not met yet.
+local function repValue(factionID)
+    if C_Reputation and C_Reputation.GetFactionDataByID then
+        local ok, d = pcall(C_Reputation.GetFactionDataByID, factionID)
+        if ok and type(d) == "table" and type(d.currentStanding) == "number" then return d.currentStanding end
+    end
+    if GetFactionInfoByID then
+        local ok, name, _, _, _, _, bar = pcall(GetFactionInfoByID, factionID)
+        if ok and name and type(bar) == "number" then return bar end
+    end
+    return 0
+end
+
+local function spellKnown(id)
+    if C_SpellBook and C_SpellBook.IsSpellKnown then
+        local ok, known = pcall(C_SpellBook.IsSpellKnown, id)
+        if ok then return known and true or false end
+    end
+    if IsSpellKnown then
+        local ok, known = pcall(IsSpellKnown, id)
+        if ok then return known and true or false end
+    end
+    return nil
+end
+
+-- Forever's Legacy Reward quests: only for those who unlocked the legacy rewards (the game does not say who has).
+-- Questie hides them on its map too.
+local HIDDEN_PREFIX = { "Legacy Reward:" }
+
+local leadsHere = {}        -- quest ID -> the quests whose next in the chain it is (filled with the candidates)
+
+-- In a chain the database often names only the next quest (nextQuestInChain), not the one before (preQuestSingle /
+-- preQuestGroup): with no prerequisite of its own, a quest one of whose quests before it is still to be done (one
+-- this character could do) is not open yet. One of them done is enough (chains of other races and classes meet).
+local function chainOpen(id, hidden)
+    local before = leadsHere[id]
+    if not before then return true end
+    local Q = QDB.Quest
+    local pre = field(Q, id, "preQuestSingle")
+    local group = field(Q, id, "preQuestGroup")
+    if (type(pre) == "table" and pre[1]) or (type(group) == "table" and group[1]) then return true end
+    local matters = false
+    for _, p in ipairs(before) do
+        if QT.done(p) then return true end
+        if p ~= id and QT.fits(p) and not (hidden and hidden[p] == true) then matters = true end
+    end
+    return not matters
+end
+
+local function doable(id, level, isDoable, hidden)
+    if not chainOpen(id, hidden) then return false end
+    local Q = QDB.Quest
+    local name = field(Q, id, "name")
+    if type(name) == "string" then
+        for _, prefix in ipairs(HIDDEN_PREFIX) do
+            if name:sub(1, #prefix) == prefix then return false end
+        end
+    end
+    -- No level to take it in the data: not before its own level (Questie's rule).
+    local req = field(Q, id, "requiredLevel")
+    if not req or req == 0 then
+        local qLevel = field(Q, id, "questLevel")
+        if type(qLevel) == "number" and qLevel > level then return false end
+    end
+    local parent = field(Q, id, "parentQuest")
+    if parent and parent ~= 0 and not QT.onQuest(parent) then return false end
+    local nextQ = field(Q, id, "nextQuestInChain")
+    if nextQ and nextQ ~= 0 and (QT.done(nextQ) or QT.onQuest(nextQ)) then return false end
+    local crumbs = field(Q, id, "breadcrumbs")
+    if type(crumbs) == "table" then
+        for _, b in ipairs(crumbs) do
+            if QT.onQuest(b) then return false end
+        end
+    end
+    local startingWith = field(Q, id, "availableStartingWith")
+    if startingWith and startingWith ~= 0 and not (QT.done(startingWith) or QT.onQuest(startingWith)) then
+        return false
+    end
+    local minRep = field(Q, id, "requiredMinRep")
+    if type(minRep) == "table" and minRep[1] and repValue(minRep[1]) < (minRep[2] or 0) then return false end
+    local maxRep = field(Q, id, "requiredMaxRep")
+    if type(maxRep) == "table" and maxRep[1] and repValue(maxRep[1]) >= (maxRep[2] or 0) then return false end
+    local spell = field(Q, id, "requiredSpell")
+    if type(spell) == "number" and spell ~= 0 then
+        local known = spellKnown(math.abs(spell))
+        if known ~= nil and (spell > 0) ~= known then return false end
+    end
+    if isDoable then
+        local ok, yes = pcall(isDoable, id)
+        if ok then return yes and true or false end
+    end
+    -- Without Questie: profession quests are not guessed.
+    return not field(Q, id, "requiredSkill")
+end
+
+-- An NPC that is friendly only to the other faction hands out nothing.
+local function friendly(npc)
+    local f = field(QDB.Npc, npc, "friendlyToFaction")
+    if type(f) ~= "string" or f == "" or f == "AH" then return true end
+    local mine = UnitFactionGroup("player")
+    return f == (mine == "Alliance" and "A" or "H")
+end
+
 ---------------------------------------------------------------------------
 -- Who has a quest to give: byMap[uiMapID] = { { map, x, y (percent), giver }, ... }; a giver is
--- { kind (1 NPC, 2 object), id, name, quests = { { id, level, low, rep }, ... } }
+-- { kind, id, name, quests = { { id, level, low, rep, dungeon, item }, ... } }
 ---------------------------------------------------------------------------
 
 local byMap = {}
-local candidates            -- quest IDs with an NPC or object giver (read once)
-local places = { {}, {} }   -- kind -> giver ID -> { { map, x, y }, ... }
+local giverIndex = {}       -- "kind:ID" -> giver (the NPC tooltips)
+local candidates            -- quest IDs with a giver (read once)
+local places = {}           -- "npc" / "obj" -> ID -> { { map, x, y }, ... }
 local generation = 0        -- goes up with every new set of givers
+local waitHidden            -- Questie's hidden quests were not there yet: look again
+local repChecks = {}        -- "faction:standing" -> { faction, standing }: the reputations some quest asks for
 local onChange              -- (the maps: draw again)
 
-local function placesOf(kind, id)
-    local cache = places[kind]
+local function placesOf(isNpc, id)
+    local key = isNpc and "npc" or "obj"
+    local cache = places[key]
+    if not cache then
+        cache = {}
+        places[key] = cache
+    end
     local list = cache[id]
     if list then return list end
     list = {}
     local zone = QT.zone
-    local spawns = field(kind == 1 and QDB.Npc or QDB.Object, id, "spawns")
+    local spawns = field(isNpc and QDB.Npc or QDB.Object, id, "spawns")
     if type(spawns) == "table" then
         for area, coords in pairs(spawns) do
             local mapID = zone.areaToMap[area] or zone.areaToMap[QT.canon(area)]
@@ -84,6 +234,51 @@ local function placesOf(kind, id)
     return list
 end
 
+-- Where an item drops: all its droppers' spawns, in groups of nearby ones, the DROP_PLACES biggest per map (their
+-- middles). One mark per group, not one per mob.
+local dropCache = {}
+local function dropPlaces(item, npcs, objs)
+    local cached = dropCache[item]
+    if cached then return cached end
+    local byMapPts = {}
+    local function addAll(isNpc, ids)
+        for _, id in ipairs(ids or {}) do
+            for _, p in ipairs(placesOf(isNpc, id)) do
+                local groups = byMapPts[p.map]
+                if not groups then
+                    groups = {}
+                    byMapPts[p.map] = groups
+                end
+                local into
+                for _, c in ipairs(groups) do
+                    local dx, dy = p.x - c.sx / c.n, p.y - c.sy / c.n
+                    if dx * dx + dy * dy <= DROP_LINK * DROP_LINK then
+                        into = c
+                        break
+                    end
+                end
+                if not into then
+                    into = { sx = 0, sy = 0, n = 0 }
+                    groups[#groups + 1] = into
+                end
+                into.sx, into.sy, into.n = into.sx + p.x, into.sy + p.y, into.n + 1
+            end
+        end
+    end
+    addAll(true, npcs)
+    addAll(false, objs)
+    local out = {}
+    for mapID, groups in pairs(byMapPts) do
+        table.sort(groups, function(a, b) return a.n > b.n end)
+        for i = 1, math.min(#groups, DROP_PLACES) do
+            local c = groups[i]
+            out[#out + 1] = { map = mapID, x = c.sx / c.n, y = c.sy / c.n }
+        end
+    end
+    dropCache[item] = out
+    return out
+end
+
 -- Grey for the player: levels below this give no experience worth the walk (Questie's rule).
 local function greenRange()
     if C_QuestLog and C_QuestLog.GetTrivialRange then
@@ -97,48 +292,148 @@ local function greenRange()
     return 8
 end
 
+local function list(t)
+    return type(t) == "table" and next(t) and t or nil
+end
+
+-- Who starts a quest: { { kind, id, item, npcs, objects }, ... } or nil (an item: its droppers). A quest-starting item counts only when few kinds of mobs or
+-- objects drop it.
 local function starters(id)
     local by = field(QDB.Quest, id, "startedBy")
     if type(by) ~= "table" then return nil end
-    local npcs = type(by[1]) == "table" and next(by[1]) and by[1] or nil
-    local objs = type(by[2]) == "table" and next(by[2]) and by[2] or nil
-    if npcs or objs then return npcs, objs end
-    return nil
+    local out = {}
+    for _, npc in ipairs(list(by[1]) or {}) do out[#out + 1] = { 1, npc } end
+    for _, obj in ipairs(list(by[2]) or {}) do out[#out + 1] = { 2, obj } end
+    for _, item in ipairs(list(by[3]) or {}) do
+        local npcs = list(field(QDB.Item, item, "npcDrops"))
+        local objs = list(field(QDB.Item, item, "objectDrops"))
+        local n = (npcs and #npcs or 0) + (objs and #objs or 0)
+        if n > 0 and n <= DROPPERS then out[#out + 1] = { 3, item, item, npcs, objs } end
+    end
+    return out[1] and out or nil
+end
+
+-- A profession quest: it needs a profession, is filed under one, or only takes items in that the player makes or
+-- gathers: a repeatable one whose items no mob, object or vendor gives; any quest whose items the database does not
+-- know at all (Forever's sealed crates: "A Sealed Crate", "Crate Return").
+local function professionQuest(id, rep)
+    local Q = QDB.Quest
+    if field(Q, id, "requiredSkill") or field(Q, id, "requiredRanks") then return true end
+    if PROFESSION_SORT[field(Q, id, "zoneOrSort") or 0] then return true end
+    local o = field(Q, id, "objectives")
+    if type(o) ~= "table" or list(o[1]) or list(o[2]) or list(o[5]) or not list(o[3]) then return false end
+    for _, e in ipairs(o[3]) do
+        local item = type(e) == "table" and e[1]
+        if not item then return false end
+        if rep then
+            if list(field(QDB.Item, item, "npcDrops")) or list(field(QDB.Item, item, "objectDrops"))
+                or list(field(QDB.Item, item, "vendors")) then
+                return false
+            end
+        elseif field(QDB.Item, item, "name") then
+            return false
+        end
+    end
+    return true
+end
+
+-- The dungeon or raid a quest is done in (its name), or nil.
+local function dungeonOf(id)
+    local z = field(QDB.Quest, id, "zoneOrSort")
+    if type(z) ~= "number" or z <= 0 then return nil end
+    local area = QT.canon(z)
+    local d = area and QT.zone.dungeons[area]
+    if not d then return nil end
+    return (C_Map.GetAreaInfo and C_Map.GetAreaInfo(area)) or (type(d) == "table" and d[1]) or "?"
+end
+
+-- The work is spread over frames: a few milliseconds each (a fixed number of quests without a clock).
+local BUDGET = 4            -- ms per frame
+local clock = debugprofilestop
+local sliceStart = 0
+local function pause(i)
+    if i % 25 ~= 0 then return end
+    if clock then
+        if clock() - sliceStart > BUDGET then coroutine.yield() end
+    elseif i % STEP == 0 then
+        coroutine.yield()
+    end
 end
 
 local function work()
     QT.loadZones()
     local Q = QDB.Quest
     if not candidates then
-        local list = {}
+        local found = {}
         local ids = Q.GetAllIds()
         for i = 1, #ids do
-            if starters(ids[i]) then list[#list + 1] = ids[i] end
-            if i % STEP == 0 then coroutine.yield() end
+            local s = starters(ids[i])
+            if s then
+                found[#found + 1] = { id = ids[i], starters = s }
+                -- (the reputations that open or close a quest: a change of reputation matters only across these)
+                for _, key in ipairs({ "requiredMinRep", "requiredMaxRep" }) do
+                    local r = field(Q, ids[i], key)
+                    if type(r) == "table" and type(r[1]) == "number" then
+                        repChecks[r[1] .. ":" .. (r[2] or 0)] = { r[1], r[2] or 0 }
+                    end
+                end
+            end
+            local nextQ = field(Q, ids[i], "nextQuestInChain")
+            if type(nextQ) == "number" and nextQ > 0 and nextQ ~= ids[i] then
+                local prev = leadsHere[nextQ]
+                if not prev then
+                    prev = {}
+                    leadsHere[nextQ] = prev
+                end
+                prev[#prev + 1] = ids[i]
+            end
+            pause(i)
         end
-        candidates = list
+        candidates = found
     end
     local level = UnitLevel("player") or 1
     local hidden = QT.hidden()
+    -- Questie builds its list of hidden quests (removed, event, "not on the map") a while after login: until then,
+    -- look again every few seconds.
+    waitHidden = hidden == nil and _G.QuestieLoader ~= nil
     local green = greenRange()
     local showLow = settings().questGiversLow
+    local showRepeat = settings().questGiversRepeat ~= false
+    local showProf = settings().questGiversProf ~= false
+    local isDoable = questieDoable()
     local givers, result = {}, {}
-    for i, id in ipairs(candidates) do
-        if QT.canTake(id, level, hidden) then
+    local friendlyNpc = {}
+    for i, c in ipairs(candidates) do
+        local id = c.id
+        if QT.canTake(id, level, hidden, true) and doable(id, level, isDoable, hidden) then
             local qLevel = field(Q, id, "questLevel")
             local low = type(qLevel) == "number" and qLevel > 0 and level - qLevel > green
             if showLow or not low then
                 local flags = field(Q, id, "specialFlags")
-                local q = { id = id, level = qLevel, low = low, rep = type(flags) == "number" and flags % 2 == 1 }
-                local npcs, objs = starters(id)
-                for kind, list in pairs({ npcs or false, objs or false }) do
-                    for _, gid in ipairs(list or {}) do
+                local rep = type(flags) == "number" and flags % 2 == 1
+                local dungeon = dungeonOf(id)
+                local prof = professionQuest(id, rep)
+                local skip = (rep and not showRepeat) or (prof and not showProf)
+                for _, s in ipairs(skip and {} or c.starters) do
+                    local kind, gid, item = s[1], s[2], s[3]
+                    local ok = true
+                    if kind == 1 then
+                        if friendlyNpc[gid] == nil then friendlyNpc[gid] = friendly(gid) end
+                        ok = friendlyNpc[gid]
+                    end
+                    if ok then
                         local key = kind .. ":" .. gid
                         local g = givers[key]
                         if not g then
-                            g = { kind = kind, id = gid, quests = {} }
+                            g = { kind = kind, id = gid, quests = {}, npcs = s[4], objs = s[5] }
                             givers[key] = g
-                            for _, p in ipairs(placesOf(kind, gid)) do
+                            -- (an NPC's tooltip finds the drops it carries)
+                            for _, npc in ipairs(s[4] or {}) do
+                                local d = "d:" .. npc
+                                givers[d] = givers[d] or g
+                            end
+                            local at = kind == 3 and dropPlaces(gid, s[4], s[5]) or placesOf(NPC_KIND[kind], gid)
+                            for _, p in ipairs(at) do
                                 local onMap = result[p.map]
                                 if not onMap then
                                     onMap = {}
@@ -147,29 +442,44 @@ local function work()
                                 onMap[#onMap + 1] = { map = p.map, x = p.x, y = p.y, giver = g }
                             end
                         end
-                        g.quests[#g.quests + 1] = q
+                        local seen = false
+                        for _, q in ipairs(g.quests) do
+                            if q.id == id then
+                                seen = true
+                                break
+                            end
+                        end
+                        if not seen then
+                            g.quests[#g.quests + 1] = { id = id, level = qLevel, low = low, rep = rep,
+                                prof = prof, dungeon = dungeon, item = item }
+                            if dungeon then g.dungeon = true end
+                        end
                     end
                 end
             end
         end
-        if i % STEP == 0 then coroutine.yield() end
+        pause(i)
     end
     byMap = result
+    giverIndex = givers
     generation = generation + 1
 end
 
 local worker = CreateFrame("Frame")
 worker:Hide()
 local co, again
+local hiddenTries = 0
+local computeSoon -- (below)
 
 local function compute()
     if co then
         again = true
         return
     end
-    if not mapOn() then
+    if not (mapOn() or tipsOn()) then
         if next(byMap) then
             byMap = {}
+            giverIndex = {}
             generation = generation + 1
             if onChange then onChange() end
         end
@@ -180,6 +490,7 @@ local function compute()
 end
 
 worker:SetScript("OnUpdate", function(self)
+    if clock then sliceStart = clock() end
     local ok, err = coroutine.resume(co)
     if not ok then
         co = nil
@@ -194,37 +505,81 @@ worker:SetScript("OnUpdate", function(self)
         elseif onChange then
             onChange()
         end
+        if waitHidden and hiddenTries < 24 then
+            hiddenTries = hiddenTries + 1
+            computeSoon(5)
+        end
     end
 end)
 
--- Many quest events come at once (a turn-in, the next quest, the log): look again a moment later.
-local soon
-local function computeSoon(delay)
-    if soon then return end
-    soon = true
-    C_Timer.After(delay or 0.5, function()
-        soon = false
+-- Many quest events come at once (a turn-in, the next quest, the log): look again a moment later. A shorter wait
+-- asked for while a longer one runs wins (a turn-in right after a reputation change is not held back).
+local soonAt, soonToken = nil, 0
+function computeSoon(delay)
+    delay = delay or 0.5
+    local at = GetTime() + delay
+    if soonAt and soonAt <= at then return end
+    soonAt = at
+    soonToken = soonToken + 1
+    local token = soonToken
+    C_Timer.After(delay, function()
+        if token ~= soonToken then return end
+        soonAt = nil
         compute()
     end)
 end
+
+-- Which of the reputations quests ask for the player has reached: a change of reputation matters only when this
+-- changes (UPDATE_FACTION comes with nearly every kill).
+local function repState()
+    local parts = {}
+    for key, r in pairs(repChecks) do
+        if repValue(r[1]) >= r[2] then parts[#parts + 1] = key end
+    end
+    table.sort(parts)
+    return table.concat(parts, ",")
+end
+local lastRep
 
 ---------------------------------------------------------------------------
 -- A mark: its look and its tooltip (one for both maps)
 ---------------------------------------------------------------------------
 
+local function itemName(id)
+    local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+    return name or field(QDB.Item, id, "name") or ("#" .. id)
+end
+
+-- (a drop: the item's name)
 local function giverName(g)
+    if g.kind == 3 then return itemName(g.id) end
     if not g.name then
-        g.name = field(g.kind == 1 and QDB.Npc or QDB.Object, g.id, "name") or ("#" .. g.id)
+        g.name = field(NPC_KIND[g.kind] and QDB.Npc or QDB.Object, g.id, "name") or ("#" .. g.id)
     end
     return g.name
 end
 
--- normal over repeatable over grey: the best a giver has
+-- Who drops it: "Kolkar Bloodcharger, Kolkar Stormer, ..." (the first few).
+local function droppers(g)
+    local names = {}
+    for _, id in ipairs(g.npcs or {}) do names[#names + 1] = field(QDB.Npc, id, "name") end
+    for _, id in ipairs(g.objs or {}) do names[#names + 1] = field(QDB.Object, id, "name") end
+    if #names > 4 then
+        local more = #names - 4
+        for i = #names, 5, -1 do names[i] = nil end
+        names[#names + 1] = L.QG_MORE:format(more)
+    end
+    return table.concat(names, ", ")
+end
+
+-- normal over profession over repeatable over grey: the best a giver has
+local RANK = { low = 1, rep = 2, prof = 3 }
 local function lookOf(g)
     local best = "low"
     for _, q in ipairs(g.quests) do
-        if not q.low and not q.rep then return LOOK.normal end
-        if not q.low then best = "rep" end
+        local k = (q.low and "low") or (q.prof and "prof") or (q.rep and "rep") or "normal"
+        if k == "normal" then return LOOK.normal end
+        if RANK[k] > RANK[best] then best = k end
     end
     return LOOK[best]
 end
@@ -232,14 +587,16 @@ end
 local function paint(tex, look)
     local ok = look.atlas and tex.SetAtlas and C_Texture and C_Texture.GetAtlasInfo
         and C_Texture.GetAtlasInfo(look.atlas) and pcall(tex.SetAtlas, tex, look.atlas)
-    if ok then
-        tex:SetDesaturated(false)
+    if not ok then
+        tex:SetTexture(look.texture)
+        tex:SetTexCoord(0, 1, 0, 1)
+    end
+    -- (the atlases have their own colours: only the orange one is greyed and tinted over its atlas)
+    tex:SetDesaturated(look.grey and (not ok or look == LOOK.prof) and true or false)
+    if ok and look ~= LOOK.prof then
         tex:SetVertexColor(1, 1, 1)
         return
     end
-    tex:SetTexture(look.texture)
-    tex:SetTexCoord(0, 1, 0, 1)
-    tex:SetDesaturated(look.grey and true or false)
     local t = look.tint
     if t then tex:SetVertexColor(t[1], t[2], t[3]) else tex:SetVertexColor(1, 1, 1) end
 end
@@ -249,25 +606,37 @@ local function questName(id)
         or ("#" .. id)
 end
 
-local function showTip(self)
-    local g = self.pin and self.pin.giver
-    if not g then return end
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(giverName(g), 1, 1, 1)
+-- A giver's quests, one line each (level coloured; a dungeon or raid quest with a skull and its place in purple).
+local SKULL_ICON = "|T" .. SKULL .. ":0|t "
+local function addQuestLines(tip, g)
     table.sort(g.quests, function(a, b)
+        if (a.dungeon ~= nil) ~= (b.dungeon ~= nil) then return a.dungeon == nil end
         if (a.level or 0) ~= (b.level or 0) then return (a.level or 0) > (b.level or 0) end
         return a.id < b.id
     end)
     for i, q in ipairs(g.quests) do
         if i > TIP_LINES then
-            GameTooltip:AddLine(L.QG_MORE:format(#g.quests - TIP_LINES), 0.6, 0.6, 0.6)
+            tip:AddLine(L.QG_MORE:format(#g.quests - TIP_LINES), 0.6, 0.6, 0.6)
             break
         end
         local r, gr, b = QT.difficultyRGB(q.level)
         local text = (type(q.level) == "number" and q.level > 0 and ("[%d] "):format(q.level) or "") .. questName(q.id)
+        if q.dungeon then text = SKULL_ICON .. text end
+        if q.prof then text = text .. " |cffff8020(" .. L.QG_PROF .. ")|r" end
         if q.rep then text = text .. " |cff73bfff(" .. L.QG_REPEAT .. ")|r" end
-        GameTooltip:AddLine(text, r, gr, b)
+        tip:AddLine(text, r, gr, b)
+        if q.dungeon then tip:AddLine("    " .. L.QG_DUNGEON:format(q.dungeon), 0.72, 0.6, 1) end
+        if q.item and g.kind ~= 3 then tip:AddLine("    " .. L.QG_DROP:format(itemName(q.item)), 0.8, 0.8, 0.8) end
     end
+end
+
+local function showTip(self)
+    local g = self.pin and self.pin.giver
+    if not g then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(giverName(g), 1, 1, 1)
+    if g.kind == 3 then GameTooltip:AddLine(L.QG_DROP_FROM:format(droppers(g)), 0.7, 0.7, 0.7, true) end
+    addQuestLines(GameTooltip, g)
     GameTooltip:AddLine(L.QG_CLICK, 0.5, 0.5, 0.5)
     GameTooltip:Show()
 end
@@ -285,6 +654,13 @@ local function makeMark(parent)
     local f = CreateFrame("Button", nil, parent)
     f.tex = f:CreateTexture(nil, "OVERLAY")
     f.tex:SetAllPoints()
+    -- Small signs in the corners: a skull for a dungeon or raid quest, a sword for a quest from a drop.
+    f.skull = f:CreateTexture(nil, "OVERLAY", nil, 2)
+    f.skull:SetTexture(SKULL)
+    f.skull:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
+    f.sword = f:CreateTexture(nil, "OVERLAY", nil, 2)
+    f.sword:SetTexture(SWORD)
+    f.sword:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
     f:RegisterForClicks("LeftButtonUp")
     f:SetScript("OnEnter", showTip)
     f:SetScript("OnLeave", hideTip)
@@ -294,10 +670,18 @@ end
 
 local function setMark(f, pin)
     f.pin = pin
-    if f.look ~= lookOf(pin.giver) then
-        f.look = lookOf(pin.giver)
+    local g = pin.giver
+    if f.look ~= lookOf(g) then
+        f.look = lookOf(g)
         paint(f.tex, f.look)
     end
+    -- The signs: a third of the mark, whatever its size (set after the mark's own size).
+    local s = (f:GetWidth() or 0) / 3
+    if s <= 0 then s = 4 end
+    f.skull:SetSize(s, s)
+    f.sword:SetSize(s, s)
+    f.skull:SetShown(g.dungeon and true or false)
+    f.sword:SetShown(g.kind >= 3)
 end
 
 ---------------------------------------------------------------------------
@@ -311,6 +695,7 @@ local function setupWorldMap()
     if not (map and map.GetCanvas and map.GetMapID) then return end
     local pool, used = {}, 0
     local pending
+    local corners               -- the zones' corners on the stitched map shown (see draw)
 
     -- OpenMap's stitched world map, when it shows (as setupMapAreas).
     local function stitched()
@@ -376,25 +761,38 @@ local function setupWorldMap()
         local function put(p, x, y)
             if used >= MAX_MAP or x < x0 or x > x1 or y < y0 or y > y1 then return end
             local f = mark()
-            setMark(f, p)
             f:ClearAllPoints()
             f:SetPoint("CENTER", canvas, "TOPLEFT", x * w, -y * h)
             f:SetSize(size, size)
+            setMark(f, p)
             -- (a frame level on the map cannot change in combat)
             if not InCombatLockdown() then f:SetFrameLevel(level) end
             f:Show()
         end
         if api then
+            -- Where a zone lies on the stitched map does not change while its view moves: worked out once per
+            -- shown map and set of givers, not on every step of a drag.
+            if not (corners and corners.map == mapID and corners.gen == generation) then
+                corners = { map = mapID, gen = generation, zones = {} }
+            end
             for from, list in pairs(byMap) do
+                local z = corners.zones[from]
+                if z == nil then
+                    local ax, ay = toShown(api, from, mapID, 0, 0)
+                    local bx, by = toShown(api, from, mapID, 1, 1)
+                    z = (ax and bx) and { ax, ay, bx, by } or false
+                    corners.zones[from] = z
+                end
                 -- The zone's corners on the view: out of sight, or too small to read, it has none.
-                local ax, ay = toShown(api, from, mapID, 0, 0)
-                local bx, by = toShown(api, from, mapID, 1, 1)
-                if ax and bx and math.abs(bx - ax) * w / ui >= MIN_ZONE
-                    and math.max(ax, bx) >= x0 and math.min(ax, bx) <= x1
-                    and math.max(ay, by) >= y0 and math.min(ay, by) <= y1 then
+                if z and math.abs(z[3] - z[1]) * w / ui >= MIN_ZONE
+                    and math.max(z[1], z[3]) >= x0 and math.min(z[1], z[3]) <= x1
+                    and math.max(z[2], z[4]) >= y0 and math.min(z[2], z[4]) <= y1 then
                     for _, p in ipairs(list) do
-                        local x, y = toShown(api, from, mapID, p.x / 100, p.y / 100)
-                        if x then put(p, x, y) end
+                        if p.shownOn ~= corners then
+                            p.shownOn = corners
+                            p.sx, p.sy = toShown(api, from, mapID, p.x / 100, p.y / 100)
+                        end
+                        if p.sx then put(p, p.sx, p.sy) end
                     end
                 end
             end
@@ -416,7 +814,10 @@ local function setupWorldMap()
     local api = _G.OpenMapAPI
     if api and api.RegisterCallback then
         local owner = {}
-        pcall(api.RegisterCallback, owner, "OpenMap_StitchedChanged", function() queue() end)
+        pcall(api.RegisterCallback, owner, "OpenMap_StitchedChanged", function()
+            corners = nil
+            queue()
+        end)
         pcall(api.RegisterCallback, owner, "OpenMap_ViewChanged", function() queue() end)
     end
     -- A switch in OpenMap's menu (and on its map, when starred there).
@@ -525,7 +926,8 @@ local function setupMinimap()
         local square = GetMinimapShape and GetMinimapShape() == "SQUARE"
         for _, f in ipairs(near) do
             local q = f.pin
-            local dx, dy = (p.wx - q.wx) * k, (q.wy - p.wy) * k
+            -- (world positions: x grows to the north, y to the west)
+            local dx, dy = (p.wy - q.wy) * k, (q.wx - p.wx) * k
             if rotate then dx, dy = dx * c - dy * s, dx * s + dy * c end
             local inside
             if square then
@@ -602,14 +1004,58 @@ function ns.QG_Refresh()
     onChange()
 end
 
+-- The mouse on an NPC (or a mob whose drop starts a quest): the quests it has for the player.
+local function setupTooltips()
+    local done = {}
+    local function secret(v)
+        return issecretvalue and issecretvalue(v) or false
+    end
+    local function onUnit(tip)
+        if done[tip] or not tipsOn() or not next(giverIndex) then return end
+        local _, unit = tip:GetUnit()
+        if not unit or secret(unit) then return end
+        local guid = UnitGUID(unit)
+        if not guid or secret(guid) then return end
+        local kind, _, _, _, _, npc = strsplit("-", guid)
+        if kind ~= "Creature" and kind ~= "Vehicle" then return end
+        local id = tonumber(npc)
+        if not id then return end
+        local gives, drops = giverIndex["1:" .. id], giverIndex["d:" .. id]
+        if not (gives or drops) then return end
+        done[tip] = true
+        if gives then
+            tip:AddLine(L.QG_TIP_GIVES, 1, 0.82, 0)
+            addQuestLines(tip, gives)
+        end
+        if drops then
+            tip:AddLine(L.QG_TIP_DROPS:format(itemName(drops.id)), 1, 0.82, 0)
+            addQuestLines(tip, drops)
+        end
+        tip:Show()
+    end
+    for _, tip in ipairs({ GameTooltip }) do
+        tip:HookScript("OnTooltipCleared", function(self) done[self] = nil end)
+    end
+    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tip)
+            if tip == GameTooltip then onUnit(tip) end
+        end)
+    else
+        GameTooltip:HookScript("OnTooltipSetUnit", onUnit)
+    end
+end
+
+local repPending = false
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
 events:SetScript("OnEvent", function(self, event)
     if event == "PLAYER_LOGIN" then
         setupWorldMap()
         setupMinimap()
+        setupTooltips()
         for _, name in ipairs({ "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "PLAYER_LEVEL_UP",
-            "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
+            "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "UPDATE_FACTION", "SKILL_LINES_CHANGED",
+            "LEARNED_SPELL_IN_TAB" }) do
             pcall(self.RegisterEvent, self, name)
         end
         -- After the tracker's own start (its race and class flags) and the login rush.
@@ -618,6 +1064,35 @@ events:SetScript("OnEvent", function(self, event)
     end
     if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
         if drawMini then drawMini(true) end
+        return
+    end
+    if event == "QUEST_TURNED_IN" then
+        computeSoon(0.5)
+        C_Timer.After(4, function() computeSoon(0.1) end)
+        return
+    end
+    if event == "UPDATE_FACTION" then
+        -- (with nearly every kill: only a reputation some quest asks for, reached or lost, counts)
+        if repPending or not candidates then return end
+        repPending = true
+        C_Timer.After(1, function()
+            repPending = false
+            local state = repState()
+            if state ~= lastRep then
+                lastRep = state
+                computeSoon(1)
+            end
+        end)
+        return
+    end
+    if event == "SKILL_LINES_CHANGED" then
+        -- Weapon and defense skills go up in fights and open no quest: professions go up out of combat.
+        if UnitAffectingCombat("player") then return end
+        computeSoon(5)
+        return
+    end
+    if event == "LEARNED_SPELL_IN_TAB" then
+        computeSoon(5)
         return
     end
     computeSoon(0.5)
