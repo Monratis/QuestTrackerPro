@@ -22,6 +22,7 @@ local DEFAULTS = {
     autoAccept = false, autoTurnIn = false, autoShareDungeon = true,
     partyProgress = true, partyMap = true, partyMapMinimap = true, announceProgress = false, questTooltips = true, questLinks = true,
     wwtIntegration = true, plater = true,
+    easyTank = false, easyTankGPS = true, easyTankOpenMap = true, easyTankHideMinimap = true,
 }
 
 -- A toggle changed in the panel: what depends on it follows (conflicts with Questie, the tracker, the maps). The
@@ -343,7 +344,6 @@ function ns.RegisterPanel()
         AddSub(map, givers, "questGivers", "questGiversRepeat", L.OPT_GIVERS_REPEAT, L.QT_GIVERS_REPEAT)
         AddSub(map, givers, "questGivers", "questGiversProf", L.OPT_GIVERS_PROF, L.QT_GIVERS_PROF)
         AddSub(map, givers, "questGivers", "questGiversLow", L.OPT_GIVERS_LOW, L.QT_GIVERS_LOW)
-        AddSub(map, givers, "questGivers", "questGiversHigh", L.OPT_GIVERS_HIGH, L.QT_GIVERS_HIGH)
         AddBool(map, "escortAlert", L.OPT_ESCORT, L.QT_ESCORT_OPT)
 
         -- ===== Quests on autopilot =====
@@ -365,6 +365,24 @@ function ns.RegisterPanel()
         AddBool(group, "announceProgress", L.OPT_ANNOUNCE, L.QT_ANNOUNCE_OPT)
         AddBool(group, "questTooltips", L.OPT_TOOLTIPS, L.QT_TOOLTIPS_OPT)
         AddBool(group, "questLinks", L.OPT_LINKS, L.QT_LINKS_OPT)
+
+        -- ===== EasyTank =====
+        local et = Page(L.OPT_PAGE_EASYTANK)
+        local etOn = AddBool(et, "easyTank", L.OPT_ET_ENABLE, L.OPT_ET_ENABLE_TIP)
+        local etGps = AddSub(et, etOn, "easyTank", "easyTankGPS", L.OPT_ET_GPS, L.OPT_ET_GPS_TIP)
+        local etMini = AddBool(et, "easyTankHideMinimap", L.OPT_ET_HIDEMINI, L.OPT_ET_HIDEMINI_TIP)
+        if etMini and etMini.SetParentInitializer and etGps then
+            etMini:SetParentInitializer(etGps, function()
+                return S().easyTank and S().easyTankGPS ~= false and true or false
+            end)
+        end
+        AddSub(et, etOn, "easyTank", "easyTankOpenMap", L.OPT_ET_OPENMAP, L.OPT_ET_OPENMAP_TIP)
+        AddButton(et, L.OPT_ET_TOGGLE, L.OPT_ET_TOGGLE_BTN, function()
+            if ns.EasyTank and ns.EasyTank.ToggleGPS then ns.EasyTank.ToggleGPS() end
+        end, L.OPT_ET_TOGGLE_TIP)
+        AddButton(et, L.OPT_ET_RESET_POS, L.QT_RESET, function()
+            if ns.EasyTank and ns.EasyTank.ResetPosition then ns.EasyTank.ResetPosition() end
+        end, L.OPT_ET_RESET_POS_TIP)
 
         -- ===== Other addons =====
         local addons = Page(L.SU_ADDONS_TITLE)

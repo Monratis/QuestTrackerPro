@@ -60,10 +60,14 @@ local function meta(key)
 end
 
 -- Our title (colour codes stripped) and version: "major.minor.patch" is what Questie compares.
+local cachedTitle, cachedVersion
 local function identity()
-    local title = (meta("Title") or ADDON):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-    local a, b, c = (meta("Version") or ""):match("^(%d+)%.(%d+)%.(%d+)")
-    return title, a and (a .. "." .. b .. "." .. c) or "0.0.0"
+    if not cachedTitle then
+        cachedTitle = (meta("Title") or ADDON):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        local a, b, c = (meta("Version") or ""):match("^(%d+)%.(%d+)%.(%d+)")
+        cachedVersion = a and (a .. "." .. b .. "." .. c) or "0.0.0"
+    end
+    return cachedTitle, cachedVersion
 end
 
 ---------------------------------------------------------------------------
@@ -74,6 +78,7 @@ end
 local function hash(s)
     local h = 5381
     for i = 1, #s do h = band(31 * h + byte(s, i), 4294967295) end
+    if h < 0 then h = h + 4294967296 end
     return h
 end
 
@@ -137,10 +142,10 @@ end
 local function count(t)
     local n, array = 0, true
     for k, v in pairs(t) do
-        if k ~= nil and v then n = n + 1 end
+        if k ~= nil and v ~= nil then n = n + 1 end
     end
     for i = 1, n do
-        if not t[i] then
+        if t[i] == nil then
             array = false
             break
         end
@@ -159,14 +164,24 @@ function Writer:value(v)
     elseif kind == "table" then
         local n, array = count(v)
         if array then
-            self:byte(20)
-            self:byte(n)
+            if n <= 255 then
+                self:byte(20)
+                self:byte(n)
+            else
+                self:byte(21)
+                self:short(n)
+            end
             for i = 1, n do self:value(v[i]) end
         else
-            self:byte(10)
-            self:byte(n)
+            if n <= 255 then
+                self:byte(10)
+                self:byte(n)
+            else
+                self:byte(11)
+                self:short(n)
+            end
             for k, x in pairs(v) do
-                if x then
+                if x ~= nil then
                     self:value(k)
                     self:value(x)
                 end
@@ -301,8 +316,10 @@ local function pump()
         sending = false
         return
     end
-    local send = C_ChatInfo and C_ChatInfo.SendAddonMessage or SendAddonMessage
-    pcall(send, PREFIX, m[1], m[2], m[3])
+    if m[2] == "WHISPER" or IsInGroup() then
+        local send = C_ChatInfo and C_ChatInfo.SendAddonMessage or SendAddonMessage
+        pcall(send, PREFIX, m[1], m[2], m[3])
+    end
     C_Timer.After(SEND_EVERY, pump)
 end
 
@@ -471,7 +488,7 @@ end
 
 -- Tell the group what changed since last time.
 local function broadcastChanges()
-    local channel = mayTalk() and groupChannel()
+    local channel = enabled() and not questieLoaded() and groupChannel() or nil
     local now = readLog()
     local moved = false
     for questID, objectives in pairs(now) do
@@ -479,7 +496,7 @@ local function broadcastChanges()
         if not before or not sameObjectives(before, objectives) then moved = true end
         -- Milestones to announce (QuestLinks.lua decides if they are said), only for quests we already knew: an
         -- objective that got finished, or the whole quest done (then only that). Not every kill or item.
-        if before and #before > 0 and ns.AnnounceProgress then
+        if before and #before > 0 and (ns.AnnounceProgress or ns.AnnounceDone) then
             local allBefore, allNow = true, #objectives > 0
             local finished = {}
             for i, o in ipairs(objectives) do
@@ -489,8 +506,8 @@ local function broadcastChanges()
                 allBefore = allBefore and (b and b.fin or false)
             end
             if allNow and not allBefore then
-                ns.AnnounceDone(questID)
-            else
+                if ns.AnnounceDone then ns.AnnounceDone(questID) end
+            elseif ns.AnnounceProgress then
                 for _, o in ipairs(finished) do ns.AnnounceProgress(questID, o.text, o.ful) end
             end
         end
@@ -511,17 +528,27 @@ local function broadcastChanges()
     if moved and ns.PartyMap_Refresh then ns.PartyMap_Refresh() end
 end
 
-local lastRequest = 0
+local lastRequest, requestPending = 0, false
 local function requestLogs()
+    if questieLoaded() or not enabled() then return end
     local channel = groupChannel()
-    if not channel or not enabled() or GetTime() - lastRequest < REQUEST_AGAIN then return end
+    if not channel then return end
+    local elapsed = GetTime() - lastRequest
+    if elapsed < REQUEST_AGAIN then
+        if not requestPending then
+            requestPending = true
+            C_Timer.After(REQUEST_AGAIN - elapsed + 0.1, function()
+                requestPending = false
+                requestLogs()
+            end)
+        end
+        return
+    end
     lastRequest = GetTime()
     -- With Questie loaded it asks and tells by itself (we hear the answers too). Else: ask for their logs (they
     -- whisper them back) and tell ours to the group.
-    if not questieLoaded() then
-        send({ msgId = 11 }, channel)
-        sendFullList(channel)
-    end
+    send({ msgId = 11 }, channel)
+    sendFullList(channel)
 end
 
 ---------------------------------------------------------------------------
@@ -571,15 +598,19 @@ local function readPacket(p, sender)
         if mayTalk() then sendFullList("WHISPER", sender) end
     elseif p.msgId == 12 and type(p[1]) == "table" then
         local b = p[1]
+        local len = #b
         local pos = 2
-        for _ = 1, tonumber(b[1]) or 0 do
+        local quests = math.min(tonumber(b[1]) or 0, math.floor((len - 1) / 2))
+        for _ = 1, quests do
+            if pos + 1 > len then break end
             local questID, n = b[pos], tonumber(b[pos + 1]) or 0
             pos = pos + 2
+            if n < 0 or pos + n * 4 - 1 > len then break end
             local objs = {}
             for i = 1, n do
                 local ful, req = tonumber(b[pos + 2]) or 0, tonumber(b[pos + 3]) or 0
                 local typ = tonumber(b[pos + 1])
-                objs[i] = { ful = ful, req = req, fin = ful >= req, id = tonumber(b[pos]),
+                objs[i] = { ful = ful, req = req, fin = req > 0 and ful >= req, id = tonumber(b[pos]),
                     typ = typ and typ > 0 and typ < 256 and char(typ) or nil }
                 pos = pos + 4
             end
@@ -706,6 +737,7 @@ function P.Reset()
     wipe(remote)
     wipe(visibility)
     wipe(spool)
+    wipe(queue)
     changed()
 end
 
@@ -727,10 +759,10 @@ function P.ForItem(itemID)
         byQuest[r[1]][#byQuest[r[1]] + 1] = r[2]
     end
     local selfList, partyList = {}, {}
-    local inGroup = IsInGroup()
+    local grouped = IsInGroup()
     for _, questID in ipairs(order) do
         local list = C_QuestLog.GetQuestObjectives(questID) or {}
-        local party = inGroup and P.Get(questID) or nil
+        local party = grouped and P.Get(questID) or nil
         local title = (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID))
             or dbField("Quest", questID, "name") or ("#" .. questID)
         for _, objIdx in ipairs(byQuest[questID]) do
@@ -1010,6 +1042,8 @@ local function platerQuestData(npcID)
     if not npcID or secret(npcID) then return nil end
     if not index then buildIndex() end
     local refs = index.npc[npcID]
+    local wished = wwtOn() and wwtBossWishlist(npcID) or nil
+    if not refs and not wished then return nil end
     local unitQuestData = {}
     local firstCur, firstTot, firstText, firstName
     if refs then
@@ -1021,10 +1055,10 @@ local function platerQuestData(npcID)
             end
             byQuest[r[1]][#byQuest[r[1]] + 1] = r[2]
         end
-        local inGroup = IsInGroup()
+        local grouped = IsInGroup()
         for _, questID in ipairs(order) do
             local list = C_QuestLog.GetQuestObjectives(questID) or {}
-            local party = inGroup and P.Get(questID) or nil
+            local party = grouped and P.Get(questID) or nil
             local title = (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID))
                 or dbField("Quest", questID, "name") or ("#" .. questID)
             for _, objIdx in ipairs(byQuest[questID]) do
@@ -1063,7 +1097,6 @@ local function platerQuestData(npcID)
             end
         end
     end
-    local wished = wwtBossWishlist(npcID)
     if wished then
         for _, item in ipairs(wished) do
             local itemName = item.name or ("#" .. tostring(item.id or "?"))
@@ -1187,14 +1220,21 @@ local function hookPlater()
     if type(Plater.IsQuestObjective) == "function" then
         local origIsQuestObjective = Plater.IsQuestObjective
         Plater.IsQuestObjective = function(plateFrame, ...)
-            if origIsQuestObjective(plateFrame, ...) then return true end
+            if origIsQuestObjective(plateFrame, ...) then
+                if plateFrame and plateFrame._qtpQuest then plateFrame._qtpQuest = nil end
+                return true
+            end
             if platerOn() and applyPlaterQuest(plateFrame) then return true end
+            if plateFrame then clearPlaterQuest(plateFrame) end
             return false
         end
     end
 
     hooksecurefunc(Plater, "UpdatePlateFrame", function(plateFrame, actorType)
-        if not platerOn() then return end
+        if not platerOn() then
+            if plateFrame then clearPlaterQuest(plateFrame) end
+            return
+        end
         if actorType ~= "enemynpc" and actorType ~= "friendlynpc" then return end
         if not (plateFrame and plateFrame.unitFrame) then return end
         local unitFrame = plateFrame.unitFrame
@@ -1242,11 +1282,11 @@ end
 
 local pendingLog = false
 local function logChanged()
-    index = nil
     if pendingLog then return end
     pendingLog = true
     C_Timer.After(0.5, function()
         pendingLog = false
+        index = nil
         broadcastChanges()
     end)
 end

@@ -867,7 +867,7 @@ do
     check(pvBox ~= nil, "Live preview box created in options window")
     local cardCount = 0
     for _ in pairs(themeCards) do cardCount = cardCount + 1 end
-    checkEq(cardCount, 9, "All 9 visual theme cards created in options window")
+    checkEq(cardCount, #ns.Theme.LIST, "One visual theme card per theme in options window")
     check(resetBtn ~= nil, "Found Reset appearance button in options window")
 
     -- Unavailable UI cards (ElvUI, Tukui, NDui, GW2 UI) must be grayed out and non-clickable
