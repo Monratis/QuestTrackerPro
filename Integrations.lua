@@ -63,6 +63,8 @@ local GROUPS = {
             active = Global("ForeverDungeonJournal_NS"), url = CURSE .. "forever-dungeon-journal" },
         { name = "OpenMap", folder = "OpenMap", feature = "INT_FEAT_OPENMAP",
             active = Global("OpenMapAPI"), url = "https://github.com/openmap-world/openmap" },
+        { name = "Dungeon Maps Navigation", folder = "DungeonNav", feature = "INT_FEAT_DUNGEONNAV",
+            active = Global("DungeonNavLocator"), url = CURSE .. "dungeon-maps-navigation" },
         { name = "TomTom", folder = "TomTom", feature = "INT_FEAT_TOMTOM",
             active = Global("TomTom"), url = CURSE .. "tomtom" },
     } },

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.30
+
+- **EasyTank** (off by default, Options > EasyTank, `/et`): dungeon tank routes with numbered boss order, floor transitions and a compact GPS window inside dungeons; route overlay on OpenMap's dungeon view.
+- **Quest givers on the map and in tooltips** now follow Questie's rules: quests far above your level are shown as long as the game lets you take them, and the extra chain-order guess is gone. The "Quests far above my level" option was removed.
+- **Themes**: new Midnight, Parchment, Frost, Crimson, Forest and Glass themes, with window and title bar opacity sliders and full opacity on mouse-over.
+- Tracker, progress, quest link and setup guide fixes and polish.
+
 ## 1.0.0.29
 
 - **Escort quest alerts**: at the start of an escort quest you can take, an alert says whether its NPC is here (take it now - escorts run per layer and reset) or not in sight (someone may be on it: wait or change layer). Escort quests are also tagged in the quest giver tooltips. Options > Map.

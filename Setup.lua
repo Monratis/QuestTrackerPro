@@ -143,9 +143,9 @@ local function Tile(parent, w, h, text)
     b:SetSize(w, h)
     b.fill = b:CreateTexture(nil, "BACKGROUND")
     b.fill:SetAllPoints()
-    local hover = b:CreateTexture(nil, "HIGHLIGHT")
-    hover:SetAllPoints()
-    hover:SetColorTexture(1, 1, 1, 0.08)
+    b.hover = b:CreateTexture(nil, "HIGHLIGHT")
+    b.hover:SetAllPoints()
+    b.hover:SetColorTexture(1, 1, 1, 0.08)
     b.label = Text(b, "GameFontHighlightSmall")
     b.label:SetPoint("LEFT", 4, 0)
     b.label:SetPoint("RIGHT", -4, 0)
@@ -161,7 +161,7 @@ local function Tile(parent, w, h, text)
             self.label:SetTextColor(MUTED_R, MUTED_G, MUTED_B)
         end
         self:SetAlpha(enabled == false and 0.4 or 1)
-        self:EnableMouse(enabled ~= false)
+        self.hover:SetColorTexture(1, 1, 1, enabled == false and 0 or 0.08)
     end
     return b
 end
@@ -235,15 +235,12 @@ local function MiniTracker(parent, x, y, w, h, opts)
     pv.headLine = pv:CreateTexture(nil, "BORDER")
     pv.headLine:SetHeight(1)
 
-    pv.logo = IconTex(pv, LOGO, 12, "ARTWORK")
     pv.title = Text(pv, "GameFontNormal")
     pv.title:SetJustifyH("LEFT")
     pv.title:SetWordWrap(false)
     pv.title:SetText(L.THEME_PREVIEW_ZONE)
 
     pv.lockPill = Pill(pv, L.SU_MOCK_LOCKED, GOLD_R, GOLD_G, GOLD_B)
-    pv.count = Text(pv, "GameFontHighlightSmall")
-    pv.count:SetText("2")
 
     pv.chip1 = Pill(pv, "12", GOLD_R, GOLD_G, GOLD_B)
     pv.chip1:SetSize(20, 14)
@@ -311,16 +308,11 @@ local function MiniTracker(parent, x, y, w, h, opts)
         self.headLine:SetPoint("TOPRIGHT", self.band, "BOTTOMRIGHT")
         self.headLine:SetColorTexture(pt.accent[1], pt.accent[2], pt.accent[3], pt.headerLineAlpha or 0.45)
 
-        self.logo:ClearAllPoints()
-        self.logo:SetPoint("LEFT", self.band, "LEFT", pad, 0)
         self.title:ClearAllPoints()
-        self.title:SetPoint("LEFT", self.logo, "RIGHT", 5, 0)
+        self.title:SetPoint("LEFT", self.band, "LEFT", pad, 0)
         self.title:SetTextColor(pt.title[1], pt.title[2], pt.title[3])
-        self.count:ClearAllPoints()
-        self.count:SetPoint("RIGHT", self.band, "RIGHT", -pad, 0)
-        self.count:SetTextColor(pt.dim[1], pt.dim[2], pt.dim[3])
         self.lockPill:ClearAllPoints()
-        self.lockPill:SetPoint("RIGHT", self.count, "LEFT", -6, 0)
+        self.lockPill:SetPoint("RIGHT", self.band, "RIGHT", -pad, 0)
         self.lockPill:SetShown(opts.showLock == true and (settings().locked and true or false))
 
         local topY = -28
@@ -366,7 +358,6 @@ local function MiniTracker(parent, x, y, w, h, opts)
         local f = pt.font or {}
         local base = scaleFont and math.max(9, math.min(15, (settings().fontSize or 13) - 2)) or 11
         SetPvFont(self.title, f.path, base, f.flags, f.shadow)
-        SetPvFont(self.count, f.path, base - 2, f.flags, f.shadow)
         SetPvFont(self.q1, f.path, base, f.flags, f.shadow)
         SetPvFont(self.obj1, f.path, base - 2, f.flags, f.shadow)
         SetPvFont(self.q2, f.path, base, f.flags, f.shadow)
@@ -431,7 +422,7 @@ function Pages.welcome(p)
     c1Head:SetPoint("TOPLEFT", 10, -10)
     c1Head:SetText(L.SU_CARD_TRACKER)
     local mini = MiniTracker(c1, 8, -30, CW - 16, 84, {})
-    mini:Paint()
+    p.paints[#p.paints + 1] = function() mini:Paint() end
     local c1Sub = Text(c1, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
     c1Sub:SetPoint("BOTTOMLEFT", 10, 8)
     c1Sub:SetPoint("BOTTOMRIGHT", -10, 8)
@@ -811,13 +802,18 @@ function Pages.look(p)
         local box = CreateFrame("Frame", nil, p)
         box:SetPoint("TOPLEFT", PAD, p.y)
         box:SetPoint("TOPRIGHT", -PAD, p.y)
-        local rows = math.ceil(#T.LIST / COLS)
+        -- The short list: the extra built-in looks are picked in the settings.
+        local list = {}
+        for _, entry in ipairs(T.LIST) do
+            if not entry.extra then list[#list + 1] = entry end
+        end
+        local rows = math.ceil(#list / COLS)
         box:SetHeight(rows * (BH + GAP) + GAP)
         local bg = box:CreateTexture(nil, "BACKGROUND", nil, -1)
         bg:SetAllPoints()
         bg:SetColorTexture(0, 0, 0, 0.35)
         local BW = math.floor((INNER_W - (COLS + 1) * GAP) / COLS)
-        for i, entry in ipairs(T.LIST) do
+        for i, entry in ipairs(list) do
             local col, row = (i - 1) % COLS, math.floor((i - 1) / COLS)
             local label = (T.CardLabel and T.CardLabel(entry.id)) or T.ThemeLabel(entry.id)
             local t = Tile(box, BW, BH, label)
@@ -832,7 +828,7 @@ function Pages.look(p)
             t:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:SetText(T.ThemeLabel(entry.id), 1, 1, 1)
-                if T.IsThemeAvailable(entry.id) then
+                if not T.IsThemeAvailable or T.IsThemeAvailable(entry.id) then
                     hoverThemeId = entry.id
                     preview:Paint(hoverThemeId, true)
                 else
@@ -848,7 +844,8 @@ function Pages.look(p)
                 ns.HideTooltip()
             end)
             p.paints[#p.paints + 1] = function()
-                t:Paint((settings().theme or "auto") == entry.id, T.IsThemeAvailable(entry.id))
+                local avail = not T.IsThemeAvailable or T.IsThemeAvailable(entry.id)
+                t:Paint((settings().theme or "auto") == entry.id, avail)
             end
         end
         p.y = p.y - box:GetHeight() - 10
@@ -938,7 +935,7 @@ function Pages.addons(p)
     for _, a in ipairs(ADDONS) do
         local state = AddonState(a.folder)
         if state ~= "missing" then found[#found + 1] = { a, state } end
-        if a.recommend and state ~= "active" then missing[#missing + 1] = { a, "missing" } end
+        if a.recommend and state == "missing" then missing[#missing + 1] = { a, "missing" } end
     end
     Heading(p, L.SU_ADDONS_FOUND)
     if #found == 0 then
@@ -1129,13 +1126,18 @@ local function Build()
             ns.InitDB().setupDone = true
         end)
     end
+    if ns.Theme and ns.Theme.RegisterDialog then
+        ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset })
+    end
     return f
 end
 
 local function Show()
     if not ns.InitDB() then return end
     local panel = _G.SettingsPanel
-    if panel and panel:IsShown() and HideUIPanel then pcall(HideUIPanel, panel) end
+    if panel and panel:IsShown() and HideUIPanel and not (InCombatLockdown and InCombatLockdown()) then
+        pcall(HideUIPanel, panel)
+    end
     local options = _G.QuestTrackerProOptionsFrame
     if options and options:IsShown() then options:Hide() end
     if not win then
@@ -1145,7 +1147,7 @@ local function Show()
             escAdded = true
         end
     end
-    win:Go(step or 1)
+    win:Go(1)
     win:Show()
     win:Raise()
 end

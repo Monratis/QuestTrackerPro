@@ -1,0 +1,2096 @@
+-- Quest Tracker Pro: EasyTank - dummy-proof dungeon tank routes on OpenMap and in a live GPS window.
+-- Disabled by default (QuestTrackerProDB.quests.easyTank = false).
+-- Features:
+--   * Corridor-following routes, numbered boss order, floor transitions, and optional party quest branches
+--   * Automatic kill & instance-copy tracking (ENCOUNTER_END w/ units, BOSS_KILL, CLEU, target/mouseover/nameplates)
+--   * Compact themed EasyTank GPS window inside dungeons (with live player arrow when DungeonNavLocator is loaded)
+--   * Suppresses the game's minimap while EasyTank GPS is active inside an instance (restored cleanly on exit / off)
+--   * Overlay directly onto OpenMapDungeonView (and Blizzard dungeon maps)
+--   * Built-in click-to-edit route editor (/et edit) with instant Save and Lua Export
+local _, ns = ...
+local L = ns.L
+
+local ET = {}
+ns.EasyTank = ET
+
+local PIC_W, PIC_H = 1002, 668
+local RESET_AFTER = 30 * 60
+local DEFAULT_W, DEFAULT_H = 316, 330
+local MIN_W, MIN_H = 240, 240
+local MAX_W, MAX_H = 680, 680
+local atan2 = math.atan2 or math.atan
+
+local function S()
+    return ns.InitDB().quests
+end
+
+local function isEnabled()
+    return S().easyTank == true
+end
+
+local function gpsEnabled()
+    return isEnabled() and S().easyTankGPS ~= false
+end
+
+local function openMapEnabled()
+    return isEnabled() and S().easyTankOpenMap ~= false
+end
+
+local function hideMinimapEnabled()
+    return isEnabled() and S().easyTankGPS ~= false and S().easyTankHideMinimap ~= false
+end
+
+local function isSecret(v)
+    return issecretvalue ~= nil and issecretvalue(v) or false
+end
+
+local function safeStr(v)
+    if isSecret(v) or type(v) ~= "string" then return nil end
+    return v
+end
+
+local function safeNum(v)
+    if isSecret(v) or type(v) ~= "number" or v ~= v then return nil end
+    return v
+end
+
+local function normName(s)
+    if type(s) ~= "string" then return "" end
+    return (s:lower():gsub("^the ", ""):gsub("[%p%c%s]", ""))
+end
+
+local function safeSetFont(fs, path, size, flags)
+    if not fs then return end
+    local fallback = GameFontNormal:GetFont()
+    local p = path or fallback
+    local ok = p and pcall(fs.SetFont, fs, p, size, flags or "")
+    if not ok and fallback then
+        pcall(fs.SetFont, fs, fallback, size, flags or "")
+    end
+end
+
+---------------------------------------------------------------------------
+-- Run & Kill State (persisted per character in QuestTrackerProDB.quests.easyTankRun)
+---------------------------------------------------------------------------
+
+local hereID        -- current instanceID when inside party/raid, else nil
+local hereName      -- current instance name
+local activeWingId  -- selected wing id for multi-wing instances
+local currentFloor  -- auto-detected floor in GPS (1..N)
+local manualFloor   -- user-selected floor override in GPS
+local gpsFrame
+local editorActive = false
+local editorState = { mode = "bend", instID = nil, wingID = nil, floor = 1, toDir = 1 }
+
+local function getRun()
+    local s = S()
+    if type(s.easyTankRun) ~= "table" or type(s.easyTankRun.killed) ~= "table" then
+        s.easyTankRun = { killed = {} }
+    end
+    return s.easyTankRun
+end
+
+local function runExpired(run)
+    return run.leftAt ~= nil and (time() - run.leftAt) > RESET_AFTER
+end
+
+local function resetRun(id, zoneUID)
+    local s = S()
+    s.easyTankRun = { map = id, zone = zoneUID, killed = {}, stepOverride = nil, leftAt = nil }
+end
+
+local function instanceInfo()
+    local ok, name, itype, _, _, _, _, _, id = pcall(GetInstanceInfo)
+    if not ok then return nil end
+    itype = safeStr(itype)
+    id = safeNum(id)
+    name = safeStr(name)
+    if (itype == "party" or itype == "raid") and id and id > 0 then
+        return id, name, itype
+    end
+    return nil
+end
+
+---------------------------------------------------------------------------
+-- Route Data Access, Wing Resolution & Floor Detection
+---------------------------------------------------------------------------
+
+local function customKey(instID, wingID)
+    if wingID then return tostring(instID) .. ":" .. tostring(wingID) end
+    return tostring(instID)
+end
+
+local function getBaseRoute(instID)
+    return ns.EasyTankRoutes and ns.EasyTankRoutes[instID] or nil
+end
+
+local function wingFromHintText(base, text)
+    if not (base and base.wings and type(text) == "string" and text ~= "") then return nil end
+    local low = text:lower()
+    for _, w in ipairs(base.wings) do
+        if low:find(w.id, 1, true) or low:find(w.name:lower(), 1, true) then
+            return w.id
+        end
+        if w.id == "gy" and low:find("graveyard", 1, true) then return "gy" end
+        if w.id == "lib" and low:find("library", 1, true) then return "lib" end
+        if w.id == "arm" and low:find("armory", 1, true) then return "arm" end
+        if w.id == "cath" and low:find("cathedral", 1, true) then return "cath" end
+        if w.id == "live" and (low:find("living", 1, true) or low:find("main gate", 1, true) or low:find("crusader", 1, true)) then return "live" end
+        if w.id == "ud" and (low:find("undead", 1, true) or low:find("service", 1, true) or low:find("gauntlet", 1, true)) then return "ud" end
+        if w.id == "north" and (low:find("north", 1, true) or low:find("gordok", 1, true)) then return "north" end
+        if w.id == "west" and (low:find("west", 1, true) or low:find("capital", 1, true) or low:find("highborne", 1, true) or low:find("immol", 1, true)) then return "west" end
+        if w.id == "east" and (low:find("east", 1, true) or low:find("warpwood", 1, true) or low:find("eldretharr", 1, true)) then return "east" end
+        if w.id == "lbrs" and low:find("lower", 1, true) then return "lbrs" end
+        if w.id == "ubrs" and low:find("upper", 1, true) then return "ubrs" end
+    end
+    return nil
+end
+
+-- Resolves active route table: { instID, name, steps, branches, wings, wing }
+local function getActiveRoute(instID, preferWingID, preferFloor, hintText)
+    local base = getBaseRoute(instID)
+    if not base then return nil end
+    local s = S()
+    local custom = type(s.easyTankCustomRoutes) == "table" and s.easyTankCustomRoutes or nil
+
+    if base.wings and #base.wings > 0 then
+        local chosen = base.wings[1]
+        local wingMatch = preferWingID or wingFromHintText(base, hintText)
+        if wingMatch then
+            for _, w in ipairs(base.wings) do
+                if w.id == wingMatch then chosen = w break end
+            end
+        elseif preferFloor then
+            local bestScore = -1
+            for _, w in ipairs(base.wings) do
+                local score = 0
+                if w.floor == preferFloor then score = score + 2 end
+                for _, st in ipairs(w.steps or {}) do
+                    if st.floor == preferFloor then score = score + 2 break end
+                end
+                if score > bestScore then
+                    bestScore = score
+                    chosen = w
+                end
+            end
+        end
+        local key = customKey(instID, chosen.id)
+        local ov = custom and custom[key]
+        return {
+            instID = instID,
+            name = base.name,
+            wing = chosen,
+            wings = base.wings,
+            steps = (ov and ov.steps) or chosen.steps or {},
+            branches = (ov and ov.branches) or chosen.branches or base.branches or {},
+            raid = base.raid,
+        }
+    end
+
+    local key = customKey(instID, nil)
+    local ov = custom and custom[key]
+    return {
+        instID = instID,
+        name = base.name,
+        steps = (ov and ov.steps) or base.steps or {},
+        branches = (ov and ov.branches) or base.branches or {},
+        raid = base.raid,
+    }
+end
+
+local function detectWingFromEnvironment(instID)
+    local base = getBaseRoute(instID)
+    if not (base and base.wings) then return nil end
+    -- 1. ForeverDungeonJournal if loaded
+    local fdj = _G.ForeverDungeonJournal_NS
+    if fdj and type(fdj.CurrentDungeon) == "function" then
+        local ok, dname = pcall(fdj.CurrentDungeon)
+        local wid = wingFromHintText(base, ok and safeStr(dname))
+        if wid then return wid end
+    end
+    -- 2. SubZoneText against OpenMap floor names & wing names
+    local sub = safeStr(GetSubZoneText()) or safeStr(GetMinimapZoneText()) or ""
+    if sub ~= "" then
+        local wid = wingFromHintText(base, sub)
+        if wid then return wid end
+        local om = _G.OpenMap
+        local floors = om and om.MapDungeonMaps and om.MapDungeonMaps[instID]
+        if floors then
+            local lowSub = sub:lower()
+            for fl, f in ipairs(floors) do
+                if (f.name and f.name:lower() == lowSub) or (f.wing and f.wing:lower():find(lowSub, 1, true)) then
+                    if f.wing then
+                        local w2 = wingFromHintText(base, f.wing)
+                        if w2 then return w2 end
+                    end
+                    for _, w in ipairs(base.wings) do
+                        if w.floor == fl then return w.id end
+                        for _, st in ipairs(w.steps or {}) do
+                            if st.floor == fl then return w.id end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function detectFloorFromSubZone(instID)
+    if not instID then return nil end
+    local sub = safeStr(GetSubZoneText())
+    local mini = safeStr(GetMinimapZoneText())
+    local om = _G.OpenMap
+    local floors = om and ((om.MapDungeonMaps and om.MapDungeonMaps[instID]) or (om.MapDungeonDrawn and om.MapDungeonDrawn[instID]))
+    if floors then
+        for _, txt in ipairs({ sub, mini }) do
+            if txt and txt ~= "" then
+                local low = txt:lower()
+                for fl, f in ipairs(floors) do
+                    if f.name and f.name:lower() == low then return fl end
+                    if type(f.subzones) == "table" then
+                        for _, sz in ipairs(f.subzones) do
+                            if type(sz) == "string" and sz:lower() == low then return fl end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function isBossKilled(instID, step)
+    if not step then return false end
+    local run = getRun()
+    if run.map ~= instID or runExpired(run) then return false end
+    if step.npcID and run.killed[step.npcID] then return true end
+    if step.name and run.killed["n:" .. normName(step.name)] then return true end
+    return false
+end
+
+local function toggleBossKilled(instID, step)
+    if not step then return end
+    local run = getRun()
+    if run.map ~= instID or runExpired(run) then
+        resetRun(instID, run.zone)
+        run = getRun()
+    end
+    local was = isBossKilled(instID, step)
+    local val = not was or nil
+    if step.npcID then run.killed[step.npcID] = val end
+    if step.name then run.killed["n:" .. normName(step.name)] = val end
+    run.stepOverride = nil
+end
+
+-- Checks if player or any party member actively needs branch quest
+local function isBranchQuestActive(branch)
+    if not branch or not branch.questID then return false end
+    local qid = branch.questID
+    if C_QuestLog and C_QuestLog.GetLogIndexForQuestID then
+        local idx = C_QuestLog.GetLogIndexForQuestID(qid)
+        if idx and idx > 0 then
+            local comp = C_QuestLog.IsComplete and C_QuestLog.IsComplete(qid)
+            if not comp then return true end
+        end
+    end
+    if ns.PartyProgress and ns.PartyProgress.Get then
+        local list = ns.PartyProgress.Get(qid)
+        if list then
+            for _, member in ipairs(list) do
+                for _, obj in pairs(member.objectives or {}) do
+                    if not obj.fin then return true end
+                end
+            end
+        end
+    end
+    return false
+end
+
+-- Computes step states and active target index for a route
+local function evaluateRoute(instID, route, shownFloor)
+    local steps = route and route.steps or {}
+    local run = getRun()
+    local firstUnkilled, totalBosses, killedBosses = nil, 0, 0
+    for i, st in ipairs(steps) do
+        if st.kind == "boss" then
+            totalBosses = totalBosses + 1
+            if isBossKilled(instID, st) then
+                killedBosses = killedBosses + 1
+            elseif not firstUnkilled then
+                firstUnkilled = i
+            end
+        end
+    end
+
+    local targetIdx = firstUnkilled
+    if run.map == instID and run.stepOverride and steps[run.stepOverride] then
+        targetIdx = run.stepOverride
+    end
+
+    -- If a preceding stairs step on `shownFloor` leads toward `targetIdx`'s floor, guide to those stairs first.
+    local navIdx = targetIdx
+    if targetIdx and targetIdx > 1 and shownFloor then
+        local targetStep = steps[targetIdx]
+        if targetStep.floor ~= shownFloor then
+            for k = targetIdx - 1, 1, -1 do
+                local prevStep = steps[k]
+                if prevStep.kind == "stairs" and prevStep.floor == shownFloor then
+                    navIdx = k
+                    break
+                end
+            end
+        end
+    end
+
+    return {
+        steps = steps,
+        targetIdx = targetIdx,
+        navIdx = navIdx,
+        totalBosses = totalBosses,
+        killedBosses = killedBosses,
+    }
+end
+
+---------------------------------------------------------------------------
+-- Dungeon Map Art Provider (OpenMap + normalized FDJ fallback)
+---------------------------------------------------------------------------
+
+local FDJ_NAME_BY_ID = {
+    [2959] = "City of Dalaran",
+    [2970] = "The Drowned City",
+    [2974] = "Blackmaw Hold",
+    [2994] = "Alcaz Prison",
+    [2998] = "Excavation Site: Wetlands",
+    [2999] = "Ruins of Lordaeron",
+    [3001] = "Shaper's Terrace",
+    [3039] = "Krol'dok Stronghold",
+    [3065] = "Hall of Thanes",
+}
+
+local function getDungeonFloors(instID)
+    local om = _G.OpenMap
+    if om then
+        if type(om.MapDungeonMaps) == "table" and type(om.MapDungeonMaps[instID]) == "table" then
+            return om.MapDungeonMaps[instID], "tiles"
+        end
+        if type(om.MapDungeonDrawn) == "table" and type(om.MapDungeonDrawn[instID]) == "table" then
+            return om.MapDungeonDrawn[instID], "tiles"
+        end
+    end
+    local fdj = _G.ForeverDungeonJournal_NS
+    local fdjName = FDJ_NAME_BY_ID[instID]
+    if fdj and fdjName and type(fdj.DUNGEON_MAPS) == "table" and type(fdj.DUNGEON_MAPS[fdjName]) == "table" then
+        local floors = fdj.DUNGEON_MAPS[fdjName].floors
+        if type(floors) == "table" and #floors > 0 then
+            -- Align FDJ floor order with OpenMap / EasyTankRoutes floor indices
+            local order
+            if instID == 2959 and #floors >= 2 then
+                order = { 2, 1 }
+            elseif instID == 2974 and #floors >= 7 then
+                order = { 1, 2, 4, 5, 6, 7 }
+            else
+                order = {}
+                for i = 1, #floors do order[i] = i end
+            end
+            local out = {}
+            for i, srcIdx in ipairs(order) do
+                local f = floors[srcIdx]
+                if f then
+                    out[i] = {
+                        singleTexture = f.texture,
+                        texBottom = f.texBottom or (668 / 1024),
+                        texRight = f.texRight or 1,
+                        name = f.label or ("Floor " .. i),
+                    }
+                end
+            end
+            return out, "single"
+        end
+    end
+    return nil, nil
+end
+
+---------------------------------------------------------------------------
+-- Live Player Projection (optional DungeonNavLocator bridge)
+---------------------------------------------------------------------------
+
+local weStartedLocator = false
+
+local function updateLocatorState()
+    local loc = _G.DungeonNavLocator
+    if type(loc) ~= "table" then return end
+    local want = gpsEnabled() and hereID ~= nil and gpsFrame and gpsFrame:IsShown()
+    local dnavOpen = _G.DungeonNavFrame and _G.DungeonNavFrame.IsShown and _G.DungeonNavFrame:IsShown()
+    if want then
+        if type(loc.IsRunning) == "function" and not loc.IsRunning() and type(loc.Start) == "function" then
+            local ok, started = pcall(loc.Start, hereID)
+            if ok and started then weStartedLocator = true end
+        end
+    elseif weStartedLocator then
+        weStartedLocator = false
+        if not dnavOpen and type(loc.Stop) == "function" then
+            pcall(loc.Stop)
+        end
+    end
+end
+
+local function projectPointOnBounds(bndsTbl, floorIdx, wx, wy)
+    local b = bndsTbl and bndsTbl[floorIdx]
+    if not b then return nil end
+    if b.n then
+        local u = (b.w - wy) / (b.w - b.e)
+        local v = (b.n - wx) / (b.n - b.s)
+        if u >= -0.04 and u <= 1.04 and v >= -0.04 and v <= 1.04 then
+            return math.max(0, math.min(1, u)), math.max(0, math.min(1, v)), (b.w - wy) * (b.n - wx) >= 0 and false or false
+        end
+    elseif b.sx and bndsTbl.w2p then
+        local w2p = bndsTbl.w2p
+        local px = w2p[1] * wx + w2p[2] * wy + w2p[3]
+        local py = w2p[4] * wx + w2p[5] * wy + w2p[6]
+        local u = b.sx * px + b.ox
+        local v = b.sy * py + b.oy
+        if u >= -0.04 and u <= 1.04 and v >= -0.04 and v <= 1.04 then
+            return math.max(0, math.min(1, u)), math.max(0, math.min(1, v)), (b.sy < 0)
+        end
+    end
+    return nil
+end
+
+local function getProjectedPlayerPos(instID, floorIdx)
+    local loc = _G.DungeonNavLocator
+    if type(loc) ~= "table" or type(loc.Get) ~= "function" then return nil end
+    local ok, wx, wy, _, heading = pcall(loc.Get)
+    wx, wy, heading = safeNum(wx), safeNum(wy), safeNum(heading)
+    if not (ok and wx and wy) then return nil end
+    local facing = safeNum(GetPlayerFacing and GetPlayerFacing()) or heading
+    local bndsTbl = ns.EasyTankBounds and ns.EasyTankBounds[instID]
+    if not bndsTbl then return nil end
+    local u, v, flipY = projectPointOnBounds(bndsTbl, floorIdx, wx, wy)
+    if u and v then
+        if flipY and facing then facing = math.pi - facing end
+        return u, v, facing
+    end
+    return nil
+end
+
+---------------------------------------------------------------------------
+-- Minimap Suppression while EasyTank GPS is active inside an instance
+-- Uses pending retry on PLAYER_REGEN_ENABLED and SetAlpha hooks to prevent
+-- stuck-hidden minimap or EditMode / UI addon conflicts.
+---------------------------------------------------------------------------
+
+local minimapWanted = false
+local minimapHooked = false
+local minimapHiddenByUs = false
+local clusterHiddenByUs = false
+local savedMinimapAlpha, savedClusterAlpha
+
+local function enforceMinimapState()
+    local mm = _G.Minimap
+    local mc = _G.MinimapCluster
+    local inCombat = InCombatLockdown and InCombatLockdown()
+
+    if minimapWanted then
+        if mm then
+            if savedMinimapAlpha == nil then
+                local cur = safeNum(mm:GetAlpha())
+                if cur and cur > 0.05 then savedMinimapAlpha = cur end
+            end
+            mm:SetAlpha(0)
+            if not inCombat and not (mm.IsProtected and mm:IsProtected()) then
+                if mm.EnableMouse then pcall(mm.EnableMouse, mm, false) end
+                if mm:IsShown() then
+                    mm:Hide()
+                    minimapHiddenByUs = true
+                end
+            end
+        end
+        if mc then
+            if savedClusterAlpha == nil then
+                local cur = safeNum(mc:GetAlpha())
+                if cur and cur > 0.05 then savedClusterAlpha = cur end
+            end
+            mc:SetAlpha(0)
+            if not inCombat and not (mc.IsProtected and mc:IsProtected()) then
+                if mc:IsShown() then
+                    mc:Hide()
+                    clusterHiddenByUs = true
+                end
+            end
+        end
+    else
+        if mc then
+            mc:SetAlpha(savedClusterAlpha or 1)
+            if clusterHiddenByUs and not inCombat and not (mc.IsProtected and mc:IsProtected()) then
+                mc:Show()
+                clusterHiddenByUs = false
+            elseif not clusterHiddenByUs then
+                savedClusterAlpha = nil
+            end
+        end
+        if mm then
+            mm:SetAlpha(savedMinimapAlpha or 1)
+            if not inCombat and not (mm.IsProtected and mm:IsProtected()) then
+                if mm.EnableMouse then pcall(mm.EnableMouse, mm, true) end
+                if minimapHiddenByUs then
+                    mm:Show()
+                    minimapHiddenByUs = false
+                end
+            end
+            if not minimapHiddenByUs then
+                savedMinimapAlpha = nil
+            end
+        end
+        if not minimapHiddenByUs and not clusterHiddenByUs then
+            savedMinimapAlpha, savedClusterAlpha = nil, nil
+        end
+    end
+end
+
+local function setupMinimapHooks()
+    if minimapHooked then return end
+    minimapHooked = true
+    local mm = _G.Minimap
+    local mc = _G.MinimapCluster
+    local function onShow(self)
+        if not minimapWanted then return end
+        self:SetAlpha(0)
+        if not (InCombatLockdown and InCombatLockdown()) and not (self.IsProtected and self:IsProtected()) then
+            self:Hide()
+        end
+    end
+    local function onSetAlpha(self, a)
+        if minimapWanted and safeNum(a) and a > 0 then
+            self:SetAlpha(0)
+        end
+    end
+    if mm then
+        if mm.HookScript then mm:HookScript("OnShow", onShow) end
+        hooksecurefunc(mm, "SetAlpha", onSetAlpha)
+    end
+    if mc then
+        if mc.HookScript then mc:HookScript("OnShow", onShow) end
+        hooksecurefunc(mc, "SetAlpha", onSetAlpha)
+    end
+end
+
+local function refreshMinimapSuppression()
+    minimapWanted = hideMinimapEnabled() and hereID ~= nil and gpsFrame ~= nil and gpsFrame:IsShown()
+    if minimapWanted then setupMinimapHooks() end
+    enforceMinimapState()
+end
+
+---------------------------------------------------------------------------
+-- Shared Vector & Pin Renderer (works on both OpenMapDungeonView & EasyTank GPS)
+---------------------------------------------------------------------------
+
+local function createOverlayPool(parent, levelBoost)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetAllPoints(parent)
+    f:SetFrameLevel((parent:GetFrameLevel() or 1) + (levelBoost or 10))
+    f.lines = {}
+    f.pins = {}
+    f.arrows = {}
+    return f
+end
+
+local function drawSegmentWithHalo(pool, usedLines, parent, x1, y1, x2, y2, thick, r, g, b, a)
+    usedLines = usedLines + 1
+    local h = pool.lines[usedLines]
+    if not h then
+        h = parent:CreateLine(nil, "ARTWORK", nil, 1)
+        pool.lines[usedLines] = h
+    end
+    h:SetThickness(thick + 2.5)
+    h:SetColorTexture(0, 0, 0, a * 0.65)
+    h:SetStartPoint("TOPLEFT", parent, x1, -y1)
+    h:SetEndPoint("TOPLEFT", parent, x2, -y2)
+    h:Show()
+
+    usedLines = usedLines + 1
+    local l = pool.lines[usedLines]
+    if not l then
+        l = parent:CreateLine(nil, "ARTWORK", nil, 2)
+        pool.lines[usedLines] = l
+    end
+    l:SetThickness(thick)
+    l:SetColorTexture(r, g, b, a)
+    l:SetStartPoint("TOPLEFT", parent, x1, -y1)
+    l:SetEndPoint("TOPLEFT", parent, x2, -y2)
+    l:Show()
+    return usedLines
+end
+
+local function drawDirectionArrow(pool, usedArrows, parent, x1, y1, x2, y2, size, r, g, b, a)
+    local dx, dy = x2 - x1, y2 - y1
+    local len = math.sqrt(dx * dx + dy * dy)
+    if len < size * 1.4 then return usedArrows end
+    local count = math.max(1, math.floor(len / (size * 4.5)))
+    local angle = atan2(-dy, dx) - math.pi / 2
+    for k = 1, count do
+        local t = k / (count + 1)
+        local cx = x1 + dx * t
+        local cy = y1 + dy * t
+        usedArrows = usedArrows + 1
+        local tex = pool.arrows[usedArrows]
+        if not tex then
+            tex = parent:CreateTexture(nil, "OVERLAY", nil, 3)
+            tex:SetTexture("Interface\\Minimap\\MinimapArrow")
+            pool.arrows[usedArrows] = tex
+        end
+        tex:SetSize(size, size)
+        tex:SetVertexColor(r, g, b, a)
+        if tex.SetRotation then tex:SetRotation(angle) end
+        tex:ClearAllPoints()
+        tex:SetPoint("CENTER", parent, "TOPLEFT", cx, -cy)
+        tex:Show()
+    end
+    return usedArrows
+end
+
+local function getOrMakePin(pool, idx, onPinClick)
+    local p = pool.pins[idx]
+    if p then
+        p.onPinClick = onPinClick
+        return p
+    end
+    p = CreateFrame("Button", nil, pool)
+    p:SetSize(22, 22)
+    p:SetFrameLevel((pool:GetFrameLevel() or 1) + 5)
+    p:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    p.onPinClick = onPinClick
+
+    p.ring = p:CreateTexture(nil, "ARTWORK", nil, 1)
+    p.ring:SetAllPoints()
+    p.ring:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+
+    p.fill = p:CreateTexture(nil, "ARTWORK", nil, 2)
+    p.fill:SetPoint("CENTER")
+    p.fill:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+
+    p.icon = p:CreateTexture(nil, "OVERLAY", nil, 3)
+    p.icon:SetPoint("CENTER")
+
+    p.label = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    p.label:SetPoint("CENTER")
+    p.label:SetJustifyH("CENTER")
+
+    p:SetScript("OnEnter", function(self)
+        local d = self.data
+        if not d then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        local title = d.name or d.label or "?"
+        if d.order then title = d.order .. ". " .. title end
+        GameTooltip:SetText(title, 1, 0.85, 0.2)
+        if d.tip and d.tip ~= "" then
+            GameTooltip:AddLine(d.tip, 1, 1, 1, true)
+        end
+        if d.kind == "boss" then
+            if d.killed then
+                GameTooltip:AddLine(L.ET_TIP_KILLED, 0.3, 1, 0.35)
+            elseif d.isNext then
+                GameTooltip:AddLine(L.ET_TIP_NEXT, 0.2, 0.95, 1)
+            end
+            GameTooltip:AddLine(L.ET_TIP_CLICK_BOSS, 0.65, 0.65, 0.65)
+        elseif d.kind == "stairs" and d.toFloor then
+            GameTooltip:AddLine(L.ET_TIP_CLICK_FLOOR:format(d.toFloor), 0.7, 0.85, 1)
+        elseif d.kind == "quest" then
+            GameTooltip:AddLine(d.questActive and L.ET_TIP_QUEST_ACTIVE or L.ET_TIP_QUEST_OPT, 1, 0.82, 0.2)
+        end
+        GameTooltip:Show()
+    end)
+    p:SetScript("OnLeave", function(self)
+        if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
+    end)
+    p:SetScript("OnClick", function(self, btn)
+        if self.onPinClick and self.data then self.onPinClick(self.data, btn) end
+    end)
+    pool.pins[idx] = p
+    return p
+end
+
+local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
+    if not (pool and pw and ph and pw > 0 and ph > 0 and route) then
+        if pool then
+            for _, l in ipairs(pool.lines) do l:Hide() end
+            for _, a in ipairs(pool.arrows) do a:Hide() end
+            for _, p in ipairs(pool.pins) do p:Hide() end
+        end
+        return
+    end
+    opts = opts or {}
+    local eval = evaluateRoute(instID, route, shownFloor)
+    local steps = eval.steps
+    local navIdx = eval.navIdx
+    local targetIdx = eval.targetIdx
+
+    local usedLines, usedArrows, usedPins = 0, 0, 0
+    local scale = math.max(0.7, math.min(1.6, pw / 520))
+    local pinSize = math.floor((opts.pinSize or 20) * scale)
+    local arrowSize = math.floor((opts.arrowSize or 14) * scale)
+    local bossOrder = 0
+
+    for i, st in ipairs(steps) do
+        local prev = steps[i - 1]
+        if prev and st.floor == shownFloor and prev.floor == shownFloor then
+            local chain = { { prev.x, prev.y } }
+            if type(st.pts) == "table" then
+                for _, pt in ipairs(st.pts) do
+                    chain[#chain + 1] = { pt[1], pt[2] }
+                end
+            end
+            chain[#chain + 1] = { st.x, st.y }
+
+            local isDone = (targetIdx == nil) or (i < targetIdx) or (st.kind == "boss" and isBossKilled(instID, st))
+            local isActive = (i == navIdx) or (i == targetIdx and not isDone)
+
+            local r, g, b, a, thick
+            if isActive then
+                r, g, b, a, thick = 0.15, 0.92, 1.0, 0.96, math.max(3, 3.6 * scale)
+            elseif isDone then
+                r, g, b, a, thick = 0.48, 0.50, 0.54, 0.42, math.max(1.5, 2.0 * scale)
+            else
+                r, g, b, a, thick = 0.35, 0.68, 0.95, 0.65, math.max(2, 2.4 * scale)
+            end
+
+            for k = 1, #chain - 1 do
+                local x1, y1 = chain[k][1] * pw, chain[k][2] * ph
+                local x2, y2 = chain[k + 1][1] * pw, chain[k + 1][2] * ph
+                usedLines = drawSegmentWithHalo(pool, usedLines, pool, x1, y1, x2, y2, thick, r, g, b, a)
+                if isActive or not isDone then
+                    usedArrows = drawDirectionArrow(pool, usedArrows, pool, x1, y1, x2, y2,
+                        isActive and arrowSize or math.floor(arrowSize * 0.8), r, g, b, isActive and 0.98 or 0.72)
+                end
+            end
+        end
+    end
+
+    for _, br in ipairs(route.branches or {}) do
+        local qActive = isBranchQuestActive(br)
+        local killed = isBossKilled(instID, br)
+        if br.floor == shownFloor and not killed then
+            local anchor = steps[br.after or 1]
+            if anchor and anchor.floor == shownFloor then
+                usedLines = drawSegmentWithHalo(pool, usedLines, pool,
+                    anchor.x * pw, anchor.y * ph, br.x * pw, br.y * ph,
+                    math.max(1.8, 2.2 * scale),
+                    qActive and 1.0 or 0.85, qActive and 0.82 or 0.65, qActive and 0.15 or 0.25,
+                    qActive and 0.92 or 0.45)
+            end
+            usedPins = usedPins + 1
+            local p = getOrMakePin(pool, usedPins, opts.onPinClick)
+            local sz = math.floor(pinSize * 0.92)
+            p:SetSize(sz, sz)
+            p:ClearAllPoints()
+            p:SetPoint("CENTER", pool, "TOPLEFT", br.x * pw, -br.y * ph)
+            p.ring:SetVertexColor(0, 0, 0, 0.9)
+            p.fill:SetSize(sz * 0.78, sz * 0.78)
+            p.fill:SetVertexColor(qActive and 1.0 or 0.65, qActive and 0.78 or 0.55, 0.12, 1)
+            p.icon:Hide()
+            p.label:SetText("!")
+            p.label:SetTextColor(0.08, 0.05, 0.0)
+            p.label:Show()
+            p.data = {
+                instID = instID, kind = "quest", name = br.name, tip = br.tip,
+                npcID = br.npcID, questID = br.questID, questActive = qActive,
+            }
+            p:Show()
+        end
+    end
+
+    for i, st in ipairs(steps) do
+        if st.kind == "boss" then bossOrder = bossOrder + 1 end
+        if st.floor == shownFloor then
+            usedPins = usedPins + 1
+            local p = getOrMakePin(pool, usedPins, opts.onPinClick)
+            local killed = (st.kind == "boss") and isBossKilled(instID, st)
+            local isNext = (i == navIdx) or (i == targetIdx)
+            local sz = isNext and math.floor(pinSize * 1.2) or pinSize
+            p:SetSize(sz, sz)
+            p:ClearAllPoints()
+            p:SetPoint("CENTER", pool, "TOPLEFT", st.x * pw, -st.y * ph)
+
+            if st.kind == "start" then
+                p.ring:SetVertexColor(0.05, 0.2, 0.05, 0.95)
+                p.fill:SetSize(sz * 0.76, sz * 0.76)
+                p.fill:SetVertexColor(0.2, 0.85, 0.35, 1)
+                p.icon:Hide()
+                p.label:SetText("S")
+                p.label:SetTextColor(1, 1, 1)
+                p.label:Show()
+            elseif st.kind == "stairs" or st.kind == "jump" then
+                p.ring:SetVertexColor(isNext and 0.15 or 0.2, isNext and 0.92 or 0.15, isNext and 1.0 or 0.3, 0.95)
+                p.fill:SetSize(sz * 0.78, sz * 0.78)
+                p.fill:SetVertexColor(0.68, 0.35, 0.95, 1)
+                p.icon:Hide()
+                local arrow = (st.toFloor and st.toFloor > st.floor) and "^" or "v"
+                p.label:SetText(arrow .. (st.toFloor or ""))
+                p.label:SetTextColor(1, 1, 1)
+                p.label:Show()
+            else
+                if isNext and not killed then
+                    p.ring:SetVertexColor(0.15, 0.95, 1.0, 1)
+                    p.fill:SetSize(sz * 0.78, sz * 0.78)
+                    p.fill:SetVertexColor(1.0, 0.72, 0.12, 1)
+                elseif killed then
+                    p.ring:SetVertexColor(0.1, 0.35, 0.12, 0.85)
+                    p.fill:SetSize(sz * 0.76, sz * 0.76)
+                    p.fill:SetVertexColor(0.22, 0.75, 0.32, 0.88)
+                else
+                    p.ring:SetVertexColor(0, 0, 0, 0.9)
+                    p.fill:SetSize(sz * 0.76, sz * 0.76)
+                    p.fill:SetVertexColor(0.25, 0.55, 0.85, 0.95)
+                end
+                p.icon:Hide()
+                p.label:SetText(killed and "v" or tostring(bossOrder))
+                p.label:SetTextColor(killed and 1 or 0.05, killed and 1 or 0.05, killed and 1 or 0.05)
+                p.label:Show()
+            end
+
+            p.data = {
+                instID = instID, index = i, order = (st.kind == "boss") and bossOrder or nil,
+                kind = st.kind, name = st.name, tip = st.tip, npcID = st.npcID,
+                toFloor = st.toFloor, killed = killed, isNext = isNext, step = st,
+            }
+            p:Show()
+        end
+    end
+
+    for i = usedLines + 1, #pool.lines do pool.lines[i]:Hide() end
+    for i = usedArrows + 1, #pool.arrows do pool.arrows[i]:Hide() end
+    for i = usedPins + 1, #pool.pins do pool.pins[i]:Hide() end
+end
+
+---------------------------------------------------------------------------
+-- Built-in Route Editor (works directly on OpenMapDungeonView)
+---------------------------------------------------------------------------
+
+local editorWin
+local openMapRedraw
+
+local function cloneSteps(steps)
+    local out = {}
+    for i, st in ipairs(steps or {}) do
+        local c = {}
+        for k, v in pairs(st) do
+            if k == "pts" and type(v) == "table" then
+                local p = {}
+                for j, pt in ipairs(v) do p[j] = { pt[1], pt[2] } end
+                c.pts = p
+            else
+                c[k] = v
+            end
+        end
+        out[i] = c
+    end
+    return out
+end
+
+local function ensureCustomEditable()
+    local s = S()
+    s.easyTankCustomRoutes = s.easyTankCustomRoutes or {}
+    local key = customKey(editorState.instID, editorState.wingID)
+    if not s.easyTankCustomRoutes[key] then
+        local route = getActiveRoute(editorState.instID, editorState.wingID, editorState.floor)
+        s.easyTankCustomRoutes[key] = {
+            steps = cloneSteps(route and route.steps or {}),
+            branches = cloneSteps(route and route.branches or {}),
+        }
+    end
+    return s.easyTankCustomRoutes[key]
+end
+
+local function serializeStepList(tblName, list)
+    local out = { tblName .. " = {" }
+    for _, st in ipairs(list or {}) do
+        local p = {
+            ("floor = %d"):format(st.floor or 1),
+            ("x = %.4f"):format(st.x or 0.5),
+            ("y = %.4f"):format(st.y or 0.5),
+            ('kind = "%s"'):format(st.kind or "boss"),
+        }
+        if st.name then p[#p + 1] = ('name = "%s"'):format(st.name:gsub('"', '\\"')) end
+        if st.npcID then p[#p + 1] = ("npcID = %d"):format(st.npcID) end
+        if st.toFloor then p[#p + 1] = ("toFloor = %d"):format(st.toFloor) end
+        if st.questID then p[#p + 1] = ("questID = %d"):format(st.questID) end
+        if st.optional then p[#p + 1] = "optional = true" end
+        if st.tip then p[#p + 1] = ('tip = "%s"'):format(st.tip:gsub('"', '\\"')) end
+        if st.pts and #st.pts > 0 then
+            local ptsStr = {}
+            for _, pt in ipairs(st.pts) do
+                ptsStr[#ptsStr + 1] = ("{ %.4f, %.4f }"):format(pt[1], pt[2])
+            end
+            p[#p + 1] = "pts = { " .. table.concat(ptsStr, ", ") .. " }"
+        end
+        out[#out + 1] = "    { " .. table.concat(p, ", ") .. " },"
+    end
+    out[#out + 1] = "},"
+    return table.concat(out, "\n")
+end
+
+local function serializeRouteLua(instID, wingID, route)
+    local head = ("-- EasyTank custom export for instance %d%s"):format(instID, wingID and (" (" .. wingID .. ")") or "")
+    local parts = { head, serializeStepList("steps", route and route.steps) }
+    if route and route.branches and #route.branches > 0 then
+        parts[#parts + 1] = serializeStepList("branches", route.branches)
+    end
+    return table.concat(parts, "\n")
+end
+
+local exportBox
+local function showExportDialog(text)
+    if not exportBox then
+        local f = CreateFrame("Frame", "QuestTrackerProEasyTankExport", UIParent, "BasicFrameTemplateWithInset")
+        f:SetSize(540, 360)
+        f:SetPoint("CENTER")
+        f:SetFrameStrata("FULLSCREEN_DIALOG")
+        f:SetMovable(true)
+        f:EnableMouse(true)
+        f:RegisterForDrag("LeftButton")
+        f:SetScript("OnDragStart", f.StartMoving)
+        f:SetScript("OnDragStop", f.StopMovingOrSizing)
+        tinsert(UISpecialFrames, "QuestTrackerProEasyTankExport")
+        if f.TitleText then f.TitleText:SetText("EasyTank Route Export (Lua)") end
+
+        local sf = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+        sf:SetPoint("TOPLEFT", 14, -32)
+        sf:SetPoint("BOTTOMRIGHT", -32, 14)
+        local eb = CreateFrame("EditBox", nil, sf)
+        eb:SetMultiLine(true)
+        eb:SetFontObject(ChatFontNormal)
+        eb:SetWidth(480)
+        eb:SetAutoFocus(true)
+        eb:SetScript("OnEscapePressed", function() f:Hide() end)
+        sf:SetScrollChild(eb)
+        f.eb = eb
+        if ns.Theme and ns.Theme.RegisterDialog then
+            ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset, scrollBars = { sf.ScrollBar } })
+        end
+        exportBox = f
+    end
+    exportBox.eb:SetText(text)
+    exportBox:Show()
+    exportBox.eb:HighlightText()
+    exportBox.eb:SetFocus()
+end
+
+local function refreshEditorToolbar()
+    if not editorWin then return end
+    editorWin:SetShown(editorActive and isEnabled())
+    if not editorWin:IsShown() then return end
+    for k, btn in pairs(editorWin.modeBtns) do
+        btn:SetEnabled(editorState.mode ~= k)
+    end
+    local dirLbl = editorState.toDir > 0 and "^" or "v"
+    editorWin.modeBtns.stairs:SetText("+ Stairs " .. dirLbl)
+    editorWin.info:SetText((L.ET_EDIT_STATUS):format(
+        editorState.instID or 0, editorState.floor or 1, editorState.mode))
+end
+
+local function buildEditorToolbar()
+    if editorWin then return editorWin end
+    local f = CreateFrame("Frame", "QuestTrackerProEasyTankEditor", UIParent, "BackdropTemplate")
+    f:SetSize(450, 68)
+    f:SetPoint("TOP", UIParent, "TOP", 0, -40)
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+        insets = { left = 1, right = 1, top = 1, bottom = 1 },
+    })
+    f:SetBackdropColor(0.08, 0.08, 0.1, 0.94)
+    f:SetBackdropBorderColor(0.2, 0.75, 0.9, 0.9)
+
+    f.info = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    f.info:SetPoint("TOPLEFT", 10, -8)
+
+    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    close:SetSize(20, 20)
+    close:SetPoint("TOPRIGHT", -4, -4)
+    close:SetScript("OnClick", function()
+        editorActive = false
+        refreshEditorToolbar()
+    end)
+
+    f.modeBtns = {}
+    local function btn(label, x, w, onClick, modeKey)
+        local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        b:SetSize(w, 22)
+        b:SetPoint("BOTTOMLEFT", x, 8)
+        b:SetText(label)
+        b:SetScript("OnClick", onClick)
+        if modeKey then f.modeBtns[modeKey] = b end
+        return b
+    end
+
+    btn("+ Bend", 8, 62, function() editorState.mode = "bend"; refreshEditorToolbar() end, "bend")
+    btn("+ Boss", 74, 62, function() editorState.mode = "boss"; refreshEditorToolbar() end, "boss")
+    local sb = btn("+ Stairs ^", 140, 82, function()
+        if editorState.mode == "stairs" then
+            editorState.toDir = -editorState.toDir
+        else
+            editorState.mode = "stairs"
+        end
+        refreshEditorToolbar()
+    end, "stairs")
+    sb:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:SetText("Click again while selected to toggle Up (^) / Down (v)")
+        GameTooltip:Show()
+    end)
+    sb:SetScript("OnLeave", ns.HideTooltip)
+
+    btn("Undo", 226, 52, function()
+        if not editorState.instID then return end
+        local custom = ensureCustomEditable()
+        local steps = custom.steps
+        local fl = editorState.floor
+        for i = #steps, 1, -1 do
+            local st = steps[i]
+            if not fl or st.floor == fl then
+                if st.pts and #st.pts > 0 then
+                    table.remove(st.pts)
+                else
+                    table.remove(steps, i)
+                end
+                break
+            end
+        end
+        ET.RefreshAll()
+    end)
+    btn("Reset", 282, 56, function()
+        if not editorState.instID then return end
+        local s = S()
+        if s.easyTankCustomRoutes then
+            s.easyTankCustomRoutes[customKey(editorState.instID, editorState.wingID)] = nil
+        end
+        ET.RefreshAll()
+    end)
+    btn("Export", 342, 98, function()
+        if not editorState.instID then return end
+        local route = getActiveRoute(editorState.instID, editorState.wingID, editorState.floor)
+        showExportDialog(serializeRouteLua(editorState.instID, editorState.wingID, route))
+    end)
+
+    f:Hide()
+    editorWin = f
+    return f
+end
+
+local function handleEditorClick(instID, wingID, fl, u, v)
+    if not (editorActive and instID and u and v) then return false end
+    editorState.instID = instID
+    editorState.wingID = wingID
+    editorState.floor = fl
+    local custom = ensureCustomEditable()
+    local steps = custom.steps
+    u = math.floor(u * 10000 + 0.5) / 10000
+    v = math.floor(v * 10000 + 0.5) / 10000
+
+    if editorState.mode == "bend" then
+        local target
+        for i = #steps, 1, -1 do
+            if steps[i].floor == fl then target = steps[i] break end
+        end
+        if not target then
+            steps[#steps + 1] = { floor = fl, x = u, y = v, kind = "start", name = "Start" }
+        else
+            target.pts = target.pts or {}
+            target.pts[#target.pts + 1] = { u, v }
+        end
+    elseif editorState.mode == "boss" then
+        steps[#steps + 1] = { floor = fl, x = u, y = v, kind = "boss", name = "Boss " .. (#steps + 1) }
+    elseif editorState.mode == "stairs" then
+        local dest = math.max(1, fl + (editorState.toDir or 1))
+        if dest == fl then dest = fl + 1 end
+        steps[#steps + 1] = { floor = fl, x = u, y = v, kind = "stairs", toFloor = dest, name = "To Floor " .. dest }
+    end
+    ET.RefreshAll()
+    refreshEditorToolbar()
+    return true
+end
+
+---------------------------------------------------------------------------
+-- OpenMap Dungeon Overlay (hooks OpenMapDungeonView.page without modifying OpenMap)
+---------------------------------------------------------------------------
+
+local omPool, omHooked, omEditBtn
+local omLastInst, omLastFloor
+
+local function resolveOpenMapViewInfo(view)
+    local inst = view and view.inst
+    if type(inst) ~= "table" then return nil end
+    local instID = safeNum(inst[1])
+    local instName = safeStr(inst[2])
+    if (not instID or instID == 0) and instName then
+        for id, r in pairs(ns.EasyTankRoutes or {}) do
+            if r.name == instName then instID = id break end
+        end
+    end
+    if not instID or instID == 0 then return nil end
+    local fl = safeNum(view.floor) or 1
+    local fInfo = view.floors and view.floors[fl]
+    local hint = (fInfo and safeStr(fInfo.wing)) or instName
+    return instID, fl, hint
+end
+
+openMapRedraw = function()
+    local view = _G.OpenMapDungeonView
+    if not view or not view.page then return end
+    if not omPool then
+        omPool = createOverlayPool(view.page, 18)
+    end
+    if not openMapEnabled() or not view:IsShown() then
+        omPool:Hide()
+        if omEditBtn then omEditBtn:Hide() end
+        return
+    end
+    local instID, fl, hint = resolveOpenMapViewInfo(view)
+    local route = instID and getActiveRoute(instID, nil, fl, hint)
+    if not route then
+        omPool:Hide()
+        if omEditBtn then omEditBtn:Hide() end
+        return
+    end
+    omLastInst, omLastFloor = instID, fl
+    if omEditBtn then omEditBtn:Show() end
+    omPool:Show()
+    local pw, ph = view.page:GetWidth() or 0, view.page:GetHeight() or 0
+    renderRoute(omPool, pw, ph, instID, route, fl, {
+        pinSize = 22, arrowSize = 14,
+        onPinClick = function(data, btn)
+            if data.kind == "boss" and (btn == "RightButton" or IsShiftKeyDown()) then
+                toggleBossKilled(data.instID or instID, data.step)
+                ET.RefreshAll()
+            elseif data.kind == "stairs" and data.toFloor and view.floors and view.floors[data.toFloor] then
+                ns.say(L.ET_SWITCH_FLOOR:format(data.toFloor))
+            end
+        end,
+    })
+end
+
+local function setupOpenMapHooks()
+    local view = _G.OpenMapDungeonView
+    if not view or omHooked then return end
+    omHooked = true
+    if view.page then
+        view.page:HookScript("OnSizeChanged", openMapRedraw)
+    end
+    view:HookScript("OnShow", function()
+        C_Timer.After(0.02, openMapRedraw)
+    end)
+    view:HookScript("OnHide", function()
+        if omPool then omPool:Hide() end
+        if omEditBtn then omEditBtn:Hide() end
+    end)
+
+    -- Watch floor/inst switches while OpenMapDungeonView is open
+    local watchElapsed = 0
+    local watcher = CreateFrame("Frame", nil, view)
+    watcher:SetScript("OnUpdate", function(_, dt)
+        watchElapsed = watchElapsed + dt
+        if watchElapsed < 0.15 then return end
+        watchElapsed = 0
+        if not openMapEnabled() then return end
+        local id, fl = resolveOpenMapViewInfo(view)
+        if id ~= omLastInst or fl ~= omLastFloor then
+            openMapRedraw()
+        end
+    end)
+
+    -- Click capture on OpenMapDungeonView itself (view.port does not EnableMouse)
+    local editPressPos
+    view:HookScript("OnMouseDown", function(_, button)
+        if editorActive and button == "LeftButton" and IsControlKeyDown() then
+            local cx, cy = GetCursorPosition()
+            editPressPos = { cx, cy }
+        else
+            editPressPos = nil
+        end
+    end)
+    view:HookScript("OnMouseUp", function(_, button)
+        if not (editorActive and button == "LeftButton" and IsControlKeyDown() and editPressPos) then
+            editPressPos = nil
+            return
+        end
+        local cx, cy = GetCursorPosition()
+        local dx, dy = cx - editPressPos[1], cy - editPressPos[2]
+        editPressPos = nil
+        if dx * dx + dy * dy > 36 then return end
+        if not (view:IsShown() and view.page) then return end
+        local id, fl, hint = resolveOpenMapViewInfo(view)
+        if not id then return end
+        local es = view.page:GetEffectiveScale()
+        local l, t, w, h = view.page:GetLeft(), view.page:GetTop(), view.page:GetWidth(), view.page:GetHeight()
+        if not (l and t and w and h and w > 0 and h > 0) then return end
+        local u, v = (cx / es - l) / w, (t - cy / es) / h
+        if u >= 0 and u <= 1 and v >= 0 and v <= 1 then
+            local route = getActiveRoute(id, nil, fl, hint)
+            handleEditorClick(id, route and route.wing and route.wing.id, fl, u, v)
+        end
+    end)
+
+    -- Small EasyTank Edit button placed cleanly next to OpenMap's dungeon title (`view.where`)
+    local b = CreateFrame("Button", nil, view, "UIPanelButtonTemplate")
+    b:SetSize(94, 22)
+    if view.where then
+        b:SetPoint("LEFT", view.where, "RIGHT", 14, 0)
+    else
+        b:SetPoint("TOPLEFT", view, "TOPLEFT", 180, -9)
+    end
+    b:SetFrameLevel((view:GetFrameLevel() or 1) + 25)
+    b:SetText("EasyTank Edit")
+    b:SetScript("OnClick", function()
+        local id, fl, hint = resolveOpenMapViewInfo(view)
+        if not id then return end
+        local route = getActiveRoute(id, nil, fl, hint)
+        editorState.instID = id
+        editorState.wingID = route and route.wing and route.wing.id
+        editorState.floor = fl
+        editorActive = not editorActive
+        buildEditorToolbar()
+        refreshEditorToolbar()
+    end)
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:SetText("EasyTank Route Editor")
+        GameTooltip:AddLine(L.ET_EDIT_OM_TIP, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", ns.HideTooltip)
+    omEditBtn = b
+    openMapRedraw()
+end
+
+local function initOpenMapBridge()
+    if _G.OpenMapDungeonView then
+        setupOpenMapHooks()
+    end
+    local api = _G.OpenMapAPI
+    if api and api.RegisterCallback then
+        local owner = {}
+        pcall(api.RegisterCallback, owner, "OpenMap_DungeonMapShown", function()
+            setupOpenMapHooks()
+            C_Timer.After(0.05, openMapRedraw)
+        end)
+        pcall(api.RegisterCallback, owner, "OpenMap_DungeonMapHidden", function()
+            if omPool then omPool:Hide() end
+            if omEditBtn then omEditBtn:Hide() end
+        end)
+    end
+    -- OpenMap creates OpenMapDungeonView lazily when first opening a dungeon from WorldMapFrame.
+    if _G.WorldMapFrame and _G.WorldMapFrame.HookScript then
+        local pollElapsed = 0
+        local poller = CreateFrame("Frame", nil, _G.WorldMapFrame)
+        poller:SetScript("OnUpdate", function(self, dt)
+            if omHooked then
+                self:Hide()
+                return
+            end
+            pollElapsed = pollElapsed + dt
+            if pollElapsed < 0.15 then return end
+            pollElapsed = 0
+            if _G.OpenMapDungeonView then
+                setupOpenMapHooks()
+                self:Hide()
+            end
+        end)
+    end
+end
+
+---------------------------------------------------------------------------
+-- EasyTank GPS Floating Window (compact themed live dungeon route GPS)
+---------------------------------------------------------------------------
+
+local gpsView = { zoom = 1, ox = 0, oy = 0, tiles = {} }
+
+local function applyGPSTheme()
+    if not gpsFrame then return end
+    local t = ns.Theme and ns.Theme.Resolve and ns.Theme.Resolve()
+    local bg = t and t.bg or { 0.08, 0.09, 0.12, 0.92 }
+    local bd = t and t.border or { 0.28, 0.34, 0.44, 0.9 }
+    local acc = t and t.accent or { 0.15, 0.92, 1.0, 1 }
+    local band = t and t.band or { 0.12, 0.14, 0.18, 0.95 }
+    local fontPath = t and t.font and t.font.path
+    local fontFlags = (t and t.font and t.font.flags) or ""
+
+    gpsFrame:SetBackdropColor(bg[1], bg[2], bg[3], math.max(0.86, bg[4] or 0.92))
+    gpsFrame:SetBackdropBorderColor(bd[1], bd[2], bd[3], bd[4] or 0.9)
+    gpsFrame.headerBg:SetColorTexture(band[1], band[2], band[3], band[4] or 0.95)
+    gpsFrame.bannerBg:SetColorTexture(acc[1] * 0.16, acc[2] * 0.16, acc[3] * 0.16, 0.9)
+    gpsFrame.bannerLine:SetColorTexture(acc[1], acc[2], acc[3], 0.85)
+    safeSetFont(gpsFrame.titleText, fontPath, 12, fontFlags)
+    safeSetFont(gpsFrame.nextTitle, fontPath, 13, "OUTLINE")
+    safeSetFont(gpsFrame.nextSub, fontPath, 11, fontFlags)
+    safeSetFont(gpsFrame.floorText, fontPath, 11, fontFlags)
+    safeSetFont(gpsFrame.progText, fontPath, 11, fontFlags)
+end
+
+local function layoutGPSMap()
+    if not (gpsFrame and gpsFrame.port and gpsFrame.page) then return end
+    local w = gpsFrame.port:GetWidth() or 0
+    local h = gpsFrame.port:GetHeight() or 0
+    if w <= 0 or h <= 0 then return end
+    local s = math.min(w / PIC_W, h / PIC_H) * gpsView.zoom
+    local pw, ph = PIC_W * s, PIC_H * s
+    local mx, my = math.max(0, (pw - w) / 2), math.max(0, (ph - h) / 2)
+    gpsView.ox = math.max(-mx, math.min(mx, gpsView.ox))
+    gpsView.oy = math.max(-my, math.min(my, gpsView.oy))
+    gpsFrame.page:SetSize(pw, ph)
+    gpsFrame.page:ClearAllPoints()
+    gpsFrame.page:SetPoint("CENTER", gpsFrame.port, "CENTER", gpsView.ox, gpsView.oy)
+
+    if gpsView.mode == "single" then
+        gpsFrame.singleTex:SetSize(pw, ph)
+        gpsFrame.singleTex:ClearAllPoints()
+        gpsFrame.singleTex:SetAllPoints(gpsFrame.page)
+    else
+        for i, tex in ipairs(gpsView.tiles) do
+            local col, row = (i - 1) % 4, math.floor((i - 1) / 4)
+            local tw, th = math.min(256, PIC_W - col * 256), math.min(256, PIC_H - row * 256)
+            tex:SetSize(tw * s, th * s)
+            tex:ClearAllPoints()
+            tex:SetPoint("TOPLEFT", gpsFrame.page, "TOPLEFT", col * 256 * s, -row * 256 * s)
+            tex:SetTexCoord(0, tw / 256, 0, th / 256)
+        end
+    end
+
+    if gpsView.route and hereID then
+        renderRoute(gpsFrame.routeLayer, pw, ph, hereID, gpsView.route, gpsView.floor, {
+            pinSize = 18, arrowSize = 12,
+            onPinClick = function(data, btn)
+                if data.kind == "boss" then
+                    if btn == "RightButton" or IsShiftKeyDown() then
+                        toggleBossKilled(data.instID or hereID, data.step)
+                    else
+                        local run = getRun()
+                        run.stepOverride = data.index
+                    end
+                    ET.RefreshAll()
+                elseif data.kind == "stairs" and data.toFloor then
+                    manualFloor = data.toFloor
+                    ET.RefreshAll()
+                end
+            end,
+        })
+    end
+end
+
+local function renderGPSContent()
+    if not gpsFrame or not gpsFrame:IsShown() or not hereID then return end
+    local route = getActiveRoute(hereID, activeWingId, manualFloor or currentFloor)
+    if not route then
+        gpsFrame:Hide()
+        refreshMinimapSuppression()
+        return
+    end
+    gpsView.route = route
+
+    local floors, artMode = getDungeonFloors(hereID)
+    local numFloors = floors and #floors or 1
+    local eval = evaluateRoute(hereID, route, manualFloor or currentFloor or (route.wing and route.wing.floor) or 1)
+    local targetStep = eval.navIdx and eval.steps[eval.navIdx] or (eval.targetIdx and eval.steps[eval.targetIdx])
+
+    local fl = manualFloor or currentFloor or (targetStep and targetStep.floor) or (route.wing and route.wing.floor) or 1
+    if fl < 1 then fl = 1 end
+    if fl > numFloors then fl = numFloors end
+    gpsView.floor = fl
+
+    gpsView.mode = artMode or "none"
+    if artMode == "single" and floors[fl] and floors[fl].singleTexture then
+        gpsFrame.singleTex:SetTexture(floors[fl].singleTexture)
+        gpsFrame.singleTex:SetTexCoord(0, floors[fl].texRight or 1, 0, floors[fl].texBottom or 1)
+        gpsFrame.singleTex:Show()
+        for _, tex in ipairs(gpsView.tiles) do tex:Hide() end
+        gpsFrame.noArtText:Hide()
+    elseif artMode == "tiles" and floors[fl] and floors[fl].tiles then
+        gpsFrame.singleTex:Hide()
+        for k, tex in ipairs(gpsView.tiles) do
+            local file = floors[fl].tiles[k]
+            if file then tex:SetTexture(file, nil, nil, "TRILINEAR") end
+            tex:SetShown(file ~= nil)
+        end
+        gpsFrame.noArtText:Hide()
+    else
+        gpsFrame.singleTex:Hide()
+        for _, tex in ipairs(gpsView.tiles) do tex:Hide() end
+        gpsFrame.noArtText:Show()
+    end
+
+    gpsFrame.titleText:SetText("EasyTank  |cffffd100" .. (route.name or hereName or "") .. "|r")
+    local wingBtns = gpsFrame.wingBtns
+    if route.wings and #route.wings > 1 then
+        local xOff = 8
+        for i, w in ipairs(route.wings) do
+            local b = wingBtns[i]
+            if not b then
+                b = CreateFrame("Button", nil, gpsFrame.wingBar, "UIPanelButtonTemplate")
+                b:SetHeight(18)
+                wingBtns[i] = b
+            end
+            b:SetText(w.id:upper())
+            local fs = b:GetFontString()
+            b:SetWidth(math.max(36, ((fs and fs:GetStringWidth()) or 24) + 14))
+            b:ClearAllPoints()
+            b:SetPoint("LEFT", gpsFrame.wingBar, "LEFT", xOff, 0)
+            xOff = xOff + b:GetWidth() + 4
+            b:SetEnabled(not (route.wing and route.wing.id == w.id))
+            b:SetScript("OnClick", function()
+                activeWingId = w.id
+                manualFloor = w.floor
+                getRun().stepOverride = nil
+                ET.RefreshAll()
+            end)
+            b:Show()
+        end
+        for i = #route.wings + 1, #wingBtns do wingBtns[i]:Hide() end
+        gpsFrame.wingBar:Show()
+        gpsFrame.banner:SetPoint("TOPLEFT", gpsFrame.wingBar, "BOTTOMLEFT", 0, -2)
+        gpsFrame.banner:SetPoint("TOPRIGHT", gpsFrame.wingBar, "BOTTOMRIGHT", 0, -2)
+    else
+        for _, b in ipairs(wingBtns) do b:Hide() end
+        gpsFrame.wingBar:Hide()
+        gpsFrame.banner:SetPoint("TOPLEFT", gpsFrame.header, "BOTTOMLEFT", 0, -2)
+        gpsFrame.banner:SetPoint("TOPRIGHT", gpsFrame.header, "BOTTOMRIGHT", 0, -2)
+    end
+
+    if targetStep then
+        local prefix = ""
+        if targetStep.kind == "boss" then
+            local order = 0
+            for idx = 1, eval.navIdx or eval.targetIdx do
+                if eval.steps[idx] and eval.steps[idx].kind == "boss" then order = order + 1 end
+            end
+            prefix = ("[%d] "):format(order)
+        elseif targetStep.kind == "stairs" then
+            prefix = (targetStep.toFloor and targetStep.toFloor > targetStep.floor) and "^ " or "v "
+        end
+        gpsFrame.nextTitle:SetText("|cff26ebff" .. L.ET_NEXT .. ":|r " .. prefix .. (targetStep.name or "?"))
+        local sub = targetStep.tip or ""
+        if targetStep.floor ~= fl then
+            sub = ("|cffffb040" .. L.ET_ON_FLOOR:format(targetStep.floor) .. "|r  ") .. sub
+        end
+        gpsFrame.nextSub:SetText(sub ~= "" and sub or L.ET_FOLLOW_ARROWS)
+    else
+        gpsFrame.nextTitle:SetText("|cff40ff60" .. L.ET_COMPLETE .. "|r")
+        gpsFrame.nextSub:SetText(L.ET_COMPLETE_SUB)
+    end
+
+    local flName = (floors and floors[fl] and floors[fl].name) or (L.ET_FLOOR .. " " .. fl)
+    gpsFrame.floorText:SetText(numFloors > 1 and ("%s (%d/%d)"):format(flName, fl, numFloors) or flName)
+    gpsFrame.floorPrev:SetShown(numFloors > 1)
+    gpsFrame.floorNext:SetShown(numFloors > 1)
+    gpsFrame.progText:SetText(("%d/%d"):format(eval.killedBosses, eval.totalBosses))
+
+    layoutGPSMap()
+end
+
+local function buildGPSFrame()
+    if gpsFrame then return gpsFrame end
+    local s = S()
+    local f = CreateFrame("Frame", "QuestTrackerProEasyTankGPS", UIParent, "BackdropTemplate")
+    local sz = type(s.easyTankSize) == "table" and s.easyTankSize or {}
+    f:SetSize(sz.w or DEFAULT_W, sz.h or DEFAULT_H)
+    f:SetResizable(true)
+    if f.SetResizeBounds then
+        f:SetResizeBounds(MIN_W, MIN_H, MAX_W, MAX_H)
+    elseif f.SetMinResize then
+        f:SetMinResize(MIN_W, MIN_H)
+        f:SetMaxResize(MAX_W, MAX_H)
+    end
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:SetFrameStrata("MEDIUM")
+    f:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+        insets = { left = 1, right = 1, top = 1, bottom = 1 },
+    })
+    local pos = type(s.easyTankPos) == "table" and s.easyTankPos
+    if pos and pos.point then
+        f:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
+    else
+        f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -24, -24)
+    end
+
+    local hdr = CreateFrame("Frame", nil, f)
+    hdr:SetPoint("TOPLEFT", 2, -2)
+    hdr:SetPoint("TOPRIGHT", -2, -2)
+    hdr:SetHeight(24)
+    hdr:EnableMouse(true)
+    hdr:RegisterForDrag("LeftButton")
+    hdr:SetScript("OnDragStart", function()
+        if not S().easyTankLocked then f:StartMoving() end
+    end)
+    hdr:SetScript("OnDragStop", function()
+        f:StopMovingOrSizing()
+        local p, _, rp, x, y = f:GetPoint(1)
+        S().easyTankPos = { point = p, relPoint = rp, x = x, y = y }
+    end)
+    f.header = hdr
+    f.headerBg = hdr:CreateTexture(nil, "BACKGROUND")
+    f.headerBg:SetAllPoints()
+
+    f.titleText = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    f.titleText:SetPoint("LEFT", 6, 0)
+    f.titleText:SetPoint("RIGHT", -72, 0)
+    f.titleText:SetJustifyH("LEFT")
+    f.titleText:SetWordWrap(false)
+
+    local function hdrBtn(lbl, xOff, tip, onClick)
+        local b = CreateFrame("Button", nil, hdr)
+        b:SetSize(18, 18)
+        b:SetPoint("RIGHT", xOff, 0)
+        b.txt = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.txt:SetAllPoints()
+        b.txt:SetText(lbl)
+        b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+        b:SetScript("OnClick", onClick)
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:SetText(tip)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", ns.HideTooltip)
+        return b
+    end
+
+    hdrBtn("x", -2, L.ET_CLOSE_TIP, function()
+        f:Hide()
+        refreshMinimapSuppression()
+        updateLocatorState()
+    end)
+    hdrBtn("R", -22, L.ET_RESET_RUN_TIP, function()
+        if hereID then
+            resetRun(hereID, getRun().zone)
+            manualFloor = nil
+            ET.RefreshAll()
+        end
+    end)
+    hdrBtn("L", -42, L.ET_LOCK_TIP, function()
+        S().easyTankLocked = not S().easyTankLocked
+        ns.say("EasyTank GPS: " .. (S().easyTankLocked and L.ET_LOCKED or L.ET_UNLOCKED))
+    end)
+
+    f.wingBar = CreateFrame("Frame", nil, f)
+    f.wingBar:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", 0, -2)
+    f.wingBar:SetPoint("TOPRIGHT", hdr, "BOTTOMRIGHT", 0, -2)
+    f.wingBar:SetHeight(20)
+    f.wingBar:Hide()
+    f.wingBtns = {}
+
+    local ban = CreateFrame("Frame", nil, f)
+    ban:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", 0, -2)
+    ban:SetPoint("TOPRIGHT", hdr, "BOTTOMRIGHT", 0, -2)
+    ban:SetHeight(38)
+    f.banner = ban
+    f.bannerBg = ban:CreateTexture(nil, "BACKGROUND")
+    f.bannerBg:SetAllPoints()
+    f.bannerLine = ban:CreateTexture(nil, "ARTWORK")
+    f.bannerLine:SetPoint("BOTTOMLEFT")
+    f.bannerLine:SetPoint("BOTTOMRIGHT")
+    f.bannerLine:SetHeight(1)
+
+    local function stepBtn(lbl, pt, x, delta)
+        local b = CreateFrame("Button", nil, ban)
+        b:SetSize(18, 32)
+        b:SetPoint(pt, x, 0)
+        b.txt = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        b.txt:SetAllPoints()
+        b.txt:SetText(lbl)
+        b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+        b:SetScript("OnClick", function()
+            if not (hereID and gpsView.route) then return end
+            local eval = evaluateRoute(hereID, gpsView.route, gpsView.floor)
+            local steps = eval.steps
+            if #steps == 0 then return end
+            local cur = eval.targetIdx or 1
+            local nxt = cur + delta
+            while nxt >= 1 and nxt <= #steps and steps[nxt].kind == "start" do
+                nxt = nxt + delta
+            end
+            nxt = math.max(1, math.min(#steps, nxt))
+            getRun().stepOverride = nxt
+            manualFloor = steps[nxt].floor
+            ET.RefreshAll()
+        end)
+        return b
+    end
+    stepBtn("<", "LEFT", 2, -1)
+    stepBtn(">", "RIGHT", -2, 1)
+
+    f.nextTitle = ban:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.nextTitle:SetPoint("TOPLEFT", 22, -4)
+    f.nextTitle:SetPoint("TOPRIGHT", -22, -4)
+    f.nextTitle:SetJustifyH("CENTER")
+    f.nextTitle:SetWordWrap(false)
+
+    f.nextSub = ban:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.nextSub:SetPoint("BOTTOMLEFT", 22, 4)
+    f.nextSub:SetPoint("BOTTOMRIGHT", -22, 4)
+    f.nextSub:SetJustifyH("CENTER")
+    f.nextSub:SetWordWrap(false)
+
+    local foot = CreateFrame("Frame", nil, f)
+    foot:SetPoint("BOTTOMLEFT", 4, 4)
+    foot:SetPoint("BOTTOMRIGHT", -18, 4)
+    foot:SetHeight(20)
+
+    local function flBtn(lbl, pt, x, dir)
+        local b = CreateFrame("Button", nil, foot)
+        b:SetSize(16, 16)
+        b:SetPoint(pt, x, 0)
+        b.txt = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        b.txt:SetAllPoints()
+        b.txt:SetText(lbl)
+        b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+        b:SetScript("OnClick", function()
+            if not hereID then return end
+            local floors = getDungeonFloors(hereID)
+            local n = floors and #floors or 1
+            manualFloor = ((gpsView.floor - 1 + dir) % n) + 1
+            ET.RefreshAll()
+        end)
+        return b
+    end
+    f.floorPrev = flBtn("<", "LEFT", 2, -1)
+    f.floorNext = flBtn(">", "LEFT", 18, 1)
+
+    f.floorText = foot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.floorText:SetPoint("LEFT", 38, 0)
+    f.floorText:SetPoint("RIGHT", -46, 0)
+    f.floorText:SetJustifyH("LEFT")
+    f.floorText:SetWordWrap(false)
+
+    f.progText = foot:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    f.progText:SetPoint("RIGHT", -2, 0)
+
+    local port = CreateFrame("Frame", nil, f)
+    port:SetPoint("TOPLEFT", ban, "BOTTOMLEFT", 4, -4)
+    port:SetPoint("BOTTOMRIGHT", foot, "TOPRIGHT", 12, 4)
+    port:SetClipsChildren(true)
+    port:EnableMouse(true)
+    port:EnableMouseWheel(true)
+    port:SetScript("OnSizeChanged", layoutGPSMap)
+    f.port = port
+
+    local bgTex = port:CreateTexture(nil, "BACKGROUND")
+    bgTex:SetAllPoints()
+    bgTex:SetColorTexture(0.06, 0.05, 0.04, 1)
+
+    local page = CreateFrame("Frame", nil, port)
+    f.page = page
+    for i = 1, 12 do
+        gpsView.tiles[i] = page:CreateTexture(nil, "ARTWORK")
+    end
+    f.singleTex = page:CreateTexture(nil, "ARTWORK")
+    f.singleTex:Hide()
+
+    f.noArtText = port:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    f.noArtText:SetPoint("CENTER")
+    f.noArtText:SetText(L.ET_NO_ART)
+    f.noArtText:Hide()
+
+    f.routeLayer = createOverlayPool(page, 6)
+
+    local arrow = page:CreateTexture(nil, "OVERLAY", nil, 7)
+    arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
+    arrow:SetSize(20, 20)
+    arrow:Hide()
+    f.playerArrow = arrow
+
+    port:SetScript("OnMouseWheel", function(_, delta)
+        local z = math.max(1, math.min(5, gpsView.zoom * (delta > 0 and 1.2 or 0.83)))
+        gpsView.zoom = z
+        if z == 1 then gpsView.ox, gpsView.oy = 0, 0 end
+        layoutGPSMap()
+    end)
+    local dragStart
+    port:SetScript("OnMouseDown", function(_, btn)
+        if btn == "LeftButton" then
+            local now = GetTime()
+            if port.lastClick and now - port.lastClick < 0.32 then
+                port.lastClick = nil
+                gpsView.zoom, gpsView.ox, gpsView.oy = 1, 0, 0
+                layoutGPSMap()
+                return
+            end
+            port.lastClick = now
+            local cx, cy = GetCursorPosition()
+            local es = port:GetEffectiveScale()
+            dragStart = { x = cx / es, y = cy / es }
+        elseif btn == "RightButton" then
+            gpsView.zoom, gpsView.ox, gpsView.oy = 1, 0, 0
+            manualFloor = nil
+            ET.RefreshAll()
+        end
+    end)
+    port:SetScript("OnMouseUp", function() dragStart = nil end)
+    port:SetScript("OnUpdate", function(_, dt)
+        if dragStart then
+            if not IsMouseButtonDown("LeftButton") then
+                dragStart = nil
+            else
+                local cx, cy = GetCursorPosition()
+                local es = port:GetEffectiveScale()
+                local nx, ny = cx / es, cy / es
+                gpsView.ox = gpsView.ox + (nx - dragStart.x)
+                gpsView.oy = gpsView.oy + (ny - dragStart.y)
+                dragStart.x, dragStart.y = nx, ny
+                layoutGPSMap()
+            end
+        end
+        f.locWait = (f.locWait or 0) + dt
+        if f.locWait >= 0.1 then
+            f.locWait = 0
+            local pw, ph = page:GetWidth() or 0, page:GetHeight() or 0
+            if hereID and pw > 0 and ph > 0 then
+                local loc = _G.DungeonNavLocator
+                if type(loc) == "table" and type(loc.IsRunning) == "function" and not loc.IsRunning() then
+                    updateLocatorState()
+                end
+                local u, v, heading = getProjectedPlayerPos(hereID, gpsView.floor)
+                if u and v then
+                    arrow:ClearAllPoints()
+                    arrow:SetPoint("CENTER", page, "TOPLEFT", u * pw, -v * ph)
+                    if heading and arrow.SetRotation then arrow:SetRotation(heading) end
+                    arrow:Show()
+                else
+                    arrow:Hide()
+                end
+            else
+                arrow:Hide()
+            end
+        end
+    end)
+
+    local grip = CreateFrame("Button", nil, f)
+    grip:SetSize(14, 14)
+    grip:SetPoint("BOTTOMRIGHT", -2, 2)
+    grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    grip:SetScript("OnMouseDown", function()
+        if not S().easyTankLocked then f:StartSizing("BOTTOMRIGHT") end
+    end)
+    grip:SetScript("OnMouseUp", function()
+        f:StopMovingOrSizing()
+        S().easyTankSize = { w = math.floor(f:GetWidth() + 0.5), h = math.floor(f:GetHeight() + 0.5) }
+        layoutGPSMap()
+    end)
+
+    f:Hide()
+    gpsFrame = f
+    applyGPSTheme()
+    return f
+end
+
+---------------------------------------------------------------------------
+-- Public Refresh & State Sync
+---------------------------------------------------------------------------
+
+local function syncInstanceState()
+    local id, name = instanceInfo()
+    local run = getRun()
+    if not id then
+        if hereID then
+            run.leftAt = run.leftAt or time()
+        end
+        hereID, hereName, activeWingId, currentFloor, manualFloor = nil, nil, nil, nil, nil
+    else
+        if run.map ~= id or runExpired(run) then
+            resetRun(id, nil)
+        else
+            run.leftAt = nil
+        end
+        if hereID ~= id then
+            hereID, hereName = id, name
+            activeWingId = detectWingFromEnvironment(id)
+            currentFloor = detectFloorFromSubZone(id)
+            manualFloor = nil
+            gpsView.zoom, gpsView.ox, gpsView.oy = 1, 0, 0
+        else
+            local detectedWing = detectWingFromEnvironment(id)
+            if detectedWing and not activeWingId then activeWingId = detectedWing end
+            local df = detectFloorFromSubZone(id)
+            if df and df ~= currentFloor then
+                currentFloor = df
+                manualFloor = nil
+            end
+        end
+    end
+end
+
+function ET.RefreshAll(forceShowGPS)
+    syncInstanceState()
+    if hereID and gpsEnabled() and getActiveRoute(hereID, activeWingId, manualFloor or currentFloor) then
+        buildGPSFrame()
+        if forceShowGPS ~= false then
+            gpsFrame:Show()
+            renderGPSContent()
+        elseif gpsFrame:IsShown() then
+            renderGPSContent()
+        end
+    elseif gpsFrame then
+        gpsFrame:Hide()
+    end
+    refreshMinimapSuppression()
+    updateLocatorState()
+    openMapRedraw()
+    refreshEditorToolbar()
+end
+
+function ET.ToggleGPS()
+    local s = S()
+    if not s.easyTank then
+        s.easyTank = true
+        ns.say("EasyTank " .. L.MSG_ON)
+        ET.RefreshAll(true)
+        if ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
+        return
+    end
+    if hereID and gpsFrame then
+        if gpsFrame:IsShown() then
+            gpsFrame:Hide()
+        else
+            gpsFrame:Show()
+            renderGPSContent()
+        end
+        refreshMinimapSuppression()
+        updateLocatorState()
+    else
+        s.easyTank = false
+        ns.say("EasyTank " .. L.MSG_OFF)
+        ET.RefreshAll()
+        if ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
+    end
+end
+
+function ET.ResetPosition()
+    local s = S()
+    s.easyTankPos = nil
+    s.easyTankSize = nil
+    if gpsFrame then
+        gpsFrame:SetSize(DEFAULT_W, DEFAULT_H)
+        gpsFrame:ClearAllPoints()
+        gpsFrame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -24, -24)
+        layoutGPSMap()
+    end
+end
+
+---------------------------------------------------------------------------
+-- Events (Combat Log, Encounters, Unit Inspect, Subzone, Reset)
+---------------------------------------------------------------------------
+
+local function guidInfo(guid)
+    if isSecret(guid) or type(guid) ~= "string" then return nil end
+    local kind, _, _, _, zone, npc = strsplit("-", guid)
+    if kind ~= "Creature" and kind ~= "Vehicle" then return nil end
+    return tonumber(npc), zone
+end
+
+local function markKilled(npcID, name)
+    if not hereID then return end
+    local route = getActiveRoute(hereID, activeWingId, manualFloor or currentFloor)
+    if not route then return end
+    local matched = false
+    local run = getRun()
+    if run.map ~= hereID then resetRun(hereID, nil); run = getRun() end
+    local nKey = name and ("n:" .. normName(name)) or nil
+
+    for _, st in ipairs(route.steps or {}) do
+        if (npcID and st.npcID == npcID) or (nKey and st.name and ("n:" .. normName(st.name)) == nKey) then
+            if st.npcID then run.killed[st.npcID] = true end
+            if st.name then run.killed["n:" .. normName(st.name)] = true end
+            run.stepOverride = nil
+            matched = true
+        end
+    end
+    for _, br in ipairs(route.branches or {}) do
+        if (npcID and br.npcID == npcID) or (nKey and br.name and ("n:" .. normName(br.name)) == nKey) then
+            if br.npcID then run.killed[br.npcID] = true end
+            if br.name then run.killed["n:" .. normName(br.name)] = true end
+            matched = true
+        end
+    end
+    if matched then
+        ET.RefreshAll(false)
+    end
+end
+
+local function inspectUnit(unit)
+    if not hereID then return end
+    local guid = UnitGUID(unit)
+    local npcID, zone = guidInfo(guid)
+    if not npcID then return end
+    local run = getRun()
+    if run.map == hereID and zone then
+        if run.zone and run.zone ~= zone then
+            resetRun(hereID, zone)
+            ET.RefreshAll(false)
+        elseif not run.zone then
+            run.zone = zone
+        end
+    end
+    local dead = UnitIsDead(unit)
+    if not isSecret(dead) and dead then
+        local uname = safeStr(UnitName(unit))
+        markKilled(npcID, uname)
+    end
+end
+
+local resetPattern = _G.INSTANCE_RESET_SUCCESS
+    and ("^" .. _G.INSTANCE_RESET_SUCCESS:gsub("[%(%)%.%+%-%*%?%[%]%^%$]", "%%%0"):gsub("%%s", ".+") .. "$")
+    or nil
+
+local ev = CreateFrame("Frame")
+ev:RegisterEvent("PLAYER_LOGIN")
+ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+ev:RegisterEvent("ZONE_CHANGED")
+ev:RegisterEvent("ZONE_CHANGED_INDOORS")
+ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+ev:RegisterEvent("ENCOUNTER_END")
+ev:RegisterEvent("BOSS_KILL")
+ev:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+ev:RegisterEvent("PLAYER_TARGET_CHANGED")
+ev:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
+ev:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+ev:RegisterEvent("QUEST_LOG_UPDATE")
+ev:RegisterEvent("CHAT_MSG_SYSTEM")
+ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+if ev.RegisterUnitEvent then
+    pcall(ev.RegisterUnitEvent, ev, "UNIT_HEALTH", "target", "mouseover")
+end
+
+ev:SetScript("OnEvent", function(_, event, arg1, arg2, _, _, arg5, arg6)
+    if event == "PLAYER_LOGIN" then
+        initOpenMapBridge()
+        if ns.Theme and ns.Theme.OnChange then
+            ns.Theme.OnChange(applyGPSTheme)
+        end
+        ET.RefreshAll()
+        return
+    end
+    if event == "PLAYER_REGEN_ENABLED" then
+        refreshMinimapSuppression()
+        return
+    end
+    if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
+        ET.RefreshAll()
+        return
+    end
+    if event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" then
+        if hereID then
+            local dw = detectWingFromEnvironment(hereID)
+            if dw and dw ~= activeWingId then
+                activeWingId = dw
+                manualFloor = nil
+            end
+            local df = detectFloorFromSubZone(hereID)
+            if df and df ~= currentFloor then
+                currentFloor = df
+                manualFloor = nil
+            end
+            ET.RefreshAll(false)
+        end
+        return
+    end
+    if event == "QUEST_LOG_UPDATE" then
+        if not isEnabled() then return end
+        if gpsFrame and gpsFrame:IsShown() then renderGPSContent() end
+        openMapRedraw()
+        return
+    end
+    if not isEnabled() then return end
+
+    if event == "COMBAT_LOG_EVENT_UNFILTERED" and hereID and CombatLogGetCurrentEventInfo then
+        local ok, _, subEvent, _, _, _, _, destGUID, destName = pcall(CombatLogGetCurrentEventInfo)
+        subEvent = ok and safeStr(subEvent) or nil
+        if subEvent == "UNIT_DIED" then
+            local npcID = guidInfo(destGUID)
+            markKilled(npcID, safeStr(destName))
+        end
+    elseif event == "ENCOUNTER_END" and hereID then
+        if safeNum(arg5) == 1 then
+            local encName = safeStr(arg2)
+            if encName then markKilled(nil, encName) end
+            if type(arg6) == "table" then
+                for k in pairs(arg6) do
+                    local id = tonumber(k)
+                    if id then markKilled(id, nil) end
+                end
+            end
+        end
+    elseif event == "BOSS_KILL" and hereID then
+        markKilled(nil, safeStr(arg2))
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        inspectUnit("target")
+    elseif event == "UPDATE_MOUSEOVER_UNIT" then
+        inspectUnit("mouseover")
+    elseif event == "NAME_PLATE_UNIT_ADDED" or event == "UNIT_HEALTH" then
+        inspectUnit(arg1)
+    elseif event == "CHAT_MSG_SYSTEM" and resetPattern then
+        local msg = safeStr(arg1)
+        if msg and msg:match(resetPattern) then
+            resetRun(hereID, nil)
+            ET.RefreshAll(false)
+        end
+    end
+end)
+
+---------------------------------------------------------------------------
+-- Slash Commands: /easytank, /et
+---------------------------------------------------------------------------
+
+SLASH_EASYTANK1 = "/easytank"
+SLASH_EASYTANK2 = "/et"
+SlashCmdList.EASYTANK = function(msg)
+    local cmd = (msg or ""):lower():match("^%s*(%S*)") or ""
+    if cmd == "edit" then
+        if not S().easyTank then
+            S().easyTank = true
+            ET.RefreshAll()
+            if ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
+        end
+        editorActive = not editorActive
+        if hereID and not editorState.instID then
+            local route = getActiveRoute(hereID, activeWingId, manualFloor or currentFloor)
+            editorState.instID = hereID
+            editorState.wingID = route and route.wing and route.wing.id
+            editorState.floor = gpsView.floor or 1
+        end
+        buildEditorToolbar()
+        refreshEditorToolbar()
+    elseif cmd == "reset" then
+        if hereID then
+            resetRun(hereID, getRun().zone)
+            manualFloor = nil
+            ET.RefreshAll()
+            ns.say(L.ET_RUN_RESET)
+        else
+            ET.ResetPosition()
+            ns.say(L.ET_POS_RESET)
+        end
+    elseif cmd == "on" then
+        S().easyTank = true
+        ns.say("EasyTank " .. L.MSG_ON)
+        ET.RefreshAll(true)
+        if ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
+    elseif cmd == "off" then
+        S().easyTank = false
+        ns.say("EasyTank " .. L.MSG_OFF)
+        ET.RefreshAll()
+        if ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
+    else
+        ET.ToggleGPS()
+    end
+end

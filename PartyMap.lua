@@ -210,6 +210,7 @@ local function rebuild()
             end
             local ok, groups = pcall(QT.groups, questID, "objective")
             if not ok then groups = {} end
+            local groupPlaces = {}
             for _, name in ipairs(names) do
                 local objs = all[questID][name]
                 local matched, complete = byMatch(objs)
@@ -223,7 +224,12 @@ local function rebuild()
                     end
                     if not skip then
                         local kind = (g.match and g.match:sub(1, 1)) or "o"
-                        for _, pl in ipairs(places(g.pts)) do
+                        local pls = groupPlaces[gi]
+                        if not pls then
+                            pls = places(g.pts)
+                            groupPlaces[gi] = pls
+                        end
+                        for _, pl in ipairs(pls) do
                             local key = table.concat({ questID, gi, pl.map, pl.slot }, ":")
                             local pin = pins[key]
                             if not pin and count < MAX_PINS then

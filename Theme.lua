@@ -17,6 +17,19 @@ T.LIST = {
     { id = "ndui",      labelKey = "THEME_NDUI" },
     { id = "gw2",       labelKey = "THEME_GW2" },
     { id = "slate",     labelKey = "THEME_SLATE" },
+    -- Extra built-in looks (always available; not shown in the setup guide's short grid).
+    { id = "midnight",  labelKey = "THEME_MIDNIGHT",  extra = true },
+    { id = "parchment", labelKey = "THEME_PARCHMENT", extra = true },
+    { id = "frost",     labelKey = "THEME_FROST",     extra = true },
+    { id = "crimson",   labelKey = "THEME_CRIMSON",   extra = true },
+    { id = "forest",    labelKey = "THEME_FOREST",    extra = true },
+    { id = "glass",     labelKey = "THEME_GLASS",     extra = true },
+}
+
+-- Built-in looks that need no UI addon.
+local BUILTIN = {
+    auto = true, blizzard = true, minimal = true, slate = true,
+    midnight = true, parchment = true, frost = true, crimson = true, forest = true, glass = true,
 }
 
 T.BORDER_OPTIONS = {
@@ -57,10 +70,6 @@ local function clamp01(v, fallback)
     if v < 0 then return 0 end
     if v > 1 then return 1 end
     return v
-end
-
-local function copyColor(src, da)
-    return { src[1], src[2], src[3], src[4] ~= nil and src[4] or da }
 end
 
 local function readRGBA(tbl, dr, dg, db, da)
@@ -153,9 +162,7 @@ function T.DetectUI()
 end
 
 function T.IsThemeAvailable(id)
-    if id == "auto" or id == "blizzard" or id == "minimal" or id == "slate" then
-        return true
-    end
+    if BUILTIN[id] then return true end
     if id == "ellesmere" then return type(_G.EllesmereUI) == "table" end
     if id == "elvui" then return type(_G.ElvUI) == "table" and type(_G.ElvUI[1]) == "table" end
     if id == "tukui" then return type(_G.Tukui) == "table" and type(_G.Tukui[1]) == "table" end
@@ -191,9 +198,16 @@ function T.OnChange(fn)
     end
 end
 
+local menu, dismiss, activeAnchor, menuSkinnedBy
+
 function T.NotifyChange()
     if notifying then return end
     notifying = true
+    T.ApplyRegisteredDialogs()
+    if menu and menu.sf and menu.sf.ScrollBar and menuSkinnedBy ~= T.EffectiveId() then
+        T.SkinScrollBar(menu.sf.ScrollBar)
+        menuSkinnedBy = T.EffectiveId()
+    end
     for _, fn in ipairs(listeners) do
         pcall(fn)
     end
@@ -276,6 +290,128 @@ local function baseTheme(bg, band, border, accent, title, questTitle)
 end
 
 local function buildPreset(id)
+    if id == "midnight" then
+        local t = baseTheme(
+            { 0.02, 0.03, 0.08, 0.88 },
+            { 0.05, 0.07, 0.16, 0.96 },
+            { 0.30, 0.40, 0.75, 0.45 },
+            { 0.45, 0.62, 1.00, 1.00 },
+            { 0.82, 0.88, 1.00 },
+            { 0.80, 0.86, 1.00 }
+        )
+        t.text = { 0.86, 0.89, 0.96 }
+        t.dim = { 0.52, 0.58, 0.72 }
+        t.hover = { 0.45, 0.62, 1.00, 0.08 }
+        t.barBg = { 0.10, 0.12, 0.25, 0.80 }
+        t.itemBorder = { 0.20, 0.26, 0.50, 1 }
+        t.headerLineAlpha = 0.70
+        return t
+    end
+
+    if id == "parchment" then
+        local t = baseTheme(
+            { 0.20, 0.15, 0.09, 0.90 },
+            { 0.30, 0.22, 0.12, 0.96 },
+            { 0.62, 0.48, 0.26, 0.90 },
+            { 0.95, 0.72, 0.30, 1.00 },
+            { 1.00, 0.90, 0.68 },
+            { 1.00, 0.86, 0.55 }
+        )
+        t.text = { 0.95, 0.90, 0.80 }
+        t.dim = { 0.70, 0.62, 0.50 }
+        t.done = { 0.55, 0.95, 0.45 }
+        t.hover = { 1.00, 0.85, 0.55, 0.08 }
+        t.barBg = { 0.10, 0.07, 0.03, 0.60 }
+        t.itemBorder = { 0.55, 0.42, 0.22, 1 }
+        t.headerLineAlpha = 0.65
+        t.font = { path = "Fonts\\FRIZQT__.TTF", flags = "", shadow = true }
+        return t
+    end
+
+    if id == "frost" then
+        local t = baseTheme(
+            { 0.04, 0.09, 0.13, 0.82 },
+            { 0.07, 0.15, 0.21, 0.94 },
+            { 0.55, 0.82, 0.95, 0.40 },
+            { 0.55, 0.88, 1.00, 1.00 },
+            { 0.88, 0.97, 1.00 },
+            { 0.82, 0.95, 1.00 }
+        )
+        t.text = { 0.90, 0.95, 0.98 }
+        t.dim = { 0.58, 0.70, 0.78 }
+        t.hover = { 0.55, 0.88, 1.00, 0.08 }
+        t.barBg = { 0.10, 0.20, 0.28, 0.75 }
+        t.itemBorder = { 0.30, 0.50, 0.62, 1 }
+        t.headerLineAlpha = 0.70
+        return t
+    end
+
+    if id == "crimson" then
+        local t = baseTheme(
+            { 0.07, 0.02, 0.02, 0.88 },
+            { 0.16, 0.04, 0.04, 0.96 },
+            { 0.60, 0.14, 0.12, 0.65 },
+            { 0.95, 0.28, 0.22, 1.00 },
+            { 1.00, 0.82, 0.70 },
+            { 1.00, 0.80, 0.55 }
+        )
+        t.text = { 0.94, 0.90, 0.88 }
+        t.dim = { 0.66, 0.54, 0.52 }
+        t.hover = { 1.00, 0.40, 0.30, 0.08 }
+        t.barBg = { 0.20, 0.05, 0.05, 0.75 }
+        t.itemBorder = { 0.45, 0.12, 0.10, 1 }
+        t.headerLineAlpha = 0.70
+        return t
+    end
+
+    if id == "forest" then
+        local t = baseTheme(
+            { 0.03, 0.07, 0.04, 0.86 },
+            { 0.06, 0.13, 0.07, 0.95 },
+            { 0.30, 0.55, 0.30, 0.50 },
+            { 0.50, 0.90, 0.40, 1.00 },
+            { 0.88, 1.00, 0.80 },
+            { 0.95, 0.92, 0.60 }
+        )
+        t.text = { 0.90, 0.94, 0.88 }
+        t.dim = { 0.58, 0.68, 0.56 }
+        t.done = { 0.45, 1.00, 0.50 }
+        t.hover = { 0.50, 0.90, 0.40, 0.08 }
+        t.barBg = { 0.08, 0.16, 0.08, 0.75 }
+        t.itemBorder = { 0.22, 0.40, 0.22, 1 }
+        t.headerLineAlpha = 0.65
+        return t
+    end
+
+    if id == "glass" then
+        -- No panel at all: only outlined text over the world.
+        local t = baseTheme(
+            { 0, 0, 0, 0 },
+            { 0, 0, 0, 0.25 },
+            { 0, 0, 0, 0 },
+            { 1.00, 0.82, 0.00, 1.00 },
+            { 1.00, 0.82, 0.00 },
+            { 1.00, 0.86, 0.35 }
+        )
+        t.text = { 1, 1, 1 }
+        t.dim = { 0.78, 0.78, 0.78 }
+        t.hover = { 1, 1, 1, 0.06 }
+        t.barBg = { 0, 0, 0, 0.55 }
+        t.rule = { 1.00, 0.82, 0.00, 0.30 }
+        t.itemBorder = { 0, 0, 0, 1 }
+        t.headerLineAlpha = 0.60
+        t.backdrop = {
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = nil,
+            edgeSize = 0,
+            insets = { left = 0, right = 0, top = 0, bottom = 0 },
+            pad = 8,
+            headerInset = 0,
+        }
+        t.font = { path = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", flags = "OUTLINE", shadow = false }
+        return t
+    end
+
     if id == "slate" then
         return baseTheme(
             { 0.035, 0.04, 0.055, 0.84 },
@@ -606,6 +742,8 @@ function T.CardLabel(id)
     if id == "blizzard" then return L.THEME_CARD_BLIZZARD end
     if id == "minimal" then return L.THEME_CARD_MINIMAL end
     if id == "slate" then return L.THEME_CARD_SLATE end
+    local key = "THEME_CARD_" .. tostring(id):upper()
+    if BUILTIN[id] and rawget(L, key) then return L[key] end
     return T.ThemeLabel(id)
 end
 
@@ -655,9 +793,18 @@ function T.Resolve(overrideId, pure)
         if a <= 0 then
             t.band[4] = 0
         else
-            t.band[4] = math.min(1, math.max(a, a + 0.12))
+            t.band[4] = math.min(1, a + 0.12)
         end
     end
+
+    -- Title bar opacity override
+    if type(s.themeBandAlpha) == "number" then
+        t.band[4] = clamp01(s.themeBandAlpha, t.band[4])
+    end
+
+    -- Whole window opacity (text included) and full opacity on mouse-over
+    t.windowAlpha = type(s.themeWindowAlpha) == "number" and math.max(0.1, clamp01(s.themeWindowAlpha, 1)) or 1
+    t.hoverFull = s.themeHoverFull ~= false
 
     -- Border override
     local brdMode = s.themeBorder or "theme"
@@ -729,6 +876,8 @@ function T.ApplyTo(C)
     C.backdrop = t.backdrop
     C.font = t.font
     C.themeId = t.id
+    C.windowAlpha = t.windowAlpha
+    C.hoverFull = t.hoverFull
     return t
 end
 
@@ -738,6 +887,9 @@ function T.ResetOverrides()
     s.themeAccentMode = "theme"
     s.themeAccentColor = nil
     s.themeBgAlpha = nil
+    s.themeBandAlpha = nil
+    s.themeWindowAlpha = nil
+    s.themeHoverFull = nil
     s.themeBorder = "theme"
     s.themeFont = "theme"
     s.themeOutline = "theme"
@@ -860,7 +1012,6 @@ end
 ---------------------------------------------------------------------------
 
 do
-    local menu, dismiss, activeAnchor
     local menuRows = {}
 
     local function closeMenu()
@@ -891,7 +1042,10 @@ do
         menu.sf = CreateFrame("ScrollFrame", nil, menu, "UIPanelScrollFrameTemplate")
         menu.sf:SetPoint("TOPLEFT", 4, -4)
         menu.sf:SetPoint("BOTTOMRIGHT", -24, 4)
-        if menu.sf.ScrollBar then T.SkinScrollBar(menu.sf.ScrollBar) end
+        if menu.sf.ScrollBar then
+            T.SkinScrollBar(menu.sf.ScrollBar)
+            menuSkinnedBy = T.EffectiveId()
+        end
         menu.child = CreateFrame("Frame", nil, menu.sf)
         menu.sf:SetScrollChild(menu.child)
     end
@@ -937,7 +1091,7 @@ do
             menu.sf.ScrollBar:SetShown(needScroll)
         end
 
-        local cw = mw - 8
+        local cw = mw + (needScroll and 16 or 0) - (needScroll and 28 or 8)
         menu.child:SetSize(cw, math.max(1, count * rowH))
         for i, item in ipairs(items) do
             local b = menuRows[i]
@@ -955,6 +1109,7 @@ do
                 menuRows[i] = b
             end
             b:SetWidth(cw)
+            b:ClearAllPoints()
             b:SetPoint("TOPLEFT", 0, -(i - 1) * rowH)
             local picked = item.id == currentId
             b.text:SetText((picked and "|cff40ff80> |r" or "   ") .. item.label)
@@ -1044,7 +1199,7 @@ do
         local previewBox
         local updatePreview
 
-        -- 3x3 visual theme cards
+        -- Visual theme cards (3 columns)
         local cols, cardH, gap = 3, 34, 6
         local cardW = math.floor((gridW - (cols - 1) * gap) / cols)
         local cards = {}
@@ -1052,7 +1207,8 @@ do
         local function applyCardLook(card, pt, selected, available)
             if card.SetEnabled then card:SetEnabled(available) end
             if not available then
-                if card.SetBackdrop then
+                if card.SetBackdrop and card._cardMode ~= "unavail" then
+                    card._cardMode = "unavail"
                     card:SetBackdrop({
                         bgFile = "Interface\\Buttons\\WHITE8X8",
                         edgeFile = "Interface\\Buttons\\WHITE8X8",
@@ -1079,12 +1235,16 @@ do
             card.hl:SetColorTexture(1, 1, 1, 0.08)
             if card.SetBackdrop then
                 local bd = pt.backdrop
-                card:SetBackdrop({
-                    bgFile = bd.bgFile or "Interface\\Buttons\\WHITE8X8",
-                    edgeFile = bd.edgeFile or "Interface\\Buttons\\WHITE8X8",
-                    edgeSize = (bd.edgeFile and bd.edgeSize == 12) and 8 or 1,
-                    insets = bd.edgeFile and bd.insets or { left = 0, right = 0, top = 0, bottom = 0 },
-                })
+                local bdKey = (bd.bgFile or "") .. "|" .. (bd.edgeFile or "") .. "|" .. tostring(bd.edgeSize)
+                if card._cardMode ~= bdKey then
+                    card._cardMode = bdKey
+                    card:SetBackdrop({
+                        bgFile = bd.bgFile or "Interface\\Buttons\\WHITE8X8",
+                        edgeFile = bd.edgeFile or "Interface\\Buttons\\WHITE8X8",
+                        edgeSize = (bd.edgeFile and bd.edgeSize == 12) and 8 or 1,
+                        insets = bd.edgeFile and bd.insets or { left = 0, right = 0, top = 0, bottom = 0 },
+                    })
+                end
                 card:SetBackdropColor(pt.bg[1], pt.bg[2], pt.bg[3], math.max(0.55, pt.bg[4] or 0.8))
                 if card.SetBackdropBorderColor then
                     if selected then
@@ -1213,10 +1373,6 @@ do
         previewBox.title:SetWordWrap(false)
         previewBox.title:SetText(L.THEME_PREVIEW_ZONE)
 
-        previewBox.count = previewBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        previewBox.count:SetJustifyH("RIGHT")
-        previewBox.count:SetText("2")
-
         previewBox.sec = previewBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         previewBox.sec:SetJustifyH("CENTER")
         previewBox.sec:SetText((L.THEME_PREVIEW_SEC or "QUESTS HERE"):upper())
@@ -1313,13 +1469,10 @@ do
 
             previewBox.title:ClearAllPoints()
             -- (in the middle, as the tracker's zone name)
-            previewBox.title:SetPoint("LEFT", previewBox.band, "LEFT", pad + 24, 0)
-            previewBox.title:SetPoint("RIGHT", previewBox.band, "RIGHT", -(pad + 24), 0)
+            previewBox.title:SetPoint("LEFT", previewBox.band, "LEFT", pad + 20, 0)
+            previewBox.title:SetPoint("RIGHT", previewBox.band, "RIGHT", -(pad + 20), 0)
             previewBox.title:SetTextColor(pt.title[1], pt.title[2], pt.title[3])
-
-            previewBox.count:ClearAllPoints()
-            previewBox.count:SetPoint("RIGHT", previewBox.band, "RIGHT", -pad, 0)
-            previewBox.count:SetTextColor(pt.dim[1], pt.dim[2], pt.dim[3])
+            previewBox:SetAlpha(pt.windowAlpha or 1)
 
             local topY = -(20 + hi + 5)
             previewBox.sec:ClearAllPoints()
@@ -1377,7 +1530,6 @@ do
 
             local f = pt.font or {}
             setPvFont(previewBox.title, f.path, 12, f.flags, f.shadow)
-            setPvFont(previewBox.count, f.path, 10, f.flags, f.shadow)
             setPvFont(previewBox.sec, f.path, 10, f.flags, f.shadow)
             setPvFont(previewBox.chip1, f.path, 10, f.flags, f.shadow)
             setPvFont(previewBox.q1, f.path, 11, f.flags, f.shadow)
@@ -1387,6 +1539,7 @@ do
             setPvFont(previewBox.doneText, f.path, 10, f.flags, f.shadow)
         end
 
+        local pureCache = {}
         updaters[#updaters + 1] = function()
             local curId = settings().theme or "auto"
             if curId ~= "auto" and not T.IsThemeAvailable(curId) then
@@ -1395,7 +1548,12 @@ do
             activeLbl:SetText(T.ThemeLabel(curId))
             for _, card in ipairs(cards) do
                 local avail = T.IsThemeAvailable(card.themeId)
-                applyCardLook(card, T.Resolve(card.themeId, true), avail and card.themeId == curId, avail)
+                local pt = card.themeId == "auto" and T.Resolve("auto", true) or pureCache[card.themeId]
+                if not pt then
+                    pt = T.Resolve(card.themeId, true)
+                    pureCache[card.themeId] = pt
+                end
+                applyCardLook(card, pt, avail and card.themeId == curId, avail)
             end
             updatePreview()
         end
@@ -1472,10 +1630,9 @@ do
                     s.themeAccentColor = { nr, ng, nb }
                     if onApply then onApply() end
                 end,
-                function(pr, pgc, pb)
+                function()
                     s.themeAccentMode = prevMode
                     s.themeAccentColor = prevCol
-                    if not prevCol and pr then s.themeAccentColor = { pr, pgc, pb } end
                     if onApply then onApply() end
                 end
             )
@@ -1485,35 +1642,61 @@ do
             swatch.tex:SetColorTexture(cur.accent[1], cur.accent[2], cur.accent[3], 1)
         end
 
-        local alphaLabel = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        alphaLabel:SetPoint("TOPLEFT", labelX, y - 4)
-        local alphaAuto = ns.MakeButton(pg, "Auto", 56)
-        alphaAuto:SetPoint("TOPLEFT", ctrlX + ctrlW - 56, y)
-        alphaAuto:SetScript("OnClick", function()
-            settings().themeBgAlpha = nil
+        -- "-" / "+" / "Auto" stepper for an opacity setting (nil = theme default).
+        local function addAlphaRow(fmt, key, getBase, minA, defaultText)
+            local lbl = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            lbl:SetPoint("TOPLEFT", labelX, y - 4)
+            local auto = ns.MakeButton(pg, "Auto", 56)
+            auto:SetPoint("TOPLEFT", ctrlX + ctrlW - 56, y)
+            auto:SetScript("OnClick", function()
+                settings()[key] = nil
+                if onApply then onApply() end
+            end)
+            local plus = ns.MakeButton(pg, "+", 28)
+            plus:SetPoint("RIGHT", auto, "LEFT", -4, 0)
+            local minus = ns.MakeButton(pg, "-", 28)
+            minus:SetPoint("RIGHT", plus, "LEFT", -4, 0)
+            local function step(delta)
+                local s = settings()
+                local base = type(s[key]) == "number" and s[key] or getBase()
+                s[key] = math.max(minA, math.min(1, math.floor((base + delta) * 20 + 0.5) / 20))
+                if onApply then onApply() end
+            end
+            minus:SetScript("OnClick", function() step(-0.10) end)
+            plus:SetScript("OnClick", function() step(0.10) end)
+            updaters[#updaters + 1] = function()
+                local a = settings()[key]
+                local curA = type(a) == "number" and a or getBase()
+                local txt = type(a) == "number" and ("%d%%"):format(math.floor(a * 100 + 0.5)) or defaultText
+                lbl:SetText(fmt:format(txt))
+                auto:SetEnabled(type(a) == "number")
+                minus:SetEnabled(curA > minA + 0.001)
+                plus:SetEnabled(curA < 0.999)
+            end
+            y = y - 26
+        end
+
+        local function pureTheme()
+            return T.Resolve(nil, true)
+        end
+        addAlphaRow(L.THEME_WINDOW_ALPHA, "themeWindowAlpha", function() return 1 end, 0.1, "100%")
+        addAlphaRow(L.THEME_BG_ALPHA, "themeBgAlpha",
+            function() return pureTheme().bg[4] or 0.84 end, 0, L.THEME_DEFAULT)
+        addAlphaRow(L.THEME_BAND_ALPHA, "themeBandAlpha",
+            function() return T.Resolve().band[4] or 0.9 end, 0, L.THEME_DEFAULT)
+
+        local hoverCheck = ns.MakeCheck(pg, labelX - 4, y, L.THEME_HOVER_FULL, function(self)
+            settings().themeHoverFull = self:GetChecked() and true or false
             if onApply then onApply() end
         end)
-        local alphaPlus = ns.MakeButton(pg, "+", 28)
-        alphaPlus:SetPoint("RIGHT", alphaAuto, "LEFT", -4, 0)
-        local alphaMinus = ns.MakeButton(pg, "-", 28)
-        alphaMinus:SetPoint("RIGHT", alphaPlus, "LEFT", -4, 0)
-        local function stepAlpha(delta)
-            local s = settings()
-            local cur = T.Resolve()
-            local base = type(s.themeBgAlpha) == "number" and s.themeBgAlpha or (cur.bg[4] or 0.84)
-            local nextA = math.max(0, math.min(1, math.floor((base + delta) * 20 + 0.5) / 20))
-            s.themeBgAlpha = nextA
-            if onApply then onApply() end
-        end
-        alphaMinus:SetScript("OnClick", function() stepAlpha(-0.10) end)
-        alphaPlus:SetScript("OnClick", function() stepAlpha(0.10) end)
         updaters[#updaters + 1] = function()
-            local a = settings().themeBgAlpha
-            local txt = type(a) == "number" and ("%d%%"):format(math.floor(a * 100 + 0.5)) or L.THEME_DEFAULT
-            alphaLabel:SetText(L.THEME_BG_ALPHA:format(txt))
-            alphaAuto:SetEnabled(type(a) == "number")
+            local s = settings()
+            local canHover = type(s.themeWindowAlpha) == "number" and s.themeWindowAlpha < 1
+            hoverCheck:SetChecked(s.themeHoverFull ~= false)
+            hoverCheck:SetEnabled(canHover)
+            if hoverCheck.label then hoverCheck.label:SetAlpha(canHover and 1 or 0.45) end
         end
-        y = y - 26
+        y = y - 28
 
         addSelectorRow(L.THEME_BORDER, ctrlW,
             function() return menuItems(T.BORDER_OPTIONS) end,

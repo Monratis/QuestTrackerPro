@@ -222,8 +222,11 @@ function ns.AnnounceProgress(questID, text, count)
     if not settings().announceProgress or not IsInGroup() or IsInRaid() or ns.Conflicts.Yields("announce") then return end
     if UnitInBattleground and UnitInBattleground("player") then return end
     local msg = ("{rt1} %s: %s - %s"):format(ns.AddonTitle(), grammar(text or "", count or 0), ns.QuestChatLink(questID))
-    if said[msg] then return end
-    said[msg] = true
+    local qSaid = said[questID]
+    if qSaid and qSaid[msg] then return end
+    qSaid = qSaid or {}
+    said[questID] = qSaid
+    qSaid[msg] = true
     SendChatMessage(msg, IsInGroup(LE_PARTY_CATEGORY_INSTANCE) and not IsInGroup(LE_PARTY_CATEGORY_HOME)
         and "INSTANCE_CHAT" or "PARTY")
 end
@@ -233,10 +236,14 @@ function ns.AnnounceDone(questID)
 end
 
 -- Our name as the .toc gives it (colour codes stripped): it changes with the .toc.
+local cachedAddonTitle
 function ns.AddonTitle()
-    local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
-    local t = get and get(ADDON, "Title") or ADDON
-    return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+    if not cachedAddonTitle then
+        local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+        local t = get and get(ADDON, "Title") or ADDON
+        cachedAddonTitle = (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+    end
+    return cachedAddonTitle
 end
 
 ---------------------------------------------------------------------------
@@ -250,7 +257,13 @@ local CHAT_EVENTS = {
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
-events:SetScript("OnEvent", function()
+events:RegisterEvent("QUEST_REMOVED")
+events:RegisterEvent("QUEST_TURNED_IN")
+events:SetScript("OnEvent", function(_, event, arg1)
+    if event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN" then
+        if arg1 then said[arg1] = nil end
+        return
+    end
     local add = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
     if add then
         for _, e in ipairs(CHAT_EVENTS) do add(e, filter) end
