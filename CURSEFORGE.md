@@ -14,7 +14,7 @@ Quest tracker for WoW Forever that tells you what to do next to level faster, wi
 
 A movable quest tracker for **WoW Forever** that replaces the default one while it is on. It shows the quests that belong to where you are, the open world zone or the dungeon you are in. Quest data (objectives, spawns, quest givers, chains, requirements) comes from **QuestieDB**.
 
-Right-click the tracker header or type **`/qtp`** to open the settings. Type **`/mqt`** (or `/qtp toggle`) to turn the tracker on or off.
+Right-click the tracker header, click the minimap button, open **Options > AddOns > Quest Tracker Pro**, or type **`/qtp`** to open the settings. Type **`/mqt`** (or `/qtp toggle`) to turn the tracker on or off.
 
 ### Features
 
