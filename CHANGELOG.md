@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.14
+
+- Fixed the "Use item on ..." notification firing on any nearby target (e.g. a random mob in another zone) for quest items with a use button: it now fires only on the quest's own mobs.
+
 ## 1.0.0.13
 
 - Added **drop chances** of quest items (QuestieDB data: Wowhead, private-server data and manual corrections): on mob tooltips, next to each mob in the objective hints, and next to item objectives in the tracker (can be disabled in settings).
