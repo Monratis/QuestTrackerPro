@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.33
+
+- EasyTank: the "Hide minimap when GPS is active" option is back.
+- EasyTank: no more constant redraws when you mouse over or target a defeated boss.
+
 ## 1.0.0.32
 
 - Fixed Blizzard's "action blocked" warning: EasyTank no longer registers the combat log event (the game blocks it for addons) and no longer hides the minimap. Boss kills are still detected from encounter events and your target.

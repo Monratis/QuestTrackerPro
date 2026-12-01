@@ -4,6 +4,7 @@
 --   * Corridor-following routes, numbered boss order, floor transitions, and optional party quest branches
 --   * Automatic kill & instance-copy tracking (ENCOUNTER_END w/ units, BOSS_KILL, target/mouseover/nameplates)
 --   * Compact themed EasyTank GPS window inside dungeons (with live player arrow when DungeonNavLocator is loaded)
+--   * Suppresses the game's minimap while EasyTank GPS is active inside an instance (restored cleanly on exit / off)
 --   * Overlay directly onto OpenMapDungeonView (and Blizzard dungeon maps)
 --   * Built-in click-to-edit route editor (/et edit) with instant Save and Lua Export
 local _, ns = ...
@@ -33,6 +34,10 @@ end
 
 local function openMapEnabled()
     return isEnabled() and S().easyTankOpenMap ~= false
+end
+
+local function hideMinimapEnabled()
+    return isEnabled() and S().easyTankGPS ~= false and S().easyTankHideMinimap ~= false
 end
 
 local function isSecret(v)
@@ -467,6 +472,129 @@ local function getProjectedPlayerPos(instID, floorIdx)
         return u, v, facing
     end
     return nil
+end
+
+---------------------------------------------------------------------------
+-- Minimap Suppression while EasyTank GPS is active inside an instance
+-- Uses deferred non-combat alpha/mouse suppression only when actually active,
+-- never touching Minimap/MinimapCluster when EasyTank is off or outside.
+-- Never calls Hide()/Show() on MinimapCluster or Minimap to avoid EditMode
+-- and Blizzard secure UI taint (ADDON_ACTION_BLOCKED).
+---------------------------------------------------------------------------
+
+local minimapWanted = false
+local minimapSuppressed = false
+local minimapPending = false
+local minimapHooked = false
+local savedMinimapAlpha, savedMinimapMouse
+local savedClusterAlpha, savedClusterMouse
+
+local applyMinimapState
+
+local function scheduleMinimapSync()
+    if minimapPending then return end
+    minimapPending = true
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0, applyMinimapState)
+    else
+        applyMinimapState()
+    end
+end
+
+local function setupMinimapHooks()
+    if minimapHooked then return end
+    minimapHooked = true
+    local mm = _G.Minimap
+    local mc = _G.MinimapCluster
+    local function onSetAlpha(self, a)
+        if not (minimapWanted and minimapSuppressed) then return end
+        if self == _G.MinimapCluster and savedClusterAlpha == nil then return end
+        local n = safeNum(a)
+        if n and n > 0.05 then
+            scheduleMinimapSync()
+        end
+    end
+    if mm and mm.SetAlpha then
+        hooksecurefunc(mm, "SetAlpha", onSetAlpha)
+    end
+    if mc and mc.SetAlpha then
+        hooksecurefunc(mc, "SetAlpha", onSetAlpha)
+    end
+end
+
+applyMinimapState = function()
+    minimapPending = false
+    if not minimapWanted and not minimapSuppressed then return end
+    if InCombatLockdown and InCombatLockdown() then return end
+
+    local mm = _G.Minimap
+    local mc = _G.MinimapCluster
+
+    if minimapWanted then
+        if mm then
+            if not minimapSuppressed then
+                local cur = safeNum(mm:GetAlpha())
+                savedMinimapAlpha = (cur and cur > 0.05) and cur or 1
+                if mm.IsMouseEnabled and not (mm.IsProtected and mm:IsProtected()) and mm:IsMouseEnabled() then
+                    savedMinimapMouse = true
+                else
+                    savedMinimapMouse = nil
+                end
+            end
+            mm:SetAlpha(0)
+            if savedMinimapMouse and mm.EnableMouse and not (mm.IsProtected and mm:IsProtected()) then
+                pcall(mm.EnableMouse, mm, false)
+            end
+        end
+        if mc then
+            if not minimapSuppressed then
+                local cur = safeNum(mc:GetAlpha())
+                -- Leave MinimapCluster untouched if another addon (e.g. EllesmereUIMinimap) already hid it.
+                if cur and cur > 0.05 then
+                    savedClusterAlpha = cur
+                    if mc.IsMouseEnabled and not (mc.IsProtected and mc:IsProtected()) and mc:IsMouseEnabled() then
+                        savedClusterMouse = true
+                    else
+                        savedClusterMouse = nil
+                    end
+                else
+                    savedClusterAlpha, savedClusterMouse = nil, nil
+                end
+            end
+            if savedClusterAlpha ~= nil then
+                mc:SetAlpha(0)
+                if savedClusterMouse and mc.EnableMouse and not (mc.IsProtected and mc:IsProtected()) then
+                    pcall(mc.EnableMouse, mc, false)
+                end
+            end
+        end
+        minimapSuppressed = true
+    else
+        if mc and savedClusterAlpha ~= nil then
+            mc:SetAlpha(savedClusterAlpha)
+            if savedClusterMouse and mc.EnableMouse and not (mc.IsProtected and mc:IsProtected()) then
+                pcall(mc.EnableMouse, mc, true)
+            end
+        end
+        if mm then
+            if savedMinimapAlpha ~= nil then
+                mm:SetAlpha(savedMinimapAlpha)
+            end
+            if savedMinimapMouse and mm.EnableMouse and not (mm.IsProtected and mm:IsProtected()) then
+                pcall(mm.EnableMouse, mm, true)
+            end
+        end
+        minimapSuppressed = false
+        savedMinimapAlpha, savedMinimapMouse = nil, nil
+        savedClusterAlpha, savedClusterMouse = nil, nil
+    end
+end
+
+local function refreshMinimapSuppression()
+    minimapWanted = hideMinimapEnabled() and hereID ~= nil and gpsFrame ~= nil and gpsFrame:IsShown()
+    if not minimapWanted and not minimapSuppressed then return end
+    if minimapWanted then setupMinimapHooks() end
+    scheduleMinimapSync()
 end
 
 ---------------------------------------------------------------------------
@@ -1302,6 +1430,7 @@ local function renderGPSContent()
     local route = getActiveRoute(hereID, activeWingId, manualFloor or currentFloor)
     if not route then
         gpsFrame:Hide()
+        refreshMinimapSuppression()
         return
     end
     gpsView.route = route
@@ -1479,6 +1608,7 @@ local function buildGPSFrame()
 
     hdrBtn("x", -2, L.ET_CLOSE_TIP, function()
         f:Hide()
+        refreshMinimapSuppression()
         updateLocatorState()
     end)
     hdrBtn("R", -22, L.ET_RESET_RUN_TIP, function()
@@ -1755,6 +1885,7 @@ function ET.RefreshAll(forceShowGPS)
     elseif gpsFrame then
         gpsFrame:Hide()
     end
+    refreshMinimapSuppression()
     updateLocatorState()
     openMapRedraw()
     refreshEditorToolbar()
@@ -1776,6 +1907,7 @@ function ET.ToggleGPS()
             gpsFrame:Show()
             renderGPSContent()
         end
+        refreshMinimapSuppression()
         updateLocatorState()
     else
         s.easyTank = false
@@ -1812,27 +1944,36 @@ local function markKilled(npcID, name)
     if not hereID then return end
     local route = getActiveRoute(hereID, activeWingId, manualFloor or currentFloor)
     if not route then return end
-    local matched = false
     local run = getRun()
     if run.map ~= hereID then resetRun(hereID, nil); run = getRun() end
     local nKey = name and ("n:" .. normName(name)) or nil
+    local changed = false
+
+    local function mark(key)
+        if not run.killed[key] then
+            run.killed[key] = true
+            changed = true
+        end
+    end
+    local function hit(entry)
+        if (npcID and entry.npcID == npcID) or (nKey and entry.name and ("n:" .. normName(entry.name)) == nKey) then
+            if entry.npcID then mark(entry.npcID) end
+            if entry.name then mark("n:" .. normName(entry.name)) end
+            return true
+        end
+    end
 
     for _, st in ipairs(route.steps or {}) do
-        if (npcID and st.npcID == npcID) or (nKey and st.name and ("n:" .. normName(st.name)) == nKey) then
-            if st.npcID then run.killed[st.npcID] = true end
-            if st.name then run.killed["n:" .. normName(st.name)] = true end
+        if hit(st) and run.stepOverride ~= nil then
             run.stepOverride = nil
-            matched = true
+            changed = true
         end
     end
     for _, br in ipairs(route.branches or {}) do
-        if (npcID and br.npcID == npcID) or (nKey and br.name and ("n:" .. normName(br.name)) == nKey) then
-            if br.npcID then run.killed[br.npcID] = true end
-            if br.name then run.killed["n:" .. normName(br.name)] = true end
-            matched = true
-        end
+        hit(br)
     end
-    if matched then
+    -- Only redraw when something new was recorded: mousing over a corpse fires this constantly.
+    if changed then
         ET.RefreshAll(false)
     end
 end
@@ -1875,6 +2016,7 @@ ev:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
 ev:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 ev:RegisterEvent("QUEST_LOG_UPDATE")
 ev:RegisterEvent("CHAT_MSG_SYSTEM")
+ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 if ev.RegisterUnitEvent then
     pcall(ev.RegisterUnitEvent, ev, "UNIT_HEALTH", "target", "mouseover")
 end
@@ -1886,6 +2028,10 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, _, _, arg5, arg6)
             ns.Theme.OnChange(applyGPSTheme)
         end
         ET.RefreshAll()
+        return
+    end
+    if event == "PLAYER_REGEN_ENABLED" then
+        refreshMinimapSuppression()
         return
     end
     if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
