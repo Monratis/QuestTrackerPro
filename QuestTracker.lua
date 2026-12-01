@@ -1061,17 +1061,6 @@ function isNow(w, npcs, pos)
         return usable
     end
 
-    -- Blizzard's own range check: only when the target is actually close (not 30-40 yd away) and usable.
-    local specialRange
-    if item.special and item.logIndex and IsQuestLogSpecialItemInRange then
-        local ok, inRange = pcall(IsQuestLogSpecialItemInRange, item.logIndex)
-        if ok then specialRange = known(inRange) end
-        if (specialRange == 1 or specialRange == true) and unitClose("target", 3) ~= false
-            and (mounted or itemUsable() ~= false) then
-            return true, unitName("target")
-        end
-    end
-
     local activeExplicit, activeMob = {}, {}
     local hasMobTargets = false
     for _, g in ipairs(use.extraTargets) do
@@ -1090,6 +1079,28 @@ function isNow(w, npcs, pos)
                     hasMobTargets = true
                 end
             end
+        end
+    end
+
+    -- Blizzard's own range check: only when the target is actually close (not 30-40 yd away) and usable. It only
+    -- measures range, not whether the target is the right one, so the target must be one of the quest's mobs when
+    -- the quest names any; a quest used at a spot is left to the spot check below.
+    local specialRange
+    if item.special and item.logIndex and IsQuestLogSpecialItemInRange then
+        local ok, inRange = pcall(IsQuestLogSpecialItemInRange, item.logIndex)
+        if ok then specialRange = known(inRange) end
+        local targetOk
+        if hasMobTargets then
+            local tid = npcIdOf("target")
+            targetOk = tid ~= nil and (activeExplicit[tid] or activeMob[tid]) and true or false
+        else
+            -- Nothing known to aim at: not on a live mob the player is fighting (any target is "in range").
+            targetOk = not use.hasExplicitSpot
+                and not (UnitAffectingCombat("target") and UnitCanAttack("player", "target") and not UnitIsDead("target"))
+        end
+        if targetOk and (specialRange == 1 or specialRange == true) and unitClose("target", 3) ~= false
+            and (mounted or itemUsable() ~= false) then
+            return true, unitName("target")
         end
     end
 
