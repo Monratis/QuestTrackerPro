@@ -208,12 +208,12 @@ local function rebuild()
                     end
                 end
             end
+            local ok, groups = pcall(QT.groups, questID, "objective")
+            if not ok then groups = {} end
             for _, name in ipairs(names) do
                 local objs = all[questID][name]
                 local matched, complete = byMatch(objs)
-                local ok, groups = pcall(QT.groups, questID, "objective")
-                if complete or not ok then groups = {} end
-                for gi, g in ipairs(groups) do
+                for gi, g in ipairs(complete and {} or groups) do
                     local o = g.match and matched[g.match]
                     local skip
                     if g.match then

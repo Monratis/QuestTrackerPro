@@ -380,6 +380,17 @@ local function buildIndex()
     if indexState then return end
     indexState = "building"
     loadZones()
+    local clock = debugprofilestop
+    local sliceStart = 0
+    local BUDGET = 4
+    local function maybeYield(i)
+        if i % 50 ~= 0 then return end
+        if clock then
+            if clock() - sliceStart > BUDGET then coroutine.yield() end
+        elseif i % INDEX_STEP == 0 then
+            coroutine.yield()
+        end
+    end
     local co = coroutine.create(function()
         local result, unlocks = {}, {}
         local ids = QDB.Quest.GetAllIds()
@@ -409,7 +420,7 @@ local function buildIndex()
                 end
                 list[#list + 1] = id
             end
-            if i % INDEX_STEP == 0 then coroutine.yield() end
+            maybeYield(i)
         end
         -- Equipment each quest rewards (items name the quests they come from).
         local rewardsOf = {}
@@ -430,13 +441,14 @@ local function buildIndex()
                     end
                 end
             end
-            if i % INDEX_STEP == 0 then coroutine.yield() end
+            maybeYield(i)
         end
         index = result
         zone.unlocks = unlocks
         zone.rewardsOf = rewardsOf
     end)
     builder:SetScript("OnUpdate", function(self)
+        if clock then sliceStart = clock() end
         local ok, err = coroutine.resume(co)
         if not ok then
             self:Hide()
@@ -981,14 +993,25 @@ local function npcIdOf(unit)
 end
 
 -- A map point (percent) in world yards: continent, x, y. nil where the client cannot tell (instances).
-local function toWorld(mapID, x, y)
-    if not (C_Map.GetWorldPosFromMapPos and CreateVector2D and mapID and x) then return nil end
-    local ok, cont, pos = pcall(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(x / 100, y / 100))
-    if not (ok and cont and pos) then return nil end
-    local wx, wy
-    if pos.GetXY then wx, wy = pos:GetXY() else wx, wy = pos.x, pos.y end
-    if not wx then return nil end
-    return cont, wx, wy
+local toWorld
+do
+    local vec
+    function toWorld(mapID, x, y)
+        if not (C_Map.GetWorldPosFromMapPos and CreateVector2D and mapID and x) then return nil end
+        if vec == nil then vec = CreateVector2D(0, 0) end
+        local arg = vec
+        if vec and vec.SetXY then
+            vec:SetXY(x / 100, y / 100)
+        else
+            arg = CreateVector2D(x / 100, y / 100)
+        end
+        local ok, cont, pos = pcall(C_Map.GetWorldPosFromMapPos, mapID, arg)
+        if not (ok and cont and pos) then return nil end
+        local wx, wy
+        if pos.GetXY then wx, wy = pos:GetXY() else wx, wy = pos.x, pos.y end
+        if not wx then return nil end
+        return cont, wx, wy
+    end
 end
 
 -- Where the player stands: { map, x, y (percent), cont, wx, wy (world yards, when known) } or nil.
@@ -1057,7 +1080,7 @@ local function canUseItem(itemID)
     return usable == true
 end
 
-local function objectiveDone(objs, realIdx, text)
+local function isObjDone(objs, realIdx, text)
     if not objs then return false end
     if type(realIdx) == "number" and objs[realIdx] then
         return objs[realIdx].finished == true
@@ -1081,8 +1104,10 @@ local function allObjectivesDone(objs)
     return true
 end
 
+local activeExplicit, activeMob = {}, {}
+
 -- True when the quest's item should be used right now; then the mob to use it on, or the distance to the spot.
-function isNow(w, npcs, pos)
+function isNow(w, getNpcs, getPos)
     local item = w.item
     if C_QuestLog.IsComplete and C_QuestLog.IsComplete(w.questID) then return false end
     if getCooldown then
@@ -1101,6 +1126,8 @@ function isNow(w, npcs, pos)
         return false
     end
 
+    local npcs = getNpcs()
+    local pos = getPos()
     local mounted = IsMounted and IsMounted()
     local usable
     local function itemUsable()
@@ -1108,10 +1135,11 @@ function isNow(w, npcs, pos)
         return usable
     end
 
-    local activeExplicit, activeMob = {}, {}
+    wipe(activeExplicit)
+    wipe(activeMob)
     local hasMobTargets = false
     for _, g in ipairs(use.extraTargets) do
-        if not objectiveDone(objs, g.realIdx, g.text) then
+        if not isObjDone(objs, g.realIdx, g.text) then
             for npc in pairs(g.npcs) do
                 activeExplicit[npc] = true
                 hasMobTargets = true
@@ -1120,7 +1148,7 @@ function isNow(w, npcs, pos)
     end
     if not use.hasExplicitSpot and #use.extraTargets == 0 then
         for _, g in ipairs(use.mobGroups) do
-            if not objectiveDone(objs, nil, g.text) then
+            if not isObjDone(objs, nil, g.text) then
                 for npc in pairs(g.npcs) do
                     activeMob[npc] = true
                     hasMobTargets = true
@@ -1173,7 +1201,9 @@ function isNow(w, npcs, pos)
 
     if pos and (mounted or hasMobTargets or itemUsable() ~= false) then
         local maxYards = nowState[w.questID] and (NEAR_YARDS + 2) or NEAR_YARDS
+        local maxYards2 = maxYards * maxYards
         local maxPct = nowState[w.questID] and (NEAR + 0.05) or NEAR
+        local maxPct2 = maxPct * maxPct
         local best
         local function checkSpotList(pts)
             for _, p in ipairs(pts) do
@@ -1184,24 +1214,24 @@ function isNow(w, npcs, pos)
                 local d
                 if pos.cont and p.world and p.cont == pos.cont then
                     local dx, dy = p.wx - pos.wx, p.wy - pos.wy
-                    d = math.sqrt(dx * dx + dy * dy)
-                    if d > maxYards then d = nil end
+                    local d2 = dx * dx + dy * dy
+                    if d2 <= maxYards2 then d = math.sqrt(d2) end
                 elseif not (pos.cont and p.world) and p.map == pos.map then
                     local dx, dy = p.x - pos.x, p.y - pos.y
-                    if dx * dx + dy * dy < maxPct * maxPct then d = -1 end
+                    if dx * dx + dy * dy < maxPct2 then d = -1 end
                 end
                 if d and (not best or d < best) then best = d end
             end
         end
         for _, s in ipairs(use.extraSpots) do
-            if not objectiveDone(objs, s.realIdx, s.text) then checkSpotList(s.points) end
+            if not isObjDone(objs, s.realIdx, s.text) then checkSpotList(s.points) end
         end
-        if use.trigger and not objectiveDone(objs, nil, use.trigger.text) then
+        if use.trigger and not isObjDone(objs, nil, use.trigger.text) then
             checkSpotList(use.trigger.points)
         end
         if not use.hasExplicitSpot then
             for _, s in ipairs(use.objSpots) do
-                if not objectiveDone(objs, nil, s.text) then checkSpotList(s.points) end
+                if not isObjDone(objs, nil, s.text) then checkSpotList(s.points) end
             end
         end
         if best then return true, nil, best >= 0 and best or nil end
@@ -1644,6 +1674,7 @@ local function layoutToasts()
         if e and full then
             -- Kept back by the alert: its time starts when it shows.
             e.waiting = true
+            row._px, row._py = nil, nil
             row:Hide()
         elseif e then
             paintRow(row, e, t)
@@ -1651,6 +1682,7 @@ local function layoutToasts()
             if room and y + h > room then
                 full = true
                 e.waiting = true
+                row._px, row._py = nil, nil
                 row:Hide()
             else
                 if e.waiting then
@@ -1658,12 +1690,17 @@ local function layoutToasts()
                     e.at, e.slide, e.flash = t, true, nil
                     paintRow(row, e, t)
                 end
-                row:ClearAllPoints()
-                row:SetPoint("TOP", toastFrame, "TOP", row.offset or 0, -y)
+                local ox = row.offset or 0
+                if row._px ~= ox or row._py ~= y then
+                    row._px, row._py = ox, y
+                    row:ClearAllPoints()
+                    row:SetPoint("TOP", toastFrame, "TOP", ox, -y)
+                end
                 row:Show()
                 y = y + h + TOAST_GAP
             end
         else
+            row._px, row._py = nil, nil
             row:Hide()
         end
     end
@@ -2237,12 +2274,19 @@ local function checkNow()
             changed = true
         end
     else
-        local npcs = nearbyNpcs()
-        local pos = playerPos()
+        local npcs, pos
+        local function getNpcs()
+            if npcs == nil then npcs = nearbyNpcs() end
+            return npcs
+        end
+        local function getPos()
+            if pos == nil then pos = playerPos() or false end
+            return pos or nil
+        end
         local seen = {}
         for _, w in ipairs(wants) do
             seen[w.questID] = true
-            local now, mob, dist = isNow(w, npcs, pos)
+            local now, mob, dist = isNow(w, getNpcs, getPos)
             if now ~= (nowState[w.questID] == true) then
                 nowState[w.questID] = now or nil
                 changed = true
@@ -2401,7 +2445,7 @@ function objectiveRates(questID)
             end
         end
     end
-    if #list > 0 then rateCache[key] = list end -- empty: the drop tables may not be ready yet
+    rateCache[key] = list
     return list
 end
 end -- objective sources
@@ -2635,10 +2679,16 @@ end
 -- { key, label, lo, hi, avail = rows }, order = keys by level }. A row is a quest still to be taken:
 -- { id, name, level, inside (picked up in the dungeon: from a giver there or an item that drops there), leads
 -- (the dungeon quest a chain step opens) }. nil without the journal.
-local journalOwner
+local journalOwner, planCacheKey, planCache
+function C.forgetPlan()
+    planCacheKey, planCache = nil, nil
+end
 function C.dungeonPlan(level)
     local fdj = journal()
     if not fdj then return nil end
+    local inside = C.currentJournalDungeon()
+    local cacheKey = tostring(level) .. ":" .. tostring(inside)
+    if planCacheKey == cacheKey and planCache then return planCache end
     local chains = type(fdj.QUEST_PREREQ_CHAINS) == "table" and fdj.QUEST_PREREQ_CHAINS or {}
     local details = type(fdj.QUEST_PREREQ_DETAILS) == "table" and fdj.QUEST_PREREQ_DETAILS or {}
     if not journalOwner then
@@ -2655,7 +2705,6 @@ function C.dungeonPlan(level)
         end
     end
     local plan = { owner = journalOwner, groups = {}, order = {} }
-    local inside = C.currentJournalDungeon()
     for key, d in pairs(fdj.DB) do
         local lo, hi = type(d) == "table" and type(d.level) == "string" and d.level:match("^(%d+)%s*%-%s*(%d+)")
         lo, hi = tonumber(lo), tonumber(hi)
@@ -2700,6 +2749,7 @@ function C.dungeonPlan(level)
         if ga.lo ~= gb.lo then return ga.lo < gb.lo end
         return a < b
     end)
+    planCacheKey, planCache = cacheKey, plan
     return plan
 end
 
@@ -3364,7 +3414,7 @@ function C.setupMerchant()
     local function junkSlots()
         local list = {}
         local numSlots = (Cn and Cn.GetContainerNumSlots) or GetContainerNumSlots
-        for bag = 0, NUM_BAG_SLOTS or 4 do
+        for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do
             for slot = 1, numSlots(bag) or 0 do
                 local quality, noValue, locked, count, id = slotData(bag, slot)
                 if quality == 0 and not noValue and not locked and id then
@@ -3375,27 +3425,34 @@ function C.setupMerchant()
         end
         return list
     end
-    local selling
+    local selling, sellSold, sellEarned = nil, 0, 0
+    local function stopSelling()
+        if selling then
+            selling:Cancel()
+            selling = nil
+            if sellSold > 0 then ns.say(L.QT_SOLD_JUNK:format(sellSold, ns.FormatMoney(sellEarned))) end
+            sellSold, sellEarned = 0, 0
+        end
+    end
     local function sellJunk()
         if selling or not settings().autoSellJunk then return end
         local list = junkSlots()
         if #list == 0 then return end
         local use = (Cn and Cn.UseContainerItem) or UseContainerItem
-        local i, earned, sold = 0, 0, 0
+        local i = 0
+        sellEarned, sellSold = 0, 0
         selling = C_Timer.NewTicker(0.15, function()
             i = i + 1
             local s = list[i]
             if not s or not MerchantFrame:IsShown() then
-                if selling then selling:Cancel() end
-                selling = nil
-                if sold > 0 then ns.say(L.QT_SOLD_JUNK:format(sold, ns.FormatMoney(earned))) end
+                stopSelling()
                 return
             end
             -- Still the same grey item there (nothing moved in the meantime).
             local quality, _, locked = slotData(s.bag, s.slot)
             if quality == 0 and not locked then
                 use(s.bag, s.slot)
-                earned, sold = earned + s.value, sold + 1
+                sellEarned, sellSold = sellEarned + s.value, sellSold + 1
             end
         end)
     end
@@ -3407,6 +3464,7 @@ function C.setupMerchant()
     end
     ev:SetScript("OnEvent", function(_, event)
         if event == "MERCHANT_CLOSED" then
+            stopSelling()
             autoDone = false
             if button then button:Hide() end
             return
@@ -3738,7 +3796,7 @@ do
     (function()
     local BIG = 0.20
     local cache, waiting = {}, {}
-    local levelHint, lastSkillStamp
+    local levelHint, lastSkillStamp, skillCache
 
     -- Every value of fn(...), or nothing when fn is missing or raises.
     local function call(fn, ...)
@@ -3903,6 +3961,14 @@ do
         return knownSub, anyKnown, dwKnown, knownArmor, anyArmor, table.concat(parts, ",")
     end
 
+    local function getSkills()
+        if not skillCache then
+            local ks, ak, dw, ka, aa, st = readSkills()
+            skillCache = { ks, ak, dw, ka, aa, st }
+        end
+        return skillCache[1], skillCache[2], skillCache[3], skillCache[4], skillCache[5], skillCache[6]
+    end
+
     local function skillNameFor(tableMap, classID, subClassID, itemSubType)
         local info = tableMap[subClassID]
         local fromSpell = info and spellNameFn and call(spellNameFn, info[1])
@@ -3932,7 +3998,7 @@ do
                 if cls == "WARRIOR" or cls == "PALADIN" then return true end
                 if cls ~= "HUNTER" and cls ~= "SHAMAN" then return false end
                 if lvl < 40 then return false end
-                local _, _, _, knownArmor, anyArmor = readSkills()
+                local _, _, _, knownArmor, anyArmor = getSkills()
                 if anyArmor and not knownArmor[3] then
                     return true, "classTrainer", skillNameFor(ARMOR_SPELL, 4, 3, itemSubType)
                 end
@@ -3940,7 +4006,7 @@ do
             end
             if subClassID == 4 then
                 if (cls ~= "WARRIOR" and cls ~= "PALADIN") or lvl < 40 then return false end
-                local _, _, _, knownArmor, anyArmor = readSkills()
+                local _, _, _, knownArmor, anyArmor = getSkills()
                 if anyArmor and not knownArmor[4] then
                     return true, "classTrainer", skillNameFor(ARMOR_SPELL, 4, 4, itemSubType)
                 end
@@ -3958,7 +4024,7 @@ do
                 local dwLvl = DUAL_WIELD_LEVEL[cls]
                 if not dwLvl or lvl < dwLvl then return false end
             end
-            local knownSub, anyKnown, dwKnown = readSkills()
+            local knownSub, anyKnown, dwKnown = getSkills()
             if anyKnown and WEAPON_SPELL[subClassID] and not knownSub[subClassID] then
                 -- Shamans get 2H Axes/Maces from a talent rather than a Weapon Master.
                 if cls == "SHAMAN" and (subClassID == 1 or subClassID == 5) then return false end
@@ -4013,7 +4079,8 @@ do
     end
 
     function C.checkSkillChange()
-        local _, anyKnown, _, _, anyArmor, stamp = readSkills()
+        skillCache = nil
+        local _, anyKnown, _, _, anyArmor, stamp = getSkills()
         if not anyKnown and not anyArmor then return false end
         if lastSkillStamp == nil then
             lastSkillStamp = stamp
@@ -4116,6 +4183,7 @@ do
     -- Gear or level changed: every comparison is stale.
     function C.forgetUpgrades(newLevel)
         if type(newLevel) == "number" then levelHint = newLevel else levelHint = nil end
+        skillCache = nil
         wipe(cache)
         if C.forgetChains then C.forgetChains() end
     end
@@ -5197,7 +5265,8 @@ do
         end
         local r = self.reward
         local wwt = _G.WhoWonThatAPI
-        if r and r.wwtVal and r.wwtVal > 0 and type(wwt) == "table" and type(wwt.FormatMoney) == "function" then
+        if settings().wwtIntegration ~= false and r and r.wwtVal and r.wwtVal > 0
+            and type(wwt) == "table" and type(wwt.FormatMoney) == "function" then
             local srcLabel = r.wwtSrc == "disenchant" and L.QT_WWT_VAL_DE
                 or (r.wwtSrc == "vendor" and L.QT_WWT_VAL_VENDOR or L.QT_WWT_VAL_AH)
             local fmt = r.wwtBestChoice and L.QT_WWT_VALUE_BEST or L.QT_WWT_VALUE
@@ -5254,7 +5323,7 @@ do
         local u = C.upgrade(r.itemID)
         local tagText = u and C.upgradeText(u) or ""
         local tc = (u and u.needsTrain) and C.shop or (C.upgradeBig(u) and C.done or C.dim)
-        if tagText == "" and r.wwtVal and r.wwtVal > 0 then
+        if tagText == "" and settings().wwtIntegration ~= false and r.wwtVal and r.wwtVal > 0 then
             local wwt = _G.WhoWonThatAPI
             if type(wwt) == "table" and type(wwt.FormatMoney) == "function" then
                 local suffix = r.wwtSrc == "disenchant" and (" " .. L.QT_WWT_VAL_DE) or ""
@@ -5452,6 +5521,9 @@ do
         xp = type(xp) == "number" and xp or 0
         money = type(money) == "number" and money or 0
         if #rewards > 0 or xp > 0 or money > 0 then
+            for _, r in ipairs(rewards) do
+                r.wwtVal, r.wwtSrc, r.wwtBestChoice = nil, nil, nil
+            end
             if settings().wwtIntegration ~= false and type(_G.WhoWonThatAPI) == "table"
                 and type(_G.WhoWonThatAPI.GetItemValue) == "function" then
                 local hasChoiceUpgrade, bestChoiceVal, bestChoiceRow = false, 0, nil
@@ -5460,7 +5532,6 @@ do
                     local ok, val, src = pcall(_G.WhoWonThatAPI.GetItemValue, "item:" .. r.itemID)
                     r.wwtVal = ok and type(val) == "number" and val or nil
                     r.wwtSrc = ok and src or nil
-                    r.wwtBestChoice = nil
                     if r.choice then
                         choiceCount = choiceCount + 1
                         if C.upgrade(r.itemID) then hasChoiceUpgrade = true end
@@ -7042,13 +7113,19 @@ local function createFrame()
     tint(false)
     scrollBar.thumb = thumb
     scrollBar.tint = tint
+    local sbElapsed = 0
     scrollBar:SetScript("OnUpdate", function(self, elapsed)
         local want = (frame:IsMouseOver() or thumb.dragging or GetTime() - (self.lastScroll or 0) < 1.2) and 1 or 0
         local a = self:GetAlpha()
-        if a ~= want then
-            local step = elapsed * (want > a and 8 or 3)
-            self:SetAlpha(want > a and math.min(want, a + step) or math.max(want, a - step))
+        if a == want then
+            sbElapsed = sbElapsed + elapsed
+            if sbElapsed < 0.05 then return end
+            sbElapsed = 0
+            return
         end
+        sbElapsed = 0
+        local step = elapsed * (want > a and 8 or 3)
+        self:SetAlpha(want > a and math.min(want, a + step) or math.max(want, a - step))
     end)
     thumb:SetScript("OnEnter", function() tint(true) end)
     thumb:SetScript("OnLeave", function(self) if not self.dragging then tint(false) end end)
@@ -7745,7 +7822,7 @@ function C.setupAutoShare()
                 offeredByParty[arg2] = GetTime() + 30
             end
         elseif event == "QUEST_ACCEPTED" then
-            local questID = type(arg1) == "number" and arg1 or (type(arg2) == "number" and arg2 or nil)
+            local questID = type(arg2) == "number" and arg2 or (type(arg1) == "number" and arg1 or nil)
             if not questID or not inDungeonParty() or not settings().autoShareDungeon then return end
             local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID)
             if title and offeredByParty[title] and offeredByParty[title] >= GetTime() then
@@ -7859,16 +7936,23 @@ function C.setupMapAreas()
                 f:EnableMouse(true)
             end
             -- Circles overlap: what is under the mouse changes without a new OnEnter (watched only while hovered).
+            local lastNx, lastNy
             local function follow(self)
-                if hover == self then tipUnderCursor(self) end
+                if hover ~= self then return end
+                local nx, ny = map:GetNormalizedCursorPosition()
+                if nx == lastNx and ny == lastNy then return end
+                lastNx, lastNy = nx, ny
+                tipUnderCursor(self)
             end
             f:SetScript("OnEnter", function(self)
                 hover = self
+                lastNx, lastNy = map:GetNormalizedCursorPosition()
                 tipUnderCursor(self)
                 self:SetScript("OnUpdate", follow)
             end)
             f:SetScript("OnLeave", function(self)
                 self:SetScript("OnUpdate", nil)
+                lastNx, lastNy = nil, nil
                 if hover == self then hover = nil end
                 GameTooltip:Hide()
             end)
@@ -8076,7 +8160,16 @@ function C.setupMapAreas()
 
     if map.OnMapChanged then hooksecurefunc(map, "OnMapChanged", queue) end
     map:HookScript("OnShow", queue)
-    map:HookScript("OnHide", function() C.mapFocus = nil end)
+    map:HookScript("OnHide", function()
+        C.mapFocus = nil
+        pending = nil
+        hover = nil
+        hasRoutes = false
+        for i = 1, used do pool[i]:Hide() end
+        for i = 1, linesUsed do lines[i]:Hide() end
+        used, linesUsed = 0, 0
+        wipe(shown)
+    end)
     -- OpenMap: its view moves the map underneath, or switches between its map and Blizzard's.
     local api = _G.OpenMapAPI
     if api and api.RegisterCallback then
@@ -9033,6 +9126,9 @@ events:SetScript("OnEvent", function(self, event, arg1)
         progressQuiet = GetTime() + 3
         C.checkSkillChange()
         C.forgetUpgrades()
+        if C.forgetPlan then C.forgetPlan() end
+    elseif event == "ZONE_CHANGED_NEW_AREA" then
+        if C.forgetPlan then C.forgetPlan() end
     end
     if event == "QUEST_LOG_UPDATE" or event == "QUEST_WATCH_UPDATE" or event == "QUEST_ACCEPTED"
         or event == "PLAYER_ENTERING_WORLD" then
@@ -9042,9 +9138,11 @@ events:SetScript("OnEvent", function(self, event, arg1)
     if event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN"
         or event == "PLAYER_LEVEL_UP" then
         C.forgetChains()
+        if C.forgetPlan then C.forgetPlan() end
         if event == "PLAYER_LEVEL_UP" then C.forgetUpgrades(arg1) end
         if C.notifyQuestLogListeners then C.notifyQuestLogListeners() end
     elseif event == "QUEST_LOG_UPDATE" then
+        if C.forgetPlan then C.forgetPlan() end
         if C.notifyQuestLogListeners then C.notifyQuestLogListeners() end
     end
     queueRender()

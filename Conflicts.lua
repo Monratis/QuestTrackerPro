@@ -148,7 +148,7 @@ function C.Yields(key)
 end
 
 -- who: "monra" or the other addon ("other"). Returns true when a /reload is needed.
-function C.Choose(key, who)
+function C.Choose(key, who, quiet)
     local e = byKey[key]
     local p = e and profileOf(e)
     if not p then return false end
@@ -163,7 +163,7 @@ function C.Choose(key, who)
             changed = true
         end
     end
-    if ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
+    if not quiet and ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
     return changed and e.reload or false
 end
 
@@ -283,8 +283,9 @@ local function show(list)
     f.apply:SetScript("OnClick", function()
         local reload = false
         for _, e in ipairs(list) do
-            if C.Choose(e.key, picked[e.key]) then reload = true end
+            if C.Choose(e.key, picked[e.key], true) then reload = true end
         end
+        if ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
         f:Hide()
         if reload then needReload() end
     end)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.27
+
+- **Who Won That & Plater**: fixed `QuestTrackerProAPI.GetItemQuestInfo` returning empty results when Questie is not loaded, cleared stale WWT reward values in quest details when disabled, and fixed Plater nameplate coloring/cleanup when quest indicators update.
+- **Map & dungeon fixes**: registered the party quest map toggle properly in OpenMap's menu, fixed auto-sharing newly accepted quests inside dungeons on two-argument `QUEST_ACCEPTED` events, and cleared map focus overlays immediately when closing the world map.
+- **Performance**: cached weapon/armor skill lookups, drop rate lookups, empty drop-rate results, and dungeon plans; budgeted the startup quest index across frames; and reduced per-frame work in minimap placement, quest item proximity checks, toasts, and scrollbar fading.
+
 ## 1.0.0.26
 
 - **Party quests on the map** with Questie installed: you now pick who draws them, Quest Tracker Pro or Questie, as with the other shared features (the choice window, or Options > Party and chat).

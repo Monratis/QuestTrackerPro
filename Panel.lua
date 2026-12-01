@@ -122,6 +122,9 @@ local function buildSectionsWindow()
         end
         row.up = arrow(math.pi / 2, -1, -24)
         row.down = arrow(-math.pi / 2, 1, 0)
+        row.check.label:SetPoint("RIGHT", row.up, "LEFT", -6, 0)
+        row.check.label:SetJustifyH("LEFT")
+        row.check.label:SetWordWrap(false)
         f.rows[i] = row
     end
 

@@ -140,7 +140,7 @@ local function count(t)
         if k ~= nil and v then n = n + 1 end
     end
     for i = 1, n do
-        if t[i] == nil then
+        if not t[i] then
             array = false
             break
         end
@@ -212,9 +212,10 @@ function Reader:int()
 end
 
 function Reader:string(len)
+    if len <= 0 then return "" end
     local t = {}
-    for i = 1, len do t[i] = self:byte() end
-    return char(unpack(t))
+    for i = 1, len do t[i] = char(self:byte()) end
+    return table.concat(t)
 end
 
 function Reader:remember(s)
@@ -661,6 +662,10 @@ local function prune()
     for name in pairs(visibility) do
         if not inGroup(name) then visibility[name] = nil end
     end
+    for key in pairs(spool) do
+        local sender = key:match("^[^\t]+\t[^\t]+\t(.+)$")
+        if sender and not inGroup(sender) then spool[key] = nil end
+    end
     if any then changed() end
 end
 
@@ -700,6 +705,7 @@ end
 function P.Reset()
     wipe(remote)
     wipe(visibility)
+    wipe(spool)
     changed()
 end
 
@@ -708,7 +714,7 @@ end
 local index, buildIndex, done
 
 function P.ForItem(itemID)
-    if type(itemID) ~= "number" or not questieLoaded() then return nil, nil end
+    if type(itemID) ~= "number" then return nil, nil end
     if not index then buildIndex() end
     local refs = index and index.item and index.item[itemID]
     if not refs or #refs == 0 then return nil, nil end
@@ -1082,11 +1088,37 @@ local function platerQuestData(npcID)
     return unitQuestData, firstCur, firstTot, firstText, firstName
 end
 
+local function clearPlaterQuest(plateFrame)
+    if not plateFrame._qtpQuest then return end
+    plateFrame._qtpQuest = nil
+    local unitFrame = plateFrame.unitFrame
+    plateFrame.namePlateIsQuestObjective = false
+    plateFrame.QuestInfo = nil
+    plateFrame.QuestAmountCurrent = nil
+    plateFrame.QuestAmountTotal = nil
+    plateFrame.QuestText = nil
+    plateFrame.QuestName = nil
+    plateFrame.QuestIsCampaign = nil
+    if unitFrame then
+        unitFrame.namePlateIsQuestObjective = false
+        unitFrame.QuestInfo = nil
+        unitFrame.QuestAmountCurrent = nil
+        unitFrame.QuestAmountTotal = nil
+        unitFrame.QuestText = nil
+        unitFrame.QuestName = nil
+        unitFrame.QuestIsCampaign = nil
+    end
+end
+
 local function applyPlaterQuest(plateFrame)
     local npcID = plateNpcId(plateFrame)
     local data, cur, tot, text, name = platerQuestData(npcID)
-    if not data then return false end
+    if not data then
+        clearPlaterQuest(plateFrame)
+        return false
+    end
     local unitFrame = plateFrame.unitFrame
+    plateFrame._qtpQuest = true
     plateFrame.namePlateIsQuestObjective = true
     plateFrame.QuestInfo = data
     plateFrame.QuestAmountCurrent = cur
@@ -1171,8 +1203,14 @@ local function hookPlater()
         if not (plateCfg and plateCfg.quest_enabled) then return end
 
         local isQuest = plateFrame.namePlateIsQuestObjective == true
-        if not isQuest and applyPlaterQuest(plateFrame) then
-            isQuest = true
+        local applied = false
+        if not isQuest then
+            applied = applyPlaterQuest(plateFrame)
+            if applied then isQuest = true end
+        elseif plateFrame._qtpQuest then
+            applied = true
+        end
+        if applied then
             local unit = unitFrame.namePlateUnitToken or unitFrame.unit
             if plateCfg.quest_color_enabled and unit and not secret(unit) then
                 if actorType == "enemynpc" then
