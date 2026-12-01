@@ -66,6 +66,17 @@ local LIST = {
         get = function(p) return p.enableAvailable end,
         set = function(p, v) p.enableAvailable = v end,
     },
+    {
+        key = "partyMap", addon = "Questie", label = "CF_PARTY_MAP", ours = "partyMap", undecided = "yield",
+        get = function(p) return p.showPartyQuestObjectives end,
+        set = function(p, v)
+            p.showPartyQuestObjectives = v
+            -- Questie draws (or clears) its party marks at once, as its own option does.
+            local loader = _G.QuestieLoader
+            local ok, mod = pcall(function() return loader:ImportModule("QuestiePartyObjectives") end)
+            if ok and type(mod) == "table" and mod.Update then pcall(mod.Update, mod) end
+        end,
+    },
 }
 local byKey = {}
 for _, e in ipairs(LIST) do byKey[e.key] = e end

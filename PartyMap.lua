@@ -7,7 +7,7 @@
 -- member asked not to show (Questie's QuestieV1 snapshot: hidden or untracked in their Questie). An objective the
 -- player still needs on the same quest is not drawn (the player's own quest covers it); once the player's quest
 -- is complete, the party's are drawn again. Its extra objectives (no party progress) only without the quest.
--- With Questie loaded here it draws these itself (its "party quest objectives" option): we draw nothing then.
+-- With Questie loaded here the player picks who draws them (Conflicts.lua, as every feature both addons have).
 --
 -- A mark is a dot in the member's class colour with a small sign (kill, item, object); its tooltip names the
 -- quest, the members and their progress. Click: a waypoint.
@@ -34,15 +34,14 @@ local SIGN = {
 
 local function settings() return QT.settings() end
 
-local function questieLoaded()
-    local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
-    return loaded and loaded("Questie") and true or false
+local function yields()
+    return ns.Conflicts and ns.Conflicts.Yields and ns.Conflicts.Yields("partyMap") or false
 end
 
 local function on()
     local s = settings()
     return s.partyProgress ~= false and s.partyMap ~= false and IsInGroup() and GetNumGroupMembers() <= MAX_GROUP
-        and not questieLoaded()
+        and not yields()
 end
 
 local function miniOn()
