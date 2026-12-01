@@ -202,6 +202,7 @@ end
 -- 1007: Off-hand 1H Axe req 15
 -- 1008: 1H Axe req 14
 -- 1009: Leather chest req 15
+-- 1010: Plate chest req 40
 local ITEMS = {
     [1001] = { name = "Scout's Sword",   req = 14, class = "Weapon", sub = "One-Handed Swords", slot = "INVTYPE_WEAPON",        cid = 2, scid = 7, val = 1200 },
     [1002] = { name = "Long Halberd",    req = 15, class = "Weapon", sub = "Polearms",          slot = "INVTYPE_2HWEAPON",      cid = 2, scid = 6, val = 1800 },
@@ -212,6 +213,7 @@ local ITEMS = {
     [1007] = { name = "Offhand Hatchet", req = 15, class = "Weapon", sub = "One-Handed Axes",   slot = "INVTYPE_WEAPONOFFHAND", cid = 2, scid = 0, val = 1300 },
     [1008] = { name = "Forest Axe",      req = 14, class = "Weapon", sub = "One-Handed Axes",   slot = "INVTYPE_WEAPON",        cid = 2, scid = 0, val = 1000 },
     [1009] = { name = "Tanner Vest",     req = 15, class = "Armor",  sub = "Leather",           slot = "INVTYPE_CHEST",         cid = 4, scid = 2, val = 1400 },
+    [1010] = { name = "Steel Breastplate", req = 40, class = "Armor", sub = "Plate Mail",       slot = "INVTYPE_CHEST",         cid = 4, scid = 4, val = 2400 },
 }
 
 local state = {
@@ -283,6 +285,7 @@ local function setupEnv()
         local names = {
             [196] = "One-Handed Axes", [200] = "Polearms", [201] = "One-Handed Swords",
             [264] = "Bows", [674] = "Dual Wield", [1180] = "Daggers",
+            [750] = "Plate Mail", [8737] = "Mail", [9077] = "Leather", [9078] = "Cloth",
         }
         return names[id]
     end
@@ -527,8 +530,9 @@ loadAddon()
 q = getQuestInfo()
 checkEq(q.rewards[1].upgrade, false, "lvl 15 Hunter 1H Mace is NEVER an upgrade")
 
--- 5. Level 15 Hunter + Mail Chest -> NOT usable below 40, usable at 40
+-- 5. Level 15 Hunter + Mail Chest -> NOT usable below 40, trainable at 40, clean once trained
 setupEnv()
+state.spells[9077] = true -- Leather known
 state.choices = { 1004 }
 loadAddon()
 q = getQuestInfo()
@@ -536,7 +540,31 @@ checkEq(q.rewards[1].upgrade, false, "lvl 15 Hunter Mail chest is NOT an upgrade
 state.level = 40
 fireEvent("PLAYER_LEVEL_UP", 40)
 q = getQuestInfo()
-checkEq(q.rewards[1].upgrade, true, "lvl 40 Hunter Mail chest becomes an upgrade")
+checkEq(q.rewards[1].upgrade, true, "lvl 40 Hunter Mail chest becomes trainable upgrade")
+check(q.rewards[1].upgradeText and q.rewards[1].upgradeText:find("train", 1, true) ~= nil, "lvl 40 Hunter Mail shows train tag before visiting trainer")
+state.spells[8737] = true
+fireEvent("SPELLS_CHANGED")
+q = getQuestInfo()
+check(q.rewards[1].upgradeText and not q.rewards[1].upgradeText:find("train", 1, true), "lvl 40 Hunter Mail clears train tag after learning Mail")
+
+-- 5b. Level 39 Warrior + Plate Chest -> NOT usable below 40, trainable at 40, clean once trained
+setupEnv()
+state.className, state.classFile, state.classID = "Warrior", "WARRIOR", 1
+state.level = 39
+state.spells = { [196] = true, [8737] = true }
+state.choices = { 1010 }
+loadAddon()
+q = getQuestInfo()
+checkEq(q.rewards[1].upgrade, false, "lvl 39 Warrior Plate chest is NOT an upgrade")
+state.level = 40
+fireEvent("PLAYER_LEVEL_UP", 40)
+q = getQuestInfo()
+checkEq(q.rewards[1].upgrade, true, "lvl 40 Warrior Plate chest becomes trainable upgrade")
+check(q.rewards[1].upgradeText and q.rewards[1].upgradeText:find("train", 1, true) ~= nil, "lvl 40 Warrior Plate shows train tag before visiting trainer")
+state.spells[750] = true
+fireEvent("SPELLS_CHANGED")
+q = getQuestInfo()
+check(q.rewards[1].upgradeText and not q.rewards[1].upgradeText:find("train", 1, true), "lvl 40 Warrior Plate clears train tag after learning Plate Mail")
 
 -- 6. Level 15 Hunter + Cloth Cloak -> always wearable
 setupEnv()
