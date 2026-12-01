@@ -205,6 +205,7 @@ local function resetEnv(withWWT)
     _G.SlashCmdList = {}
     _G.BackdropTemplateMixin = {}
     _G.tinsert = table.insert
+    _G.unpack = _G.unpack or table.unpack
     _G.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
     _G.strsplit = function(sep, str)
         local out = {}
@@ -243,6 +244,10 @@ local function resetEnv(withWWT)
         if id == 2874 then return "An Unsent Letter", "|cffffffff|Hitem:2874::::::::20:::::|h[An Unsent Letter]|h|r", 1, 1, 1, "Quest", "Quest", 1, "", 134939, 0 end
     end
     _G.GetItemIcon = function() return 134400 end
+    _G.GetItemCount = function() return 0 end
+    _G.GetItemSpell = function() return nil end
+    _G.GetItemCooldown = function() return 0, 0, 1 end
+    _G.C_Container = { GetItemCooldown = function() return 0, 0, 1 end }
     _G.CreateColor = function(r1, g1, b1, a1) return { r = r1, g = g1, b = b1, a = a1 } end
     _G.CreateFont = function(name) local fo = makeRegion("Font"); _G[name] = fo; return fo end
     _G.CreateFrame = makeFrame
@@ -261,6 +266,7 @@ local function resetEnv(withWWT)
         GetBestMapForUnit = function() return 291 end,
         GetMapInfo = function() return { name = "The Deadmines", mapID = 291, mapType = 4 } end,
         GetAreaInfo = function(id) return id == 1581 and "The Deadmines" or "Westfall" end,
+        GetPlayerMapPosition = function() return nil end,
     }
     _G.C_QuestLog = {
         GetNumQuestLogEntries = function() return 1 end,
@@ -475,6 +481,7 @@ do
 
     -- EndOfRun callback triggers toast without errors
     wwt._state.summaryShown = true
+    _G.C_QuestLog.IsComplete = function() return false end
     wwt._state.endHooks[1]({ id = 36, name = "The Deadmines", instanceType = "party" })
     local tf = _G["QuestTrackerProToastFrame"]
     check(tf ~= nil and tf:IsShown(), "EndOfRun triggers toast/alert when unfinished quests exist")

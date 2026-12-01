@@ -66,6 +66,7 @@ function ns.InitDB()
     if q.questGiversLow == nil then q.questGiversLow = false end
     if q.questGiversRepeat == nil then q.questGiversRepeat = true end
     if q.questGiversProf == nil then q.questGiversProf = true end
+    if q.questGiversHigh == nil then q.questGiversHigh = false end
     if q.autoShareDungeon == nil then q.autoShareDungeon = true end
     if q.wwtIntegration == nil then q.wwtIntegration = true end
     if q.plater == nil then q.plater = true end
@@ -231,7 +232,7 @@ local function createOptionsWindow()
     else
         f:SetPoint("CENTER")
     end
-    f:SetFrameStrata("HIGH")
+    f:SetFrameStrata("DIALOG")
     f:SetMovable(true)
     f:EnableMouse(true)
     f:SetClampedToScreen(true)
@@ -268,7 +269,9 @@ end
 -- The look editor (theme cards with their preview); with no settings panel in the game, every setting.
 function ns.OpenLookWindow()
     if not optionsWindow then createOptionsWindow() end
-    optionsWindow:SetShown(not optionsWindow:IsShown())
+    local show = not optionsWindow:IsShown()
+    optionsWindow:SetShown(show)
+    if show and optionsWindow.Raise then optionsWindow:Raise() end
 end
 
 -- /qtp and the minimap button: the game's settings panel (Panel.lua), else our own window.

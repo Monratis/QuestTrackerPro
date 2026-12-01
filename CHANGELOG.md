@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.17
+
+- **Quest givers on the map**: inactive holiday/event quests are now hidden, and quests 4+ levels above you are hidden by default (with a new setting in **Options > AddOns > Quest Tracker Pro > Map** to show them).
+- **Look editor & Setup guide**: fixed the look editor opening behind the AddOns panel, showed the detected UI name on the Auto theme option, grayed out unavailable themes and synced theme accents live in Setup, and exposed `QuestTrackerProAPI.IsBossNPC` cleanly for Who Won That even before boss checks run in-dungeon.
+
 ## 1.0.0.16
 
 - New **settings panel** in the game's **Options > AddOns**: a main page (general, look, tools) and one page per topic; each option has its full description in its tooltip. `/qtp` opens it; the look editor keeps its own window.

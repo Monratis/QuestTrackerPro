@@ -957,6 +957,7 @@ end
 
 -- Where the player stands: { map, x, y (percent), cont, wx, wy (world yards, when known) } or nil.
 local function playerPos()
+    if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then return nil end
     local mapID = C_Map.GetBestMapForUnit("player")
     if not mapID then return nil end
     local pos = C_Map.GetPlayerMapPosition(mapID, "player")
@@ -2411,7 +2412,7 @@ C.journalQuest = journalQuest
 -- A boss: the journal's boss list, else QuestieDB's rank 3. The database alone is not enough: it comes from the
 -- classic data, where most dungeon bosses are plain elites (rank 1).
 local journalBosses
-isBoss = function(npc)
+function C.isNativeBoss(npc)
     if not npc then return false end
     if not journalBosses then
         journalBosses = {}
@@ -2422,9 +2423,11 @@ isBoss = function(npc)
             end
         end
     end
-    if journalBosses[npc] == true or field(QDB.Npc, npc, "rank") == 3 then
-        return true
-    end
+    return journalBosses[npc] == true or field(QDB.Npc, npc, "rank") == 3
+end
+
+isBoss = function(npc)
+    if C.isNativeBoss(npc) then return true end
     local wwt = _G.WhoWonThatAPI
     if type(wwt) == "table" and type(wwt.IsBossNPC) == "function" then
         local ok, boss = pcall(wwt.IsBossNPC, npc)
@@ -6818,6 +6821,7 @@ local function build(p, width)
     check("questGiversLow", L.QT_GIVERS_LOW)
     check("questGiversRepeat", L.QT_GIVERS_REPEAT)
     check("questGiversProf", L.QT_GIVERS_PROF)
+    check("questGiversHigh", L.QT_GIVERS_HIGH)
     end
 
     -- Text size of the tracker: - / + buttons.
@@ -7355,8 +7359,7 @@ function C.setupWWTBridge()
         IsReady = function() return dbError == nil end,
         IsBossNPC = function(npcID)
             if dbError or type(npcID) ~= "number" then return false end
-            if journalBosses and journalBosses[npcID] then return true end
-            return field(QDB.Npc, npcID, "rank") == 3
+            return C.isNativeBoss(npcID)
         end,
         GetItemQuestInfo = getItemQuestInfo,
         GetDungeonQuests = getDungeonQuests,

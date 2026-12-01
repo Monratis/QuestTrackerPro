@@ -17,7 +17,7 @@ local DEFAULTS = {
     itemButton = true, itemAlert = true, lootToast = true, hideBlizzMsgs = true, dropRates = true,
     hintsEverywhere = false,
     questGivers = true, questGiversMinimap = true, questGiversLow = false, questGiversRepeat = true,
-    questGiversProf = true,
+    questGiversProf = true, questGiversHigh = false,
     autoAccept = false, autoTurnIn = false, autoShareDungeon = true,
     partyProgress = true, announceProgress = false, questTooltips = true, questLinks = true,
     wwtIntegration = true, plater = true,
@@ -153,7 +153,7 @@ function ns.RegisterPanel()
                 local container = Settings.CreateControlTextContainer()
                 for _, entry in ipairs(T.LIST) do
                     if entry.id == "auto" or not T.IsThemeAvailable or T.IsThemeAvailable(entry.id) then
-                        local label = (T.CardLabel and T.CardLabel(entry.id)) or L[entry.labelKey] or entry.id
+                        local label = (T.ThemeLabel and T.ThemeLabel(entry.id)) or L[entry.labelKey] or entry.id
                         container:Add(entry.id, label)
                     end
                 end
@@ -204,6 +204,7 @@ function ns.RegisterPanel()
         AddSub(map, givers, "questGivers", "questGiversRepeat", L.OPT_GIVERS_REPEAT, L.QT_GIVERS_REPEAT)
         AddSub(map, givers, "questGivers", "questGiversProf", L.OPT_GIVERS_PROF, L.QT_GIVERS_PROF)
         AddSub(map, givers, "questGivers", "questGiversLow", L.OPT_GIVERS_LOW, L.QT_GIVERS_LOW)
+        AddSub(map, givers, "questGivers", "questGiversHigh", L.OPT_GIVERS_HIGH, L.QT_GIVERS_HIGH)
 
         -- ===== Quests on autopilot =====
         local auto = Page(L.SU_AUTO_TITLE)

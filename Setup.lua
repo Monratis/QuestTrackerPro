@@ -69,6 +69,14 @@ local function Refresh(p)
     for _, paint in ipairs(p.paints) do paint() end
 end
 
+local function currentAccent()
+    if ns.Theme and ns.Theme.Resolve then
+        local t = ns.Theme.Resolve()
+        if t and t.accent then return t.accent[1], t.accent[2], t.accent[3] end
+    end
+    return ACCENT_R, ACCENT_G, ACCENT_B
+end
+
 -- A flat button with the accent fill while chosen.
 local function Tile(parent, w, h, text)
     local b = CreateFrame("Button", nil, parent)
@@ -85,7 +93,8 @@ local function Tile(parent, w, h, text)
     b.label:SetText(text)
     function b:Paint(chosen, enabled)
         if chosen then
-            self.fill:SetColorTexture(ACCENT_R, ACCENT_G, ACCENT_B, 0.45)
+            local ar, ag, ab = currentAccent()
+            self.fill:SetColorTexture(ar, ag, ab, 0.45)
             self.label:SetTextColor(1, 1, 1)
         else
             self.fill:SetColorTexture(0, 0, 0, 0.35)
@@ -203,9 +212,11 @@ function Pages.look(p)
         local BW = math.floor((W - 2 * PAD - (COLS + 1) * GAP) / COLS)
         for i, entry in ipairs(T.LIST) do
             local col, row = (i - 1) % COLS, math.floor((i - 1) / COLS)
-            local t = Tile(box, BW, BH, T.ThemeLabel(entry.id))
+            local label = (T.CardLabel and T.CardLabel(entry.id)) or T.ThemeLabel(entry.id)
+            local t = Tile(box, BW, BH, label)
             t:SetPoint("TOPLEFT", GAP + col * (BW + GAP), -GAP - row * (BH + GAP))
             t:SetScript("OnClick", function()
+                if T.IsThemeAvailable and not T.IsThemeAvailable(entry.id) then return end
                 settings().theme = entry.id
                 T.NotifyChange() -- the tracker and the dialogs restyle
                 Refresh(p)
@@ -338,6 +349,7 @@ local function MakeDots(f)
     line:SetHeight(1)
     line:SetPoint("LEFT", f, "TOP", first, DOTS_Y)
     line:SetPoint("RIGHT", f, "TOP", first + span, DOTS_Y)
+    f.dotLine = line
     f.dots = {}
     for i, s in ipairs(STEPS) do
         local d = Tile(f, SIZE, SIZE, tostring(i))
@@ -426,6 +438,10 @@ local function Build()
             d:Paint(n <= step)
             d.fill:SetAlpha(n == step and 1 or 0.45)
         end
+        if self.dotLine then
+            local ar, ag, ab = currentAccent()
+            self.dotLine:SetColorTexture(ar, ag, ab, 0.35)
+        end
         self.count:SetText(L.SU_STEP:format(step, #STEPS))
         self.back:SetShown(step > 1)
         self.skip:SetShown(step < #STEPS)
@@ -443,6 +459,13 @@ local function Build()
     if ns.Theme and ns.Theme.RegisterDialog then
         ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset,
             buttons = { f.back, f.next, f.skip } })
+    end
+    if ns.Theme and ns.Theme.OnChange then
+        ns.Theme.OnChange(function()
+            if win and win:IsShown() and step then
+                win:Go(step)
+            end
+        end)
     end
     return f
 end

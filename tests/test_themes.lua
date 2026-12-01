@@ -189,7 +189,9 @@ local function makeFrame(ftype, name, parent, template)
             for _, fn in ipairs(self._hooks[ev]) do fn(self, ...) end
         end
     end
-    function f:SetFrameStrata() end
+    function f:SetFrameStrata(s) self._strata = s end
+    function f:GetFrameStrata() return self._strata end
+    function f:Raise() self._raised = (self._raised or 0) + 1 end
     function f:SetFrameLevel(l) self._level = l end
     function f:GetFrameLevel() return self._level or 1 end
     function f:SetClampedToScreen() end
@@ -358,6 +360,8 @@ local function resetEnvironment()
     _G.GetZoneText = function() return "Stormwind City" end
     _G.GetRealZoneText = function() return "Stormwind City" end
     _G.GetSubZoneText = function() return "" end
+    _G.PlaySound = function() end
+    _G.SOUNDKIT = { RAID_WARNING = 8959, IG_QUEST_LIST_COMPLETE = 2 }
     _G.GetAddOnMetadata = _G.C_AddOns.GetAddOnMetadata
     _G.IsAddOnLoaded = _G.C_AddOns.IsAddOnLoaded
     _G.IsInGroup = function() return false end
@@ -920,6 +924,134 @@ do
     _G.SlashCmdList.MONRAQUESTTRACKER("clean")
     local cf = _G["QuestTrackerProCleanupFrame"]
     check(cf ~= nil and cf:IsShown(), "/mqt clean opens CleanupFrame without error")
+
+    -- Test /mqt test notifications
+    _G.SlashCmdList.MONRAQUESTTRACKER("test")
+    flushTimers()
+    check(af:IsShown() and tf:IsShown(), "/mqt test displays alert and toast notifications")
+end
+
+-- 6. Integration with Panel.lua, Setup.lua, Core.lua OpenLookWindow, and QuestTrackerProAPI
+do
+    resetEnvironment()
+    local panelDropdownOpts, panelThemeSetting
+    local registeredCategories = {}
+    _G.Settings = {
+        VarType = { Boolean = "boolean", Number = "number", String = "string" },
+        RegisterVerticalLayoutCategory = function(name)
+            local cat = { _name = name, _id = #registeredCategories + 1, GetID = function(self) return self._id end }
+            registeredCategories[#registeredCategories + 1] = cat
+            return cat
+        end,
+        RegisterVerticalLayoutSubcategory = function(parent, name)
+            return { _parent = parent, _name = name }
+        end,
+        RegisterAddOnSetting = function(cat, key, var, tbl, varType, label, def)
+            local s = {
+                _key = var, _tbl = tbl, _cb = nil,
+                SetValueChangedCallback = function(self, cb) self._cb = cb end,
+                SetValue = function(self, v)
+                    self._tbl[self._key] = v
+                    if self._cb then self._cb(self, v) end
+                end,
+            }
+            if var == "theme" then panelThemeSetting = s end
+            return s
+        end,
+        CreateCheckbox = function() return {} end,
+        CreateSliderOptions = function() return {} end,
+        CreateSlider = function() return {} end,
+        CreateControlTextContainer = function()
+            local data = {}
+            return {
+                Add = function(_, v, l) data[#data + 1] = { value = v, label = l } end,
+                GetData = function() return data end,
+            }
+        end,
+        CreateDropdown = function(_, setting, optsFn)
+            if setting == panelThemeSetting then panelDropdownOpts = optsFn end
+        end,
+        RegisterAddOnCategory = function() end,
+        OpenToCategory = function() return true end,
+    }
+    _G.EllesmereUI = {
+        ELLESMERE_GREEN = { r = 0.05, g = 0.85, b = 0.65 },
+        GetFontPath = function() return "Fonts\\EUI_Highway.TTF" end,
+        GetFontOutlineFlag = function() return "OUTLINE" end,
+        GetFontUseShadow = function() return false end,
+    }
+    _G.LibQuestieDB = {
+        RequireContract = function() return true end,
+        Enum = { raceMaskById = {}, classMaskById = {} },
+        Quest = { Get = function() return nil end },
+        Npc = { Get = function() return nil end },
+        Object = { Get = function() return nil end },
+        Item = { Get = function() return nil end },
+        Support = { Get = function() return {} end },
+    }
+
+    local ns = loadAddon({
+        "Locales.lua", "Core.lua", "Theme.lua", "Conflicts.lua",
+        "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua",
+        "Setup.lua", "Panel.lua",
+    })
+    fireEvent("ADDON_LOADED", "QuestTrackerPro")
+    fireEvent("PLAYER_LOGIN")
+    flushTimers()
+
+    -- Panel.lua registered and filters theme dropdown to available themes + shows Auto (EllesmereUI)
+    check(ns.settingsCategory ~= nil, "Panel.RegisterPanel succeeded")
+    check(panelDropdownOpts ~= nil, "Panel registered theme dropdown")
+    if panelDropdownOpts then
+        local opts = panelDropdownOpts()
+        local byVal = {}
+        for _, o in ipairs(opts) do byVal[o.value] = o.label end
+        checkEq(byVal.auto, "Auto (EllesmereUI)", "Panel dropdown auto option shows detected UI name")
+        check(byVal.blizzard ~= nil and byVal.minimal ~= nil and byVal.slate ~= nil and byVal.ellesmere ~= nil,
+            "Panel dropdown includes available themes")
+        check(byVal.elvui == nil and byVal.tukui == nil and byVal.ndui == nil and byVal.gw2 == nil,
+            "Panel dropdown omits unavailable UIs")
+    end
+
+    -- OpenLookWindow raises above SettingsPanel in DIALOG strata
+    ns.OpenLookWindow()
+    local opt = _G["QuestTrackerProOptionsFrame"]
+    check(opt ~= nil and opt:IsShown(), "OpenLookWindow opens Look editor")
+    checkEq(opt:GetFrameStrata(), "DIALOG", "Look editor uses DIALOG strata to sit above SettingsPanel")
+    check((opt._raised or 0) >= 1, "Look editor calls Raise() when shown")
+
+    -- Setup.lua step 6 (Look) uses CardLabel, grays out unavailable UIs, and updates on theme change
+    ns.ShowSetup()
+    local setup = _G["QuestTrackerProSetup"]
+    check(setup ~= nil and setup:IsShown(), "ShowSetup opens Setup guide")
+    setup:Go(6)
+    local lookPage = setup.pages[6]
+    check(lookPage:IsShown(), "Setup step 6 (Look) is shown")
+    local slateTile, elvTile
+    for _, f in ipairs(createdFrames) do
+        if f._kind == "Button" and f.label and f.Paint then
+            local txt = f.label:GetText()
+            if txt == "Slate" then slateTile = f
+            elseif txt == "ElvUI" then elvTile = f
+            end
+        end
+    end
+    check(slateTile ~= nil, "Setup look page uses compact CardLabel 'Slate'")
+    check(elvTile ~= nil and elvTile._alpha < 0.6, "Setup look page grays out unavailable ElvUI tile")
+    if slateTile then
+        slateTile:FireScript("OnClick", "LeftButton")
+        checkEq(ns.InitDB().quests.theme, "slate", "Clicking Slate tile in Setup applies slate theme")
+        checkColor(slateTile.fill._color, 1.0, 0.78, 0.28, 0.45, "Setup active tile uses current theme accent")
+    end
+
+    -- QuestTrackerProAPI GetTheme & OnThemeChanged
+    local apiNotified = 0
+    _G.QuestTrackerProAPI.OnThemeChanged(function() apiNotified = apiNotified + 1 end)
+    local apiTheme = _G.QuestTrackerProAPI.GetTheme()
+    checkEq(apiTheme.id, "slate", "QuestTrackerProAPI.GetTheme returns current theme id")
+    panelThemeSetting:SetValue("blizzard")
+    check(apiNotified >= 1, "Panel theme change notifies QuestTrackerProAPI.OnThemeChanged")
+    checkEq(_G.QuestTrackerProAPI.GetTheme().id, "blizzard", "QuestTrackerProAPI.GetTheme reflects Blizzard switch")
 end
 
 print(("Tests finished: %d passed, %d failed"):format(passed, failed))
