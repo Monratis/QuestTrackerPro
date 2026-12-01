@@ -2,7 +2,7 @@
 ## Title: Quest Tracker Pro
 ## Notes: Quest tracker for WoW Forever: quests of your zone or dungeon, turn-in advice, party progress, quest tooltips, chat links, objective hints, upgrade tags and dungeon reminders (from QuestieDB). /qtp, /mqt
 ## Author: Monratis
-## Version: 1.0.0.17
+## Version: 1.0.0.18
 ## X-License: MIT
 ## X-Curse-Project-ID: 1842465
 ## X-Website: https://github.com/Monratis/QuestTrackerPro
@@ -19,5 +19,6 @@ QuestProgress.lua
 QuestLinks.lua
 QuestTracker.lua
 QuestGivers.lua
+Integrations.lua
 Setup.lua
 Panel.lua

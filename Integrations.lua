@@ -1,0 +1,267 @@
+-- Quest Tracker Pro: the "Integrations" page under Esc > Options > AddOns > Quest Tracker Pro.
+-- Lists QuestieDB and every optional addon Quest Tracker Pro works with, what each one adds,
+-- whether it is active right now, and a copyable link to its project page.
+local _, ns = ...
+
+local L = ns.L
+
+local CURSE = "https://www.curseforge.com/wow/addons/"
+local ROW_H, HEADER_H = 26, 24
+local GREEN, YELLOW, GREY = "|cff40ff40", "|cffffb040", "|cff888888"
+
+local function SettingsTable()
+    return ns.InitDB and ns.InitDB().quests or nil
+end
+
+local function SettingOn(key)
+    local s = SettingsTable()
+    return not s or s[key] ~= false
+end
+
+local function Global(name)
+    return function()
+        local value = _G[name]
+        return type(value) == "table" or type(value) == "function"
+    end
+end
+
+local function IndexedTable(name)
+    return function()
+        local value = _G[name]
+        return type(value) == "table" and type(value[1]) == "table"
+    end
+end
+
+local function AddonLoaded(folder)
+    local isLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+    if not isLoaded then return false end
+    local ok, loaded = pcall(isLoaded, folder)
+    return ok and loaded == true
+end
+
+local function AnyGlobal(...)
+    local args = { ... }
+    return function()
+        for _, name in ipairs(args) do
+            local value = _G[name]
+            if type(value) == "table" or type(value) == "function" then
+                return true
+            end
+        end
+        return false
+    end
+end
+
+local GROUPS = {
+    { header = "INT_HDR_QUESTS", icon = "Interface\\GossipFrame\\AvailableQuestIcon", entries = {
+        { name = "QuestieDB", folder = "QuestieDB", feature = "INT_FEAT_QUESTIEDB",
+            active = Global("LibQuestieDB"), url = CURSE .. "questiedb" },
+        { name = "Questie", folder = "Questie", feature = "INT_FEAT_QUESTIE",
+            active = function() return AnyGlobal("Questie", "QuestieLoader")() or AddonLoaded("Questie") end,
+            url = CURSE .. "questie" },
+        { name = "Forever Dungeon Journal", folder = "ForeverDungeonJournal", feature = "INT_FEAT_FDJ",
+            active = Global("ForeverDungeonJournal_NS"), url = CURSE .. "forever-dungeon-journal" },
+        { name = "OpenMap", folder = "OpenMap", feature = "INT_FEAT_OPENMAP",
+            active = Global("OpenMapAPI"), url = "https://github.com/openmap-world/openmap" },
+        { name = "TomTom", folder = "TomTom", feature = "INT_FEAT_TOMTOM",
+            active = Global("TomTom"), url = CURSE .. "tomtom" },
+    } },
+    { header = "INT_HDR_GEAR", icon = "Interface\\Icons\\INV_Chest_Plate06", entries = {
+        { name = "Who Won That", folder = "WhoWonThat", feature = "INT_FEAT_WWT", toggleKey = "wwtIntegration",
+            active = AnyGlobal("WhoWonThatAPI"), url = CURSE .. "who-won-that" },
+        { name = "Pawn", folder = "Pawn", feature = "INT_FEAT_PAWN",
+            active = AnyGlobal("PawnGetItemData", "PawnIsItemAnUpgrade", "PawnUI"), url = CURSE .. "pawn" },
+        { name = "GearQuest Forever", folder = "GearQuestForever", feature = "INT_FEAT_GEARQUEST",
+            active = Global("GearQuest"), url = CURSE .. "gearquest-forever" },
+    } },
+    { header = "INT_HDR_UI", feature = "INT_FEAT_UI", icon = "Interface\\Icons\\INV_Misc_Gear_01", entries = {
+        { name = "Plater", folder = "Plater", feature = "INT_FEAT_PLATER", toggleKey = "plater",
+            active = Global("Plater"), url = CURSE .. "plater-nameplates" },
+        { name = "EllesmereUI", folder = "EllesmereUI", active = Global("EllesmereUI"),
+            url = CURSE .. "ellesmereui" },
+        { name = "ElvUI", folder = "ElvUI", active = IndexedTable("ElvUI"),
+            url = "https://tukui.org/elvui" },
+        { name = "Tukui", folder = "Tukui", active = IndexedTable("Tukui"),
+            url = "https://tukui.org/tukui" },
+        { name = "NDui", folder = "NDui", active = IndexedTable("NDui"),
+            url = CURSE .. "ndui" },
+        { name = "GW2 UI", folder = "GW2_UI", active = Global("GW"),
+            url = CURSE .. "gw2-ui" },
+    } },
+}
+
+-- "active", "off_opt" (loaded, disabled in QTP settings), "off" (installed, turned off) or "missing".
+local function Status(entry)
+    local ok, detected = pcall(entry.active)
+    local isPresent = (ok and detected) or AddonLoaded(entry.folder)
+    if isPresent then
+        if entry.toggleKey and not SettingOn(entry.toggleKey) then
+            return "off_opt"
+        end
+        return "active"
+    end
+    local getInfo = (C_AddOns and C_AddOns.GetAddOnInfo) or GetAddOnInfo
+    if getInfo then
+        local found, name, _, _, _, reason = pcall(getInfo, entry.folder)
+        if found and type(name) == "string" and reason ~= "MISSING" then
+            return "off"
+        end
+    end
+    return "missing"
+end
+
+local STATUS_TEXT = {
+    active = function() return GREEN .. L.INT_ACTIVE .. "|r" end,
+    off_opt = function() return YELLOW .. L.INT_OFF_OPT .. "|r" end,
+    off = function() return YELLOW .. L.INT_OFF .. "|r" end,
+    missing = function() return GREY .. L.INT_MISSING .. "|r" end,
+}
+
+-- The addon's own icon when installed, otherwise the group's icon.
+local function IconOf(entry, fallback)
+    local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    if getMeta then
+        local ok, icon = pcall(getMeta, entry.folder, "IconTexture")
+        if ok and type(icon) == "string" and icon ~= "" then
+            return icon
+        end
+    end
+    return fallback
+end
+
+local function LinkLabel(url)
+    if url:find("curseforge", 1, true) then return "CurseForge" end
+    if url:find("tukui.org", 1, true) then return "tukui.org" end
+    if url:find("github.com", 1, true) then return "GitHub" end
+    return "Link"
+end
+
+-- Box with the address pre-selected so Ctrl+C copies it.
+local function ShowLink(name, url)
+    if not (StaticPopupDialogs and StaticPopup_Show) then
+        return
+    end
+    local function EditBoxOf(dialog)
+        return dialog.editBox or (dialog.GetEditBox and dialog:GetEditBox())
+    end
+    StaticPopupDialogs["QTP_LINK"] = StaticPopupDialogs["QTP_LINK"] or {
+        text = "%s\n\n" .. L.INT_COPY,
+        button1 = _G.CLOSE or _G.OKAY or "Close",
+        hasEditBox = 1, editBoxWidth = 340, timeout = 0, whileDead = 1, hideOnEscape = 1,
+        OnShow = function(self)
+            local box = EditBoxOf(self)
+            if box then
+                box:SetText(self.data or "")
+                box:HighlightText()
+                box:SetFocus()
+            end
+        end,
+        EditBoxOnTextChanged = function(box)
+            local data = box:GetParent().data
+            if data and box:GetText() ~= data then
+                box:SetText(data)
+                box:HighlightText()
+            end
+        end,
+        EditBoxOnEnterPressed = function(box)
+            box:GetParent():Hide()
+        end,
+        EditBoxOnEscapePressed = function(box)
+            box:GetParent():Hide()
+        end,
+    }
+    local dialog = StaticPopup_Show("QTP_LINK", name, nil, url)
+    local box = dialog and EditBoxOf(dialog)
+    if box then
+        dialog.data = url
+        box:SetText(url)
+        box:HighlightText()
+        box:SetFocus()
+    end
+end
+
+local function MakeRow(page, entry, group, y, stripe)
+    local row = CreateFrame("Frame", nil, page)
+    row:SetHeight(ROW_H)
+    row:SetPoint("TOPLEFT", page, "TOPLEFT", 12, -y)
+    row:SetPoint("TOPRIGHT", page, "TOPRIGHT", -12, -y)
+    if stripe then
+        local bg = row:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(1, 1, 1, 0.04)
+    end
+    local icon = row:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(20, 20)
+    icon:SetPoint("LEFT", 4, 0)
+    icon:SetTexture(IconOf(entry, group.icon))
+    local name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    name:SetPoint("LEFT", icon, "RIGHT", 8, 0)
+    name:SetWidth(155)
+    name:SetJustifyH("LEFT")
+    name:SetWordWrap(false)
+    name:SetText(entry.name)
+    local link = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+    link:SetSize(96, 20)
+    link:SetPoint("RIGHT", -2, 0)
+    link:SetText(LinkLabel(entry.url))
+    link:SetScript("OnClick", function()
+        ShowLink(entry.name, entry.url)
+    end)
+    local status = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    status:SetPoint("RIGHT", link, "LEFT", -10, 0)
+    status:SetWidth(130)
+    status:SetJustifyH("RIGHT")
+    local feature = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    feature:SetPoint("LEFT", name, "RIGHT", 8, 0)
+    feature:SetPoint("RIGHT", status, "LEFT", -8, 0)
+    feature:SetJustifyH("LEFT")
+    feature:SetWordWrap(false)
+    feature:SetText(L[entry.feature or group.feature] or "")
+    row.Refresh = function()
+        status:SetText(STATUS_TEXT[Status(entry)]())
+    end
+    return row
+end
+
+local function BuildPage()
+    local page = CreateFrame("Frame")
+    local title = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightHuge")
+    title:SetPoint("TOPLEFT", 12, -14)
+    title:SetText(L.INT_TITLE)
+    local intro = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    intro:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
+    intro:SetPoint("RIGHT", page, "RIGHT", -12, 0)
+    intro:SetJustifyH("LEFT")
+    intro:SetText(L.INT_INTRO)
+    local rows = {}
+    local y = 76
+    for _, group in ipairs(GROUPS) do
+        local header = page:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+        header:SetPoint("TOPLEFT", page, "TOPLEFT", 14, -(y + 6))
+        header:SetText(L[group.header] or "")
+        y = y + HEADER_H
+        for i, entry in ipairs(group.entries) do
+            rows[#rows + 1] = MakeRow(page, entry, group, y, i % 2 == 1)
+            y = y + ROW_H
+        end
+        y = y + 6
+    end
+    page:SetScript("OnShow", function()
+        for _, row in ipairs(rows) do
+            row.Refresh()
+        end
+    end)
+    page:Hide()
+    return page
+end
+
+-- Adds the Integrations sub-page under Options > AddOns > Quest Tracker Pro (Panel.lua calls this).
+function ns.RegisterIntegrations(category)
+    if not (category and Settings and Settings.RegisterCanvasLayoutSubcategory) then
+        return
+    end
+    local page = BuildPage()
+    ns.integrationsCategory = Settings.RegisterCanvasLayoutSubcategory(category, page, L.INT_TITLE)
+end
+
+ns.Integrations = { GROUPS = GROUPS, Status = Status, STATUS_TEXT = STATUS_TEXT, IconOf = IconOf, ShowLink = ShowLink }

@@ -410,7 +410,7 @@ end
 
 local function loadAll()
     local ns = {}
-    for _, f in ipairs({ "Locales.lua", "Core.lua", "Theme.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" }) do
+    for _, f in ipairs({ "Locales.lua", "Core.lua", "Theme.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua", "Integrations.lua" }) do
         local chunk, err = loadfile(ROOT .. "/" .. f)
         assert(chunk, "loadfile failed for " .. f .. ": " .. tostring(err))
         chunk("QuestTrackerPro", ns)
@@ -501,6 +501,30 @@ do
         end
     end
     check(foundBestVal, "Highest-value choice reward flagged when no reward is an upgrade")
+
+    -- Integrations tab registration & live status detection
+    local canvasPage, canvasName
+    _G.Settings.RegisterCanvasLayoutSubcategory = function(cat, page, title)
+        canvasPage, canvasName = page, title
+        return { _parent = cat, _page = page, _title = title }
+    end
+    ns.RegisterIntegrations({ _id = 1 })
+    check(canvasPage ~= nil and canvasName == "Integrations", "Integrations sub-page registers under Quest Tracker Pro")
+    local wwtEntry, qdbEntry
+    for _, grp in ipairs(ns.Integrations.GROUPS) do
+        for _, e in ipairs(grp.entries) do
+            if e.folder == "WhoWonThat" then wwtEntry = e end
+            if e.folder == "QuestieDB" then qdbEntry = e end
+        end
+    end
+    checkEq(ns.Integrations.Status(qdbEntry), "active", "Integrations reports QuestieDB active")
+    checkEq(ns.Integrations.Status(wwtEntry), "active", "Integrations reports Who Won That active when API loaded")
+    ns.InitDB().quests.wwtIntegration = false
+    checkEq(ns.Integrations.Status(wwtEntry), "off_opt", "Integrations reports Who Won That turned off in settings")
+    ns.InitDB().quests.wwtIntegration = true
+    _G.WhoWonThatAPI = nil
+    checkEq(ns.Integrations.Status(wwtEntry), "missing", "Integrations reports Who Won That missing when unloaded")
+    canvasPage:FireScript("OnShow")
 end
 
 print(("WWT Integration Tests finished: %d passed, %d failed"):format(passed, failed))
