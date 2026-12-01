@@ -40,6 +40,12 @@ function ns.InitDB()
         if db.conflicts == nil and type(old.conflicts) == "table" then db.conflicts = copyTable(old.conflicts) end
         if db.windowPos == nil and type(old.windowPos) == "table" then db.windowPos = copyTable(old.windowPos) end
     end
+    -- The setup guide (Setup.lua) is for new players: a character that already had settings (or brought them over
+    -- from the old addons) set things up already and can open it with /qtp setup. Stays false until the guide was
+    -- really shown and closed.
+    if type(db.setupDone) ~= "boolean" then
+        db.setupDone = not (fresh and type(old) ~= "table")
+    end
     db.minimapAngle = db.minimapAngle or 235
     local q = db.quests or {}
     if q.enabled == nil then q.enabled = true end
@@ -55,6 +61,9 @@ function ns.InitDB()
     if q.questTooltips == nil then q.questTooltips = true end
     if q.questLinks == nil then q.questLinks = true end
     if q.mapAreas == nil then q.mapAreas = true end
+    if q.questGivers == nil then q.questGivers = true end
+    if q.questGiversMinimap == nil then q.questGiversMinimap = true end
+    if q.questGiversLow == nil then q.questGiversLow = false end
     if q.autoShareDungeon == nil then q.autoShareDungeon = true end
     if q.wwtIntegration == nil then q.wwtIntegration = true end
     if q.plater == nil then q.plater = true end
@@ -370,5 +379,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
         if ns.Theme and ns.Theme.HookExternalEvents then ns.Theme.HookExternalEvents() end
         createMinimapButton()
         registerBlizzardOptions()
+        if not ns.db.setupDone and ns.ShowSetupSoon then
+            ns.ShowSetupSoon() -- first use: the setup guide
+        end
     end
 end)
