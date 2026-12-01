@@ -476,75 +476,28 @@ end
 
 ---------------------------------------------------------------------------
 -- Minimap Suppression while EasyTank GPS is active inside an instance
--- Uses pending retry on PLAYER_REGEN_ENABLED and SetAlpha hooks to prevent
--- stuck-hidden minimap or EditMode / UI addon conflicts.
+-- Uses deferred non-combat alpha/mouse suppression only when actually active,
+-- never touching Minimap/MinimapCluster when EasyTank is off or outside.
+-- Never calls Hide()/Show() on MinimapCluster or Minimap to avoid EditMode
+-- and Blizzard secure UI taint (ADDON_ACTION_BLOCKED).
 ---------------------------------------------------------------------------
 
 local minimapWanted = false
+local minimapSuppressed = false
+local minimapPending = false
 local minimapHooked = false
-local minimapHiddenByUs = false
-local clusterHiddenByUs = false
-local savedMinimapAlpha, savedClusterAlpha
+local savedMinimapAlpha, savedMinimapMouse
+local savedClusterAlpha, savedClusterMouse
 
-local function enforceMinimapState()
-    local mm = _G.Minimap
-    local mc = _G.MinimapCluster
-    local inCombat = InCombatLockdown and InCombatLockdown()
+local applyMinimapState
 
-    if minimapWanted then
-        if mm then
-            if savedMinimapAlpha == nil then
-                local cur = safeNum(mm:GetAlpha())
-                if cur and cur > 0.05 then savedMinimapAlpha = cur end
-            end
-            mm:SetAlpha(0)
-            if not inCombat and not (mm.IsProtected and mm:IsProtected()) then
-                if mm.EnableMouse then pcall(mm.EnableMouse, mm, false) end
-                if mm:IsShown() then
-                    mm:Hide()
-                    minimapHiddenByUs = true
-                end
-            end
-        end
-        if mc then
-            if savedClusterAlpha == nil then
-                local cur = safeNum(mc:GetAlpha())
-                if cur and cur > 0.05 then savedClusterAlpha = cur end
-            end
-            mc:SetAlpha(0)
-            if not inCombat and not (mc.IsProtected and mc:IsProtected()) then
-                if mc:IsShown() then
-                    mc:Hide()
-                    clusterHiddenByUs = true
-                end
-            end
-        end
+local function scheduleMinimapSync()
+    if minimapPending then return end
+    minimapPending = true
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0, applyMinimapState)
     else
-        if mc then
-            mc:SetAlpha(savedClusterAlpha or 1)
-            if clusterHiddenByUs and not inCombat and not (mc.IsProtected and mc:IsProtected()) then
-                mc:Show()
-                clusterHiddenByUs = false
-            elseif not clusterHiddenByUs then
-                savedClusterAlpha = nil
-            end
-        end
-        if mm then
-            mm:SetAlpha(savedMinimapAlpha or 1)
-            if not inCombat and not (mm.IsProtected and mm:IsProtected()) then
-                if mm.EnableMouse then pcall(mm.EnableMouse, mm, true) end
-                if minimapHiddenByUs then
-                    mm:Show()
-                    minimapHiddenByUs = false
-                end
-            end
-            if not minimapHiddenByUs then
-                savedMinimapAlpha = nil
-            end
-        end
-        if not minimapHiddenByUs and not clusterHiddenByUs then
-            savedMinimapAlpha, savedClusterAlpha = nil, nil
-        end
+        applyMinimapState()
     end
 end
 
@@ -553,32 +506,95 @@ local function setupMinimapHooks()
     minimapHooked = true
     local mm = _G.Minimap
     local mc = _G.MinimapCluster
-    local function onShow(self)
-        if not minimapWanted then return end
-        self:SetAlpha(0)
-        if not (InCombatLockdown and InCombatLockdown()) and not (self.IsProtected and self:IsProtected()) then
-            self:Hide()
-        end
-    end
     local function onSetAlpha(self, a)
-        if minimapWanted and safeNum(a) and a > 0 then
-            self:SetAlpha(0)
+        if not (minimapWanted and minimapSuppressed) then return end
+        if self == _G.MinimapCluster and savedClusterAlpha == nil then return end
+        local n = safeNum(a)
+        if n and n > 0.05 then
+            scheduleMinimapSync()
         end
     end
-    if mm then
-        if mm.HookScript then mm:HookScript("OnShow", onShow) end
+    if mm and mm.SetAlpha then
         hooksecurefunc(mm, "SetAlpha", onSetAlpha)
     end
-    if mc then
-        if mc.HookScript then mc:HookScript("OnShow", onShow) end
+    if mc and mc.SetAlpha then
         hooksecurefunc(mc, "SetAlpha", onSetAlpha)
+    end
+end
+
+applyMinimapState = function()
+    minimapPending = false
+    if not minimapWanted and not minimapSuppressed then return end
+    if InCombatLockdown and InCombatLockdown() then return end
+
+    local mm = _G.Minimap
+    local mc = _G.MinimapCluster
+
+    if minimapWanted then
+        if mm then
+            if not minimapSuppressed then
+                local cur = safeNum(mm:GetAlpha())
+                savedMinimapAlpha = (cur and cur > 0.05) and cur or 1
+                if mm.IsMouseEnabled and not (mm.IsProtected and mm:IsProtected()) and mm:IsMouseEnabled() then
+                    savedMinimapMouse = true
+                else
+                    savedMinimapMouse = nil
+                end
+            end
+            mm:SetAlpha(0)
+            if savedMinimapMouse and mm.EnableMouse and not (mm.IsProtected and mm:IsProtected()) then
+                pcall(mm.EnableMouse, mm, false)
+            end
+        end
+        if mc then
+            if not minimapSuppressed then
+                local cur = safeNum(mc:GetAlpha())
+                -- Leave MinimapCluster untouched if another addon (e.g. EllesmereUIMinimap) already hid it.
+                if cur and cur > 0.05 then
+                    savedClusterAlpha = cur
+                    if mc.IsMouseEnabled and not (mc.IsProtected and mc:IsProtected()) and mc:IsMouseEnabled() then
+                        savedClusterMouse = true
+                    else
+                        savedClusterMouse = nil
+                    end
+                else
+                    savedClusterAlpha, savedClusterMouse = nil, nil
+                end
+            end
+            if savedClusterAlpha ~= nil then
+                mc:SetAlpha(0)
+                if savedClusterMouse and mc.EnableMouse and not (mc.IsProtected and mc:IsProtected()) then
+                    pcall(mc.EnableMouse, mc, false)
+                end
+            end
+        end
+        minimapSuppressed = true
+    else
+        if mc and savedClusterAlpha ~= nil then
+            mc:SetAlpha(savedClusterAlpha)
+            if savedClusterMouse and mc.EnableMouse and not (mc.IsProtected and mc:IsProtected()) then
+                pcall(mc.EnableMouse, mc, true)
+            end
+        end
+        if mm then
+            if savedMinimapAlpha ~= nil then
+                mm:SetAlpha(savedMinimapAlpha)
+            end
+            if savedMinimapMouse and mm.EnableMouse and not (mm.IsProtected and mm:IsProtected()) then
+                pcall(mm.EnableMouse, mm, true)
+            end
+        end
+        minimapSuppressed = false
+        savedMinimapAlpha, savedMinimapMouse = nil, nil
+        savedClusterAlpha, savedClusterMouse = nil, nil
     end
 end
 
 local function refreshMinimapSuppression()
     minimapWanted = hideMinimapEnabled() and hereID ~= nil and gpsFrame ~= nil and gpsFrame:IsShown()
+    if not minimapWanted and not minimapSuppressed then return end
     if minimapWanted then setupMinimapHooks() end
-    enforceMinimapState()
+    scheduleMinimapSync()
 end
 
 ---------------------------------------------------------------------------
@@ -1123,6 +1139,7 @@ end
 
 local omPool, omHooked, omEditBtn
 local omLastInst, omLastFloor
+local setupOpenMapHooks
 
 local function resolveOpenMapViewInfo(view)
     local inst = view and view.inst
@@ -1144,13 +1161,17 @@ end
 openMapRedraw = function()
     local view = _G.OpenMapDungeonView
     if not view or not view.page then return end
-    if not omPool then
-        omPool = createOverlayPool(view.page, 18)
-    end
     if not openMapEnabled() or not view:IsShown() then
-        omPool:Hide()
+        if omPool then omPool:Hide() end
         if omEditBtn then omEditBtn:Hide() end
         return
+    end
+    if not omHooked and setupOpenMapHooks then
+        setupOpenMapHooks()
+        return
+    end
+    if not omPool then
+        omPool = createOverlayPool(view.page, 18)
     end
     local instID, fl, hint = resolveOpenMapViewInfo(view)
     local route = instID and getActiveRoute(instID, nil, fl, hint)
@@ -1176,7 +1197,7 @@ openMapRedraw = function()
     })
 end
 
-local function setupOpenMapHooks()
+setupOpenMapHooks = function()
     local view = _G.OpenMapDungeonView
     if not view or omHooked then return end
     omHooked = true
@@ -1269,16 +1290,46 @@ local function setupOpenMapHooks()
     openMapRedraw()
 end
 
-local function initOpenMapBridge()
+local omTicker
+
+local function startOpenMapPoll()
+    if omHooked or omTicker then return end
     if _G.OpenMapDungeonView then
+        setupOpenMapHooks()
+        return
+    end
+    if C_Timer and C_Timer.NewTicker then
+        omTicker = C_Timer.NewTicker(0.25, function()
+            if omHooked then
+                if omTicker then omTicker:Cancel(); omTicker = nil end
+                return
+            end
+            if _G.OpenMapDungeonView then
+                if omTicker then omTicker:Cancel(); omTicker = nil end
+                setupOpenMapHooks()
+                return
+            end
+            if not (_G.WorldMapFrame and _G.WorldMapFrame:IsShown()) then
+                if omTicker then omTicker:Cancel(); omTicker = nil end
+            end
+        end)
+    end
+end
+
+local function initOpenMapBridge()
+    if _G.OpenMapDungeonView and openMapEnabled() then
         setupOpenMapHooks()
     end
     local api = _G.OpenMapAPI
     if api and api.RegisterCallback then
         local owner = {}
         pcall(api.RegisterCallback, owner, "OpenMap_DungeonMapShown", function()
-            setupOpenMapHooks()
-            C_Timer.After(0.05, openMapRedraw)
+            if not openMapEnabled() then return end
+            C_Timer.After(0.02, function()
+                if not openMapEnabled() then return end
+                setupOpenMapHooks()
+                openMapRedraw()
+            end)
         end)
         pcall(api.RegisterCallback, owner, "OpenMap_DungeonMapHidden", function()
             if omPool then omPool:Hide() end
@@ -1286,20 +1337,11 @@ local function initOpenMapBridge()
         end)
     end
     -- OpenMap creates OpenMapDungeonView lazily when first opening a dungeon from WorldMapFrame.
+    -- Poll via C_Timer only while WorldMapFrame is shown instead of parenting a child frame to WorldMapFrame.
     if _G.WorldMapFrame and _G.WorldMapFrame.HookScript then
-        local pollElapsed = 0
-        local poller = CreateFrame("Frame", nil, _G.WorldMapFrame)
-        poller:SetScript("OnUpdate", function(self, dt)
-            if omHooked then
-                self:Hide()
-                return
-            end
-            pollElapsed = pollElapsed + dt
-            if pollElapsed < 0.15 then return end
-            pollElapsed = 0
-            if _G.OpenMapDungeonView then
-                setupOpenMapHooks()
-                self:Hide()
+        _G.WorldMapFrame:HookScript("OnShow", function()
+            if openMapEnabled() and not omHooked then
+                C_Timer.After(0.05, startOpenMapPoll)
             end
         end)
     end
