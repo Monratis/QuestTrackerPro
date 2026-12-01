@@ -3210,8 +3210,10 @@ end
 ---------------------------------------------------------------------------
 
 do
+    (function()
     local BIG = 0.20
     local cache, waiting = {}, {}
+    local levelHint, lastSkillStamp
 
     -- Every value of fn(...), or nothing when fn is missing or raises.
     local function call(fn, ...)
@@ -3219,6 +3221,234 @@ do
         local r = { pcall(fn, ...) }
         if not r[1] then return nil end
         return select(2, unpack(r))
+    end
+
+    local spellNameFn = (C_Spell and C_Spell.GetSpellName) or GetSpellInfo
+    local subClassInfoFn = (C_Item and C_Item.GetItemSubClassInfo) or GetItemSubClassInfo
+    local isSpellKnownFn = IsPlayerSpell or (C_SpellBook and C_SpellBook.IsSpellKnown)
+
+    -- Weapon subclass -> { spellID, fallbackName }. Matches WoW Forever / Classic weapon skills.
+    local WEAPON_SPELL = {
+        [0]  = { 196, "One-Handed Axes" },
+        [1]  = { 197, "Two-Handed Axes" },
+        [2]  = { 264, "Bows" },
+        [3]  = { 266, "Guns" },
+        [4]  = { 198, "One-Handed Maces" },
+        [5]  = { 199, "Two-Handed Maces" },
+        [6]  = { 200, "Polearms" },
+        [7]  = { 201, "One-Handed Swords" },
+        [8]  = { 202, "Two-Handed Swords" },
+        [10] = { 227, "Staves" },
+        [13] = { 15590, "Fist Weapons" },
+        [15] = { 1180, "Daggers" },
+        [16] = { 2567, "Thrown" },
+        [18] = { 5011, "Crossbows" },
+        [19] = { 5009, "Wands" },
+    }
+    -- Weapon subclasses each class can ever learn, and the minimum level to learn them.
+    local CLASS_WEAPONS = {
+        WARRIOR = { [0]=1, [1]=1, [2]=1, [3]=1, [4]=1, [5]=1, [6]=20, [7]=1, [8]=1, [10]=1, [13]=1, [15]=1, [16]=1, [18]=1 },
+        PALADIN = { [0]=1, [1]=1, [4]=1, [5]=1, [6]=20, [7]=1, [8]=1 },
+        HUNTER  = { [0]=1, [1]=1, [2]=1, [3]=1, [6]=20, [7]=1, [8]=1, [10]=1, [13]=1, [15]=1, [18]=1 },
+        ROGUE   = { [0]=1, [2]=1, [3]=1, [4]=1, [7]=1, [13]=1, [15]=1, [16]=1, [18]=1 },
+        PRIEST  = { [4]=1, [10]=1, [15]=1, [19]=1 },
+        SHAMAN  = { [0]=1, [1]=20, [4]=1, [5]=20, [10]=1, [13]=1, [15]=1 },
+        MAGE    = { [7]=1, [10]=1, [15]=1, [19]=1 },
+        WARLOCK = { [7]=1, [10]=1, [15]=1, [19]=1 },
+        DRUID   = { [4]=1, [5]=1, [6]=20, [10]=1, [13]=1, [15]=1 },
+    }
+    local DUAL_WIELD_SPELL = 674
+    local DUAL_WIELD_LEVEL = { ROGUE = 10, WARRIOR = 20, HUNTER = 20 }
+    local SHIELD_CLASSES = { WARRIOR = true, PALADIN = true, SHAMAN = true }
+    local RELIC_CLASSES = { [7] = "PALADIN", [8] = "DRUID", [9] = "SHAMAN" }
+    local WEAPON_MASTERS = {
+        Alliance = {
+            { id = 11867, name = "Woo Ping",          city = "Stormwind City", skills = { [6]=true, [7]=true, [8]=true, [10]=true, [15]=true, [18]=true } },
+            { id = 11865, name = "Buliwyf Stonehand", city = "Ironforge",      skills = { [0]=true, [1]=true, [3]=true, [4]=true, [5]=true, [13]=true } },
+            { id = 13084, name = "Bixi Wobblebonk",   city = "Ironforge",      skills = { [15]=true, [16]=true, [18]=true } },
+            { id = 11866, name = "Ilyenia Moonfire",  city = "Darnassus",      skills = { [2]=true, [10]=true, [13]=true, [15]=true, [16]=true } },
+        },
+        Horde = {
+            { id = 11868, name = "Sayoc",             city = "Orgrimmar",      skills = { [0]=true, [1]=true, [2]=true, [13]=true, [15]=true, [16]=true } },
+            { id = 2704,  name = "Hanashi",           city = "Orgrimmar",      skills = { [2]=true, [7]=true, [8]=true, [10]=true, [16]=true } },
+            { id = 11869, name = "Ansekhwa",          city = "Thunder Bluff",  skills = { [3]=true, [4]=true, [5]=true, [10]=true } },
+            { id = 11870, name = "Archibald",         city = "Undercity",      skills = { [6]=true, [7]=true, [8]=true, [15]=true, [18]=true } },
+        },
+    }
+
+    local function currentLevel()
+        local lvl = UnitLevel and UnitLevel("player") or 1
+        if levelHint and levelHint > lvl then return levelHint end
+        return lvl
+    end
+
+    local function currentClass()
+        return playerClass or (UnitClass and select(2, UnitClass("player")))
+    end
+
+    local function currentFaction()
+        return playerFaction or (UnitFactionGroup and UnitFactionGroup("player"))
+    end
+
+    -- Snapshot of known weapon skills + dual wield. Returns (knownBySubClass, anyKnown, dwKnown, stamp).
+    local function readWeaponSkills()
+        local knownSub, anyKnown, parts = {}, false, {}
+        if isSpellKnownFn then
+            for sub, info in pairs(WEAPON_SPELL) do
+                if call(isSpellKnownFn, info[1]) == true then
+                    knownSub[sub] = true
+                    anyKnown = true
+                    parts[#parts + 1] = tostring(sub)
+                end
+            end
+        end
+        local skillLines = {}
+        if GetNumSkillLines and GetSkillLineInfo then
+            local n = call(GetNumSkillLines) or 0
+            for i = 1, n do
+                local sname, isHeader, _, rank = call(GetSkillLineInfo, i)
+                if sname and not isHeader and rank and rank > 0 then
+                    skillLines[sname] = true
+                end
+            end
+            for sub, info in pairs(WEAPON_SPELL) do
+                if not knownSub[sub] then
+                    local loc = (subClassInfoFn and call(subClassInfoFn, 2, sub))
+                        or (spellNameFn and call(spellNameFn, info[1])) or info[2]
+                    if skillLines[loc] or skillLines[info[2]] then
+                        knownSub[sub] = true
+                        anyKnown = true
+                        parts[#parts + 1] = tostring(sub)
+                    end
+                end
+            end
+        end
+        local dwKnown = false
+        if isSpellKnownFn and call(isSpellKnownFn, DUAL_WIELD_SPELL) == true then
+            dwKnown = true
+            parts[#parts + 1] = "dw"
+        elseif GetInventoryItemID then
+            local offID = call(GetInventoryItemID, "player", 17)
+            if offID and itemInfoInstant and select(6, call(itemInfoInstant, offID)) == 2 then
+                dwKnown = true
+                parts[#parts + 1] = "dw"
+            end
+        end
+        table.sort(parts)
+        return knownSub, anyKnown, dwKnown, table.concat(parts, ",")
+    end
+
+    local function weaponSkillName(subClassID, itemSubType)
+        local info = WEAPON_SPELL[subClassID]
+        local fromSpell = info and spellNameFn and call(spellNameFn, info[1])
+        if type(fromSpell) == "string" and fromSpell ~= "" then return fromSpell end
+        local fromApi = subClassInfoFn and call(subClassInfoFn, 2, subClassID)
+        if type(fromApi) == "string" and fromApi ~= "" then return fromApi end
+        if type(itemSubType) == "string" and itemSubType ~= "" then return itemSubType end
+        return info and info[2] or "?"
+    end
+
+    -- Checks whether the player can equip itemID now (or after training a weapon skill / Dual Wield).
+    -- Returns: usable (boolean), trainSubClass (number|"dualWield"|nil), trainSkill (string|nil).
+    local function checkItemUsability(itemID)
+        if not itemInfoInstant then return true end
+        local _, _, _, instSlot, _, classID, subClassID = call(itemInfoInstant, itemID)
+        if not classID then return true end
+        local _, _, _, _, reqLevel, _, itemSubType, _, infoSlot = call(itemInfo, itemID)
+        local equipSlot = infoSlot or instSlot
+        local lvl = currentLevel()
+        if type(reqLevel) == "number" and reqLevel > lvl then return false end
+        local cls = currentClass()
+        if not cls then return true end
+        if classID == 4 then
+            if equipSlot == "INVTYPE_CLOAK" or subClassID == 0 or subClassID == 1 then return true end
+            if subClassID == 2 then return cls ~= "MAGE" and cls ~= "PRIEST" and cls ~= "WARLOCK" end
+            if subClassID == 3 then
+                if cls == "WARRIOR" or cls == "PALADIN" then return true end
+                if cls == "HUNTER" or cls == "SHAMAN" then return lvl >= 40 end
+                return false
+            end
+            if subClassID == 4 then
+                return (cls == "WARRIOR" or cls == "PALADIN") and lvl >= 40
+            end
+            if subClassID == 6 then return SHIELD_CLASSES[cls] == true end
+            if RELIC_CLASSES[subClassID] then return cls == RELIC_CLASSES[subClassID] end
+            return true
+        end
+        if classID == 2 then
+            local allowed = CLASS_WEAPONS[cls]
+            local minLvl = allowed and allowed[subClassID]
+            if not minLvl or lvl < minLvl then return false end
+            if equipSlot == "INVTYPE_WEAPONOFFHAND" then
+                local dwLvl = DUAL_WIELD_LEVEL[cls]
+                if not dwLvl or lvl < dwLvl then return false end
+            end
+            local knownSub, anyKnown, dwKnown = readWeaponSkills()
+            if anyKnown and WEAPON_SPELL[subClassID] and not knownSub[subClassID] then
+                -- Shamans get 2H Axes/Maces from a talent rather than a Weapon Master.
+                if cls == "SHAMAN" and (subClassID == 1 or subClassID == 5) then return false end
+                return true, subClassID, weaponSkillName(subClassID, itemSubType)
+            end
+            if equipSlot == "INVTYPE_WEAPONOFFHAND" and anyKnown and not dwKnown then
+                local dwName = (spellNameFn and call(spellNameFn, DUAL_WIELD_SPELL)) or "Dual Wield"
+                return true, "dualWield", dwName
+            end
+        end
+        return true
+    end
+
+    -- Nearest Weapon Master(s) or class trainer for an untrained upgrade: text, nearestNpcID.
+    function C.trainInfo(u)
+        if not (u and u.needsTrain) then return nil end
+        if u.trainSubClass == "dualWield" then
+            return L.QT_TRAIN_CLASS, nil
+        end
+        local list = WEAPON_MASTERS[currentFaction() or ""]
+        if not list then return nil end
+        local pos = playerPos()
+        local matches = {}
+        for idx, m in ipairs(list) do
+            if m.skills[u.trainSubClass] then
+                local dist = idx * 1e9
+                local spawns = field(QDB.Npc, m.id, "spawns")
+                if pos and pos.cont and type(spawns) == "table" then
+                    for area, coords in pairs(spawns) do
+                        local mapID = zone.areaToMap and zone.areaToMap[area]
+                        local c = type(coords) == "table" and coords[1]
+                        if mapID and type(c) == "table" and c[1] and c[1] >= 0 then
+                            local cont, wx, wy = toWorld(mapID, c[1], c[2])
+                            if cont == pos.cont and wx then
+                                local d = math.sqrt((wx - pos.wx) ^ 2 + (wy - pos.wy) ^ 2)
+                                if d < dist then dist = d end
+                            end
+                        end
+                    end
+                end
+                local name = field(QDB.Npc, m.id, "name") or m.name
+                local z = field(QDB.Npc, m.id, "zoneID")
+                local city = (z and areaName(z)) or m.city
+                matches[#matches + 1] = { id = m.id, label = name .. " (" .. city .. ")", dist = dist }
+            end
+        end
+        if #matches == 0 then return nil end
+        table.sort(matches, function(a, b) return a.dist < b.dist end)
+        local labels = {}
+        for i = 1, math.min(2, #matches) do labels[i] = matches[i].label end
+        return table.concat(labels, ", "), matches[1].id
+    end
+
+    function C.checkSkillChange()
+        local _, anyKnown, _, stamp = readWeaponSkills()
+        if not anyKnown then return false end
+        if lastSkillStamp == nil then
+            lastSkillStamp = stamp
+            return false
+        end
+        if stamp ~= lastSkillStamp then
+            lastSkillStamp = stamp
+            return true
+        end
+        return false
     end
 
     local function linkOf(itemID)
@@ -3239,6 +3469,11 @@ do
         if not link then return nil end -- asked again once the item has loaded
         local equippable = (C_Item and C_Item.IsEquippableItem) or IsEquippableItem
         if equippable and not call(equippable, itemID) then
+            cache[itemID] = false
+            return nil
+        end
+        local usable, trainSubClass, trainSkill = checkItemUsability(itemID)
+        if not usable then
             cache[itemID] = false
             return nil
         end
@@ -3263,8 +3498,10 @@ do
         local ind = type(gq) == "table" and gq.Indicator
         local gqKnown = ind and ind.IsUpgradeItem and type(ind.upgradeItems) == "table" and next(ind.upgradeItems) ~= nil
         local gqUp = gqKnown and call(ind.IsUpgradeItem, ind, itemID) == true or false
+        local needsTrain = trainSubClass ~= nil
         u = (pct or empty or gqUp) and { pct = pct, empty = empty, gq = gqUp, gqKnown = gqKnown and true or false,
-            scale = scale, existing = existing, link = link } or false
+            scale = scale, existing = existing, link = link,
+            needsTrain = needsTrain, trainSubClass = trainSubClass, trainSkill = trainSkill } or false
         cache[itemID] = u
         return u or nil
     end
@@ -3292,14 +3529,18 @@ do
         elseif u.pct then
             text = a .. ("+%d%%"):format(math.floor(u.pct * 100 + 0.5))
         else
-            return plain and L.QT_UP_GQ or (L.QT_UP_GQ .. GQ_BADGE)
+            text = plain and L.QT_UP_GQ or (L.QT_UP_GQ .. GQ_BADGE)
+            if u.needsTrain then text = text .. " (" .. L.QT_UP_TRAIN .. ")" end
+            return text
         end
+        if u.needsTrain then text = text .. " (" .. L.QT_UP_TRAIN .. ")" end
         if u.gq and not plain then text = text .. GQ_BADGE end
         return text
     end
 
     -- Gear or level changed: every comparison is stale.
-    function C.forgetUpgrades()
+    function C.forgetUpgrades(newLevel)
+        if type(newLevel) == "number" then levelHint = newLevel else levelHint = nil end
         wipe(cache)
         if C.forgetChains then C.forgetChains() end
     end
@@ -3354,7 +3595,12 @@ do
         local best, bestR
         for _, r in ipairs(C.rewards(questID)) do
             local u = C.upgrade(r.itemID)
-            if u and C.upgradeScore(u) > C.upgradeScore(best) then best, bestR = u, r end
+            if u then
+                local s, bs = C.upgradeScore(u), C.upgradeScore(best)
+                if s > bs or (s == bs and best and best.needsTrain and not u.needsTrain) then
+                    best, bestR = u, r
+                end
+            end
         end
         return best, bestR
     end
@@ -3444,14 +3690,18 @@ do
     function C.tag(id)
         local own = C.bestUpgrade(id)
         local c = C.chain(id)
-        -- Bright green when GearQuest agrees (or is not there to ask); paler when only Pawn calls it an upgrade.
+        -- Bright green when GearQuest agrees (or is not there to ask); paler when only Pawn calls it an upgrade;
+        -- amber when the weapon skill still needs training.
         local function upColor(u)
+            if u.needsTrain then return C.shop end
             if u.gq or not u.gqKnown then return C.done end
             return { 0.72, 0.84, 0.5 }
         end
         if C.upgradeBig(own) then return L.QT_TAG_UP:format(C.upgradeText(own)), upColor(own) end
-        if C.upgradeBig(c.best) then return L.QT_TAG_CHAIN_UP:format(C.upgradeText(c.best)), C.purple end
-        if own then return C.upgradeText(own), { 0.55, 0.75, 0.55 } end
+        if C.upgradeBig(c.best) then
+            return L.QT_TAG_CHAIN_UP:format(C.upgradeText(c.best)), c.best.needsTrain and C.shop or C.purple
+        end
+        if own then return C.upgradeText(own), own.needsTrain and C.shop or { 0.55, 0.75, 0.55 } end
         if c.before + c.after > 0 then
             return L.QT_TAG_CHAIN:format(c.before + 1, c.before + c.after + 1), { 0.6, 0.55, 0.8 }
         end
@@ -3466,7 +3716,13 @@ do
         if own then
             local src = own.pct and "Pawn" or (own.gq and "GearQuest" or "Pawn")
             out[#out + 1] = { L.QT_WORTH_REWARD:format(r.name or itemName(r.itemID), C.upgradeText(own), src),
-                C.upgradeBig(own) and C.done or C.text }
+                own.needsTrain and C.shop or (C.upgradeBig(own) and C.done or C.text) }
+            if own.needsTrain then
+                local where = C.trainInfo(own)
+                if where then
+                    out[#out + 1] = { L.QT_TRAIN_NEED:format(own.trainSkill or "?", where), C.warn }
+                end
+            end
             if own.gq then
                 out[#out + 1] = { L.QT_GQ_YES, C.accent }
             elseif own.gqKnown then
@@ -3483,7 +3739,13 @@ do
             local _, br = C.bestUpgrade(c.bestQuest)
             out[#out + 1] = { L.QT_WORTH_LATER:format(br and (br.name or itemName(br.itemID)) or "?",
                 C.upgradeText(c.best), field(QDB.Quest, c.bestQuest, "name") or ("#" .. c.bestQuest)),
-                C.upgradeBig(c.best) and C.done or C.text }
+                c.best.needsTrain and C.shop or (C.upgradeBig(c.best) and C.done or C.text) }
+            if c.best.needsTrain then
+                local where = C.trainInfo(c.best)
+                if where then
+                    out[#out + 1] = { L.QT_TRAIN_NEED:format(c.best.trainSkill or "?", where), C.warn }
+                end
+            end
         end
         if #c.next > 1 then
             local n = {}
@@ -3495,6 +3757,7 @@ do
         end
         return out
     end
+    end)()
 end
 
 ---------------------------------------------------------------------------
@@ -3513,7 +3776,15 @@ do
         if not u then return end
         t:AddLine(" ")
         local scale = u.scale and ("  |cff8f949e(Pawn: " .. u.scale .. ")|r") or ""
-        t:AddLine(L.QT_CARD_HEAD .. "  " .. (C.upgradeText(u) or "") .. scale, C.done[1], C.done[2], C.done[3])
+        local head = u.needsTrain and L.QT_CARD_HEAD_TRAIN or L.QT_CARD_HEAD
+        local hc = u.needsTrain and C.shop or C.done
+        t:AddLine(head .. "  " .. (C.upgradeText(u) or "") .. scale, hc[1], hc[2], hc[3])
+        if u.needsTrain then
+            local where = C.trainInfo(u)
+            if where then
+                t:AddLine(L.QT_TRAIN_NEED:format(u.trainSkill or "?", where), C.warn[1], C.warn[2], C.warn[3], true)
+            end
+        end
         if u.gq then
             t:AddLine(L.QT_GQ_YES, C.accent[1], C.accent[2], C.accent[3], true)
         elseif u.gqKnown then
@@ -4284,6 +4555,10 @@ do
         local u = C.upgrade(self.itemID)
         if u then
             C.addUpgradeLines(GameTooltip, u, self.reward, nil)
+            if u.needsTrain then
+                local _, npc = C.trainInfo(u)
+                if npc then GameTooltip:AddLine(L.QT_CLICK_TRAIN, 0.4, 1, 0.4) end
+            end
             GameTooltip:Show()
         end
         local r = self.reward
@@ -4315,8 +4590,22 @@ do
             b.hl = b:CreateTexture(nil, "HIGHLIGHT")
             b.hl:SetAllPoints()
             b.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
+            b:RegisterForClicks("LeftButtonUp")
             b:SetScript("OnEnter", rowEnter)
             b:SetScript("OnLeave", C.hideTips)
+            b:SetScript("OnClick", function(self)
+                if not self.itemID then return end
+                if IsModifiedClick and IsModifiedClick("CHATLINK") and ChatEdit_InsertLink then
+                    local link = itemInfo and select(2, itemInfo(self.itemID))
+                    if link then ChatEdit_InsertLink(link) end
+                    return
+                end
+                local u = C.upgrade(self.itemID)
+                if u and u.needsTrain then
+                    local _, npc = C.trainInfo(u)
+                    if npc then C.goNpc(npc, u.trainSkill) end
+                end
+            end)
             rows[usedR] = b
         end
         b.itemID, b.reward = r.itemID, r
@@ -4330,7 +4619,7 @@ do
         if q then b.name:SetTextColor(q.r, q.g, q.b) else b.name:SetTextColor(C.text[1], C.text[2], C.text[3]) end
         local u = C.upgrade(r.itemID)
         local tagText = u and C.upgradeText(u) or ""
-        local tc = C.upgradeBig(u) and C.done or C.dim
+        local tc = (u and u.needsTrain) and C.shop or (C.upgradeBig(u) and C.done or C.dim)
         if tagText == "" and r.wwtVal and r.wwtVal > 0 then
             local wwt = _G.WhoWonThatAPI
             if type(wwt) == "table" and type(wwt.FormatMoney) == "function" then
@@ -7430,7 +7719,8 @@ events:SetScript("OnEvent", function(self, event, arg1)
             "QUEST_WATCH_UPDATE", "QUEST_WATCH_LIST_CHANGED", "QUEST_TIMERS_UPDATE", "PLAYER_LEVEL_UP", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED",
             "PLAYER_TARGET_CHANGED", "BAG_UPDATE_COOLDOWN", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED",
             "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "QUEST_PROGRESS",
-            "GET_ITEM_INFO_RECEIVED", "PLAYER_EQUIPMENT_CHANGED", "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do
+            "GET_ITEM_INFO_RECEIVED", "PLAYER_EQUIPMENT_CHANGED", "SKILL_LINES_CHANGED", "SPELLS_CHANGED",
+            "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do
             pcall(self.RegisterEvent, self, name)
         end
         C_Timer.NewTicker(0.25, checkNow)
@@ -7501,6 +7791,14 @@ events:SetScript("OnEvent", function(self, event, arg1)
         showDetails(nil)
         return
     end
+    if event == "SKILL_LINES_CHANGED" or event == "SPELLS_CHANGED" then
+        if C.checkSkillChange() then
+            C.forgetUpgrades()
+            queueRender()
+            showDetails(nil)
+        end
+        return
+    end
     if event == "QUEST_PROGRESS" then
         turnInReminder()
         return
@@ -7522,7 +7820,11 @@ events:SetScript("OnEvent", function(self, event, arg1)
         if arg1 == "Blizzard_ObjectiveTracker" and frame then queueRender() end
         return
     end
-    if event == "PLAYER_ENTERING_WORLD" then progressQuiet = GetTime() + 3 end
+    if event == "PLAYER_ENTERING_WORLD" then
+        progressQuiet = GetTime() + 3
+        C.checkSkillChange()
+        C.forgetUpgrades()
+    end
     if event == "QUEST_LOG_UPDATE" or event == "QUEST_WATCH_UPDATE" or event == "QUEST_ACCEPTED"
         or event == "PLAYER_ENTERING_WORLD" then
         queueProgress()
@@ -7531,7 +7833,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
     if event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN"
         or event == "PLAYER_LEVEL_UP" then
         C.forgetChains()
-        if event == "PLAYER_LEVEL_UP" then C.forgetUpgrades() end
+        if event == "PLAYER_LEVEL_UP" then C.forgetUpgrades(arg1) end
         if C.notifyQuestLogListeners then C.notifyQuestLogListeners() end
     elseif event == "QUEST_LOG_UPDATE" then
         if C.notifyQuestLogListeners then C.notifyQuestLogListeners() end
