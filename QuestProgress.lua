@@ -470,16 +470,22 @@ local function broadcastChanges()
     for questID, objectives in pairs(now) do
         local before = last[questID]
         if not before or not sameObjectives(before, objectives) then moved = true end
-        -- Progress to announce (QuestLinks.lua decides if it is said): only for quests we already knew.
+        -- Milestones to announce (QuestLinks.lua decides if they are said), only for quests we already knew: an
+        -- objective that got finished, or the whole quest done (then only that). Not every kill or item.
         if before and #before > 0 and ns.AnnounceProgress then
             local allBefore, allNow = true, #objectives > 0
+            local finished = {}
             for i, o in ipairs(objectives) do
                 local b = before[i]
-                if b and (o.ful > b.ful or (o.fin and not b.fin)) then ns.AnnounceProgress(questID, o.text, o.ful) end
+                if b and o.fin and not b.fin then finished[#finished + 1] = o end
                 allNow = allNow and o.fin
                 allBefore = allBefore and (b and b.fin or false)
             end
-            if allNow and not allBefore then ns.AnnounceDone(questID) end
+            if allNow and not allBefore then
+                ns.AnnounceDone(questID)
+            else
+                for _, o in ipairs(finished) do ns.AnnounceProgress(questID, o.text, o.ful) end
+            end
         end
         if #objectives > 0 and (not before or not sameObjectives(before, objectives)) and channel then
             send(updatePacket(questID, objectives), channel)

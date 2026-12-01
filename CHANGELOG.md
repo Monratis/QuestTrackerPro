@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.22
+
+- **Quest givers on the map**: a grey (low-level) quest that starts a chain leading to a dungeon quest is still shown while that dungeon quest is not grey for you (e.g. Rear Guard Patrol leading to The Wrath of Rath'mael).
+- **Party chat announcements** now only report milestones (an objective finished, or the quest complete) instead of every kill or item.
+- No alerts, toasts or tracker refreshes while on a flight path; the tracker refreshes once you land.
+
 ## 1.0.0.21
 
 - **Quest givers on the map**: dungeon quests are no longer hidden as "too hard" once you can take them (they are picked up early and done in a group), so givers of Forever's new dungeon quests such as Light's Justice show up again on the map, the minimap and in NPC tooltips.

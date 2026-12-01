@@ -368,6 +368,29 @@ local function dungeonOf(id)
     return name, BATTLEGROUNDS[area] or false
 end
 
+-- The dungeon quest a chain leads to (following nextQuestInChain), or false: a grey quest opening the way to a
+-- dungeon quest is shown while that one is not grey (Rear Guard Patrol, level 11 -> The Wrath of Rath'mael, 22).
+local CHAIN_DEPTH = 15
+local dungeonAhead = {}
+local function chainDungeonQuest(id)
+    local cached = dungeonAhead[id]
+    if cached ~= nil then return cached end
+    local found, cur, seen = false, id, { [id] = true }
+    for _ = 1, CHAIN_DEPTH do
+        local nextQ = field(QDB.Quest, cur, "nextQuestInChain")
+        if type(nextQ) ~= "number" or nextQ <= 0 or seen[nextQ] then break end
+        seen[nextQ] = true
+        local name, pvp = dungeonOf(nextQ)
+        if name and not pvp then
+            found = nextQ
+            break
+        end
+        cur = nextQ
+    end
+    dungeonAhead[id] = found
+    return found
+end
+
 -- The work is spread over frames: a few milliseconds each (a fixed number of quests without a clock).
 local BUDGET = 4            -- ms per frame
 local clock = debugprofilestop
@@ -431,6 +454,11 @@ local function work()
         if QT.canTake(id, level, hidden, true) and doable(id, level, isDoable, hidden, events) then
             local qLevel = field(Q, id, "questLevel")
             local low = type(qLevel) == "number" and qLevel > 0 and level - qLevel > green
+            if low then
+                local dq = chainDungeonQuest(id)
+                local dLevel = dq and field(Q, dq, "questLevel")
+                if type(dLevel) == "number" and level - dLevel <= green then low = false end
+            end
             local high = type(qLevel) == "number" and qLevel - level >= TOO_HARD
             local dungeon, pvp = dungeonOf(id)
             -- A dungeon quest is taken well before its level and done in a group: once the game lets the player
