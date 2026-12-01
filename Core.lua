@@ -113,6 +113,7 @@ end
 ---------------------------------------------------------------------------
 
 local dropTables -- false: not available; table: { wowhead, pserver, corrections, keys }
+local qdbCached  -- false: not available; table: Questie DropDB module
 
 local function decodeDrops(text)
     if type(text) == "table" then return text end
@@ -148,10 +149,14 @@ local function loadDropTables()
 end
 
 local function questieDropDB()
+    if qdbCached ~= nil then return qdbCached or nil end
     local loader = _G.QuestieLoader
     if type(loader) ~= "table" or type(loader.ImportModule) ~= "function" then return nil end
     local ok, db = pcall(loader.ImportModule, loader, "DropDB")
-    if ok and type(db) == "table" and db.tableWowhead and type(db.GetItemDroprate) == "function" then return db end
+    if ok and type(db) == "table" and db.tableWowhead and type(db.GetItemDroprate) == "function" then
+        qdbCached = db
+        return db
+    end
     return nil
 end
 

@@ -411,14 +411,16 @@ local function work()
         local found = {}
         local ids = Q.GetAllIds()
         for i = 1, #ids do
-            local s = starters(ids[i])
-            if s then
-                found[#found + 1] = { id = ids[i], starters = s }
-                -- (the reputations that open or close a quest: a change of reputation matters only across these)
-                for _, key in ipairs({ "requiredMinRep", "requiredMaxRep" }) do
-                    local r = field(Q, ids[i], key)
-                    if type(r) == "table" and type(r[1]) == "number" then
-                        repChecks[r[1] .. ":" .. (r[2] or 0)] = { r[1], r[2] or 0 }
+            if QT.fits(ids[i]) then
+                local s = starters(ids[i])
+                if s then
+                    found[#found + 1] = { id = ids[i], starters = s }
+                    -- (the reputations that open or close a quest: a change of reputation matters only across these)
+                    for _, key in ipairs({ "requiredMinRep", "requiredMaxRep" }) do
+                        local r = field(Q, ids[i], key)
+                        if type(r) == "table" and type(r[1]) == "number" then
+                            repChecks[r[1] .. ":" .. (r[2] or 0)] = { r[1], r[2] or 0 }
+                        end
                     end
                 end
             end
@@ -439,7 +441,9 @@ local function work()
     local hidden = QT.hidden()
     -- Questie builds its list of hidden quests (removed, event, "not on the map") a while after login: until then,
     -- look again every few seconds.
-    waitHidden = hidden == nil and _G.QuestieLoader ~= nil
+    local isLoaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+    local hasQuestie = _G.QuestieLoader ~= nil and (not isLoaded or isLoaded("Questie"))
+    waitHidden = hidden == nil and hasQuestie
     local green = greenRange()
     local showLow = settings().questGiversLow
     local showRepeat = settings().questGiversRepeat ~= false
@@ -883,21 +887,8 @@ local function setupWorldMap(layer)
         pcall(api.RegisterCallback, owner, "OpenMap_ViewChanged", function() queue() end)
     end
     -- A switch in OpenMap's menu (and on its map, when starred there).
-    if api and api.RegisterMenuToggle then
-        pcall(api.RegisterMenuToggle, "QuestTrackerPro", {
-            id = "questGivers",
-            label = L.QG_TITLE,
-            icon = "Interface\\GossipFrame\\AvailableQuestIcon",
-            get = function() return settings().questGivers and true or false end,
-            set = function(v)
-                if ns.QT_SettingChanged then
-                    ns.QT_SettingChanged("questGivers", v and true or false)
-                else
-                    settings().questGivers = v and true or false
-                    ns.QG_Refresh()
-                end
-            end,
-        })
+    if layer.menu and api and api.RegisterMenuToggle then
+        pcall(api.RegisterMenuToggle, "QuestTrackerPro", layer.menu)
     end
 end
 
@@ -967,7 +958,8 @@ local function setupMinimap(layer)
     local INDOOR = { [0] = 300, 240, 180, 120, 80, 50 }
     local placer = CreateFrame("Frame")
     placer:Hide()
-    local elapsed = 0
+    local elapsed, nearGen = 0, 0
+    local lastWx, lastWy, lastFacing, lastZoom, lastIndoors, lastNearGen
     placer:SetScript("OnUpdate", function(_, dt)
         elapsed = elapsed + dt
         if elapsed < 0.05 then return end
@@ -975,18 +967,23 @@ local function setupMinimap(layer)
         local p = QT.playerPos()
         if not (p and p.cont) then
             for _, f in ipairs(near) do f:Hide() end
+            lastNearGen = nil
             return
         end
         local zoom = Minimap:GetZoom() or 0
-        local reach = ((IsIndoors and IsIndoors()) and INDOOR[zoom] or OUTDOOR[zoom] or 466) / 2
+        local indoors = IsIndoors and IsIndoors() and true or false
+        local rotate = GetCVar("rotateMinimap") == "1"
+        local facing = (rotate and GetPlayerFacing and GetPlayerFacing()) or 0
+        if lastNearGen == nearGen and p.wx == lastWx and p.wy == lastWy
+            and facing == lastFacing and zoom == lastZoom and indoors == lastIndoors then
+            return
+        end
+        lastNearGen, lastWx, lastWy, lastFacing, lastZoom, lastIndoors = nearGen, p.wx, p.wy, facing, zoom, indoors
+        local reach = (indoors and INDOOR[zoom] or OUTDOOR[zoom] or 466) / 2
         local half = Minimap:GetWidth() / 2
         local k = half / reach
-        local rotate = GetCVar("rotateMinimap") == "1"
         local s, c = 0, 1
-        if rotate and GetPlayerFacing then
-            local facing = GetPlayerFacing() or 0
-            s, c = math.sin(-facing), math.cos(-facing)
-        end
+        if rotate then s, c = math.sin(-facing), math.cos(-facing) end
         local square = GetMinimapShape and GetMinimapShape() == "SQUARE"
         for _, f in ipairs(near) do
             local q = f.pin
@@ -1048,6 +1045,7 @@ local function setupMinimap(layer)
                 end
             end
         end
+        nearGen = nearGen + 1
         if hbd then placer:Hide() else placer:Show() end
     end
     C_Timer.NewTicker(2, function() update(false) end)
@@ -1133,6 +1131,7 @@ local function setupTooltips()
 end
 
 local repPending = false
+local turnInToken = 0
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
 events:SetScript("OnEvent", function(self, event)
@@ -1155,7 +1154,14 @@ events:SetScript("OnEvent", function(self, event)
     end
     if event == "QUEST_TURNED_IN" then
         computeSoon(0.5)
-        C_Timer.After(4, function() computeSoon(0.1) end)
+        local isLoaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+        if _G.QuestieLoader ~= nil and (not isLoaded or isLoaded("Questie")) then
+            turnInToken = turnInToken + 1
+            local token = turnInToken
+            C_Timer.After(4, function()
+                if token == turnInToken then computeSoon(0.1) end
+            end)
+        end
         return
     end
     if event == "UPDATE_FACTION" then
