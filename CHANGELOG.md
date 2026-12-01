@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0.24
+
+- **Quest items at vendors**: items your quests still need glow in the vendor window, their tooltip says how many more and for which quest, and a "Buy for quests" button buys exactly what is missing. Optional: buy them automatically when you open the vendor (off by default).
+- **Auto repair** and **sell junk** at vendors (both can be turned off in Options > Quest items).
+- **Where to get quest items**: item objectives that no mob drops now show where to get them under the quest - the nearest vendor of your faction (in any zone) or the spot to pick them up (e.g. Blisterweed in Undercity). Click for a waypoint.
+- **Quest chain tree** in the quest details window: every step from the first to the last, done steps ticked, branches indented; click a step to open it.
+- Ctrl-right-click on a quest in the tracker now shares it with your party.
+- Vendors of the other faction are no longer suggested.
+
 ## 1.0.0.23
 
 - **Dungeon sections**: dungeons you are in the level range of get their own section in the tracker, named after the dungeon with its level range. It lists your quests for it (and the quests leading to it), plus the ones you have not picked up yet: a "!" for quests taken outside (click for a waypoint to the quest giver, or to the first step of its chain), a portal icon for quests picked up inside (click for a waypoint to the entrance).

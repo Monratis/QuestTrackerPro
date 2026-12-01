@@ -538,6 +538,38 @@ end
 -- Actions
 ---------------------------------------------------------------------------
 
+-- Share a quest of the log with the party (the game says if someone cannot take it).
+function C.shareQuest(questID)
+    if not questID or InCombatLockdown() then return end
+    if not IsInGroup() then
+        ns.say(L.QT_SHARE_NO_GROUP)
+        return
+    end
+    local Q = C_QuestLog
+    local index = Q.GetLogIndexForQuestID and Q.GetLogIndexForQuestID(questID)
+        or GetQuestLogIndexByID and GetQuestLogIndexByID(questID)
+    if not index or index == 0 or not QuestLogPushQuest then return end
+    local prev = Q.GetSelectedQuest and Q.GetSelectedQuest()
+    if Q.SetSelectedQuest then
+        Q.SetSelectedQuest(questID)
+    elseif SelectQuestLogEntry then
+        SelectQuestLogEntry(index)
+    end
+    local pushable = true
+    if Q.IsPushableQuest then
+        local ok, p = pcall(Q.IsPushableQuest, questID)
+        if ok then pushable = p and true or false end
+    elseif GetQuestLogPushable then
+        pushable = GetQuestLogPushable() and true or false
+    end
+    if pushable then
+        pcall(QuestLogPushQuest, index)
+    else
+        ns.say(L.QT_SHARE_CANT)
+    end
+    if prev and prev ~= 0 and Q.SetSelectedQuest then Q.SetSelectedQuest(prev) end
+end
+
 -- Abandon a quest of the log, through the game's own confirmation (it names the quest items that go with it).
 -- In the C table: the main chunk is at Lua's 200-locals limit.
 function C.abandonQuest(questID)
@@ -2896,7 +2928,7 @@ local function vendorHere(itemID)
     if type(vendors) == "table" then
         for i = 1, math.min(#vendors, 60) do
             local npc = vendors[i]
-            local spawns = field(QDB.Npc, npc, "spawns")
+            local spawns = C.friendlyNpc(npc) and field(QDB.Npc, npc, "spawns")
             if type(spawns) == "table" then
                 for area, coords in pairs(spawns) do
                     if canon(area) == here.area then
@@ -2981,7 +3013,94 @@ end
 function buyText(b)
     local v = b.vendor
     local where = (v.x and v.x >= 0) and (" (%.0f, %.0f)"):format(v.x, v.y) or ""
+    local other = v.area and canon(v.area) ~= here.area
+    if b.pick then
+        -- An object usually carries the item's own name: then the place says it all.
+        local place = areaName(canon(v.area)) .. where
+        if v.name ~= b.name then place = v.name .. ", " .. place end
+        return L.QT_PICK:format(b.name, place)
+    end
+    if other then where = ", " .. areaName(canon(v.area)) .. where end
     return L.QT_BUY:format(b.name, v.name .. where)
+end
+
+-- An NPC the player can deal with: not one friendly only to the other faction.
+function C.friendlyNpc(npc)
+    local f = field(QDB.Npc, npc, "friendlyToFaction")
+    if type(f) ~= "string" or f == "" or f == "AH" then return true end
+    return f == (UnitFactionGroup("player") == "Alliance" and "A" or "H")
+end
+
+-- Where to get an item objective that nothing else points at, cached per item and area: { spot = { name, area,
+-- x, y }, pick = true for an object } or false. Bought: the nearest vendor of the player's side (here first, then
+-- anywhere). Picked: an object standing in a few spots only (a plant in a town). Mob drops and objects spread
+-- over a zone are what the map areas and objective waypoints show already.
+C.itemSpots = {}
+function C.itemSpot(itemID)
+    local key = itemID .. ":" .. tostring(here.area)
+    local s = C.itemSpots[key]
+    if s ~= nil then return s end
+    s = false
+    local npcs = field(QDB.Item, itemID, "npcDrops")
+    if not (type(npcs) == "table" and #npcs > 0) then
+        local function best(ent, ids, limit, npc)
+            local first, count = nil, 0
+            for i = 1, math.min(#ids, limit) do
+                local id = ids[i]
+                local spawns = (not npc or C.friendlyNpc(id)) and field(ent, id, "spawns")
+                if type(spawns) == "table" then
+                    for area, coords in pairs(spawns) do
+                        for _, c in ipairs(type(coords) == "table" and coords or {}) do
+                            if c[1] and c[1] >= 0 then
+                                count = count + 1
+                                local spot = { name = field(ent, id, "name") or "?", area = area, x = c[1], y = c[2] }
+                                if here.area and canon(area) == here.area and not (first and first.here) then
+                                    spot.here, first = true, spot
+                                end
+                                first = first or spot
+                            end
+                        end
+                    end
+                end
+            end
+            return first, count
+        end
+        local objects = field(QDB.Item, itemID, "objectDrops")
+        if type(objects) == "table" and #objects > 0 then
+            local spot, count = best(QDB.Object, objects, 6)
+            if spot and count <= 5 then s = { spot = spot, pick = true } end
+        else
+            local vendors = field(QDB.Item, itemID, "vendors")
+            local spot = type(vendors) == "table" and best(QDB.Npc, vendors, 60, true)
+            if spot then s = { spot = spot } end
+        end
+    end
+    C.itemSpots[key] = s
+    return s
+end
+
+-- The item objectives of a quest still to get that way, besides what buysHere lists already:
+-- { { itemID, name, vendor = spot, pick } } or nil.
+function C.fetchSpots(questID, buys)
+    local o = field(QDB.Quest, questID, "objectives")
+    if type(o) ~= "table" then return nil end
+    local out
+    for _, e in ipairs(o[3] or {}) do
+        local id = e[1]
+        local covered = false
+        for _, b in ipairs(buys or {}) do
+            if b.itemID == id then covered = true end
+        end
+        local s = not covered and type(id) == "number" and C.itemSpot(id)
+        if s then
+            local name = itemLabel(id)
+            if not objectiveDone(questID, name) then
+                out = out or {}
+                out[#out + 1] = { itemID = id, name = name, vendor = s.spot, pick = s.pick }
+            end
+        end
+    end
+    return out
 end
 
 -- Entering an area (or taking a quest in it): a toast per thing to buy here, once per visit.
@@ -3006,6 +3125,309 @@ function shopReminders(all, buys)
         end
     end
     if sound then PlaySound((SOUNDKIT and SOUNDKIT.MAP_PING) or 3175, "Master") end
+end
+
+-- At a vendor: the items quests in the log still need glow in the merchant window (the tooltip says how many and
+-- for what) and a button buys them (shopHighlight); with shopAutoBuy they are bought as the window opens. Only what
+-- is missing, only for money (never for tokens), never more than the vendor has. A function, not a block: the main
+-- chunk is at Lua's 200-locals limit.
+function C.setupMerchant()
+    if not MerchantFrame or C.shopRefresh then return end
+    local perPage = MERCHANT_ITEMS_PER_PAGE or 10
+    local glows, needs = {}, {}
+    local button
+    local busyUntil, autoDone = 0, false
+
+    local function itemIDAt(index)
+        local id = GetMerchantItemID and GetMerchantItemID(index)
+        if id then return id end
+        local link = GetMerchantItemLink and GetMerchantItemLink(index)
+        return link and tonumber(link:match("item:(%d+)"))
+    end
+
+    -- price (per lot), lot size, lots in stock (-1: no limit), extended cost (tokens).
+    local function infoAt(index)
+        if C_MerchantFrame and C_MerchantFrame.GetItemInfo then
+            local i = C_MerchantFrame.GetItemInfo(index)
+            if i then return i.price, i.stackCount, i.numAvailable, i.hasExtendedCost end
+        end
+        local _, _, price, quantity, numAvailable, _, _, extendedCost = GetMerchantItemInfo(index)
+        return price, quantity, numAvailable, extendedCost
+    end
+
+    -- How many more of the item the quest needs: an item objective by its log progress, any other item 1 if not
+    -- in the bags. An objective the log does not name (not loaded yet) needs nothing: never buy on a guess.
+    local function missing(questID, c)
+        local name = itemLabel(c.id)
+        if c.objective then
+            local lower = name:lower()
+            for _, obj in ipairs(C_QuestLog.GetQuestObjectives(questID) or {}) do
+                if obj.text and obj.text:lower():find(lower, 1, true) then
+                    if obj.finished then return 0 end
+                    return math.max(0, (obj.numRequired or 1) - (obj.numFulfilled or 0))
+                end
+            end
+            return 0
+        end
+        return owned(c.id) and 0 or 1
+    end
+
+    -- itemID -> { count = still missing, quests = { title, ... } } over every unfinished quest of the log.
+    local function scanNeeds()
+        wipe(needs)
+        if dbError then return end
+        for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+            local info = C_QuestLog.GetInfo(i)
+            local id = info and not info.isHeader and info.questID
+            if id and not (C_QuestLog.IsComplete and C_QuestLog.IsComplete(id)) then
+                for _, c in ipairs(buyCandidates(id)) do
+                    local n = missing(id, c)
+                    if n > 0 then
+                        local need = needs[c.id] or { count = 0, quests = {} }
+                        needs[c.id] = need
+                        need.count = need.count + n
+                        need.quests[#need.quests + 1] = info.title or ("#" .. id)
+                    end
+                end
+            end
+        end
+    end
+
+    local function onBuyTab()
+        return MerchantFrame:IsShown() and (MerchantFrame.selectedTab or 1) == 1
+    end
+
+    -- What this vendor can sell of it: { { index, id, lots, lot, count, cost } }, total cost.
+    local function buyList()
+        local list, total = {}, 0
+        for index = 1, GetMerchantNumItems() do
+            local id = itemIDAt(index)
+            local need = id and needs[id]
+            if need and need.count > 0 then
+                local price, lot, stock, ext = infoAt(index)
+                lot = (lot and lot > 0) and lot or 1
+                if price and not ext and stock ~= 0 then
+                    local lots = math.ceil(need.count / lot)
+                    if stock and stock > 0 then lots = math.min(lots, stock) end
+                    list[#list + 1] = { index = index, id = id, lots = lots, lot = lot, count = lots * lot,
+                        cost = lots * price }
+                    total = total + lots * price
+                end
+            end
+        end
+        return list, total
+    end
+
+    local refresh
+
+    local function buy(list)
+        if GetTime() < busyUntil or #list == 0 then return end
+        local money, spent, parts = GetMoney(), 0, {}
+        for _, b in ipairs(list) do
+            if b.cost > money then
+                ns.say(L.QT_SHOP_NO_MONEY:format(itemLabel(b.id)))
+            else
+                if b.lot > 1 then
+                    -- Sold in lots: one call buys one lot.
+                    for _ = 1, b.lots do BuyMerchantItem(b.index) end
+                else
+                    local max = GetMerchantItemMaxStack and GetMerchantItemMaxStack(b.index) or 0
+                    if max < 1 then max = b.count end
+                    local left = b.count
+                    while left > 0 do
+                        local n = math.min(left, max)
+                        BuyMerchantItem(b.index, n)
+                        left = left - n
+                    end
+                end
+                money, spent = money - b.cost, spent + b.cost
+                parts[#parts + 1] = itemLabel(b.id) .. (b.count > 1 and (" x" .. b.count) or "")
+            end
+        end
+        if #parts > 0 then
+            ns.say(L.QT_SHOP_BOUGHT:format(table.concat(parts, ", "), ns.FormatMoney(spent)))
+        end
+        -- The bags fill in a moment later: no second purchase of the same thing before that.
+        busyUntil = GetTime() + 2
+        C_Timer.After(2.1, function() refresh() end)
+        refresh()
+    end
+
+    local function glowFor(n)
+        local g = glows[n]
+        if g then return g end
+        local b = _G["MerchantItem" .. n .. "ItemButton"]
+        if not b then return nil end
+        g = b:CreateTexture(nil, "OVERLAY")
+        g:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+        g:SetBlendMode("ADD")
+        g:SetPoint("CENTER")
+        g:SetSize((b:GetWidth() or 37) * 1.9, (b:GetHeight() or 37) * 1.9)
+        g:SetVertexColor(C.shop[1], C.shop[2], C.shop[3])
+        g:Hide()
+        glows[n] = g
+        return g
+    end
+
+    local function makeButton()
+        if button then return button end
+        button = CreateFrame("Button", nil, MerchantFrame, "UIPanelButtonTemplate")
+        button:SetSize(150, 20)
+        local anchor = _G.MerchantItem2 or MerchantFrame
+        button:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, 4)
+        button:SetScript("OnClick", function()
+            scanNeeds()
+            buy(buyList())
+        end)
+        button:SetScript("OnEnter", function(self)
+            local list, total = buyList()
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(L.QT_TITLE, 1, 0.82, 0)
+            for _, b in ipairs(list) do
+                GameTooltip:AddDoubleLine(itemLabel(b.id) .. (b.count > 1 and (" x" .. b.count) or ""),
+                    ns.FormatMoney(b.cost), 1, 1, 1, 1, 1, 1)
+            end
+            GameTooltip:AddLine(L.QT_SHOP_TOTAL:format(ns.FormatMoney(total)), C.shop[1], C.shop[2], C.shop[3])
+            GameTooltip:Show()
+        end)
+        button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        return button
+    end
+
+    function refresh()
+        local s = settings()
+        local open = MerchantFrame:IsShown() and not dbError
+        if open then scanNeeds() end
+        local tab = open and onBuyTab()
+        local page = MerchantFrame.page or 1
+        for n = 1, perPage do
+            local g = glowFor(n)
+            if g then
+                local id = tab and s.shopHighlight and itemIDAt((page - 1) * perPage + n)
+                local need = id and needs[id]
+                g:SetShown(need and need.count > 0 or false)
+            end
+        end
+        local list = {}
+        if tab and (s.shopHighlight or s.shopAutoBuy) then list = buyList() end
+        if #list > 0 then
+            local b = makeButton()
+            b:SetText(L.QT_SHOP_BUY_BTN:format(#list))
+            b:SetEnabled(GetTime() >= busyUntil)
+            b:Show()
+        elseif button then
+            button:Hide()
+        end
+    end
+    C.shopRefresh = function()
+        if MerchantFrame:IsShown() then refresh() end
+    end
+
+    if MerchantFrame_Update then hooksecurefunc("MerchantFrame_Update", C.shopRefresh) end
+    hooksecurefunc(GameTooltip, "SetMerchantItem", function(tt, index)
+        if not settings().shopHighlight then return end
+        local id = itemIDAt(index)
+        local need = id and needs[id]
+        if need and need.count > 0 then
+            tt:AddLine(L.QT_SHOP_NEEDED:format(need.count, table.concat(need.quests, ", ")),
+                C.shop[1], C.shop[2], C.shop[3], true)
+            tt:Show()
+        end
+    end)
+
+    -- Auto repair: everything, from the player's own money, when the vendor repairs and it can be paid.
+    local function repair()
+        if not (settings().autoRepair and CanMerchantRepair and CanMerchantRepair()) then return end
+        local cost, can = GetRepairAllCost()
+        if not (can and cost and cost > 0) then return end
+        if GetMoney() < cost then
+            ns.say(L.QT_REPAIR_NO_MONEY:format(ns.FormatMoney(cost)))
+            return
+        end
+        RepairAllItems()
+        ns.say(L.QT_REPAIRED:format(ns.FormatMoney(cost)))
+    end
+
+    -- Auto sell junk: grey items with a vendor price, one every moment (the server drops sales sent too fast).
+    local Cn = C_Container
+    local function slotData(bag, slot)
+        if Cn and Cn.GetContainerItemInfo then
+            local i = Cn.GetContainerItemInfo(bag, slot)
+            if i then return i.quality, i.hasNoValue, i.isLocked, i.stackCount, i.itemID, i.hyperlink end
+            return nil
+        end
+        if GetContainerItemInfo then
+            local _, count, locked, quality, _, _, link, _, noValue, id = GetContainerItemInfo(bag, slot)
+            return quality, noValue, locked, count, id, link
+        end
+    end
+    local function junkSlots()
+        local list = {}
+        local numSlots = (Cn and Cn.GetContainerNumSlots) or GetContainerNumSlots
+        for bag = 0, NUM_BAG_SLOTS or 4 do
+            for slot = 1, numSlots(bag) or 0 do
+                local quality, noValue, locked, count, id = slotData(bag, slot)
+                if quality == 0 and not noValue and not locked and id then
+                    local price = select(11, GetItemInfo(id)) or 0
+                    if price > 0 then list[#list + 1] = { bag = bag, slot = slot, value = price * (count or 1) } end
+                end
+            end
+        end
+        return list
+    end
+    local selling
+    local function sellJunk()
+        if selling or not settings().autoSellJunk then return end
+        local list = junkSlots()
+        if #list == 0 then return end
+        local use = (Cn and Cn.UseContainerItem) or UseContainerItem
+        local i, earned, sold = 0, 0, 0
+        selling = C_Timer.NewTicker(0.15, function()
+            i = i + 1
+            local s = list[i]
+            if not s or not MerchantFrame:IsShown() then
+                if selling then selling:Cancel() end
+                selling = nil
+                if sold > 0 then ns.say(L.QT_SOLD_JUNK:format(sold, ns.FormatMoney(earned))) end
+                return
+            end
+            -- Still the same grey item there (nothing moved in the meantime).
+            local quality, _, locked = slotData(s.bag, s.slot)
+            if quality == 0 and not locked then
+                use(s.bag, s.slot)
+                earned, sold = earned + s.value, sold + 1
+            end
+        end)
+    end
+
+    local ev = CreateFrame("Frame")
+    for _, name in ipairs({ "MERCHANT_SHOW", "MERCHANT_CLOSED", "MERCHANT_UPDATE", "BAG_UPDATE_DELAYED",
+        "QUEST_LOG_UPDATE" }) do
+        pcall(ev.RegisterEvent, ev, name)
+    end
+    ev:SetScript("OnEvent", function(_, event)
+        if event == "MERCHANT_CLOSED" then
+            autoDone = false
+            if button then button:Hide() end
+            return
+        end
+        if event == "MERCHANT_SHOW" then
+            autoDone = false
+            -- The window and its items are there a moment after the event.
+            C_Timer.After(0.3, function()
+                if not MerchantFrame:IsShown() then return end
+                sellJunk()
+                repair()
+                refresh()
+                if settings().shopAutoBuy and not autoDone and onBuyTab() then
+                    autoDone = true
+                    buy(buyList())
+                end
+            end)
+            return
+        end
+        C.shopRefresh()
+    end)
 end
 
 end -- shopping
@@ -3826,6 +4248,43 @@ do
         wipe(chainCache)
     end
 
+    -- The whole chain around a quest, for the details window: { { id, depth, current } } from its first step down,
+    -- every branch of what follows (a quest opening several steps them in, one level each), or nil for a lone quest.
+    function C.chainTree(id)
+        local c = C.chain(id)
+        if c.before == 0 and #c.next == 0 then return nil end
+        local list, back, seen = {}, {}, { [id] = true }
+        local cur = id
+        for _ = 1, 25 do
+            local pre = field(QDB.Quest, cur, "preQuestSingle")
+            local p = type(pre) == "table" and pre[1]
+            if not p then
+                local group = field(QDB.Quest, cur, "preQuestGroup")
+                p = type(group) == "table" and group[1]
+            end
+            if not p or seen[p] then break end
+            seen[p] = true
+            table.insert(back, 1, p)
+            cur = p
+        end
+        for _, q in ipairs(back) do list[#list + 1] = { id = q, depth = 0 } end
+        list[#list + 1] = { id = id, depth = 0, current = true }
+        local function walk(q, depth)
+            local following = nextOf(q)
+            local step = #following > 1 and 1 or 0
+            for _, n in ipairs(following) do
+                if #list >= 60 then return end
+                if not seen[n] then
+                    seen[n] = true
+                    list[#list + 1] = { id = n, depth = depth + step }
+                    walk(n, depth + step)
+                end
+            end
+        end
+        walk(id, 0)
+        return list
+    end
+
     -- The upgrade that matters most for a quest - its own reward, or a bigger one later in its chain:
     -- upgrade, reward, quest it comes from.
     function C.bestFor(id)
@@ -4147,7 +4606,13 @@ do
                     -- Bought, not dropped: the vendors.
                     if #g.pts == 0 then
                         local vendors = field(QDB.Item, e[1], "vendors") or {}
-                        for i = 1, math.min(#vendors, 10) do entity(g, QDB.Npc, vendors[i], true) end
+                        local n = 0
+                        for i = 1, math.min(#vendors, 60) do
+                            if n < 10 and C.friendlyNpc(vendors[i]) then
+                                n = n + 1
+                                entity(g, QDB.Npc, vendors[i], true)
+                            end
+                        end
                     end
                 end
                 for _, e in ipairs(o[5] or {}) do
@@ -4895,6 +5360,83 @@ do
         local minLevel = field(QDB.Quest, id, "requiredLevel")
         if not inLog and minLevel and minLevel > 0 then y = text(y, 0, L.QT_REQ_LEVEL:format(minLevel), FONT_TEXT, C.dim) end
 
+        -- The quest chain as a tree: done steps ticked, this one marked, the ones in the log blue, the rest by
+        -- level colour; branches stepped in. A click opens that step here.
+        win.chainRows = win.chainRows or {}
+        local usedC = 0
+        local tree = C.chainTree(id)
+        if tree then
+            local pos = 1
+            for i, n in ipairs(tree) do
+                if n.current then pos = i end
+            end
+            y = section(y, L.QT_D_CHAIN:format(pos, #tree))
+            for _, n in ipairs(tree) do
+                usedC = usedC + 1
+                local b = win.chainRows[usedC]
+                if not b then
+                    b = CreateFrame("Button", nil, child)
+                    b.icon = b:CreateTexture(nil, "ARTWORK")
+                    b.icon:SetPoint("LEFT", 0, 0)
+                    b.label = b:CreateFontString(nil, "OVERLAY")
+                    b.label:SetPoint("LEFT", b.icon, "RIGHT", 5, 0)
+                    b.label:SetPoint("RIGHT", -4, 0)
+                    b.label:SetJustifyH("LEFT")
+                    b.label:SetWordWrap(false)
+                    b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+                    b.hl:SetAllPoints()
+                    b.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
+                    b:RegisterForClicks("LeftButtonUp")
+                    b:SetScript("OnClick", function(self)
+                        if self.questID and self.questID ~= current then showDetails(self.questID) end
+                    end)
+                    b:SetScript("OnEnter", function(self)
+                        if self.questID == current then return end
+                        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                        GameTooltip:AddLine(self.label:GetText() or "", 1, 1, 1)
+                        GameTooltip:AddLine(L.QT_CLICK_DETAILS, 0.4, 1, 0.4)
+                        GameTooltip:Show()
+                    end)
+                    b:SetScript("OnLeave", C.hideTips)
+                    win.chainRows[usedC] = b
+                end
+                local q = n.id
+                local lvl = field(QDB.Quest, q, "questLevel")
+                local name = field(QDB.Quest, q, "name") or ("#" .. q)
+                local x = math.min(n.depth, 5) * 14
+                b.questID = q
+                b:ClearAllPoints()
+                b:SetPoint("TOPLEFT", child, "TOPLEFT", x, -y)
+                b:SetSize(DW - 2 * DP - x, 17)
+                b.label:SetFontObject(FONT_TEXT)
+                b.label:SetText(("[%s] %s"):format(lvl and lvl > 0 and lvl or "?", name))
+                local col, tex, size, tint
+                if n.current then
+                    col, tex, size, tint = C.accent, C.arrow, 12, C.accent
+                elseif done(q) then
+                    col, tex, size, tint = C.dim, C.check, 12, nil
+                elseif onQuest(q) then
+                    col, tex, size, tint = C.info, C.dot, 5, C.info
+                else
+                    local r, g, bl = difficultyRGB(lvl)
+                    col, tex, size, tint = { r, g, bl }, C.dot, 5, C.dim
+                end
+                b.icon:SetTexture(tex)
+                b.icon:SetSize(size, size)
+                b.icon:ClearAllPoints()
+                b.icon:SetPoint("LEFT", (12 - size) / 2, 0)
+                b.label:ClearAllPoints()
+                b.label:SetPoint("LEFT", 17, 0)
+                b.label:SetPoint("RIGHT", -4, 0)
+                local t = tint or { 1, 1, 1 }
+                b.icon:SetVertexColor(t[1], t[2], t[3])
+                b.label:SetTextColor(col[1], col[2], col[3])
+                b:Show()
+                y = y + 18
+            end
+        end
+        for i = usedC + 1, #win.chainRows do win.chainRows[i]:Hide() end
+
         if description and description ~= "" then
             y = section(y, L.QT_D_DESCRIPTION)
             y = text(y, 0, description, FONT_TEXT, C.text)
@@ -5215,7 +5757,7 @@ local function lineEnter(self)
         local z = questZone(id)
         if z then GameTooltip:AddLine(L.QT_QUEST_IN:format(areaName(z)), 0.7, 0.7, 0.7) end
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine(L.QT_CLICK_VENDOR, 0.4, 1, 0.4)
+        GameTooltip:AddLine(self.buy.pick and L.QT_CLICK_SPOT or L.QT_CLICK_VENDOR, 0.4, 1, 0.4)
         GameTooltip:AddLine(L.QT_CLICK_LINK, 0.4, 1, 0.4)
         GameTooltip:Show()
         return
@@ -5273,7 +5815,7 @@ local function lineEnter(self)
     GameTooltip:AddLine(self.kind == "avail" and L.QT_CLICK_GO_GIVER or L.QT_CLICK_GO, 0.4, 1, 0.4)
     if self.kind ~= "avail" then
         GameTooltip:AddLine(L.QT_CLICK_MAP, 0.4, 1, 0.4)
-        GameTooltip:AddLine(L.QT_CLICK_ABANDON, 1, 0.5, 0.4)
+        GameTooltip:AddLine(L.QT_CLICK_SHARE, 0.4, 1, 0.4)
     end
     local entry = journalQuest(id)
     if entry and entry.dungeon then GameTooltip:AddLine(L.QT_CLICK_JOURNAL, 0.4, 1, 0.4) end
@@ -5321,7 +5863,7 @@ local function lineClick(self, mouse)
         return
     end
     if mouse == "RightButton" and IsControlKeyDown() then
-        if self.kind ~= "avail" then C.abandonQuest(id) end
+        if self.kind ~= "avail" then C.shareQuest(id) end
     elseif IsShiftKeyDown() then
         linkQuest(id, self.title)
     elseif self.kind == "buy" and self.buy then
@@ -5676,6 +6218,14 @@ local function addLogQuest(y, e)
     for _, b in ipairs(e.buys or {}) do
         local bl = sub(buyText(b), C.shop, { icon = C.coin, iconSize = 11 })
         bl.kind, bl.buy = "buy", b
+    end
+    -- Item objectives no mob drops: the vendor to buy them from (any zone) or the spot to pick them up.
+    if not e.complete and not here.inInstance then
+        for _, b in ipairs(C.fetchSpots(id, e.buys) or {}) do
+            local bl = b.pick and sub(buyText(b), C.info, { icon = C.dot, iconSize = 5, iconColor = C.info })
+                or sub(buyText(b), C.shop, { icon = C.coin, iconSize = 11 })
+            bl.kind, bl.buy = "buy", b
+        end
     end
     -- The journal's guide: what exactly to do here, its note and warning.
     local entry = (here.dungeon or settings().hintsEverywhere) and journalQuest(id)
@@ -7610,6 +8160,7 @@ function C.settingsChanged(changes)
     if changes.plater ~= nil and ns.Plater_Refresh then ns.Plater_Refresh() end
     if C.redrawMapAreas then C.redrawMapAreas() end
     if ns.QG_Refresh then ns.QG_Refresh() end
+    if C.shopRefresh then C.shopRefresh() end
     queueRender(true)
     refreshPage()
 end
@@ -7704,6 +8255,10 @@ local function build(p, width)
     check("hintsEverywhere", L.QT_HINTS)
     check("dropRates", L.QT_DROP_RATES)
     check("reminders", L.QT_REMINDERS)
+    check("shopHighlight", L.QT_SHOP_HIGHLIGHT)
+    check("shopAutoBuy", L.QT_SHOP_AUTOBUY)
+    check("autoRepair", L.QT_AUTO_REPAIR)
+    check("autoSellJunk", L.QT_AUTO_SELL_JUNK)
     check("lootToast", L.QT_LOOT_TOAST)
     check("hideBlizzMsgs", L.QT_HIDE_BLIZZ)
     check("turnInAdvice", L.QT_TURNIN_OPT)
@@ -8327,6 +8882,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
         makeBig()
         makeAlert()
         makeToasts()
+        C.setupMerchant()
         C.hookWWT()
         C_Timer.After(0, function()
             C.hookWWT()

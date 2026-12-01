@@ -15,7 +15,8 @@ local DEFAULTS = {
     enabled = true, locked = false, fontSize = 13, theme = "auto",
     turnInAdvice = true, reminders = true, mapAreas = true,
     itemButton = true, itemAlert = true, lootToast = true, hideBlizzMsgs = true, dropRates = true,
-    hintsEverywhere = false,
+    hintsEverywhere = false, shopHighlight = true, shopAutoBuy = false,
+    autoRepair = true, autoSellJunk = true,
     questGivers = true, questGiversMinimap = true, questGiversLow = false, questGiversRepeat = true,
     questGiversProf = true, questGiversHigh = false,
     autoAccept = false, autoTurnIn = false, autoShareDungeon = true,
@@ -327,6 +328,10 @@ function ns.RegisterPanel()
         AddSub(items, toast, "lootToast", "hideBlizzMsgs", L.OPT_HIDE_BLIZZ, L.QT_HIDE_BLIZZ)
         AddBool(items, "dropRates", L.OPT_DROP_RATES, L.QT_DROP_RATES)
         AddBool(items, "hintsEverywhere", L.OPT_HINTS, L.QT_HINTS)
+        AddBool(items, "shopHighlight", L.OPT_SHOP_HIGHLIGHT, L.QT_SHOP_HIGHLIGHT)
+        AddBool(items, "shopAutoBuy", L.OPT_SHOP_AUTOBUY, L.QT_SHOP_AUTOBUY)
+        AddBool(items, "autoRepair", L.OPT_AUTO_REPAIR, L.QT_AUTO_REPAIR)
+        AddBool(items, "autoSellJunk", L.OPT_AUTO_SELL_JUNK, L.QT_AUTO_SELL_JUNK)
 
         -- ===== Map and minimap: quests to take =====
         local map = Page(L.OPT_PAGE_MAP)
