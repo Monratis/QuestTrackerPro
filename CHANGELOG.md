@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.15
+
+- Added **quest givers on the map**: a "!" over NPCs and objects with a quest you can take now, on the world map and the minimap (low-level quests optional; can be disabled in settings).
+- Added a **setup guide** for new players that walks through the main options step by step (open it again any time with `/qtp setup`).
+- Added an **update notice**: when another player in your guild or group has a newer version of Quest Tracker Pro, a chat message at login tells you to update.
+
 ## 1.0.0.14
 
 - Fixed the "Use item on ..." notification firing on any nearby target (e.g. a random mob in another zone) for quest items with a use button: it now fires only on the quest's own mobs.

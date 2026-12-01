@@ -61,6 +61,11 @@ local LIST = {
         get = function(p) return p.autocomplete end,
         set = function(p, v) p.autocomplete = v end,
     },
+    {
+        key = "givers", addon = "Questie", label = "CF_GIVERS", ours = "questGivers", reload = true, undecided = "yield",
+        get = function(p) return p.enableAvailable end,
+        set = function(p, v) p.enableAvailable = v end,
+    },
 }
 local byKey = {}
 for _, e in ipairs(LIST) do byKey[e.key] = e end

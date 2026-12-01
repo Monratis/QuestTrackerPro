@@ -2752,6 +2752,12 @@ function pointTo(area, x, y, title)
     if not (area and x and x >= 0) then return end
     local mapID = zone.areaToMap[area] or zone.areaToMap[canon(area)]
     if not mapID or mapID == 0 then return end
+    C.waypoint(mapID, x, y, title)
+end
+
+-- The same on a uiMap (x, y in percent).
+function C.waypoint(mapID, x, y, title)
+    if not (mapID and x and x >= 0) then return end
     local tom = _G.TomTom
     if tom and tom.AddWaypoint then
         tom:AddWaypoint(mapID, x / 100, y / 100, { title = title, from = L.QT_TITLE, crazy = true })
@@ -6578,6 +6584,35 @@ function C.refreshTheme()
     refreshPage()
 end
 
+-- A true / false setting changed (the settings page or the setup guide): everything that depends on it follows.
+function C.settingChanged(key, value)
+    settings()[key] = value
+    if value then ns.Conflicts.OurSettingOn(key) end
+    if key == "itemAlert" and not value and alertFrame and alertFrame.questID then
+        alertFrame:Hide()
+    end
+    if key == "itemAlert" or key == "itemButton" then checkNow() end
+    if key == "plater" and ns.Plater_Refresh then ns.Plater_Refresh() end
+    if C.redrawMapAreas then C.redrawMapAreas() end
+    if ns.QG_Refresh then ns.QG_Refresh() end
+    queueRender(true)
+    refreshPage()
+end
+
+-- The tracker's text size, one step up or down.
+function C.setSize(delta)
+    local s = settings()
+    s.fontSize = math.max(FONT_MIN, math.min(FONT_MAX, (s.fontSize or 13) + delta))
+    applyFonts()
+    if frame then
+        frame:SetWidth(WIDTH)
+        scroll:SetWidth(WIDTH - 2 * PAD)
+        content:SetWidth(WIDTH - 2 * PAD)
+    end
+    queueRender(true)
+    refreshPage()
+end
+
 -- The page scrolls: the options do not fit the window's height, and long labels wrap to its width.
 local PAGE_W = 386          -- default scroll child width (the 420 window, less the scroll bar)
 
@@ -6602,16 +6637,7 @@ local function build(p, width)
     local y = -6
     local function check(key, text)
         local cb = ns.MakeCheck(pg, 10, y, text, function(self)
-            settings()[key] = self:GetChecked() and true or false
-            if settings()[key] then ns.Conflicts.OurSettingOn(key) end
-            if key == "itemAlert" and not settings().itemAlert and alertFrame and alertFrame.questID then
-                alertFrame:Hide()
-            end
-            if key == "itemAlert" or key == "itemButton" then checkNow() end
-            if key == "plater" and ns.Plater_Refresh then ns.Plater_Refresh() end
-            if C.redrawMapAreas then C.redrawMapAreas() end
-            queueRender(true)
-            refreshPage()
+            C.settingChanged(key, self:GetChecked() and true or false)
         end)
         -- A long label wraps under itself, next to the box.
         cb.label:ClearAllPoints()
@@ -6642,6 +6668,9 @@ local function build(p, width)
     check("questLinks", L.QT_LINKS_OPT)
     check("announceProgress", L.QT_ANNOUNCE_OPT)
     check("mapAreas", L.QT_MAP_AREAS)
+    check("questGivers", L.QT_GIVERS)
+    check("questGiversMinimap", L.QT_GIVERS_MINIMAP)
+    check("questGiversLow", L.QT_GIVERS_LOW)
 
     -- Text size of the tracker: - / + buttons.
     local sizeLabel = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -6649,24 +6678,12 @@ local function build(p, width)
     pg.showSize = function()
         sizeLabel:SetText(L.QT_FONT_SIZE:format(settings().fontSize or 13))
     end
-    local function setSize(delta)
-        local s = settings()
-        s.fontSize = math.max(FONT_MIN, math.min(FONT_MAX, (s.fontSize or 13) + delta))
-        applyFonts()
-        if frame then
-            frame:SetWidth(WIDTH)
-            scroll:SetWidth(WIDTH - 2 * PAD)
-            content:SetWidth(WIDTH - 2 * PAD)
-        end
-        queueRender(true)
-        refreshPage()
-    end
     local smaller = ns.MakeButton(pg, "-", 28)
     smaller:SetPoint("LEFT", sizeLabel, "RIGHT", 10, 0)
-    smaller:SetScript("OnClick", function() setSize(-1) end)
+    smaller:SetScript("OnClick", function() C.setSize(-1) end)
     local bigger = ns.MakeButton(pg, "+", 28)
     bigger:SetPoint("LEFT", smaller, "RIGHT", 4, 0)
-    bigger:SetScript("OnClick", function() setSize(1) end)
+    bigger:SetScript("OnClick", function() C.setSize(1) end)
     pg.showSize()
     y = y - 30
 
@@ -6712,9 +6729,15 @@ local function build(p, width)
     shared:SetPoint("TOPLEFT", clean, "BOTTOMLEFT", 0, -6)
     shared:SetScript("OnClick", function() ns.Conflicts.Open() end)
     shared:SetScript("OnShow", function(self) self:SetEnabled(ns.Conflicts.Any()) end)
+    -- The setup guide again (Setup.lua).
+    local guide = ns.MakeButton(pg, L.SU_OPEN, 348)
+    guide:SetPoint("TOPLEFT", shared, "BOTTOMLEFT", 0, -6)
+    guide:SetScript("OnClick", function()
+        if ns.ShowSetup then ns.ShowSetup() end
+    end)
 
     pg.status = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    pg.status:SetPoint("TOPLEFT", 12, y - 92)
+    pg.status:SetPoint("TOPLEFT", 12, y - 120)
     pg.status:SetWidth(pageW - 24)
     pg.status:SetJustifyH("LEFT")
 
@@ -6727,8 +6750,18 @@ ns.AddPage({ key = "quests", label = L.TAB_QUESTS, build = build, refresh = refr
 
 -- Other files (party progress) ask the tracker to redraw.
 ns.QT_Refresh = function() queueRender() end
+-- QuestGivers.lua (quest givers on the maps) reads quests through the tracker's own rules.
+ns.QT = {
+    dbError = dbError, db = QDB, field = field, settings = settings, loadZones = loadZones, zone = zone,
+    canon = canon, canTake = canTake, hidden = questieHidden, playerPos = playerPos, difficultyRGB = difficultyRGB,
+    waypoint = function(...) return C.waypoint(...) end,
+}
+-- The setup guide changes the same settings the same way the settings page does.
+ns.QT_SettingChanged = C.settingChanged
+ns.QT_ChangeFontSize = C.setSize
 -- Conflicts.lua changed our settings.
 ns.QT_SettingsChanged = function()
+    if ns.QG_Refresh then ns.QG_Refresh() end
     queueRender(true)
     refreshPage()
 end
@@ -7394,6 +7427,8 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
         toggleTracker()
     elseif word == "shared" or word == "conflicts" then
         if ns.Conflicts.Any() then ns.Conflicts.Open() end
+    elseif word == "setup" or word == "welcome" then
+        if ns.ShowSetup then ns.ShowSetup() end
     else
         if ns.OpenWindow then ns.OpenWindow() end
     end
