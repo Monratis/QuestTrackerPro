@@ -432,10 +432,13 @@ local function work()
             local qLevel = field(Q, id, "questLevel")
             local low = type(qLevel) == "number" and qLevel > 0 and level - qLevel > green
             local high = type(qLevel) == "number" and qLevel - level >= TOO_HARD
+            local dungeon, pvp = dungeonOf(id)
+            -- A dungeon quest is taken well before its level and done in a group: once the game lets the player
+            -- take it, it is not "too hard" (Forever's new dungeons: Light's Justice, level 22, taken from 15).
+            if high and dungeon and not pvp then high = false end
             if (showLow or not low) and (showHigh or not high) then
                 local flags = field(Q, id, "specialFlags")
                 local rep = type(flags) == "number" and flags % 2 == 1
-                local dungeon, pvp = dungeonOf(id)
                 if pvp then dungeon = nil end
                 local battleground = pvp and dungeonOf(id) or nil
                 local prof = professionQuest(id, rep)
