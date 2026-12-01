@@ -1209,7 +1209,7 @@ do
         previewBox.headLine:SetHeight(1)
 
         previewBox.title = previewBox:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        previewBox.title:SetJustifyH("LEFT")
+        previewBox.title:SetJustifyH("CENTER")
         previewBox.title:SetWordWrap(false)
         previewBox.title:SetText(L.THEME_PREVIEW_ZONE)
 
@@ -1218,7 +1218,7 @@ do
         previewBox.count:SetText("2")
 
         previewBox.sec = previewBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        previewBox.sec:SetJustifyH("LEFT")
+        previewBox.sec:SetJustifyH("CENTER")
         previewBox.sec:SetText((L.THEME_PREVIEW_SEC or "QUESTS HERE"):upper())
 
         previewBox.secRule = previewBox:CreateTexture(nil, "BORDER")
@@ -1312,7 +1312,9 @@ do
             previewBox.headLine:SetColorTexture(pt.accent[1], pt.accent[2], pt.accent[3], pt.headerLineAlpha or 0.45)
 
             previewBox.title:ClearAllPoints()
-            previewBox.title:SetPoint("LEFT", previewBox.band, "LEFT", pad, 0)
+            -- (in the middle, as the tracker's zone name)
+            previewBox.title:SetPoint("LEFT", previewBox.band, "LEFT", pad + 24, 0)
+            previewBox.title:SetPoint("RIGHT", previewBox.band, "RIGHT", -(pad + 24), 0)
             previewBox.title:SetTextColor(pt.title[1], pt.title[2], pt.title[3])
 
             previewBox.count:ClearAllPoints()
@@ -1321,7 +1323,8 @@ do
 
             local topY = -(20 + hi + 5)
             previewBox.sec:ClearAllPoints()
-            previewBox.sec:SetPoint("TOPLEFT", previewBox, "TOPLEFT", pad, topY)
+            previewBox.sec:SetPoint("TOPLEFT", previewBox, "TOPLEFT", pad + 20, topY)
+            previewBox.sec:SetPoint("TOPRIGHT", previewBox, "TOPRIGHT", -(pad + 20), topY)
             previewBox.sec:SetTextColor(pt.accent[1], pt.accent[2], pt.accent[3])
 
             previewBox.secRule:ClearAllPoints()

@@ -77,6 +77,8 @@ function ns.InitDB()
     if q.themeOutline == nil then q.themeOutline = "theme" end
     q.fontSize = q.fontSize or 13
     q.closed = q.closed or {}
+    if q.groupDungeons == nil then q.groupDungeons = true end
+    if type(q.sectionHidden) ~= "table" then q.sectionHidden = {} end
     db.quests = q
     ns.db = db
     return db

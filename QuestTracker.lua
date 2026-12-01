@@ -56,6 +56,7 @@ local C = {
     arrow = "Interface\\ChatFrame\\ChatFrameExpandArrow", check = "Interface\\RaidFrame\\ReadyCheck-Ready",
     fail = "Interface\\RaidFrame\\ReadyCheck-NotReady", dot = "Interface\\Buttons\\WHITE8X8",
     coin = "Interface\\MoneyFrame\\UI-GoldIcon", none = {},
+    avail = "Interface\\GossipFrame\\AvailableQuestIcon", portal = "Interface\\Icons\\Spell_Arcane_PortalUndercity",
 }
 
 -- The tracker's own fonts, sized from the settings (Font objects: changing them updates every line at once).
@@ -2482,6 +2483,32 @@ local function journalStartPoint(questID)
     return entry and (entry.q.startMap or entry.q.map)
 end
 
+-- A dungeon quest still to be taken (a row of C.dungeonPlan): a waypoint where to get it - the giver (the journal's
+-- point, else the database's), or the dungeon's entrance for one picked up inside.
+local goThere -- (below: Waypoints)
+function C.goTake(r)
+    local fdj = journal()
+    local d = r.dungeon and fdj and fdj.DB[r.dungeon]
+    local toEntrance = r.inside and not r.here and type(d) == "table" and type(d.entrance) == "table"
+    local point = toEntrance and d.entrance or journalStartPoint(r.id)
+    if point and journalWaypoint(point, r.name) then
+        ns.say(L.QT_GO_POINT:format(point.label or r.name))
+        return
+    end
+    if point and point.mapID and point.x and C_Map and C_Map.SetUserWaypoint and UiMapPoint then
+        local ok = pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(point.mapID, point.x, point.y))
+        if ok then
+            if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+                pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true)
+            end
+            ns.say(L.QT_GO_POINT:format(point.label or r.name))
+            return
+        end
+    end
+    goThere(r.id, "giver", r.name)
+end
+
+---------------------------------------------------------------------------
 ---------------------------------------------------------------------------
 -- Dungeon reminders: dungeon quests are easy to miss - one is picked up only inside, a boss drops the item that
 -- starts another, a starter item sits unread in the bags, or the player walks out with a quest half done.
@@ -2569,6 +2596,79 @@ function dungeonChecklist()
         end
     end
     return list
+end
+
+-- The dungeons the player is in the level range of (the journal's "13-20"), for the tracker's dungeon sections:
+-- { owner = questID -> dungeon key (its quests and the steps of the chains leading to them), groups = key ->
+-- { key, label, lo, hi, avail = rows }, order = keys by level }. A row is a quest still to be taken:
+-- { id, name, level, inside (picked up in the dungeon: from a giver there or an item that drops there), leads
+-- (the dungeon quest a chain step opens) }. nil without the journal.
+local journalOwner
+function C.dungeonPlan(level)
+    local fdj = journal()
+    if not fdj then return nil end
+    local chains = type(fdj.QUEST_PREREQ_CHAINS) == "table" and fdj.QUEST_PREREQ_CHAINS or {}
+    local details = type(fdj.QUEST_PREREQ_DETAILS) == "table" and fdj.QUEST_PREREQ_DETAILS or {}
+    if not journalOwner then
+        journalOwner = {}
+        for key, d in pairs(fdj.DB) do
+            for _, q in ipairs(type(d) == "table" and type(d.quests) == "table" and d.quests or {}) do
+                if q.id then
+                    journalOwner[q.id] = journalOwner[q.id] or key
+                    for _, p in ipairs(type(chains[q.id]) == "table" and chains[q.id] or {}) do
+                        if type(p) == "table" and p.id then journalOwner[p.id] = journalOwner[p.id] or key end
+                    end
+                end
+            end
+        end
+    end
+    local plan = { owner = journalOwner, groups = {}, order = {} }
+    local inside = C.currentJournalDungeon()
+    for key, d in pairs(fdj.DB) do
+        local lo, hi = type(d) == "table" and type(d.level) == "string" and d.level:match("^(%d+)%s*%-%s*(%d+)")
+        lo, hi = tonumber(lo), tonumber(hi)
+        if lo and hi and level >= lo and level <= hi and key ~= inside and type(d.quests) == "table" then
+            local g = { key = key, label = key, lo = lo, hi = hi, avail = {} }
+            local seen = {}
+            for _, q in ipairs(d.quests) do
+                local id = q.id
+                if id and not q.hideFromMainList and journalFits(q) and not done(id) and not onQuest(id)
+                    and (q.requires or 0) <= level then
+                    local entry = { dungeon = key, q = q }
+                    local name = journalText(id, entry, "name") or q.name or ("#" .. id)
+                    -- A chain before it: the first step not done yet is the one to take (in the log: shown there).
+                    local step
+                    for _, p in ipairs(type(chains[id]) == "table" and chains[id] or {}) do
+                        if type(p) == "table" and p.id and not done(p.id) then
+                            step = p
+                            break
+                        end
+                    end
+                    if step then
+                        local det = details[step.id]
+                        local req = type(det) == "table" and det.requires or 0
+                        if not onQuest(step.id) and not seen[step.id] and req <= level then
+                            seen[step.id] = true
+                            g.avail[#g.avail + 1] = { id = step.id, name = step.name or ("#" .. step.id),
+                                level = type(det) == "table" and det.level or nil, leads = name, dungeon = key }
+                        end
+                    elseif not seen[id] then
+                        seen[id] = true
+                        g.avail[#g.avail + 1] = { id = id, name = name, level = q.level, dungeon = key,
+                            inside = (q.startsInDungeon or q.startItem) and true or false }
+                    end
+                end
+            end
+            plan.groups[key] = g
+            plan.order[#plan.order + 1] = key
+        end
+    end
+    table.sort(plan.order, function(a, b)
+        local ga, gb = plan.groups[a], plan.groups[b]
+        if ga.lo ~= gb.lo then return ga.lo < gb.lo end
+        return a < b
+    end)
+    return plan
 end
 
 -- Pop-ups only where the thing is to be done: a starter item just looted (the player stands where it dropped),
@@ -3868,6 +3968,19 @@ do
         local fitsLeft = ol >= needW
         local fitsRight = (uiW - oright) >= needW
         tip:ClearAllPoints()
+        -- Under the tooltip first (then above it), lined up with its outer edge: one column beside the tracker,
+        -- not a row of three frames.
+        local edge = preferred == "right" and "LEFT" or "RIGHT"
+        local fitsAcross = preferred == "right" and (uiW - ol) >= needW or oright >= needW
+        if fitsAcross then
+            if obot >= needH then
+                tip:SetPoint("TOP" .. edge, owner, "BOTTOM" .. edge, 0, -2)
+                return
+            elseif (uiH - otop) >= needH then
+                tip:SetPoint("BOTTOM" .. edge, owner, "TOP" .. edge, 0, 2)
+                return
+            end
+        end
         if preferred == "right" then
             if fitsRight then
                 tip:SetPoint("TOPLEFT", owner, "TOPRIGHT", 4, 0)
@@ -3917,9 +4030,9 @@ do
         C.addUpgradeLines(tip, u, r, fromQuest)
         tip:ClearAllPoints()
         if side == "right" then
-            tip:SetPoint("TOPLEFT", owner, "TOPRIGHT", 4, 0)
+            tip:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -2)
         else
-            tip:SetPoint("TOPRIGHT", owner, "TOPLEFT", -4, 0)
+            tip:SetPoint("TOPRIGHT", owner, "BOTTOMRIGHT", 0, -2)
         end
         tip:Show()
         placeCard(owner, side)
@@ -3936,7 +4049,6 @@ function C.hideTips()
     C.hideCard()
 end
 
-local goThere
 do
     local MAX_POINTS = 600
     local cache = {} -- "questID:mode" -> groups
@@ -5111,6 +5223,22 @@ local function lineEnter(self)
     GameTooltip:SetText(self.title or field(QDB.Quest, id, "name") or ("#" .. id), 1, 0.82, 0)
     local z = questZone(id)
     if z then GameTooltip:AddLine(areaName(z), 0.7, 0.7, 0.7) end
+    if self.take then
+        local t = self.take
+        local entry = journalQuest(id)
+        local pickup = entry and journalText(id, entry, "pickup")
+        if t.inside then GameTooltip:AddLine(L.QT_TAKE_IN_DUNGEON, C.purple[1], C.purple[2], C.purple[3], true) end
+        if pickup then GameTooltip:AddLine(L.QT_PICKUP:format(pickup), 1, 1, 1, true) end
+        if t.leads then GameTooltip:AddLine(L.QT_LEADS_TO:format(t.leads), C.info[1], C.info[2], C.info[3], true) end
+        if t.loot then GameTooltip:AddLine(t.loot, 1, 0.82, 0, true) end
+        GameTooltip:AddLine(" ")
+        local how = (t.here and t.loot and L.QT_CLICK_JOURNAL_OPEN) or (t.inside and not t.here and L.QT_CLICK_ENTRANCE)
+            or L.QT_CLICK_TAKE
+        GameTooltip:AddLine(how, 0.4, 1, 0.4)
+        GameTooltip:AddLine(L.QT_CLICK_LINK, 0.4, 1, 0.4)
+        GameTooltip:Show()
+        return
+    end
     if self.kind ~= "avail" then
         if C_QuestLog.IsFailed and C_QuestLog.IsFailed(id) then
             GameTooltip:AddLine(FAILED or "Failed", C.warn[1], C.warn[2], C.warn[3])
@@ -5139,6 +5267,7 @@ local function lineEnter(self)
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine(text[1], 0.9, 0.9, 0.9, true)
     end
+    C.addPartyTooltip(GameTooltip, id)
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine(L.QT_CLICK_DETAILS, 0.4, 1, 0.4)
     GameTooltip:AddLine(self.kind == "avail" and L.QT_CLICK_GO_GIVER or L.QT_CLICK_GO, 0.4, 1, 0.4)
@@ -5181,6 +5310,16 @@ local function lineClick(self, mouse)
     end
     local id = self.questID
     if not id then return end
+    -- A dungeon quest still to be taken: where to get it.
+    if self.take and mouse ~= "RightButton" and not IsShiftKeyDown() and not IsControlKeyDown() then
+        -- Inside the dungeon already, a drop is looted here: its journal page tells from whom.
+        if self.take.here and self.take.loot then
+            if not openJournal(id) then showDetails(id) end
+        else
+            C.goTake(self.take)
+        end
+        return
+    end
     if mouse == "RightButton" and IsControlKeyDown() then
         if self.kind ~= "avail" then C.abandonQuest(id) end
     elseif IsShiftKeyDown() then
@@ -5260,6 +5399,7 @@ local function acquire()
         lines[used] = l
     end
     l.kind, l.questID, l.section, l.title, l.buy, l.combo, l.advice, l.wwtWish = nil, nil, nil, nil, nil, nil, nil, nil
+    l.take = nil
     l.chip:Hide()
     l.chipBg:Hide()
     l.mark:Hide()
@@ -5339,8 +5479,17 @@ local function addLine(y, x, text, font, color, o)
     local c = color or C.text
     l.text:SetFontObject(font)
     l.text:ClearAllPoints()
-    l.text:SetPoint("TOPLEFT", tx, 0)
-    l.text:SetWidth(math.max(40, w - tx - rw))
+    if o.center then
+        -- In the middle of the line: as far in from both sides as the wider one.
+        local inset = math.max(tx, rw)
+        l.text:SetPoint("TOPLEFT", inset, 0)
+        l.text:SetWidth(math.max(40, w - 2 * inset))
+        l.text:SetJustifyH("CENTER")
+    else
+        l.text:SetPoint("TOPLEFT", tx, 0)
+        l.text:SetWidth(math.max(40, w - tx - rw))
+        l.text:SetJustifyH("LEFT")
+    end
     l.text:SetText(text)
     l.text:SetTextColor(c[1], c[2], c[3])
     local h = math.max(math.ceil(l.text:GetStringHeight()), size, o.npc and FACE_SIZE or 0)
@@ -5382,9 +5531,74 @@ local function addSection(y, key, label, count)
     local l
     y, l = addLine(y + 6, 0, name, FONT_TEXT, C.accent, {
         icon = C.arrow, iconSize = 12, iconColor = C.accent, rotate = closed and 0 or -math.pi / 2,
-        right = tostring(count), rule = true })
+        right = tostring(count), rule = true, center = true })
     l.section = key
     return y + 2, closed
+end
+
+-- The dungeon (its area ID) a quest is done in, or the one its chain leads to (a pre-quest of a dungeon quest);
+-- nil for none. Battlegrounds are in the database's dungeons too: not counted.
+do
+local BATTLEGROUNDS = { [2597] = true, [3277] = true, [3358] = true, [3820] = true, [4384] = true, [4710] = true }
+local CHAIN_DEPTH = 15
+local questDungeonCache = {}
+function C.questDungeon(id)
+    local cached = questDungeonCache[id]
+    if cached ~= nil then return cached or nil end
+    if not zone.ready then return nil end
+    local found, cur, seen = false, id, {}
+    for _ = 1, CHAIN_DEPTH do
+        if not cur or cur <= 0 or seen[cur] then break end
+        seen[cur] = true
+        local z = field(QDB.Quest, cur, "zoneOrSort")
+        local area = type(z) == "number" and z > 0 and canon(z) or nil
+        if area and zone.dungeons[area] and not BATTLEGROUNDS[area] then
+            found = area
+            break
+        end
+        cur = field(QDB.Quest, cur, "nextQuestInChain")
+        if type(cur) ~= "number" then break end
+    end
+    questDungeonCache[id] = found
+    return found or nil
+end
+end
+
+-- The tracker's sections, in their default order. The player may reorder and hide them (sectionOrder,
+-- sectionHidden); an order saved before a section existed gets it at its default place.
+C.SECTIONS = { "turnin", "missable", "combo", "log", "dungeons", "tracked", "shop" }
+function C.sectionOrder()
+    local saved = settings().sectionOrder
+    local out, seen, known = {}, {}, {}
+    for _, key in ipairs(C.SECTIONS) do known[key] = true end
+    if type(saved) == "table" then
+        for _, key in ipairs(saved) do
+            if known[key] and not seen[key] then
+                out[#out + 1] = key
+                seen[key] = true
+            end
+        end
+    end
+    for i, key in ipairs(C.SECTIONS) do
+        if not seen[key] then
+            -- after the section that comes before it by default (or first)
+            local at = 1
+            for j = i - 1, 1, -1 do
+                for k, have in ipairs(out) do
+                    if have == C.SECTIONS[j] then at = k + 1 end
+                end
+                if at > 1 then break end
+            end
+            table.insert(out, at, key)
+            seen[key] = true
+        end
+    end
+    return out
+end
+function C.sectionLabel(key)
+    local labels = { turnin = L.QT_TURNIN, missable = L.QT_MISSABLE, combo = L.QT_COMBO, log = L.QT_IN_LOG,
+        dungeons = L.QT_SEC_DUNGEONS, tracked = L.QT_TRACKED, shop = L.QT_SHOP }
+    return ((labels[key] or key):gsub("%s*%(%%d%)", ""))
 end
 
 -- Whether the player tracks the quest (watched in the quest log).
@@ -5435,6 +5649,9 @@ local function addLogQuest(y, e)
     if item and settings().itemAlert and nowState[id] then
         o.right, o.rightColor = L.QT_USE_NOW, C.done
     end
+    -- A dungeon quest in a party: how many of us have it (hover: their progress).
+    local badge = C.partyBadge(id)
+    if badge then o.right = o.right and (badge .. "  " .. o.right) or badge end
     local top = y
     local l
     y, l = addLine(y, item and (ITEM_SIZE + 4) or 0, info.title or ("#" .. id), FONT_TITLE,
@@ -5520,6 +5737,109 @@ function C.partyText(party, index)
 end
 C.partyIcon = "Interface\\FriendsFrame\\UI-Toast-FriendOnlineIcon"
 
+do -- party badges
+-- Whether a party member has a quest: what their addon told us (Questie or ours), else the game (party members
+-- only; nil when it cannot tell).
+local function unitOnQuest(unit, questID)
+    if C_QuestLog and C_QuestLog.IsUnitOnQuest then
+        local ok, on = pcall(C_QuestLog.IsUnitOnQuest, unit, questID)
+        if ok and on ~= nil then return on and true or false end
+    end
+    if IsUnitOnQuest then
+        local idx = C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(questID)
+        if idx and idx > 0 then
+            local ok, on = pcall(IsUnitOnQuest, idx, unit)
+            if ok then return on and true or false end
+        end
+    end
+    return nil
+end
+
+-- The party on one quest: { { name, class, has (true / false / nil: unknown), objectives (from their addon) } }
+-- for the other members, or nil outside a party (a raid too).
+function C.partyOn(questID)
+    if not IsInGroup() or IsInRaid() then return nil end
+    local progress = ns.PartyProgress and ns.PartyProgress.Get(questID) or {}
+    local byName = {}
+    for _, p in ipairs(progress) do byName[p.name:match("^[^%-]+") or p.name] = p.objectives end
+    local out = {}
+    for i = 1, 4 do
+        local unit = "party" .. i
+        if UnitExists(unit) then
+            local name = UnitName(unit) or "?"
+            local objectives = byName[name]
+            local has = objectives and true or unitOnQuest(unit, questID)
+            out[#out + 1] = { name = name, class = select(2, UnitClass(unit)), has = has, objectives = objectives }
+        end
+    end
+    return #out > 0 and out or nil
+end
+
+-- "2/5" for a dungeon quest in a party: how many of us (the player included) have it; green when all do.
+function C.partyBadge(questID)
+    local entry = journalQuest(questID)
+    if not (C.questDungeon(questID) or (entry and entry.dungeon)) then return nil end
+    local party = C.partyOn(questID)
+    if not party then return nil end
+    local have = 1
+    for _, p in ipairs(party) do
+        if p.has then have = have + 1 end
+    end
+    local total = #party + 1
+    local color = have == total and "6be080" or "e6c24d"
+    return ("|T%s:12:12|t|cff%s%d/%d|r"):format(C.partyIcon, color, have, total)
+end
+
+-- An objective's name without its count ("Kobold slain: 3/8" -> "Kobold slain").
+local function objectiveName(text)
+    text = text:gsub(":%s*%d+%s*/%s*%d+%s*$", ""):gsub("^%s*%d+%s*/%s*%d+%s*", "")
+    return text
+end
+
+-- The tooltip: each party member - has it or not, and their objectives when their addon shares them.
+function C.addPartyTooltip(tip, questID)
+    if not C.partyBadge(questID) then return end
+    local party = C.partyOn(questID)
+    tip:AddLine(" ")
+    tip:AddLine(L.QT_PARTY_HEAD, 1, 0.82, 0)
+    local mine = C_QuestLog.GetQuestObjectives(questID) or {}
+    for _, p in ipairs(party) do
+        local cc = p.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[p.class]
+        local name = (cc and cc.colorStr) and ("|c%s%s|r"):format(cc.colorStr, p.name) or p.name
+        if p.has == false then
+            tip:AddDoubleLine(name, L.QT_PARTY_NO, 1, 1, 1, 1, 0.4, 0.3)
+        elseif p.has == nil then
+            tip:AddDoubleLine(name, L.QT_PARTY_UNKNOWN, 1, 1, 1, 0.6, 0.6, 0.6)
+        elseif not p.objectives then
+            tip:AddDoubleLine(name, L.QT_PARTY_HAS, 1, 1, 1, 0.42, 0.88, 0.5)
+        else
+            local all = true
+            for _, o in pairs(p.objectives) do
+                if not (o.fin or (o.req > 0 and o.ful >= o.req)) then all = false end
+            end
+            tip:AddDoubleLine(name, all and L.QT_COMPLETE or L.QT_PARTY_HAS, 1, 1, 1, 0.42, 0.88, 0.5)
+            if not all then
+                local idx = {}
+                for i in pairs(p.objectives) do idx[#idx + 1] = i end
+                table.sort(idx)
+                for _, i in ipairs(idx) do
+                    local o = p.objectives[i]
+                    local text = mine[i] and mine[i].text and objectiveName(mine[i].text) or ""
+                    if text == "" then text = "#" .. i end
+                    local doneIt = o.fin or (o.req > 0 and o.ful >= o.req)
+                    if doneIt then
+                        tip:AddDoubleLine("   " .. text, L.QT_PARTY_DONE, 0.75, 0.75, 0.75, 0.42, 0.88, 0.5)
+                    else
+                        tip:AddDoubleLine("   " .. text, ("%d/%d"):format(o.ful, o.req), 0.75, 0.75, 0.75, 1, 1, 1)
+                    end
+                end
+            end
+        end
+    end
+end
+
+end -- party badges
+
 local function render()
     if not frame then return end
     local s = settings()
@@ -5568,6 +5888,13 @@ local function render()
         end
     end
     head.count:SetText(#mine > 0 and tostring(#mine) or "")
+    -- The zone name in the middle of the bar: as far in from both sides as the wider one (icon / count and arrow).
+    local leftW = PAD - 1 + 18 + 6
+    local rightW = PAD + 12 + 8 + math.ceil(head.count:GetStringWidth() or 0) + 6
+    local inset = math.max(leftW, rightW)
+    head.text:ClearAllPoints()
+    head.text:SetPoint("LEFT", inset, 0)
+    head.text:SetPoint("RIGHT", -inset, 0)
     shopReminders(all, buys)
 
     -- Nearest first: the next objective still open, or the turn-in once complete. Quests that share a mob
@@ -5647,8 +5974,10 @@ local function render()
 
     local y = 0
     local closed
+    local R = {}
     -- Turn in first: the stop, why, and what it opens next.
-    if advice then
+    R.turnin = function()
+        if not advice then return false end
         y, closed = addSection(y, "turnin", L.QT_TURNIN, #advice.quests)
         if not closed then
             local l
@@ -5674,13 +6003,14 @@ local function render()
                 l.kind, l.advice = "turnin", advice
             end
         end
-        y = y + 4
+        return true
     end
-    -- Inside a dungeon, first what is easy to miss (including WWT wishlist drops from bosses here).
-    local wishedDrops = (here.dungeon and s.wwtIntegration ~= false and C.wwtWishlistForDungeon)
-        and C.wwtWishlistForDungeon() or {}
-    local missable = #checklist.have + #checklist.inside + #checklist.drops + #wishedDrops
-    if missable > 0 then
+    -- Inside a dungeon, what is easy to miss (including WWT wishlist drops from bosses here).
+    R.missable = function()
+        local wishedDrops = (here.dungeon and s.wwtIntegration ~= false and C.wwtWishlistForDungeon)
+            and C.wwtWishlistForDungeon() or {}
+        local missable = #checklist.have + #checklist.inside + #checklist.drops + #wishedDrops
+        if missable == 0 then return false end
         y, closed = addSection(y, "missable", L.QT_MISSABLE, missable)
         if not closed then
             local function row(text, color, entry)
@@ -5700,10 +6030,11 @@ local function render()
             end
             for _, r in ipairs(checklist.drops) do row(L.QT_LOOT:format(journalItem(r.item) or "?", r.name), C.text, r) end
         end
+        return true
     end
-
     -- Combos: one mob, several quests.
-    if #combos > 0 then
+    R.combo = function()
+        if #combos == 0 then return false end
         y, closed = addSection(y, "combo", L.QT_COMBO, #combos)
         if not closed then
             for _, c in ipairs(combos) do
@@ -5717,50 +6048,173 @@ local function render()
                 l.kind, l.combo = "combo", c
             end
         end
-        y = y + 4
+        return true
     end
 
-    y, closed = addSection(y, "log", L.QT_IN_LOG, #mine)
-    if not closed then
-        for i, e in ipairs(mine) do y = addLogQuest(y, e) + (i < #mine and 7 or 0) end
-    else
-        for _, e in ipairs(mine) do
+    for _, e in ipairs(tracked) do
+        e.later = not e.complete and tooHard(e.info.level or e.info.difficultyLevel, level) or false
+        e.timed = C.hasTimer(e.id)
+        e.dist = C.questDistance(e.id, e.complete and "turnin" or "objective", pos)
+        local z = e.complete and finisherAreas(e.id) and next(finisherAreas(e.id)) or questZone(e.id)
+        e.where = z and areaName(z) or nil
+    end
+    table.sort(tracked, function(a, b)
+        if a.timed ~= b.timed then return a.timed end
+        if a.timed and b.timed then
+            local ta, tb = C.timeLeft(a.id) or 1e9, C.timeLeft(b.id) or 1e9
+            if ta ~= tb then return ta < tb end
+        end
+        local da, db = a.dist or 1e9, b.dist or 1e9
+        if da ~= db then return da < db end
+        return (a.info.title or "") < (b.info.title or "")
+    end)
+
+    -- Dungeon quests and the quests leading to them: under the dungeon's name (an option; not inside that dungeon,
+    -- where the header already names it).
+    -- Only dungeons the player is in the level range of. With the Dungeon Journal: its ranges, and also the quests
+    -- still to be taken; without it, the quests in the log whose dungeon quest is neither grey nor too hard.
+    local groups, byDungeon = {}, {}
+    local plan = s.groupDungeons ~= false and C.dungeonPlan(level) or nil
+    local function groupOf(key, label, sectionKey)
+        local g = byDungeon[key]
+        if not g then
+            g = { key = sectionKey, label = label, list = {}, avail = {} }
+            byDungeon[key] = g
+            groups[#groups + 1] = g
+        end
+        return g
+    end
+    if plan then
+        for _, key in ipairs(plan.order) do
+            local pg = plan.groups[key]
+            if #pg.avail > 0 then
+                groupOf(key, ("%s  %d-%d"):format(pg.label, pg.lo, pg.hi), "dungeon:" .. key).avail = pg.avail
+            end
+        end
+    end
+    local function inRangeFallback(area, id)
+        local ql = field(QDB.Quest, id, "questLevel")
+        local dq = id
+        for _ = 1, 15 do
+            local z = field(QDB.Quest, dq, "zoneOrSort")
+            if type(z) == "number" and z > 0 and canon(z) == area then break end
+            dq = field(QDB.Quest, dq, "nextQuestInChain")
+            if type(dq) ~= "number" or dq <= 0 then break end
+            ql = field(QDB.Quest, dq, "questLevel") or ql
+        end
+        if type(ql) ~= "number" then return false end
+        local green = GetQuestGreenRange and GetQuestGreenRange() or 8
+        return not tooHard(ql, level) and level - ql <= green
+    end
+    local function pullDungeon(list)
+        if s.groupDungeons == false then return list end
+        local keep = {}
+        for _, e in ipairs(list) do
+            local g
+            if plan then
+                local key = plan.owner[e.id]
+                local pg = key and plan.groups[key]
+                if pg then
+                    g = groupOf(key, ("%s  %d-%d"):format(pg.label, pg.lo, pg.hi), "dungeon:" .. key)
+                end
+            else
+                local area = C.questDungeon(e.id)
+                if area and not (here.dungeon and here.area == area) and inRangeFallback(area, e.id) then
+                    g = groupOf(area, areaName(area) or "?", "dungeon:" .. area)
+                end
+            end
+            if g then g.list[#g.list + 1] = e else keep[#keep + 1] = e end
+        end
+        return keep
+    end
+    local hereList = pullDungeon(mine)
+    tracked = pullDungeon(tracked)
+
+    -- The quest items of quests not drawn (a folded or hidden section): still offered on the big button.
+    local function offerItems(list)
+        for _, e in ipairs(list) do
             local item = questItem(e.id, e.complete)
             if item then wants[#wants + 1] = { questID = e.id, item = item } end
         end
     end
-
-    if #tracked > 0 then
-        y, closed = addSection(y + 4, "tracked", L.QT_TRACKED, #tracked)
-        for _, e in ipairs(tracked) do
-            e.later = not e.complete and tooHard(e.info.level or e.info.difficultyLevel, level) or false
-            e.timed = C.hasTimer(e.id)
-            e.dist = C.questDistance(e.id, e.complete and "turnin" or "objective", pos)
-            local z = e.complete and finisherAreas(e.id) and next(finisherAreas(e.id)) or questZone(e.id)
-            e.where = z and areaName(z) or nil
-        end
-        table.sort(tracked, function(a, b)
-            if a.timed ~= b.timed then return a.timed end
-            if a.timed and b.timed then
-                local ta, tb = C.timeLeft(a.id) or 1e9, C.timeLeft(b.id) or 1e9
-                if ta ~= tb then return ta < tb end
-            end
-            local da, db = a.dist or 1e9, b.dist or 1e9
-            if da ~= db then return da < db end
-            return (a.info.title or "") < (b.info.title or "")
-        end)
+    local function questSection(key, label, list)
+        y, closed = addSection(y, key, label, #list)
         if not closed then
-            for i, e in ipairs(tracked) do y = addLogQuest(y, e) + (i < #tracked and 7 or 0) end
+            for i, e in ipairs(list) do y = addLogQuest(y, e) + (i < #list and 7 or 0) end
         else
-            for _, e in ipairs(tracked) do
-                local item = questItem(e.id, e.complete)
-                if item then wants[#wants + 1] = { questID = e.id, item = item } end
-            end
+            offerItems(list)
         end
     end
 
-    if #others > 0 then
-        y, closed = addSection(y + 4, "shop", L.QT_SHOP, #others)
+    -- A quest still to be taken: "!", or a portal when picked up inside the dungeon; a second line for a chain step
+    -- (the dungeon quest it opens) or a drop (what to loot).
+    local function drawTake(r)
+        local l
+        local color = r.level and { difficultyRGB(r.level) } or C.text
+        y, l = addLine(y, 0, r.name, FONT_TEXT, color, {
+            icon = r.inside and C.portal or C.avail, iconSize = 13,
+            right = r.level and tostring(r.level) or nil })
+        l.kind, l.questID, l.title, l.take = "avail", r.id, r.name, r
+        local sub = (r.leads and L.QT_LEADS_TO:format(r.leads)) or r.loot
+        if sub then
+            y, l = addLine(y, C.markW, sub, FONT_TEXT, C.dim, { icon = C.arrow, iconSize = 9, iconColor = C.dim })
+            l.kind, l.questID, l.title, l.take = "avail", r.id, r.name, r
+        end
+    end
+
+    -- Inside a dungeon: the section is named after it, and under its quests in the log come the ones to be taken
+    -- here (from a giver inside, or an item that drops here).
+    local takeHere = {}
+    if here.dungeon and not (s.sectionHidden or {}).log then
+        for _, r in ipairs(checklist.inside) do
+            takeHere[#takeHere + 1] = { id = r.id, name = r.name, level = r.entry.q.level, inside = true,
+                dungeon = r.entry.dungeon, here = true }
+        end
+        for _, r in ipairs(checklist.drops) do
+            takeHere[#takeHere + 1] = { id = r.id, name = r.name, level = r.entry.q.level, inside = true,
+                dungeon = r.entry.dungeon, here = true, loot = journalItem(r.item) }
+        end
+        checklist = { have = checklist.have, inside = {}, drops = {} }
+    end
+
+    R.log = function()
+        local label = here.dungeon and (C.currentJournalDungeon() or areaName(here.area)) or L.QT_IN_LOG
+        y, closed = addSection(y, "log", label, #hereList + #takeHere)
+        if closed then
+            offerItems(hereList)
+        else
+            for i, e in ipairs(hereList) do
+                y = addLogQuest(y, e) + ((i < #hereList or #takeHere > 0) and 7 or 0)
+            end
+            for _, r in ipairs(takeHere) do drawTake(r) end
+        end
+        return true
+    end
+    -- One section per dungeon: its quests in the log, then the ones still to be taken ("!", a portal when picked
+    -- up inside the dungeon; click: where to get it).
+    R.dungeons = function()
+        if #groups == 0 then return false end
+        for i, g in ipairs(groups) do
+            if i > 1 then y = y + 4 end
+            y, closed = addSection(y, g.key, g.label, #g.list + #g.avail)
+            if closed then
+                offerItems(g.list)
+            else
+                for j, e in ipairs(g.list) do y = addLogQuest(y, e) + ((j < #g.list or #g.avail > 0) and 7 or 0) end
+                for _, r in ipairs(g.avail) do drawTake(r) end
+            end
+        end
+        return true
+    end
+    R.tracked = function()
+        if #tracked == 0 then return false end
+        questSection("tracked", L.QT_TRACKED, tracked)
+        return true
+    end
+    -- Quests of somewhere else that need something sold here.
+    R.shop = function()
+        if #others == 0 then return false end
+        y, closed = addSection(y, "shop", L.QT_SHOP, #others)
         if not closed then
             for _, e in ipairs(others) do
                 local level = e.info.level or e.info.difficultyLevel
@@ -5779,6 +6233,25 @@ local function render()
                 end
                 y = y + 6
             end
+        end
+        return true
+    end
+
+    -- The sections in the player's order; hidden ones are left out (their quest items still offered).
+    local hidden = s.sectionHidden or {}
+    for _, key in ipairs(C.sectionOrder()) do
+        if hidden[key] then
+            if key == "log" then
+                offerItems(hereList)
+            elseif key == "tracked" then
+                offerItems(tracked)
+            elseif key == "dungeons" then
+                for _, g in ipairs(groups) do offerItems(g.list) end
+            end
+        elseif R[key] then
+            local start = y
+            if y > 0 then y = y + 4 end
+            if not R[key]() then y = start end
         end
     end
 
@@ -5919,7 +6392,7 @@ local function createFrame()
     head.text = head:CreateFontString(nil, "OVERLAY", FONT_HEAD)
     head.text:SetPoint("LEFT", head.icon, "RIGHT", 6, 0)
     head.text:SetPoint("RIGHT", head.count, "LEFT", -6, 0)
-    head.text:SetJustifyH("LEFT")
+    head.text:SetJustifyH("CENTER")
     head.text:SetWordWrap(false)
     head:SetScript("OnDragStart", function()
         if settings().locked or frame.sizing then return end
@@ -6467,6 +6940,14 @@ function C.setupAutoShare()
     local offeredByParty = {}
     local runToken = 0
     local waitingCombat = false
+    -- What the next run shares: everything (on entering the dungeon) or only the quests just picked up.
+    local pendingAll = false
+    local pendingIds = {}
+    -- Party members by GUID: someone new joins inside the dungeon -> everything is shared again once they are near
+    -- (a quest is only shared with those close by).
+    local members = {}          -- GUID -> true: in the party at the last look
+    local arriving = {}         -- GUID -> unit token: new, not near yet
+    local arriveTicker
 
     local function inDungeonParty()
         if not IsInGroup() or IsInRaid() then return false end
@@ -6525,7 +7006,7 @@ function C.setupAutoShare()
         local list = {}
         for _, e in ipairs(readLog()) do
             local id = e.id
-            if id and not shared[id] then
+            if id and not shared[id] and (pendingAll or pendingIds[id]) then
                 e.complete = C_QuestLog.IsComplete and C_QuestLog.IsComplete(id) and true or false
                 local entry = cur and journalQuest(id)
                 local turnInInside = entry and entry.dungeon == cur and fdj and fdj.TurnInInsideDungeon
@@ -6549,7 +7030,11 @@ function C.setupAutoShare()
         end
         waitingCombat = false
         local list = collectQuests()
-        if #list == 0 then return end
+        if #list == 0 then
+            pendingAll = false
+            wipe(pendingIds)
+            return
+        end
         local token = runToken
         local dungeonName = here.area and areaName(here.area) or here.instanceName or areaName(nil)
         local titles = {}
@@ -6572,16 +7057,23 @@ function C.setupAutoShare()
                     shared[q.id] = true
                 end
             end
+            pendingIds[q.id] = nil
             if i < #list then
                 C_Timer.After(0.8, function() step(i + 1) end)
+            else
+                pendingAll = false
+                wipe(pendingIds)
             end
         end
         step(1)
     end
 
-    local function scheduleShare(delay)
+    -- questID: share only that one (just picked up); nil: everything not shared yet (entering the dungeon). A run
+    -- cut short (a newer one, combat) leaves the rest pending for the next.
+    local function scheduleShare(delay, questID)
         if dbError or not settings().autoShareDungeon then return end
         if not inDungeonParty() then return end
+        if questID then pendingIds[questID] = true else pendingAll = true end
         runToken = runToken + 1
         local token = runToken
         C_Timer.After(delay or 2.5, function()
@@ -6590,12 +7082,70 @@ function C.setupAutoShare()
         end)
     end
 
+    local function partyGuids()
+        local out = {}
+        for i = 1, 4 do
+            local unit = "party" .. i
+            local guid = UnitExists(unit) and UnitGUID(unit)
+            if guid then out[guid] = unit end
+        end
+        return out
+    end
+
+    local function checkArrivals()
+        if not inDungeonParty() or not next(arriving) then
+            wipe(arriving)
+            if arriveTicker then
+                arriveTicker:Cancel()
+                arriveTicker = nil
+            end
+            return
+        end
+        local now = partyGuids()
+        local came = false
+        for guid in pairs(arriving) do
+            local unit = now[guid]
+            if not unit then
+                arriving[guid] = nil
+            elseif UnitIsVisible(unit) and UnitIsConnected(unit) and not UnitIsDeadOrGhost(unit) then
+                arriving[guid] = nil
+                came = true
+            end
+        end
+        if came then
+            -- They have none of our quests yet: share all again (the others get "already on it").
+            wipe(shared)
+            scheduleShare(1.5)
+        end
+        if not next(arriving) and arriveTicker then
+            arriveTicker:Cancel()
+            arriveTicker = nil
+        end
+    end
+
+    -- The party changed: remember who is in it; a new member while we are in the dungeon is waited for.
+    local function onRoster()
+        local now = partyGuids()
+        local inside = inDungeonParty() and settings().autoShareDungeon and not dbError
+        for guid, unit in pairs(now) do
+            if not members[guid] and inside then arriving[guid] = unit end
+        end
+        wipe(members)
+        for guid in pairs(now) do members[guid] = true end
+        if next(arriving) then
+            checkArrivals()
+            if next(arriving) and not arriveTicker then arriveTicker = C_Timer.NewTicker(3, checkArrivals) end
+        end
+    end
+
     local function onAreaEvent(isInitialLogin, isReloadingUi)
         readHere()
         local inInstance, instanceType = IsInInstance()
         if not (inInstance and instanceType == "party") then
             runToken = runToken + 1
             waitingCombat = false
+            pendingAll = false
+            wipe(pendingIds)
             -- Preserve shared state across corpse runs until the player is back outside alive.
             if not UnitIsDeadOrGhost("player") then
                 currentDungeonKey = nil
@@ -6609,13 +7159,16 @@ function C.setupAutoShare()
             currentDungeonKey = key
             wipe(shared)
         end
+        -- Those already in the party when we come in are not new.
+        wipe(members)
+        for guid in pairs(partyGuids()) do members[guid] = true end
         if isInitialLogin or isReloadingUi then return end
         scheduleShare(2.5)
     end
 
     local f = CreateFrame("Frame")
     for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "PLAYER_REGEN_ENABLED",
-        "PLAYER_UNGHOST", "PLAYER_ALIVE", "QUEST_ACCEPT_CONFIRM", "QUEST_ACCEPTED" }) do
+        "PLAYER_UNGHOST", "PLAYER_ALIVE", "QUEST_ACCEPT_CONFIRM", "QUEST_ACCEPTED", "GROUP_ROSTER_UPDATE" }) do
         pcall(f.RegisterEvent, f, name)
     end
     f:SetScript("OnEvent", function(_, event, arg1, arg2)
@@ -6631,6 +7184,8 @@ function C.setupAutoShare()
                     onAreaEvent(false, false)
                 end
             end
+        elseif event == "GROUP_ROSTER_UPDATE" then
+            onRoster()
         elseif event == "QUEST_ACCEPT_CONFIRM" then
             if type(arg2) == "string" and arg2 ~= "" then
                 offeredByParty[arg2] = GetTime() + 30
@@ -6645,7 +7200,7 @@ function C.setupAutoShare()
                 return
             end
             if not shared[questID] then
-                scheduleShare(0.8)
+                scheduleShare(0.8, questID)
             end
         elseif event == "PLAYER_REGEN_ENABLED" then
             if waitingCombat then
@@ -7241,6 +7796,13 @@ ns.QT_ChangeFontSize = C.setSize
 -- The game's settings panel (Panel.lua).
 ns.QT_RefreshTheme = function() C.refreshTheme() end
 ns.QT_ResetPositions = function() C.resetPositions() end
+-- The sections window (Panel.lua): keys in the current order, their names, and a redraw after a change.
+ns.QT_Sections = {
+    order = function() return C.sectionOrder() end,
+    defaults = C.SECTIONS,
+    label = function(key) return C.sectionLabel(key) end,
+    changed = function() queueRender(true) end,
+}
 ns.QT_MoveAlert = function() C.moveAlert() end
 ns.QT_OpenCleanup = function() C.openCleanup() end
 -- Conflicts.lua changed our settings.
@@ -7777,7 +8339,8 @@ events:SetScript("OnEvent", function(self, event, arg1)
             "PLAYER_TARGET_CHANGED", "BAG_UPDATE_COOLDOWN", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED",
             "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "QUEST_PROGRESS",
             "GET_ITEM_INFO_RECEIVED", "PLAYER_EQUIPMENT_CHANGED", "SKILL_LINES_CHANGED", "SPELLS_CHANGED",
-            "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED", "PLAYER_CONTROL_GAINED" }) do
+            "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED", "PLAYER_CONTROL_GAINED", "GROUP_ROSTER_UPDATE",
+            "UNIT_QUEST_LOG_CHANGED" }) do
             pcall(self.RegisterEvent, self, name)
         end
         C_Timer.NewTicker(0.25, checkNow)
@@ -7842,6 +8405,12 @@ events:SetScript("OnEvent", function(self, event, arg1)
     if event == "BANKFRAME_CLOSED" then
         if bankOpen then scanBank() end
         bankOpen = false
+        queueRender()
+        return
+    end
+    -- The party badges on dungeon quests: who is in the party and who has which quest.
+    if event == "GROUP_ROSTER_UPDATE" or (event == "UNIT_QUEST_LOG_CHANGED" and type(arg1) == "string"
+        and arg1:find("^party")) then
         queueRender()
         return
     end
