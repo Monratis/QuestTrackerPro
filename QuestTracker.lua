@@ -13,10 +13,10 @@ local L = ns.L
 local CONTRACT = 5          -- the QuestieDB contract this file was written against (Questie 12.16 uses 5 too)
 local WIDTH, MAX_HEIGHT = 300, 460 -- WIDTH follows the text size (applyFonts)
 local HEADER_H, PAD, LINE_GAP, OBJ_INDENT = 26, 8, 2, 14
-local ITEM_SOURCES = 25     -- drop sources read per item objective
+local ITEM_SOURCES = 40     -- drop sources read per item objective
 local ITEM_SIZE, BIG_SIZE = 20, 44
-local NEAR = 0.7            -- map percent: fallback "use it here" distance when world positions are unavailable
-local NEAR_YARDS = 20       -- yards: this close to a quest spot counts as "use it here"
+local NEAR = 0.15           -- map percent: fallback "use it here" distance when world positions are unavailable
+local NEAR_YARDS = 6        -- yards: this close to a quest spot counts as "use it here"
 local ALERT_AGAIN = 20      -- seconds before the same quest alerts again
 local INDEX_STEP = 400      -- quests read per frame while the zone index is built
 local TOO_HARD = 4          -- quest levels above the player: too hard to do yet (take it, do it later)
@@ -137,8 +137,9 @@ local function areaByName(name)
             if n and (not nameToArea[n] or areaId < nameToArea[n]) then nameToArea[n] = areaId end
         end
         for areaId, entry in pairs(zone.dungeons) do
-            local n = C_Map.GetAreaInfo(areaId) or entry[1]
+            local n = C_Map.GetAreaInfo(areaId)
             if n and not nameToArea[n] then nameToArea[n] = areaId end
+            if entry[1] and not nameToArea[entry[1]] then nameToArea[entry[1]] = areaId end
         end
     end
     return nameToArea[name]
@@ -155,26 +156,40 @@ local here = { zoneText = "" }
 
 local function readHere()
     loadZones()
-    local inInstance = IsInInstance() and true or false
+    local inInstance, instanceType = IsInInstance()
+    inInstance = inInstance and true or false
+    local isPvP = instanceType == "pvp" or instanceType == "arena"
     here.inInstance = inInstance
+    here.instanceType = instanceType
     here.zoneText = GetRealZoneText() or ""
     here.instanceName = inInstance and GetInstanceInfo() or nil
     local area
     if inInstance then
         local instanceID = select(8, GetInstanceInfo())
         area = instanceID and zone.instance[instanceID]
-    end
-    if not area then
+        if not area then
+            local byName = areaByName(here.instanceName) or areaByName(here.zoneText)
+            if byName and zone.dungeons[canon(byName)] then area = byName end
+        end
+        if not area then
+            local mapID = C_Map.GetBestMapForUnit("player")
+            local mapped = mapID and zone.mapToArea[mapID]
+            local info = mapID and C_Map.GetMapInfo(mapID)
+            local dungeonType = Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4
+            if mapped and (zone.dungeons[canon(mapped)] or (info and info.mapType == dungeonType)) then
+                area = mapped
+            end
+        end
+    else
         local mapID = C_Map.GetBestMapForUnit("player")
         local info = mapID and C_Map.GetMapInfo(mapID)
         local continent = Enum and Enum.UIMapType and Enum.UIMapType.Continent or 2
         -- Caves and dungeon entrances have no map of their own: the client reports the continent.
         if info and info.mapType and info.mapType <= continent then area = areaByName(here.zoneText) end
-        area = area or (mapID and zone.mapToArea[mapID])
+        area = area or (mapID and zone.mapToArea[mapID]) or areaByName(here.zoneText)
     end
-    area = area or areaByName(here.zoneText) or areaByName(here.instanceName)
     here.area = canon(area)
-    here.dungeon = inInstance or (here.area ~= nil and zone.dungeons[here.area] ~= nil)
+    here.dungeon = (inInstance and not isPvP) or (not inInstance and here.area ~= nil and zone.dungeons[here.area] ~= nil)
 end
 
 ---------------------------------------------------------------------------
@@ -273,6 +288,11 @@ local function logQuestHere(e)
         elseif objectiveAreas(e.id)[a] then
             return true
         end
+    end
+    if here.inInstance and C.currentJournalDungeon then
+        local cur = C.currentJournalDungeon()
+        local entry = cur and journalQuest(e.id)
+        if entry and entry.dungeon == cur then return true end
     end
     -- In the open world a quest whose objectives are on the current map counts too (Ellesmere's rule); inside an
     -- instance that flag also matches the parent zone's quests, so it is not used there.
@@ -744,13 +764,16 @@ local function questItem(questID, complete)
     end
     local o = field(QDB.Quest, questID, "objectives")
     if type(o) == "table" then
-        for _, e in ipairs(o[3] or {}) do
-            found = try(e[1])
-            if found then return found end
-        end
         for _, e in ipairs(o[6] or {}) do
             found = try(e[3])
             if found then return found end
+        end
+        for _, e in ipairs(o[3] or {}) do
+            found = try(e[1])
+            if found then
+                found.fromObjective = true
+                return found
+            end
         end
     end
     return nil
@@ -766,7 +789,7 @@ local function addPoints(points, spawns)
         local mapID = zone.areaToMap[area]
         if mapID and mapID ~= 0 and type(coords) == "table" then
             for _, c in ipairs(coords) do
-                if #points >= 80 then return end
+                if #points >= 300 then return end
                 if type(c) == "table" and c[1] and c[1] >= 0 then
                     points[#points + 1] = { map = mapID, x = c[1], y = c[2] }
                 end
@@ -778,21 +801,54 @@ end
 local function useData(questID)
     local d = useCache[questID]
     if d then return d end
-    d = { targets = {}, points = {} }
+    d = { mobGroups = {}, extraTargets = {}, extraSpots = {}, objSpots = {}, trigger = nil, hasExplicitSpot = false, hasSpell = false }
     local o = field(QDB.Quest, questID, "objectives")
     if type(o) == "table" then
+        d.hasSpell = type(o[6]) == "table" and #o[6] > 0
         for _, e in ipairs(o[1] or {}) do
-            if e[1] then d.targets[e[1]] = true end
+            if e[1] then d.mobGroups[#d.mobGroups + 1] = { npcs = { [e[1]] = true }, text = e[2] } end
         end
         for _, e in ipairs(o[5] or {}) do
-            for _, npc in ipairs(e[1] or {}) do d.targets[npc] = true end
-            if e[2] then d.targets[e[2]] = true end
+            local npcs = {}
+            for _, npc in ipairs(e[1] or {}) do npcs[npc] = true end
+            if e[2] then npcs[e[2]] = true end
+            if next(npcs) then d.mobGroups[#d.mobGroups + 1] = { npcs = npcs, text = e[3] } end
         end
-        for _, e in ipairs(o[2] or {}) do addPoints(d.points, field(QDB.Object, e[1], "spawns")) end
+        for _, e in ipairs(o[2] or {}) do
+            local pts = {}
+            addPoints(pts, field(QDB.Object, e[1], "spawns"))
+            if #pts > 0 then d.objSpots[#d.objSpots + 1] = { points = pts, text = e[2] } end
+        end
     end
     local trigger = field(QDB.Quest, questID, "triggerEnd")
-    if type(trigger) == "table" then addPoints(d.points, trigger[2]) end
-    for _, e in ipairs(field(QDB.Quest, questID, "extraObjectives") or {}) do addPoints(d.points, e[1]) end
+    if type(trigger) == "table" then
+        local pts = {}
+        addPoints(pts, trigger[2])
+        if #pts > 0 then
+            d.trigger = { text = trigger[1], points = pts }
+            d.hasExplicitSpot = true
+        end
+    end
+    for _, e in ipairs(field(QDB.Quest, questID, "extraObjectives") or {}) do
+        local pts, npcs = {}, {}
+        addPoints(pts, e[1])
+        if type(e[5]) == "table" then
+            for _, ref in ipairs(e[5]) do
+                if type(ref) == "table" then
+                    if ref[1] == "monster" and ref[2] then
+                        npcs[ref[2]] = true
+                    elseif ref[1] == "object" and ref[2] then
+                        addPoints(pts, field(QDB.Object, ref[2], "spawns"))
+                    end
+                end
+            end
+        end
+        if next(npcs) then d.extraTargets[#d.extraTargets + 1] = { npcs = npcs, realIdx = e[4], text = e[3] } end
+        if #pts > 0 then
+            d.extraSpots[#d.extraSpots + 1] = { points = pts, realIdx = e[4], text = e[3] }
+            d.hasExplicitSpot = true
+        end
+    end
     useCache[questID] = d
     return d
 end
@@ -867,56 +923,172 @@ local function itemReach(itemID, unit)
     return r == true or r == 1
 end
 
--- Close to the unit when the item cannot tell: the interact distance (about 28 yards). Where that check is not
--- allowed (combat), the target counts.
-local function unitClose(unit)
-    if not CheckInteractDistance then return true end
-    local ok, close = pcall(CheckInteractDistance, unit, 4)
-    if not ok then return true end
+-- Close to the unit when the item cannot tell: returns true, false, or nil when unknown (combat/restricted).
+-- distIndex 3 = duel (~10 yd).
+local function unitClose(unit, distIndex)
+    if not CheckInteractDistance then return nil end
+    local ok, close = pcall(CheckInteractDistance, unit, distIndex or 3)
+    if not ok then return nil end
     close = known(close)
-    if close == nil then return true end
+    if close == nil then return nil end
     return close == true or close == 1
 end
 
--- True when the quest's item should be used right now; then the mob to use it on, or the distance to the spot.
-local function isNow(w, npcs, pos)
-    local item = w.item
-    -- Blizzard's own range check: the item's target is in range.
-    if item.special and item.logIndex and IsQuestLogSpecialItemInRange then
-        local ok, inRange = pcall(IsQuestLogSpecialItemInRange, item.logIndex)
-        if ok and (inRange == 1 or inRange == true) then return true, unitName("target") end
+local isNow
+do
+local isUsableItem = (C_Item and C_Item.IsUsableItem) or IsUsableItem
+
+local function canUseItem(itemID)
+    if not isUsableItem then return nil end
+    local ok, usable, noMana = pcall(isUsableItem, itemID)
+    if not ok then return nil end
+    usable = known(usable)
+    if usable == nil then return nil end
+    if usable == false and not noMana then return false end
+    return usable == true
+end
+
+local function objectiveDone(objs, realIdx, text)
+    if not objs then return false end
+    if type(realIdx) == "number" and objs[realIdx] then
+        return objs[realIdx].finished == true
     end
-    local use = useData(w.questID)
-    -- A mob for it: only once the item reaches it (a nameplate far away is not "now").
-    for _, n in ipairs(npcs) do
-        if use.targets[n.id] then
-            local reach = itemReach(item.itemID, n.unit)
-            if reach == nil and n.unit == "target" then reach = unitClose("target") end
-            if reach then return true, n.name end
+    if type(text) == "string" and text ~= "" then
+        local needle = text:lower()
+        for _, obj in ipairs(objs) do
+            if type(obj.text) == "string" and obj.text:lower():find(needle, 1, true) then
+                return obj.finished == true
+            end
         end
     end
-    if pos then
+    return false
+end
+
+local function allObjectivesDone(objs)
+    if not objs or #objs == 0 then return false end
+    for _, obj in ipairs(objs) do
+        if not obj.finished then return false end
+    end
+    return true
+end
+
+-- True when the quest's item should be used right now; then the mob to use it on, or the distance to the spot.
+function isNow(w, npcs, pos)
+    local item = w.item
+    if C_QuestLog.IsComplete and C_QuestLog.IsComplete(w.questID) then return false end
+    if getCooldown then
+        local start, duration, enable = getCooldown(item.itemID)
+        if enable ~= 0 and start and duration and duration > 1.5 and (start + duration - GetTime()) > 0.5 then
+            return false
+        end
+    end
+    local objs = C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(w.questID)
+    if allObjectivesDone(objs) then return false end
+
+    local use = useData(w.questID)
+    -- Passive item-collection objectives (o[3]) that happen to have a click spell should not prompt unless
+    -- Questie explicitly marks where/on what to use them.
+    if item.fromObjective and not (use.hasExplicitSpot or #use.extraTargets > 0 or use.hasSpell) then
+        return false
+    end
+
+    local mounted = IsMounted and IsMounted()
+    local usable
+    local function itemUsable()
+        if usable == nil then usable = canUseItem(item.itemID) end
+        return usable
+    end
+
+    -- Blizzard's own range check: only when the target is actually close (not 30-40 yd away) and usable.
+    local specialRange
+    if item.special and item.logIndex and IsQuestLogSpecialItemInRange then
+        local ok, inRange = pcall(IsQuestLogSpecialItemInRange, item.logIndex)
+        if ok then specialRange = known(inRange) end
+        if (specialRange == 1 or specialRange == true) and unitClose("target", 3) ~= false
+            and (mounted or itemUsable() ~= false) then
+            return true, unitName("target")
+        end
+    end
+
+    local activeExplicit, activeMob = {}, {}
+    local hasMobTargets = false
+    for _, g in ipairs(use.extraTargets) do
+        if not objectiveDone(objs, g.realIdx, g.text) then
+            for npc in pairs(g.npcs) do
+                activeExplicit[npc] = true
+                hasMobTargets = true
+            end
+        end
+    end
+    if not use.hasExplicitSpot and #use.extraTargets == 0 then
+        for _, g in ipairs(use.mobGroups) do
+            if not objectiveDone(objs, nil, g.text) then
+                for npc in pairs(g.npcs) do
+                    activeMob[npc] = true
+                    hasMobTargets = true
+                end
+            end
+        end
+    end
+
+    -- A mob for it: require close proximity (~10 yd; never fire on distant 30-40 yd nameplates or targets).
+    for _, n in ipairs(npcs) do
+        if not (n.unit == "target" and (specialRange == 0 or specialRange == false))
+            and not (mounted and n.unit:sub(1, 9) == "nameplate") then
+            local isExplicit = activeExplicit[n.id]
+            if isExplicit or activeMob[n.id] then
+                local close = unitClose(n.unit, 3)
+                local okClose = (n.unit == "target") and (close ~= false) or (close == true)
+                if okClose and (n.unit ~= "target" or mounted or itemUsable() ~= false) then
+                    local reach = itemReach(item.itemID, n.unit)
+                    if reach == true then
+                        return true, n.name
+                    elseif reach == nil and isExplicit and (n.unit == "target" or n.unit == "mouseover") and not UnitIsDead(n.unit) and close == true then
+                        return true, n.name
+                    end
+                end
+            end
+        end
+    end
+
+    if pos and (mounted or hasMobTargets or itemUsable() ~= false) then
+        local maxYards = nowState[w.questID] and (NEAR_YARDS + 2) or NEAR_YARDS
+        local maxPct = nowState[w.questID] and (NEAR + 0.05) or NEAR
         local best
-        for _, p in ipairs(use.points) do
-            if p.world == nil then
-                p.cont, p.wx, p.wy = toWorld(p.map, p.x, p.y)
-                p.world = p.cont ~= nil
+        local function checkSpotList(pts)
+            for _, p in ipairs(pts) do
+                if p.world == nil then
+                    p.cont, p.wx, p.wy = toWorld(p.map, p.x, p.y)
+                    p.world = p.cont ~= nil
+                end
+                local d
+                if pos.cont and p.world and p.cont == pos.cont then
+                    local dx, dy = p.wx - pos.wx, p.wy - pos.wy
+                    d = math.sqrt(dx * dx + dy * dy)
+                    if d > maxYards then d = nil end
+                elseif not (pos.cont and p.world) and p.map == pos.map then
+                    local dx, dy = p.x - pos.x, p.y - pos.y
+                    if dx * dx + dy * dy < maxPct * maxPct then d = -1 end
+                end
+                if d and (not best or d < best) then best = d end
             end
-            local d
-            if pos.cont and p.world and p.cont == pos.cont then
-                local dx, dy = p.wx - pos.wx, p.wy - pos.wy
-                d = math.sqrt(dx * dx + dy * dy)
-                if d > NEAR_YARDS then d = nil end
-            elseif p.map == pos.map then
-                local dx, dy = p.x - pos.x, p.y - pos.y
-                if dx * dx + dy * dy < NEAR * NEAR then d = -1 end
+        end
+        for _, s in ipairs(use.extraSpots) do
+            if not objectiveDone(objs, s.realIdx, s.text) then checkSpotList(s.points) end
+        end
+        if use.trigger and not objectiveDone(objs, nil, use.trigger.text) then
+            checkSpotList(use.trigger.points)
+        end
+        if not use.hasExplicitSpot then
+            for _, s in ipairs(use.objSpots) do
+                if not objectiveDone(objs, nil, s.text) then checkSpotList(s.points) end
             end
-            if d and (not best or d < best) then best = d end
         end
         if best then return true, nil, best >= 0 and best or nil end
     end
     return false
 end
+end -- isNow
 
 local function itemName(id)
     local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
@@ -995,7 +1167,7 @@ end
 
 local function makeAlert()
     local f = CreateFrame("Frame", "QuestTrackerProAlertFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    f:SetSize(440, 58)
+    f:SetSize(420, 60)
     f:SetFrameStrata("HIGH")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
@@ -1005,20 +1177,57 @@ local function makeAlert()
     f:RegisterForDrag("LeftButton")
     if f.SetBackdrop then
         f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-        f:SetBackdropColor(0, 0, 0, 0.75)
-        f:SetBackdropBorderColor(0.3, 1, 0.3, 0.9)
+        f:SetBackdropColor(C.bg[1], C.bg[2], C.bg[3], 0.94)
+        f:SetBackdropBorderColor(C.done[1], C.done[2], C.done[3], 0.55)
     end
+    -- Soft top sheen + left accent bar (matches the toast cards and tracker).
+    f.sheen = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+    f.sheen:SetPoint("TOPLEFT", 1, -1)
+    f.sheen:SetPoint("TOPRIGHT", -1, -1)
+    f.sheen:SetHeight(24)
+    f.sheen:SetColorTexture(1, 1, 1, 1)
+    if f.sheen.SetGradient and CreateColor then
+        f.sheen:SetGradient("VERTICAL", CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, 0.06))
+    else
+        f.sheen:SetAlpha(0.03)
+    end
+    f.stripe = f:CreateTexture(nil, "BORDER")
+    f.stripe:SetPoint("TOPLEFT", 1, -1)
+    f.stripe:SetPoint("BOTTOMLEFT", 1, 1)
+    f.stripe:SetWidth(3)
+    f.stripe:SetColorTexture(C.done[1], C.done[2], C.done[3], 0.95)
+
+    f.iconFrame = f:CreateTexture(nil, "BORDER")
+    f.iconFrame:SetSize(42, 42)
+    f.iconFrame:SetPoint("LEFT", 11, 0)
     f.icon = f:CreateTexture(nil, "ARTWORK")
-    f.icon:SetSize(42, 42)
-    f.icon:SetPoint("LEFT", 8, 0)
+    f.icon:SetSize(40, 40)
+    f.icon:SetPoint("CENTER", f.iconFrame, "CENTER")
     f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    f.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+
+    f.badgeBg = f:CreateTexture(nil, "BORDER")
+    f.badgeBg:SetPoint("TOPRIGHT", -10, -9)
+    f.badgeBg:SetHeight(18)
+    f.badgeBg:SetColorTexture(C.done[1], C.done[2], C.done[3], 0.16)
+    f.badge = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.badge:SetPoint("CENTER", f.badgeBg, "CENTER", 0, 0)
+    f.badge:SetTextColor(C.done[1], C.done[2], C.done[3])
+
+    f.text = f:CreateFontString(nil, "OVERLAY", FONT_HEAD)
     f.text:SetJustifyH("LEFT")
-    f.sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    f.sub:SetPoint("TOPLEFT", f.text, "BOTTOMLEFT", 0, -3)
-    f.sub:SetPoint("RIGHT", -8, 0)
+    f.text:SetJustifyV("TOP")
+    f.text:SetWordWrap(true)
+    f.sub = f:CreateFontString(nil, "OVERLAY", FONT_TEXT)
     f.sub:SetJustifyH("LEFT")
-    f.sub:SetTextColor(0.8, 0.8, 0.8)
+    f.sub:SetJustifyV("TOP")
+    f.sub:SetWordWrap(true)
+    f.sub:SetTextColor(0.76, 0.78, 0.84)
+
+    f.updateDist = function(dist)
+        if not dist then return end
+        f.badge:SetText(("%.0f yd"):format(dist))
+        f.badgeBg:SetWidth(math.max(42, math.ceil(f.badge:GetStringWidth()) + 12))
+    end
     f:SetScript("OnDragStart", function(self)
         self.held = true
         self:StartMoving()
@@ -1061,31 +1270,62 @@ local function makeAlert()
 end
 
 -- pinned: stays until right-clicked (used to place it). sub: a second, smaller line. questID: the alert stays
--- while that quest's item is still to be used right here.
-local function showAlert(msg, icon, pinned, sub, questID)
+-- while that quest's item is still to be used right here. dist: yards shown in a top-right badge.
+local function showAlert(msg, icon, pinned, sub, questID, dist)
     if not alertFrame then return end
     local f = alertFrame
-    f.text:ClearAllPoints()
-    f.text:SetPoint("RIGHT", -8, 0)
-    -- Without an icon (a general note): no picture, a smaller frame.
+    local w = f:GetWidth() or 420
+    local c = questID and C.done or C.accent
+    if f.SetBackdropBorderColor then f:SetBackdropBorderColor(c[1], c[2], c[3], 0.55) end
+    f.stripe:SetColorTexture(c[1], c[2], c[3], 0.95)
+    f.iconFrame:SetColorTexture(c[1], c[2], c[3], 0.85)
+    f.iconFrame:SetShown(icon ~= nil)
     f.icon:SetShown(icon ~= nil)
-    f:SetHeight(icon and 58 or (sub and 48 or 36))
-    if sub then
-        if icon then f.text:SetPoint("TOPLEFT", f.icon, "TOPRIGHT", 10, -2) else f.text:SetPoint("TOPLEFT", 12, -8) end
-    else
-        if icon then f.text:SetPoint("LEFT", f.icon, "RIGHT", 10, 0) else f.text:SetPoint("LEFT", 12, 0) end
-    end
-    f.text:SetText(msg)
-    f.sub:SetText(sub or "")
-    f.sub:SetShown(sub ~= nil)
     if icon then f.icon:SetTexture(icon) end
+
+    local showDist = dist ~= nil
+    f.badgeBg:SetShown(showDist)
+    f.badge:SetShown(showDist)
+    local badgeW = 0
+    if showDist then
+        f.updateDist(dist)
+        badgeW = f.badgeBg:GetWidth() + 8
+    end
+
+    local leftX = icon and 62 or 14
+    local textW = math.max(120, w - leftX - 12 - badgeW)
+    local subW = math.max(120, w - leftX - 12)
+    f.text:SetTextColor(c[1], c[2], c[3])
+    f.text:SetWidth(textW)
+    f.text:SetText(msg or "")
+    local th = math.ceil(f.text:GetStringHeight())
+    local sh = 0
+    if sub and sub ~= "" then
+        f.sub:SetWidth(subW)
+        f.sub:SetText(sub)
+        f.sub:Show()
+        sh = math.ceil(f.sub:GetStringHeight()) + 4
+    else
+        f.sub:SetText("")
+        f.sub:Hide()
+    end
+    local totalH = th + sh
+    local minH = icon and 60 or 38
+    local frameH = math.max(minH, totalH + 20)
+    local topPad = math.max(10, math.floor((frameH - totalH) / 2))
+    f:SetHeight(frameH)
+    f.text:ClearAllPoints()
+    f.text:SetPoint("TOPLEFT", f, "TOPLEFT", leftX, -topPad)
+    f.sub:ClearAllPoints()
+    f.sub:SetPoint("TOPLEFT", f.text, "BOTTOMLEFT", 0, -4)
+
     f.questID = questID
     f.shownAt = GetTime()
-    alertFrame.hideAt = GetTime() + ALERT_HOLD
-    alertFrame.pinned = pinned
-    alertFrame:EnableMouse(pinned and true or false)
-    alertFrame:SetAlpha(1)
-    alertFrame:Show()
+    f.hideAt = GetTime() + ALERT_HOLD
+    f.pinned = pinned
+    f:EnableMouse(pinned and true or false)
+    f:SetAlpha(1)
+    f:Show()
     if not pinned then PlaySound((SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959, "Master") end
 end
 
@@ -1097,8 +1337,7 @@ local function alertNow(w, mob, dist)
     local name = itemName(w.item.itemID)
     local msg = mob and L.QT_USE_ON:format(name, mob) or L.QT_USE_HERE:format(name)
     local sub = (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(w.questID)) or ("#" .. w.questID)
-    if dist then sub = sub .. "  -  " .. L.QT_YARDS:format(dist) end
-    showAlert(msg, w.item.tex or (getIcon and getIcon(w.item.itemID)), false, sub, w.questID)
+    showAlert(msg, w.item.tex or (getIcon and getIcon(w.item.itemID)), false, sub, w.questID, dist)
 end
 
 ---------------------------------------------------------------------------
@@ -1488,15 +1727,27 @@ local function updateCooldown(b)
     if start and CooldownFrame_Set then CooldownFrame_Set(b.cd, start, duration, enable) end
 end
 
+-- Picks "left" or "right" for a tooltip beside a widget (the tracker or a details row), favoring the side with more room.
+function C.tipSideFor(widget, ref)
+    ref = ref or frame or widget
+    local l, r = ref and ref:GetLeft(), ref and ref:GetRight()
+    if not (l and r) then return "left" end
+    local s = ref:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local spaceLeft = l * s
+    local spaceRight = (UIParent:GetWidth() or 0) - r * s
+    return spaceLeft >= spaceRight and "left" or "right"
+end
+
 local function itemEnter(self)
     if not self.itemID then return end
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    C.hideCard()
+    GameTooltip:SetOwner(self, C.tipSideFor(self) == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
     if self.logIndex and self.special and GameTooltip.SetQuestLogSpecialItem then
         GameTooltip:SetQuestLogSpecialItem(self.logIndex)
     else
         GameTooltip:SetItemByID(self.itemID)
     end
-    if nowState[self.questID] then GameTooltip:AddLine(L.QT_USE_NOW, 0.3, 1, 0.3) end
+    if settings().itemAlert and nowState[self.questID] then GameTooltip:AddLine(L.QT_USE_NOW, 0.3, 1, 0.3) end
     GameTooltip:AddLine(L.QT_ITEM_TIP, 0.4, 1, 0.4, true)
     GameTooltip:Show()
 end
@@ -1568,8 +1819,9 @@ local function bigLabel()
 end
 
 local function refreshGlows()
+    local glowOn = settings().itemAlert
     for _, b in ipairs(itemButtons) do
-        if b:IsShown() then setGlow(b, nowState[b.questID]) end
+        if b:IsShown() then setGlow(b, glowOn and nowState[b.questID]) end
     end
     if big and big:IsShown() then
         setGlow(big, nowState[big.questID])
@@ -1625,8 +1877,9 @@ local function syncItems()
         local top, bottom = scroll:GetTop(), scroll:GetBottom()
         for _, w in ipairs(wants) do
             local l = w.line
-            local lt, ll = l and l:IsShown() and l:GetTop(), l and l:GetLeft()
-            if top and lt and ll and lt <= top + 0.5 and lt - ITEM_SIZE >= bottom - 0.5 then
+            local lt, ll = l and l:IsVisible() and l:GetTop(), l and l:GetLeft()
+            local itemH = l and (ITEM_SIZE / (l:GetEffectiveScale() / UIParent:GetEffectiveScale()))
+            if top and lt and ll and lt <= top + 0.5 and lt - itemH >= bottom - 0.5 then
                 n = n + 1
                 local b = itemButtons[n]
                 if not b then
@@ -1673,8 +1926,9 @@ end
 
 -- Runs a few times a second: which items should be used right here, right now.
 local function checkNow()
+    local s = settings()
     local changed = false
-    if #wants == 0 then
+    if #wants == 0 or UnitOnTaxi("player") or UnitIsDeadOrGhost("player") or not (s.itemAlert or s.itemButton) then
         if next(nowState) then
             wipe(nowState)
             changed = true
@@ -1690,6 +1944,8 @@ local function checkNow()
                 nowState[w.questID] = now or nil
                 changed = true
                 if now then alertNow(w, mob, dist) end
+            elseif now and dist and alertFrame and alertFrame:IsShown() and alertFrame.questID == w.questID then
+                alertFrame.updateDist(dist)
             end
         end
         for questID in pairs(nowState) do
@@ -1945,16 +2201,27 @@ local function journalFits(q)
     return true
 end
 
+function C.currentJournalDungeon()
+    local fdj = journal()
+    if not (here.inInstance and fdj and type(fdj.CurrentDungeon) == "function") then return nil end
+    local ok, d = pcall(fdj.CurrentDungeon)
+    if ok and type(d) == "string" and type(fdj.DB[d]) == "table" then return d end
+    return nil
+end
+
 -- What not to miss in the current dungeon: { have = {}, inside = {}, drops = {} }, each a list of
 -- { id, entry, name, item = journal item ref }.
 function dungeonChecklist()
     local list = { have = {}, inside = {}, drops = {} }
     local fdj = journal()
-    if not (fdj and here.area) then return list end
+    if not fdj then return list end
+    local cur = C.currentJournalDungeon()
+    if not (cur or here.area) then return list end
     local level = UnitLevel("player")
     local seen = {}
     for dungeon, d in pairs(fdj.DB) do
-        if type(d) == "table" and type(d.quests) == "table" and journalDungeonArea(dungeon) == here.area then
+        local match = cur and (dungeon == cur) or (not cur and here.area and journalDungeonArea(dungeon) == here.area)
+        if type(d) == "table" and type(d.quests) == "table" and match then
             for _, q in ipairs(d.quests) do
                 local id = q.id
                 if id and not seen[id] and not q.hideFromMainList and journalFits(q)
@@ -2915,12 +3182,59 @@ do
         if r and r.choice then t:AddLine(L.QT_CARD_CHOICE, C.dim[1], C.dim[2], C.dim[3], true) end
     end
 
-    -- side: "left" puts it left of the tooltip it goes with, "right" right of it.
+    local function placeCard(owner, preferred)
+        if not (owner and owner:GetLeft() and owner:GetRight()) then return end
+        local tipW = tip:GetWidth() or 0
+        local tipH = tip:GetHeight() or 0
+        local os = owner:GetEffectiveScale()
+        local ts = tip:GetEffectiveScale()
+        local us = UIParent:GetEffectiveScale()
+        local uiW = (UIParent:GetWidth() or 0) * us
+        local uiH = (UIParent:GetHeight() or 0) * us
+        local ol = owner:GetLeft() * os
+        local oright = owner:GetRight() * os
+        local otop = (owner:GetTop() or 0) * os
+        local obot = (owner:GetBottom() or 0) * os
+        local needW = tipW * ts + 6
+        local needH = tipH * ts + 6
+        local fitsLeft = ol >= needW
+        local fitsRight = (uiW - oright) >= needW
+        tip:ClearAllPoints()
+        if preferred == "right" then
+            if fitsRight then
+                tip:SetPoint("TOPLEFT", owner, "TOPRIGHT", 4, 0)
+                return
+            elseif fitsLeft then
+                tip:SetPoint("TOPRIGHT", owner, "TOPLEFT", -4, 0)
+                return
+            end
+        else
+            if fitsLeft then
+                tip:SetPoint("TOPRIGHT", owner, "TOPLEFT", -4, 0)
+                return
+            elseif fitsRight then
+                tip:SetPoint("TOPLEFT", owner, "TOPRIGHT", 4, 0)
+                return
+            end
+        end
+        if obot >= needH then
+            tip:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -4)
+        elseif (uiH - otop) >= needH then
+            tip:SetPoint("BOTTOMLEFT", owner, "TOPLEFT", 0, 4)
+        elseif ol >= (uiW - oright) then
+            tip:SetPoint("TOPRIGHT", owner, "TOPLEFT", -4, 0)
+        else
+            tip:SetPoint("TOPLEFT", owner, "TOPRIGHT", 4, 0)
+        end
+    end
+
+    -- side: "left" puts it left of the tooltip it goes with, "right" right of it (flipping if it would clamp onto owner).
     function C.showCard(owner, u, r, fromQuest, side)
         if not (u and r and r.itemID) then return end
         if not tip then
             tip = CreateFrame("GameTooltip", "QTPUpgradeTooltip", UIParent, "GameTooltipTemplate")
             tip:SetFrameStrata("TOOLTIP")
+            GameTooltip:HookScript("OnHide", C.hideCard)
         end
         tip:SetOwner(UIParent, "ANCHOR_NONE")
         -- The exact reward from the quest log when there is one (random suffixes), else the item.
@@ -2940,6 +3254,7 @@ do
             tip:SetPoint("TOPRIGHT", owner, "TOPLEFT", -4, 0)
         end
         tip:Show()
+        placeCard(owner, side)
     end
 
     function C.hideCard()
@@ -3130,11 +3445,13 @@ do
         local function spawnsHere(npc)
             if not here.area then return true end
             local spawns = field(QDB.Npc, npc, "spawns")
-            if type(spawns) ~= "table" then return false end
-            for area in pairs(spawns) do
-                if canon(area) == here.area then return true end
+            if type(spawns) == "table" then
+                for area in pairs(spawns) do
+                    if canon(area) == here.area then return true end
+                end
             end
-            return false
+            local z = field(QDB.Npc, npc, "zoneID")
+            return type(z) == "number" and z > 0 and canon(z) == here.area
         end
         for npc, list in pairs(byNpc) do
             if #list >= 2 and spawnsHere(npc) then
@@ -3450,7 +3767,8 @@ do
 
     local function rowEnter(self)
         if not self.itemID then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        C.hideCard()
+        GameTooltip:SetOwner(self, C.tipSideFor(self, win) == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
         GameTooltip:SetItemByID(self.itemID)
         GameTooltip:Show()
         local u = C.upgrade(self.itemID)
@@ -3782,9 +4100,12 @@ function C.comboTarget()
 end
 
 local function lineEnter(self)
+    C.hideCard()
+    local side = C.tipSideFor(self)
+    local anchor = side == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT"
     if self.kind == "turnin" and self.advice then
         local a = self.advice
-        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetOwner(self, anchor)
         GameTooltip:SetText(L.QT_TURNIN_AT:format(a.name or "?"), C.done[1], C.done[2], C.done[3])
         for _, q in ipairs(a.quests) do GameTooltip:AddLine("- " .. q.title, 0.9, 0.9, 0.9, true) end
         if a.xp > 0 then GameTooltip:AddLine(L.QT_D_XP:format(a.xp), 0.7, 0.7, 0.7) end
@@ -3813,7 +4134,7 @@ local function lineEnter(self)
     end
     if self.kind == "combo" and self.combo then
         local c = self.combo
-        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetOwner(self, anchor)
         GameTooltip:SetText(c.name, C.purple[1], C.purple[2], C.purple[3])
         GameTooltip:AddLine(L.QT_COMBO_TIP:format(#c.quests), 1, 1, 1, true)
         for _, q in ipairs(c.quests) do
@@ -3826,7 +4147,7 @@ local function lineEnter(self)
     end
     local id = self.questID
     if not id then return end
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetOwner(self, anchor)
     if self.kind == "buy" and self.buy then
         GameTooltip:SetText(self.title or ("#" .. id), 1, 0.82, 0)
         GameTooltip:AddLine(buyText(self.buy), 1, 0.75, 0.3, true)
@@ -3871,7 +4192,7 @@ local function lineEnter(self)
     GameTooltip:Show()
     -- The upgrade it leads to, in a small card beside the tooltip.
     local u, r, from = C.bestFor(id)
-    if u then C.showCard(GameTooltip, u, r, from ~= id and from or nil, "left") end
+    if u then C.showCard(GameTooltip, u, r, from ~= id and from or nil, side) end
 end
 
 local function lineClick(self, mouse)
@@ -3947,8 +4268,9 @@ local function acquire()
         x.icon:SetTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up")
         x.icon:SetAlpha(0.45)
         x:SetScript("OnEnter", function(self)
+            C.hideCard()
             self.icon:SetAlpha(1)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetOwner(self, C.tipSideFor(self) == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
             GameTooltip:SetText(L.QT_ABANDON_TIP, 1, 0.5, 0.4)
             GameTooltip:Show()
         end)
@@ -4143,7 +4465,7 @@ local function addLogQuest(y, e)
     elseif not o.right and e.dist then
         o.right = C.yards(e.dist)
     end
-    if item and nowState[id] then
+    if item and settings().itemAlert and nowState[id] then
         o.right, o.rightColor = L.QT_USE_NOW, C.done
     end
     local top = y
@@ -4497,6 +4819,7 @@ local function placeFrame()
     else
         frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -80, -260)
     end
+    C_Timer.After(0, syncItems)
 end
 
 local function createFrame()
@@ -4513,6 +4836,11 @@ local function createFrame()
     end
     placeFrame()
     frame:Hide()
+    frame:HookScript("OnHide", function()
+        if head then head:SetScript("OnUpdate", nil) end
+        frame.moving = false
+        syncItems()
+    end)
 
     head = CreateFrame("Button", nil, frame)
     head:SetPoint("TOPLEFT", 1, -1)
@@ -4545,12 +4873,31 @@ local function createFrame()
     head.text:SetJustifyH("LEFT")
     head.text:SetWordWrap(false)
     head:SetScript("OnDragStart", function()
-        if not settings().locked then frame:StartMoving() end
+        if settings().locked then return end
+        frame.moving = true
+        frame:StartMoving()
+        if InCombatLockdown() then
+            syncPending = true
+            return
+        end
+        head:SetScript("OnUpdate", function()
+            if InCombatLockdown() then
+                syncPending = true
+                head:SetScript("OnUpdate", nil)
+            else
+                syncItems()
+            end
+        end)
     end)
     head:SetScript("OnDragStop", function()
+        head:SetScript("OnUpdate", nil)
+        if not frame.moving then return end
+        frame.moving = false
         frame:StopMovingOrSizing()
         local point, _, relativePoint, x, y = frame:GetPoint()
         settings().pos = { point, relativePoint, x, y }
+        syncItems()
+        C_Timer.After(0, syncItems)
     end)
     head:SetScript("OnClick", function(_, mouse)
         if mouse == "RightButton" then
@@ -4562,7 +4909,8 @@ local function createFrame()
         end
     end)
     head:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        C.hideCard()
+        GameTooltip:SetOwner(self, C.tipSideFor(self) == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
         GameTooltip:SetText(L.QT_TITLE)
         GameTooltip:AddLine(L.QT_AREA:format(areaName(here.area) .. (here.area and (" (" .. here.area .. ")") or "")),
             1, 1, 1)
@@ -4834,6 +5182,212 @@ function C.setupAutoQuests()
     auto:SetScript("OnEvent", function(_, event) handlers[event]() end)
 end
 C.setupAutoQuests()
+
+---------------------------------------------------------------------------
+-- Auto share dungeon quests: on entering a dungeon in a party, shares the
+-- pushable quests in the log that are to be done in this dungeon.
+---------------------------------------------------------------------------
+
+function C.setupAutoShare()
+    local currentDungeonKey
+    local shared = {}
+    local offeredByParty = {}
+    local runToken = 0
+    local waitingCombat = false
+
+    local function inDungeonParty()
+        if not IsInGroup() or IsInRaid() then return false end
+        local inInstance, instanceType = IsInInstance()
+        return inInstance and instanceType == "party"
+    end
+
+    local function dungeonKey()
+        return here.area or select(8, GetInstanceInfo()) or here.instanceName or here.zoneText
+    end
+
+    local function questLogIndex(questID)
+        return (C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(questID))
+            or (GetQuestLogIndexByID and GetQuestLogIndexByID(questID))
+    end
+
+    local function withSelectedQuest(questID, logIndex, fn)
+        local prev = C_QuestLog and C_QuestLog.GetSelectedQuest and C_QuestLog.GetSelectedQuest()
+        if C_QuestLog and C_QuestLog.SetSelectedQuest then
+            C_QuestLog.SetSelectedQuest(questID)
+        elseif SelectQuestLogEntry and logIndex and logIndex > 0 then
+            SelectQuestLogEntry(logIndex)
+        end
+        local ok, res = pcall(fn, logIndex)
+        if prev and prev ~= 0 and C_QuestLog and C_QuestLog.SetSelectedQuest then
+            C_QuestLog.SetSelectedQuest(prev)
+        end
+        return ok, res
+    end
+
+    local function isPushable(questID, logIndex)
+        if C_QuestLog and C_QuestLog.IsPushableQuest then
+            local ok, pushable = pcall(C_QuestLog.IsPushableQuest, questID)
+            if ok then return pushable == true end
+        end
+        if GetQuestLogPushable and logIndex and logIndex > 0 then
+            local ok, pushable = withSelectedQuest(questID, logIndex, GetQuestLogPushable)
+            if ok then return pushable and true or false end
+        end
+        return false
+    end
+
+    local function pushQuest(questID, logIndex)
+        if not QuestLogPushQuest or InCombatLockdown() then return false end
+        if not logIndex or logIndex == 0 then return false end
+        return withSelectedQuest(questID, logIndex, function(idx)
+            QuestLogPushQuest(idx)
+        end)
+    end
+
+    local function collectQuests()
+        readHere()
+        local a = here.area
+        local fdj = journal()
+        local cur = C.currentJournalDungeon and C.currentJournalDungeon()
+        local list = {}
+        for _, e in ipairs(readLog()) do
+            local id = e.id
+            if id and not shared[id] then
+                e.complete = C_QuestLog.IsComplete and C_QuestLog.IsComplete(id) and true or false
+                local entry = cur and journalQuest(id)
+                local turnInInside = entry and entry.dungeon == cur and fdj and fdj.TurnInInsideDungeon
+                    and fdj.TurnInInsideDungeon(entry.q.turnin, entry.dungeon)
+                -- Only quests with work left in this dungeon (open objectives, or turn-in inside).
+                local doHere = not e.complete or (a and finisherAreas(id)[a]) or turnInInside
+                if doHere and logQuestHere(e) and isPushable(id, e.index) then
+                    list[#list + 1] = { id = id, title = e.info and e.info.title or ("#" .. id) }
+                end
+            end
+        end
+        return list
+    end
+
+    local function runShare()
+        if dbError or not settings().autoShareDungeon or not QuestLogPushQuest then return end
+        if not inDungeonParty() then return end
+        if InCombatLockdown() then
+            waitingCombat = true
+            return
+        end
+        waitingCombat = false
+        local list = collectQuests()
+        if #list == 0 then return end
+        local token = runToken
+        local dungeonName = here.area and areaName(here.area) or here.instanceName or areaName(nil)
+        local titles = {}
+        for _, q in ipairs(list) do
+            titles[#titles + 1] = q.title
+        end
+        ns.say(L.QT_SHARED_DUNGEON:format(dungeonName, table.concat(titles, ", ")))
+        local function step(i)
+            if token ~= runToken then return end
+            if dbError or not settings().autoShareDungeon or not inDungeonParty() then return end
+            if InCombatLockdown() then
+                waitingCombat = true
+                return
+            end
+            local q = list[i]
+            if not q then return end
+            if not shared[q.id] then
+                local idx = questLogIndex(q.id)
+                if idx and idx > 0 and isPushable(q.id, idx) and pushQuest(q.id, idx) then
+                    shared[q.id] = true
+                end
+            end
+            if i < #list then
+                C_Timer.After(0.8, function() step(i + 1) end)
+            end
+        end
+        step(1)
+    end
+
+    local function scheduleShare(delay)
+        if dbError or not settings().autoShareDungeon then return end
+        if not inDungeonParty() then return end
+        runToken = runToken + 1
+        local token = runToken
+        C_Timer.After(delay or 2.5, function()
+            if token ~= runToken then return end
+            runShare()
+        end)
+    end
+
+    local function onAreaEvent(isInitialLogin, isReloadingUi)
+        readHere()
+        local inInstance, instanceType = IsInInstance()
+        if not (inInstance and instanceType == "party") then
+            runToken = runToken + 1
+            waitingCombat = false
+            -- Preserve shared state across corpse runs until the player is back outside alive.
+            if not UnitIsDeadOrGhost("player") then
+                currentDungeonKey = nil
+                wipe(shared)
+                wipe(offeredByParty)
+            end
+            return
+        end
+        local key = dungeonKey()
+        if key ~= currentDungeonKey then
+            currentDungeonKey = key
+            wipe(shared)
+        end
+        if isInitialLogin or isReloadingUi then return end
+        scheduleShare(2.5)
+    end
+
+    local f = CreateFrame("Frame")
+    for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "PLAYER_REGEN_ENABLED",
+        "PLAYER_UNGHOST", "PLAYER_ALIVE", "QUEST_ACCEPT_CONFIRM", "QUEST_ACCEPTED" }) do
+        pcall(f.RegisterEvent, f, name)
+    end
+    f:SetScript("OnEvent", function(_, event, arg1, arg2)
+        if event == "PLAYER_ENTERING_WORLD" then
+            onAreaEvent(arg1, arg2)
+        elseif event == "ZONE_CHANGED_NEW_AREA" then
+            local inInstance, instanceType = IsInInstance()
+            if not (inInstance and instanceType == "party") then
+                onAreaEvent(false, false)
+            else
+                readHere()
+                if dungeonKey() ~= currentDungeonKey then
+                    onAreaEvent(false, false)
+                end
+            end
+        elseif event == "QUEST_ACCEPT_CONFIRM" then
+            if type(arg2) == "string" and arg2 ~= "" then
+                offeredByParty[arg2] = GetTime() + 30
+            end
+        elseif event == "QUEST_ACCEPTED" then
+            local questID = type(arg1) == "number" and arg1 or (type(arg2) == "number" and arg2 or nil)
+            if not questID or not inDungeonParty() or not settings().autoShareDungeon then return end
+            local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID)
+            if title and offeredByParty[title] and offeredByParty[title] >= GetTime() then
+                offeredByParty[title] = nil
+                shared[questID] = true
+                return
+            end
+            if not shared[questID] then
+                scheduleShare(0.8)
+            end
+        elseif event == "PLAYER_REGEN_ENABLED" then
+            if waitingCombat then
+                waitingCombat = false
+                runShare()
+            end
+        elseif event == "PLAYER_UNGHOST" or event == "PLAYER_ALIVE" then
+            if not IsInInstance() and not UnitIsDeadOrGhost("player") then
+                currentDungeonKey = nil
+                wipe(shared)
+                wipe(offeredByParty)
+            end
+        end
+    end)
+end
 
 ---------------------------------------------------------------------------
 -- Quest areas on the world map, for the quest right-clicked in the tracker only (until the map closes): a
@@ -5157,61 +5711,75 @@ end
 -- Settings page in the main window
 ---------------------------------------------------------------------------
 
-local page
-local fitPage
+local pages = {}
 
 local function refreshPage()
-    if not page then return end
-    local s = settings()
-    for key, cb in pairs(page.checks) do cb:SetChecked(s[key] and true or false) end
-    if dbError then
-        page.status:SetText("|cffff6060" .. L.QT_NO_DB:format(dbError) .. "|r")
-        fitPage()
-        return
+    local anyVisible = false
+    for _, pg in ipairs(pages) do
+        if pg:IsVisible() then anyVisible = true; break end
     end
-    readHere()
-    local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
-    local version = getMeta and getMeta("QuestieDB", "Version") or "?"
-    local state = indexState == "ready" and "" or ("  " .. L.QT_LOADING)
-    page.status:SetText(("QuestieDB %s\n%s%s"):format(version,
-        L.QT_AREA:format(areaName(here.area) .. (here.area and (" (" .. here.area .. ")") or "")), state))
-    fitPage()
+    if not anyVisible then return end
+    local s = settings()
+    local statusText
+    if dbError then
+        statusText = "|cffff6060" .. L.QT_NO_DB:format(dbError) .. "|r"
+    else
+        readHere()
+        local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+        local version = getMeta and getMeta("QuestieDB", "Version") or "?"
+        local state = indexState == "ready" and "" or ("  " .. L.QT_LOADING)
+        statusText = ("QuestieDB %s\n%s%s"):format(version,
+            L.QT_AREA:format(areaName(here.area) .. (here.area and (" (" .. here.area .. ")") or "")), state)
+    end
+    for _, pg in ipairs(pages) do
+        if pg:IsVisible() then
+            for key, cb in pairs(pg.checks) do cb:SetChecked(s[key] and true or false) end
+            if pg.showSize then pg.showSize() end
+            pg.status:SetText(statusText)
+            pg.fit()
+        end
+    end
 end
 
 -- The page scrolls: the options do not fit the window's height, and long labels wrap to its width.
-local PAGE_W = 386          -- the scroll child's width (the window's 420, less the scroll bar)
-local LABEL_W = PAGE_W - 14 - 26 - 8
+local PAGE_W = 386          -- default scroll child width (the 420 window, less the scroll bar)
 
--- Fits the scroll child's height to what is on it (the status text changes).
-function fitPage()
-    if not (page and page.status) then return end
-    local _, _, _, _, top = page.status:GetPoint(1)
-    page:SetHeight(math.max(1, -top + page.status:GetStringHeight() + 12))
-end
-
-local function build(p)
+local function build(p, width)
+    local pageW = width or PAGE_W
+    local labelW = pageW - 14 - 26 - 8
     local sf = CreateFrame("ScrollFrame", nil, p, "UIPanelScrollFrameTemplate")
     sf:SetPoint("TOPLEFT", 4, -2)
     sf:SetPoint("BOTTOMRIGHT", -30, 8)
-    page = CreateFrame("Frame", nil, sf)
-    page:SetSize(PAGE_W, 1)
-    sf:SetScrollChild(page)
-    page.checks = {}
+    local pg = CreateFrame("Frame", nil, sf)
+    pg:SetSize(pageW, 1)
+    sf:SetScrollChild(pg)
+    pg.checks = {}
+    pg.fit = function()
+        if not pg.status then return end
+        local _, _, _, _, top = pg.status:GetPoint(1)
+        pg:SetHeight(math.max(1, -top + pg.status:GetStringHeight() + 12))
+    end
     local y = -6
     local function check(key, text)
-        local cb = ns.MakeCheck(page, 10, y, text, function(self)
+        local cb = ns.MakeCheck(pg, 10, y, text, function(self)
             settings()[key] = self:GetChecked() and true or false
             if settings()[key] then ns.Conflicts.OurSettingOn(key) end
+            if key == "itemAlert" and not settings().itemAlert and alertFrame and alertFrame.questID then
+                alertFrame:Hide()
+            end
+            if key == "itemAlert" or key == "itemButton" then checkNow() end
+            if key == "plater" and ns.Plater_Refresh then ns.Plater_Refresh() end
             if C.redrawMapAreas then C.redrawMapAreas() end
             queueRender(true)
+            refreshPage()
         end)
         -- A long label wraps under itself, next to the box.
         cb.label:ClearAllPoints()
         cb.label:SetPoint("TOPLEFT", cb, "TOPRIGHT", 2, -5)
-        cb.label:SetWidth(LABEL_W)
+        cb.label:SetWidth(labelW)
         cb.label:SetJustifyH("LEFT")
         cb.label:SetWordWrap(true)
-        page.checks[key] = cb
+        pg.checks[key] = cb
         y = y - math.max(24, cb.label:GetStringHeight() + 10)
     end
     check("enabled", L.QT_ENABLE)
@@ -5225,16 +5793,18 @@ local function build(p)
     check("turnInAdvice", L.QT_TURNIN_OPT)
     check("autoTurnIn", L.QT_AUTO_TURNIN)
     check("autoAccept", L.QT_AUTO_ACCEPT)
+    check("autoShareDungeon", L.QT_AUTO_SHARE_DUNGEON)
     check("partyProgress", L.QT_PARTY_OPT)
+    check("plater", L.QT_PLATER_OPT)
     check("questTooltips", L.QT_TOOLTIPS_OPT)
     check("questLinks", L.QT_LINKS_OPT)
     check("announceProgress", L.QT_ANNOUNCE_OPT)
     check("mapAreas", L.QT_MAP_AREAS)
 
     -- Text size of the tracker: - / + buttons.
-    local sizeLabel = page:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    local sizeLabel = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     sizeLabel:SetPoint("TOPLEFT", 14, y - 6)
-    local function showSize()
+    pg.showSize = function()
         sizeLabel:SetText(L.QT_FONT_SIZE:format(settings().fontSize or 13))
     end
     local function setSize(delta)
@@ -5246,19 +5816,19 @@ local function build(p)
             scroll:SetWidth(WIDTH - 2 * PAD)
             content:SetWidth(WIDTH - 2 * PAD)
         end
-        showSize()
         queueRender(true)
+        refreshPage()
     end
-    local smaller = ns.MakeButton(page, "-", 28)
+    local smaller = ns.MakeButton(pg, "-", 28)
     smaller:SetPoint("LEFT", sizeLabel, "RIGHT", 10, 0)
     smaller:SetScript("OnClick", function() setSize(-1) end)
-    local bigger = ns.MakeButton(page, "+", 28)
+    local bigger = ns.MakeButton(pg, "+", 28)
     bigger:SetPoint("LEFT", smaller, "RIGHT", 4, 0)
     bigger:SetScript("OnClick", function() setSize(1) end)
-    showSize()
+    pg.showSize()
     y = y - 30
 
-    local reset = ns.MakeButton(page, L.QT_RESET, 170)
+    local reset = ns.MakeButton(pg, L.QT_RESET, 170)
     reset:SetPoint("TOPLEFT", 12, y - 4)
     reset:SetScript("OnClick", function()
         settings().pos = nil
@@ -5271,30 +5841,31 @@ local function build(p)
         if alertFrame then placeAlert() end
     end)
     -- Shows the alert until right-clicked, to drag it where it should appear.
-    local moveAlert = ns.MakeButton(page, L.QT_ALERT_MOVE, 170)
+    local moveAlert = ns.MakeButton(pg, L.QT_ALERT_MOVE, 170)
     moveAlert:SetPoint("LEFT", reset, "RIGHT", 8, 0)
     moveAlert:SetScript("OnClick", function()
         showAlert(L.QT_ALERT_DEMO, nil, true)
         C.placeToasts()
     end)
-    local clean = ns.MakeButton(page, L.QC_OPEN, 348)
+    local clean = ns.MakeButton(pg, L.QC_OPEN, 348)
     clean:SetPoint("TOPLEFT", reset, "BOTTOMLEFT", 0, -6)
     clean:SetScript("OnClick", function()
         if not dbError then openCleanup() end
     end)
     -- Who does the features another addon (Questie) does too.
-    local shared = ns.MakeButton(page, L.CF_OPEN, 348)
+    local shared = ns.MakeButton(pg, L.CF_OPEN, 348)
     shared:SetPoint("TOPLEFT", clean, "BOTTOMLEFT", 0, -6)
     shared:SetScript("OnClick", function() ns.Conflicts.Open() end)
     shared:SetScript("OnShow", function(self) self:SetEnabled(ns.Conflicts.Any()) end)
 
-    page.status = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    page.status:SetPoint("TOPLEFT", 12, y - 92)
-    page.status:SetWidth(PAGE_W - 24)
-    page.status:SetJustifyH("LEFT")
+    pg.status = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    pg.status:SetPoint("TOPLEFT", 12, y - 92)
+    pg.status:SetWidth(pageW - 24)
+    pg.status:SetJustifyH("LEFT")
 
+    pages[#pages + 1] = pg
     p:HookScript("OnShow", refreshPage)
-    fitPage()
+    refreshPage()
 end
 
 ns.AddPage({ key = "quests", label = L.TAB_QUESTS, build = build, refresh = refreshPage })
@@ -5328,6 +5899,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
         playerClass = select(2, UnitClass("player"))
         applyFonts()
         C.setupMapAreas()
+        C.setupAutoShare()
         createFrame()
         makeBig()
         makeAlert()
@@ -5338,7 +5910,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
             "QUEST_WATCH_UPDATE", "QUEST_WATCH_LIST_CHANGED", "PLAYER_LEVEL_UP", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED",
             "PLAYER_TARGET_CHANGED", "BAG_UPDATE_COOLDOWN", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED",
             "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "QUEST_PROGRESS",
-            "GET_ITEM_INFO_RECEIVED", "PLAYER_EQUIPMENT_CHANGED" }) do
+            "GET_ITEM_INFO_RECEIVED", "PLAYER_EQUIPMENT_CHANGED", "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do
             pcall(self.RegisterEvent, self, name)
         end
         C_Timer.NewTicker(0.25, checkNow)
@@ -5442,7 +6014,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
         if event == "PLAYER_LEVEL_UP" then C.forgetUpgrades() end
     end
     queueRender()
-    if page and page:IsVisible() then refreshPage() end
+    refreshPage()
 end)
 
 -- Key binding (Bindings.xml): clicks the big quest item button.

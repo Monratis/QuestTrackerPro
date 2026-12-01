@@ -54,6 +54,8 @@ function ns.InitDB()
     if q.questTooltips == nil then q.questTooltips = true end
     if q.questLinks == nil then q.questLinks = true end
     if q.mapAreas == nil then q.mapAreas = true end
+    if q.autoShareDungeon == nil then q.autoShareDungeon = true end
+    if q.plater == nil then q.plater = true end
     q.fontSize = q.fontSize or 13
     q.closed = q.closed or {}
     db.quests = q
@@ -227,6 +229,34 @@ local function createMinimapButton()
     placeMinimapButton()
 end
 
+local function registerBlizzardOptions()
+    local panel = CreateFrame("Frame", "QuestTrackerProBlizzOptionsPanel")
+    panel.name = L.TITLE
+
+    local logo = panel:CreateTexture(nil, "ARTWORK")
+    logo:SetSize(24, 24)
+    logo:SetPoint("TOPLEFT", 16, -12)
+    logo:SetTexture(ICON)
+
+    local header = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    header:SetPoint("LEFT", logo, "RIGHT", 8, 0)
+    header:SetText(L.TITLE)
+
+    local body = CreateFrame("Frame", nil, panel)
+    body:SetPoint("TOPLEFT", 8, -44)
+    body:SetPoint("BOTTOMRIGHT", -8, 8)
+    if settingsSpec and settingsSpec.build then
+        settingsSpec.build(body, 540)
+    end
+
+    if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
+        local category = Settings.RegisterCanvasLayoutCategory(panel, L.TITLE)
+        Settings.RegisterAddOnCategory(category)
+    elseif InterfaceOptions_AddCategory then
+        InterfaceOptions_AddCategory(panel)
+    end
+end
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
@@ -236,5 +266,6 @@ events:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "PLAYER_LOGIN" then
         ns.InitDB()
         createMinimapButton()
+        registerBlizzardOptions()
     end
 end)

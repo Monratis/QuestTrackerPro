@@ -792,12 +792,212 @@ local function hookTooltips()
 end
 
 ---------------------------------------------------------------------------
+-- Plater: quest mob highlighting and QuestInfo data (open world and dungeons)
+---------------------------------------------------------------------------
+
+local platerHooked = false
+local platerPending = false
+
+local function platerOn()
+    return settings().plater ~= false
+end
+
+local function plateNpcId(plateFrame)
+    if not plateFrame then return nil end
+    local npcId = plateFrame.namePlateNpcId
+    if type(npcId) == "number" and not secret(npcId) and npcId > 0 then return npcId end
+    local guid = plateFrame.namePlateUnitGUID or (plateFrame.unitFrame and plateFrame.unitFrame.namePlateUnitGUID)
+    if not guid or secret(guid) then
+        local unit = plateFrame.namePlateUnitToken or (plateFrame.unitFrame and plateFrame.unitFrame.unit)
+        if unit and not secret(unit) then guid = UnitGUID(unit) end
+    end
+    if not guid or secret(guid) or type(guid) ~= "string" then return nil end
+    local kind, _, _, _, _, id = strsplit("-", guid)
+    if kind == "Creature" or kind == "Vehicle" then return tonumber(id) end
+    return nil
+end
+
+local function platerQuestData(npcID)
+    if not npcID or secret(npcID) then return nil end
+    if not index then buildIndex() end
+    local refs = index.npc[npcID]
+    if not refs then return nil end
+    local byQuest, order = {}, {}
+    for _, r in ipairs(refs) do
+        if not byQuest[r[1]] then
+            byQuest[r[1]] = {}
+            order[#order + 1] = r[1]
+        end
+        byQuest[r[1]][#byQuest[r[1]] + 1] = r[2]
+    end
+    local unitQuestData = {}
+    local firstCur, firstTot, firstText, firstName
+    local inGroup = IsInGroup()
+    for _, questID in ipairs(order) do
+        local list = C_QuestLog.GetQuestObjectives(questID) or {}
+        local party = inGroup and P.Get(questID) or nil
+        local title = (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID))
+            or dbField("Quest", questID, "name") or ("#" .. questID)
+        for _, objIdx in ipairs(byQuest[questID]) do
+            local o = list[objIdx]
+            if o and not o.finished then
+                local text = o.text or ""
+                local p1, p2 = text:match("(%d+)/(%d+)")
+                local cur = p1 or tostring(o.numFulfilled or 0)
+                local tot = p2 or tostring(o.numRequired or 1)
+                local isGroup = false
+                local groupCur = tonumber(cur) or 0
+                for _, p in ipairs(party or {}) do
+                    local po = p.objectives[objIdx]
+                    if po and not done(po) then
+                        isGroup = true
+                        if (po.ful or 0) < groupCur then groupCur = po.ful or 0 end
+                    end
+                end
+                local groupStr = isGroup and tostring(groupCur) or cur
+                unitQuestData[#unitQuestData + 1] = {
+                    questName = title,
+                    questText = text,
+                    finished = false,
+                    groupQuest = isGroup,
+                    groupFinished = false,
+                    amount = cur,
+                    groupAmount = groupStr,
+                    total = tot,
+                    yourQuest = true,
+                    isCampaignQuest = false,
+                }
+                if not firstName then
+                    firstCur, firstTot, firstText, firstName = groupStr, tot, text, title
+                end
+            end
+        end
+    end
+    if #unitQuestData == 0 then return nil end
+    return unitQuestData, firstCur, firstTot, firstText, firstName
+end
+
+local function applyPlaterQuest(plateFrame)
+    local npcID = plateNpcId(plateFrame)
+    local data, cur, tot, text, name = platerQuestData(npcID)
+    if not data then return false end
+    local unitFrame = plateFrame.unitFrame
+    plateFrame.namePlateIsQuestObjective = true
+    plateFrame.QuestInfo = data
+    plateFrame.QuestAmountCurrent = cur
+    plateFrame.QuestAmountTotal = tot
+    plateFrame.QuestText = text
+    plateFrame.QuestName = name
+    plateFrame.QuestIsCampaign = false
+    if unitFrame then
+        unitFrame.namePlateIsQuestObjective = true
+        unitFrame.QuestInfo = data
+        unitFrame.QuestAmountCurrent = cur
+        unitFrame.QuestAmountTotal = tot
+        unitFrame.QuestText = text
+        unitFrame.QuestName = name
+        unitFrame.QuestIsCampaign = false
+    end
+    return true
+end
+
+local function hasQuestIndicator(plateFrame)
+    local indicators = plateFrame.IconIndicators
+    if type(indicators) ~= "table" then return false end
+    local limit = (indicators.Next or 1) - 1
+    for i = 1, limit do
+        local ind = indicators[i]
+        if ind and ind:IsShown() then
+            local tex = ind:GetTexture()
+            if type(tex) == "string" and tex:find("PortraitQuestBadge", 1, true) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function refreshPlater(now)
+    local Plater = _G.Plater
+    if not (platerHooked and Plater and Plater.UpdateAllPlates) then return end
+    if now then
+        platerPending = false
+        pcall(Plater.UpdateAllPlates)
+        return
+    end
+    if platerPending then return end
+    platerPending = true
+    C_Timer.After(0.2, function()
+        if platerPending then
+            platerPending = false
+            if _G.Plater and _G.Plater.UpdateAllPlates then
+                pcall(_G.Plater.UpdateAllPlates)
+            end
+        end
+    end)
+end
+ns.Plater_Refresh = function() refreshPlater(true) end
+
+local function hookPlater()
+    if platerHooked then return end
+    local Plater = _G.Plater
+    if type(Plater) ~= "table" or type(Plater.UpdatePlateFrame) ~= "function" then return end
+    platerHooked = true
+
+    if type(Plater.IsQuestObjective) == "function" then
+        local origIsQuestObjective = Plater.IsQuestObjective
+        Plater.IsQuestObjective = function(plateFrame, ...)
+            if origIsQuestObjective(plateFrame, ...) then return true end
+            if platerOn() and applyPlaterQuest(plateFrame) then return true end
+            return false
+        end
+    end
+
+    hooksecurefunc(Plater, "UpdatePlateFrame", function(plateFrame, actorType)
+        if not platerOn() then return end
+        if actorType ~= "enemynpc" and actorType ~= "friendlynpc" then return end
+        if not (plateFrame and plateFrame.unitFrame) then return end
+        local unitFrame = plateFrame.unitFrame
+        local profile = Plater.db and Plater.db.profile
+        local plateCfg = profile and profile.plate_config and profile.plate_config[actorType]
+        if not (plateCfg and plateCfg.quest_enabled) then return end
+
+        local isQuest = plateFrame.namePlateIsQuestObjective == true
+        if not isQuest and applyPlaterQuest(plateFrame) then
+            isQuest = true
+            local unit = unitFrame.namePlateUnitToken or unitFrame.unit
+            if plateCfg.quest_color_enabled and unit and not secret(unit) then
+                if actorType == "enemynpc" then
+                    if not (Plater.IsUnitTapDenied and Plater.IsUnitTapDenied(unit)) then
+                        if Plater.SetQuestColorByReaction then Plater.SetQuestColorByReaction(unitFrame) end
+                    end
+                elseif actorType == "friendlynpc" then
+                    if Plater.ChangeHealthBarColor_Internal and plateCfg.quest_color and unitFrame.healthBar then
+                        Plater.ChangeHealthBarColor_Internal(unitFrame.healthBar, unpack(plateCfg.quest_color))
+                    end
+                    if unitFrame.healthBar then unitFrame.healthBar:Show() end
+                    if unitFrame.BuffFrame then unitFrame.BuffFrame:Show() end
+                    if unitFrame.BuffFrame2 then unitFrame.BuffFrame2:Show() end
+                    if unitFrame.healthBar and unitFrame.healthBar.unitName then unitFrame.healthBar.unitName:Show() end
+                    plateFrame.IsNpcWithoutHealthBar = false
+                end
+            end
+        end
+
+        if isQuest and profile.indicator_quest and Plater.AddIndicator and not hasQuestIndicator(plateFrame) then
+            Plater.AddIndicator(plateFrame, "quest")
+        end
+    end)
+end
+
+---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
 
 local pendingLog = false
 local function logChanged()
     index = nil
+    refreshPlater()
     if pendingLog then return end
     pendingLog = true
     C_Timer.After(0.5, function()
@@ -808,19 +1008,26 @@ end
 
 local wasInGroup, members = false, 0
 local events = CreateFrame("Frame")
+events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("CHAT_MSG_ADDON")
 events:RegisterEvent("GROUP_ROSTER_UPDATE")
 events:RegisterEvent("QUEST_LOG_UPDATE")
-events:SetScript("OnEvent", function(_, event, ...)
-    if event == "CHAT_MSG_ADDON" then
-        onMessage(...)
+events:SetScript("OnEvent", function(_, event, arg1, ...)
+    if event == "ADDON_LOADED" then
+        if arg1 == "Plater" then
+            hookPlater()
+            refreshPlater()
+        end
+    elseif event == "CHAT_MSG_ADDON" then
+        onMessage(arg1, ...)
     elseif event == "PLAYER_LOGIN" then
         if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
             C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
         end
         last = readLog()
         hookTooltips()
+        hookPlater()
         wasInGroup, members = IsInGroup(), GetNumGroupMembers()
         if wasInGroup then C_Timer.After(3, requestLogs) end
     elseif event == "GROUP_ROSTER_UPDATE" then

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.12
+
+- Added **Quest Tracker Pro** settings panel to the game's **Options > AddOns** menu (synced with the `/qtp` settings window).
+- Added automatic sharing of dungeon quests when entering a dungeon in a party (or picking up a quest inside), sharing only quests for that dungeon (can be disabled in settings).
+- Improved dungeon quest detection, `ForeverDungeonJournal` wing filtering, custom dungeon support, and dungeon combo/item drop matching.
+- Added **Plater** nameplate support: highlights quest mobs with progress info and quest indicator both in the open world and inside dungeons (can be disabled in settings).
+
 ## 1.0.0.11
 
 - Renamed addon to **Quest Tracker Pro** (`QuestTrackerPro`, `/qtp`, `QuestTrackerProDB`; automatically migrates settings from `BetterQuestTrackerDB` / `MonraUtilitiesDB`).
