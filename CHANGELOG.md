@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.28
+
+- **Drop chances**: objectives with no drop chance found are checked again after a while, so the chances show up once the drop data has loaded (no `/reload` needed).
+- **Performance**: the tracker's scrollbar now checks the mouse less often once it has finished fading.
+
 ## 1.0.0.27
 
 - **Who Won That & Plater**: fixed `QuestTrackerProAPI.GetItemQuestInfo` returning empty results when Questie is not loaded, cleared stale WWT reward values in quest details when disabled, and fixed Plater nameplate coloring/cleanup when quest indicators update.

@@ -2416,12 +2416,13 @@ end
 
 -- { key = lowercased item name, text = "34%" or "12-45%" } per item objective whose drop chance is known: the
 -- mobs in the current area count when some drop it here, else all of them.
-local rateCache = {}
+local rateCache, rateEmptyAt, RATE_RETRY = {}, {}, 30
 function objectiveRates(questID)
     if not dropRatesOn() then return nil end
     local key = questID .. ":" .. tostring(here.area)
     local cached = rateCache[key]
-    if cached then return cached end
+    -- (an empty result is asked again after a while: the drop tables may not have been ready yet)
+    if cached and (#cached > 0 or GetTime() - (rateEmptyAt[key] or 0) < RATE_RETRY) then return cached end
     local list = {}
     local o = field(QDB.Quest, questID, "objectives")
     for _, e in ipairs(type(o) == "table" and o[3] or {}) do
@@ -2446,6 +2447,7 @@ function objectiveRates(questID)
         end
     end
     rateCache[key] = list
+    rateEmptyAt[key] = #list == 0 and GetTime() or nil
     return list
 end
 end -- objective sources
@@ -7113,17 +7115,18 @@ local function createFrame()
     tint(false)
     scrollBar.thumb = thumb
     scrollBar.tint = tint
-    local sbElapsed = 0
+    local sbElapsed, sbWant = 0, nil
     scrollBar:SetScript("OnUpdate", function(self, elapsed)
-        local want = (frame:IsMouseOver() or thumb.dragging or GetTime() - (self.lastScroll or 0) < 1.2) and 1 or 0
         local a = self:GetAlpha()
-        if a == want then
+        -- Settled: look at the mouse again only every 0.05 s.
+        if a == sbWant then
             sbElapsed = sbElapsed + elapsed
             if sbElapsed < 0.05 then return end
-            sbElapsed = 0
-            return
         end
         sbElapsed = 0
+        local want = (frame:IsMouseOver() or thumb.dragging or GetTime() - (self.lastScroll or 0) < 1.2) and 1 or 0
+        sbWant = want
+        if a == want then return end
         local step = elapsed * (want > a and 8 or 3)
         self:SetAlpha(want > a and math.min(want, a + step) or math.max(want, a - step))
     end)
