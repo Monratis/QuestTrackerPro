@@ -80,7 +80,6 @@ function ns.InitDB()
     if q.easyTank == nil then q.easyTank = false end
     if q.easyTankGPS == nil then q.easyTankGPS = true end
     if q.easyTankOpenMap == nil then q.easyTankOpenMap = true end
-    if q.easyTankHideMinimap == nil then q.easyTankHideMinimap = true end
     if q.theme == nil then q.theme = "auto" end
     if q.themeAccentMode == nil then q.themeAccentMode = "theme" end
     if q.themeBorder == nil then q.themeBorder = "theme" end

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.32
+
+- Fixed Blizzard's "action blocked" warning: EasyTank no longer registers the combat log event (the game blocks it for addons) and no longer hides the minimap. Boss kills are still detected from encounter events and your target.
+
 ## 1.0.0.31
 
 - Fixed a Blizzard UI blocked-action error (`ADDON_ACTION_BLOCKED`) caused by EasyTank's minimap suppression, World Map polling frame, and muting Blizzard's quest item button during combat.
