@@ -11,7 +11,7 @@ local _, ns = ...
 local L = ns.L
 
 local CONTRACT = 5          -- the QuestieDB contract this file was written against (Questie 12.16 uses 5 too)
-local WIDTH, MAX_HEIGHT = 300, 460 -- WIDTH follows the text size (applyFonts)
+local WIDTH, MAX_HEIGHT = 300, 460 -- defaults; resized values are saved in settings().width / maxHeight
 local HEADER_H, PAD, LINE_GAP, OBJ_INDENT = 26, 8, 2, 14
 local ITEM_SOURCES = 40     -- drop sources read per item objective
 local ITEM_SIZE, BIG_SIZE = 20, 44
@@ -47,9 +47,11 @@ end
 local C = {
     abandonW = 12, -- the X that abandons a quest
     bg = { 0.035, 0.04, 0.055, 0.84 }, band = { 0.075, 0.085, 0.115, 0.96 }, border = { 0.55, 0.62, 0.8, 0.16 },
-    accent = { 1, 0.78, 0.28, 1 }, text = { 0.93, 0.93, 0.9 }, dim = { 0.56, 0.58, 0.64 },
+    accent = { 1, 0.78, 0.28, 1 }, title = { 0.93, 0.93, 0.9 }, questTitle = { 0.93, 0.93, 0.9 },
+    text = { 0.93, 0.93, 0.9 }, dim = { 0.56, 0.58, 0.64 },
     done = { 0.42, 0.88, 0.5 }, warn = { 1, 0.55, 0.25 }, info = { 0.55, 0.76, 1 }, shop = { 1, 0.76, 0.3 },
     purple = { 0.72, 0.6, 1 }, hover = { 1, 1, 1, 0.06 }, barBg = { 1, 1, 1, 0.09 }, rule = { 1, 0.78, 0.28, 0.22 },
+    itemBorder = { 0, 0, 0, 1 }, headerLineAlpha = 0.45,
     chipW = 24, markW = 15,
     arrow = "Interface\\ChatFrame\\ChatFrameExpandArrow", check = "Interface\\RaidFrame\\ReadyCheck-Ready",
     fail = "Interface\\RaidFrame\\ReadyCheck-NotReady", dot = "Interface\\Buttons\\WHITE8X8",
@@ -60,18 +62,71 @@ local C = {
 local FONT_TEXT, FONT_TITLE, FONT_HEAD = "QTPTextFont", "QTPTitleFont", "QTPHeadFont"
 local FONT_MIN, FONT_MAX = 10, 18
 
+function C.applySize()
+    local s = settings()
+    local size = math.max(FONT_MIN, math.min(FONT_MAX, s.fontSize or 13))
+    PAD = (C.backdrop and C.backdrop.pad) or 8
+    if type(s.width) == "number" then
+        WIDTH = math.max(220, math.min(700, math.floor(s.width + 0.5)))
+    else
+        WIDTH = math.floor(196 + size * 8)
+    end
+    if type(s.maxHeight) == "number" then
+        MAX_HEIGHT = math.max(80, math.min(1000, math.floor(s.maxHeight + 0.5)))
+    else
+        MAX_HEIGHT = 460
+    end
+end
+
 local function applyFonts()
+    if ns.Theme and ns.Theme.ApplyTo then
+        ns.Theme.ApplyTo(C)
+    end
     local size = math.max(FONT_MIN, math.min(FONT_MAX, settings().fontSize or 13))
-    local path, _, flags = GameFontHighlight:GetFont()
+    local fallbackPath, _, fallbackFlags = GameFontHighlight:GetFont()
+    local path = (C.font and C.font.path) or fallbackPath
+    local flags = (C.font and C.font.flags) or fallbackFlags or ""
+    local shadow = C.font == nil or C.font.shadow ~= false
     local function make(name, base, s)
         local f = _G[name] or CreateFont(name)
         f:CopyFontObject(base)
-        if path then f:SetFont(path, s, flags or "") end
+        if path then
+            local ok = pcall(f.SetFont, f, path, s, flags)
+            if not ok and fallbackPath then
+                pcall(f.SetFont, f, fallbackPath, s, flags)
+            end
+        end
+        if shadow then
+            f:SetShadowOffset(1, -1)
+            f:SetShadowColor(0, 0, 0, 0.85)
+        else
+            f:SetShadowOffset(0, 0)
+        end
     end
     make(FONT_TEXT, GameFontHighlightSmall, size)
     make(FONT_TITLE, GameFontHighlight, size + 1)
     make(FONT_HEAD, GameFontNormal, size + 2)
-    WIDTH = math.floor(196 + size * 8)
+    C.applySize()
+end
+
+function C.setBackdrop(f, bgAlpha, brd)
+    if not (f and f.SetBackdrop) then return end
+    local bd = C.backdrop
+    if bd then
+        f:SetBackdrop({
+            bgFile = bd.bgFile or "Interface\\Buttons\\WHITE8X8",
+            edgeFile = bd.edgeFile,
+            edgeSize = bd.edgeSize or 0,
+            insets = bd.insets,
+        })
+    else
+        f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    end
+    f:SetBackdropColor(C.bg[1], C.bg[2], C.bg[3], bgAlpha ~= nil and bgAlpha or C.bg[4])
+    if f.SetBackdropBorderColor and (not bd or bd.edgeFile) then
+        local bc = brd or C.border
+        f:SetBackdropBorderColor(bc[1], bc[2], bc[3], bc[4] or 1)
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -665,6 +720,11 @@ function setBlizzardMuted(on)
             mouseOff(master.FilterButton)
         end
         if otf == _G.ObjectiveTrackerFrame then eachTracker(trackerMouseOff) else mouseOff(otf) end
+        local qtf = _G.QuestTimerFrame
+        if qtf then
+            mouseOff(qtf)
+            if qtf.GetParent and qtf:GetParent() ~= otf and qtf.SetAlpha then qtf:SetAlpha(0) end
+        end
     else
         -- Restore exactly what was switched off, wherever Blizzard's pools moved those frames since.
         for f, mode in pairs(mouseOffSet) do
@@ -678,6 +738,8 @@ function setBlizzardMuted(on)
             end
         end
         otf:SetAlpha(1)
+        local qtf = _G.QuestTimerFrame
+        if qtf and qtf.GetParent and qtf:GetParent() ~= otf and qtf.SetAlpha then qtf:SetAlpha(1) end
     end
 end
 end -- muting
@@ -1175,11 +1237,6 @@ local function makeAlert()
     -- meant for the world, in a fight least of all.
     f:EnableMouse(false)
     f:RegisterForDrag("LeftButton")
-    if f.SetBackdrop then
-        f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-        f:SetBackdropColor(C.bg[1], C.bg[2], C.bg[3], 0.94)
-        f:SetBackdropBorderColor(C.done[1], C.done[2], C.done[3], 0.55)
-    end
     -- Soft top sheen + left accent bar (matches the toast cards and tracker).
     f.sheen = f:CreateTexture(nil, "BACKGROUND", nil, 1)
     f.sheen:SetPoint("TOPLEFT", 1, -1)
@@ -1209,7 +1266,7 @@ local function makeAlert()
     f.badgeBg:SetPoint("TOPRIGHT", -10, -9)
     f.badgeBg:SetHeight(18)
     f.badgeBg:SetColorTexture(C.done[1], C.done[2], C.done[3], 0.16)
-    f.badge = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.badge = f:CreateFontString(nil, "OVERLAY", FONT_TEXT)
     f.badge:SetPoint("CENTER", f.badgeBg, "CENTER", 0, 0)
     f.badge:SetTextColor(C.done[1], C.done[2], C.done[3])
 
@@ -1221,7 +1278,7 @@ local function makeAlert()
     f.sub:SetJustifyH("LEFT")
     f.sub:SetJustifyV("TOP")
     f.sub:SetWordWrap(true)
-    f.sub:SetTextColor(0.76, 0.78, 0.84)
+    f.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
     f.updateDist = function(dist)
         if not dist then return end
@@ -1266,6 +1323,25 @@ local function makeAlert()
     end)
     f:Hide()
     alertFrame = f
+    function C.skinAlert()
+        if not alertFrame then return end
+        local c = alertFrame.questID and C.done or C.accent
+        local hi = (C.backdrop and C.backdrop.headerInset) or 1
+        C.setBackdrop(alertFrame, math.max(0.88, C.bg[4] or 0.94), { c[1], c[2], c[3], 0.55 })
+        alertFrame.sheen:ClearAllPoints()
+        alertFrame.sheen:SetPoint("TOPLEFT", hi, -hi)
+        alertFrame.sheen:SetPoint("TOPRIGHT", -hi, -hi)
+        alertFrame.stripe:ClearAllPoints()
+        alertFrame.stripe:SetPoint("TOPLEFT", hi, -hi)
+        alertFrame.stripe:SetPoint("BOTTOMLEFT", hi, hi)
+        alertFrame.stripe:SetColorTexture(c[1], c[2], c[3], 0.95)
+        alertFrame.iconFrame:SetColorTexture(c[1], c[2], c[3], 0.85)
+        alertFrame.badgeBg:SetColorTexture(C.done[1], C.done[2], C.done[3], 0.16)
+        alertFrame.badge:SetTextColor(C.done[1], C.done[2], C.done[3])
+        alertFrame.text:SetTextColor(c[1], c[2], c[3])
+        alertFrame.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+    end
+    C.skinAlert()
     placeAlert()
 end
 
@@ -1348,21 +1424,29 @@ end
 local toast, makeToasts, queueProgress
 local progressQuiet = 0        -- GetTime() before which changes are only recorded (log still loading)
 do
-local TOAST_ROWS, TOAST_HOLD, TOAST_W, TOAST_H, TOAST_GAP = 5, 7, 330, 48, 5
+local TOAST_ROWS, TOAST_HOLD, TOAST_W, TOAST_H, TOAST_GAP = 5, 8, 330, 50, 5
+local TOAST_HOLD_LOOT = 11  -- a quest item picked up stays a bit longer
 local TOAST_H_PLAIN = 38    -- a card without a picture
-local SLIDE, FADE = 0.22, 0.8
+local SLIDE, FADE, BAR_TWEEN, GAIN_TIME = 0.22, 0.9, 0.45, 1.8
 local toastFrame
-local toasts = {} -- newest first: { key, title, sub, right, frac, icon, color, at, flash }
+local toasts = {} -- newest first: { key, title, sub, right, frac, icon, color, at, flash, hold, gain, fromFrac }
+
+local function holdOf(e) return e.hold or TOAST_HOLD end
 
 local function placeToasts()
+    if not toastFrame then return end
     local pos = settings().toastPos
     toastFrame:ClearAllPoints()
     if pos then
         toastFrame:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
     else
-        toastFrame:SetPoint("TOP", UIParent, "TOP", 0, -72)
+        local wwt = _G.WhoWonThatAPI
+        local wwtShown = type(wwt) == "table" and type(wwt.IsSummaryButtonShown) == "function" and wwt.IsSummaryButtonShown()
+        toastFrame:SetPoint("TOP", UIParent, "TOP", 0, wwtShown and -78 or -72)
     end
 end
+C.repositionToasts = placeToasts
+C.isToastShown = function() return toastFrame ~= nil and toastFrame:IsShown() == true end
 
 -- The card's look: "npc" (the NPC's face), "icon", or "plain" (no picture, a lower card).
 local function setLook(row, look)
@@ -1378,8 +1462,8 @@ local function setLook(row, look)
     row.title:ClearAllPoints()
     row.barBg:ClearAllPoints()
     if plain then
-        row.title:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -7)
-        row.barBg:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 12, 6)
+        row.title:SetPoint("TOPLEFT", row, "TOPLEFT", 14, -7)
+        row.barBg:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 14, 6)
     else
         row.title:SetPoint("TOPLEFT", row.frame, "TOPRIGHT", 10, -3)
         row.barBg:SetPoint("BOTTOMLEFT", row.frame, "BOTTOMRIGHT", 10, 0)
@@ -1397,6 +1481,7 @@ local function paintRow(row, e, t)
         row.icon:SetTexture(e.icon)
     end
     row.frame:SetColorTexture(c[1], c[2], c[3], 0.85)
+    row.stripe:SetColorTexture(c[1], c[2], c[3], 0.95)
     row.title:SetText(e.title or "")
     row.sub:SetText(e.sub or "")
     row.right:SetText(e.right or "")
@@ -1408,9 +1493,16 @@ local function paintRow(row, e, t)
         row.check:Hide()
         row.right:SetPoint("RIGHT", row, "RIGHT", -10, 0)
     end
+    local age = t - e.at
     if e.frac then
         row.barBg:Show()
+        -- The bar grows from where it was to the new count.
         local f = math.max(0, math.min(1, e.frac))
+        if e.fromFrac and age < BAR_TWEEN then
+            local p = age / BAR_TWEEN
+            p = 1 - (1 - p) * (1 - p)
+            f = e.fromFrac + (f - e.fromFrac) * p
+        end
         row.bar:SetShown(f > 0)
         row.bar:SetWidth(math.max(1, row.barBg:GetWidth() * f))
         row.bar:SetColorTexture(c[1], c[2], c[3], 0.95)
@@ -1418,26 +1510,37 @@ local function paintRow(row, e, t)
         row.barBg:Hide()
         row.bar:Hide()
     end
+    -- "+2" next to the count, rising and fading.
+    if e.gain and e.gain > 0 and age < GAIN_TIME then
+        local p = age / GAIN_TIME
+        row.gain:SetText("+" .. e.gain)
+        row.gain:SetTextColor(C.done[1], C.done[2], C.done[3])
+        row.gain:ClearAllPoints()
+        row.gain:SetPoint("RIGHT", row.right, "LEFT", -5, p * 7)
+        row.gain:SetAlpha(p < 0.6 and 1 or (1 - (p - 0.6) / 0.4))
+        row.gain:Show()
+    else
+        row.gain:Hide()
+    end
     -- Slide in from the right and fade in; fade out at the end; a fresh pick-up on the same card flashes it.
-    local age = t - e.at
     local a, dx = 1, 0
     if e.slide and age < SLIDE then
         local p = age / SLIDE
         a = p
         dx = (1 - p) * (1 - p) * 24
     end
-    local left = TOAST_HOLD - age
+    local left = holdOf(e) - age
     if not e.pinned and left < FADE then a = math.max(0, left / FADE) end
     row:SetAlpha(a)
     row.offset = dx
-    local glow = e.flash and math.max(0, 1 - (t - e.flash) / 0.45) or 0
-    row.glow:SetAlpha(glow * 0.35)
+    local glow = math.max(0, 1 - (t - (e.flash or e.at)) / (e.flash and 0.45 or 0.6))
+    row.glow:SetAlpha(glow * (e.flash and 0.35 or 0.18))
 end
 
 local function layoutToasts()
     local t = GetTime()
     for i = #toasts, 1, -1 do
-        if not toasts[i].pinned and t - toasts[i].at > TOAST_HOLD then table.remove(toasts, i) end
+        if not toasts[i].pinned and t - toasts[i].at > holdOf(toasts[i]) then table.remove(toasts, i) end
     end
     local y = 0
     for i, row in ipairs(toastFrame.rows) do
@@ -1499,11 +1602,16 @@ function makeToasts()
         else
             sheen:SetAlpha(0.03)
         end
+        -- An accent bar down the left edge in the toast's color (as on the alert).
+        r.stripe = r:CreateTexture(nil, "BORDER")
+        r.stripe:SetPoint("TOPLEFT", 1, -1)
+        r.stripe:SetPoint("BOTTOMLEFT", 1, 1)
+        r.stripe:SetWidth(3)
         -- The item icon in a thin frame of the toast's color.
         local isz = TOAST_H - 14
         r.frame = r:CreateTexture(nil, "BORDER")
         r.frame:SetSize(isz + 2, isz + 2)
-        r.frame:SetPoint("LEFT", 7, 0)
+        r.frame:SetPoint("LEFT", 10, 0)
         r.icon = r:CreateTexture(nil, "ARTWORK")
         r.icon:SetSize(isz, isz)
         r.icon:SetPoint("CENTER", r.frame, "CENTER")
@@ -1515,25 +1623,27 @@ function makeToasts()
         r.check:SetTexture(C.check)
         r.check:SetSize(16, 16)
         r.check:SetPoint("RIGHT", -8, 2)
-        r.right = r:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        r.right = r:CreateFontString(nil, "OVERLAY", FONT_HEAD)
         r.right:SetPoint("RIGHT", -10, 2)
         r.right:SetJustifyH("RIGHT")
-        r.title = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        r.title = r:CreateFontString(nil, "OVERLAY", FONT_TITLE)
         r.title:SetJustifyH("LEFT")
         r.title:SetWordWrap(false)
         r.title:SetTextColor(C.text[1], C.text[2], C.text[3])
-        r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        r.sub = r:CreateFontString(nil, "OVERLAY", FONT_TEXT)
         r.sub:SetPoint("TOPLEFT", r.title, "BOTTOMLEFT", 0, -3)
         r.sub:SetPoint("RIGHT", -10, 0)
         r.sub:SetJustifyH("LEFT")
         r.sub:SetWordWrap(false)
         r.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+        r.gain = r:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        r.gain:Hide()
         r.barBg = r:CreateTexture(nil, "ARTWORK")
-        r.barBg:SetHeight(3)
+        r.barBg:SetHeight(4)
         r.barBg:SetColorTexture(C.barBg[1], C.barBg[2], C.barBg[3], C.barBg[4])
         r.bar = r:CreateTexture(nil, "OVERLAY")
         r.bar:SetPoint("TOPLEFT", r.barBg, "TOPLEFT")
-        r.bar:SetHeight(3)
+        r.bar:SetHeight(4)
         r.glow = r:CreateTexture(nil, "BACKGROUND", nil, 2)
         r.glow:SetPoint("TOPLEFT", 1, -1)
         r.glow:SetPoint("BOTTOMRIGHT", -1, 1)
@@ -1546,6 +1656,21 @@ function makeToasts()
     f:SetScript("OnUpdate", layoutToasts)
     f:Hide()
     toastFrame = f
+    function C.skinToasts()
+        if not toastFrame then return end
+        local hi = (C.backdrop and C.backdrop.headerInset) or 1
+        local bAlpha = math.max(0.35, C.border[4] or 0.35)
+        for _, r in ipairs(toastFrame.rows) do
+            C.setBackdrop(r, math.max(0.88, C.bg[4] or 0.93), { C.border[1], C.border[2], C.border[3], bAlpha })
+            r.sheen:ClearAllPoints()
+            r.sheen:SetPoint("TOPLEFT", hi, -hi)
+            r.sheen:SetPoint("TOPRIGHT", -hi, -hi)
+            r.title:SetTextColor(C.text[1], C.text[2], C.text[3])
+            r.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+            r.barBg:SetColorTexture(C.barBg[1], C.barBg[2], C.barBg[3], C.barBg[4])
+        end
+    end
+    C.skinToasts()
     placeToasts()
 end
 
@@ -1562,11 +1687,15 @@ function toast(key, e)
     e.key, e.at = key, t
     if old then
         e.flash = t
+        -- Several pick-ups in a row: the "+N" adds up while it still shows, the bar grows from where it was.
+        if e.gain and old.gain and t - old.at < GAIN_TIME then e.gain = e.gain + old.gain end
+        if e.frac and old.frac then e.fromFrac = old.frac end
     else
         e.slide = true
     end
     table.insert(toasts, 1, e)
     while #toasts > TOAST_ROWS do table.remove(toasts) end
+    if not settings().toastPos then placeToasts() end
     toastFrame:Show()
     layoutToasts()
 end
@@ -1617,11 +1746,21 @@ local function checkProgress()
             local id = info.questID
             seen[id] = true
             local old = progress[id]
-            local now = { complete = C_QuestLog.IsComplete(id) and true or false }
+            local now = {
+                complete = C_QuestLog.IsComplete(id) and true or false,
+                failed = C_QuestLog.IsFailed and C_QuestLog.IsFailed(id) and true or false,
+            }
             local title = info.title or ("#" .. id)
+            -- The pick-up that finishes the quest shows only the "ready to turn in" card, not both.
+            local completing = show and old and now.complete and not old.complete and not now.failed
+            if completing then
+                for j = #toasts, 1, -1 do
+                    if toasts[j].key:find("^p:" .. id .. ":") then table.remove(toasts, j) end
+                end
+            end
             for k, obj in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
                 now[k] = obj.numFulfilled or 0
-                if show and old and old[k] and now[k] > old[k] and obj.text and obj.text ~= ""
+                if show and not completing and old and old[k] and now[k] > old[k] and obj.text and obj.text ~= ""
                     and (obj.type == "item" or obj.type == "object") then
                     -- "Linen Cloth: 3/10" -> name and count, shown apart.
                     local need = obj.numRequired or 0
@@ -1631,10 +1770,14 @@ local function checkProgress()
                         title = name, sub = title, icon = objectiveIcon(id, obj.text),
                         right = need > 0 and (now[k] .. "/" .. need) or nil,
                         frac = need > 0 and now[k] / need or nil,
-                        done = obj.finished, color = obj.finished and C.done or C.accent })
+                        done = obj.finished, color = obj.finished and C.done or C.accent,
+                        gain = now[k] - old[k], hold = TOAST_HOLD_LOOT,
+                        fromFrac = need > 0 and old[k] / need or nil })
                 end
             end
-            if show and old and now.complete and not old.complete then
+            if show and old and now.failed and not old.failed then
+                toast("f:" .. id, { title = title, sub = FAILED or "Failed", right = FAILED or "Failed", color = C.warn })
+            elseif show and old and now.complete and not old.complete then
                 local who = finisherName(id)
                 toast("c:" .. id, { title = title, sub = who and L.QT_ENDS:format(who) or L.QT_COMPLETE,
                     right = L.QT_TOAST_READY, done = true, color = C.done, npc = finisherNpc(id) })
@@ -1761,7 +1904,8 @@ local function makeItemButton(name, size)
     b:SetAttribute("type", "item")
     local bg = b:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    bg:SetColorTexture(0, 0, 0, 1)
+    bg:SetColorTexture(C.itemBorder[1], C.itemBorder[2], C.itemBorder[3], C.itemBorder[4] or 1)
+    b.bg = bg
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetPoint("TOPLEFT", 1, -1)
     b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
@@ -1845,7 +1989,7 @@ local function makeBig()
     big:SetMovable(true)
     big:SetClampedToScreen(true)
     big:RegisterForDrag("LeftButton")
-    big.label = big:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    big.label = big:CreateFontString(nil, "OVERLAY", FONT_TITLE)
     big.label:SetPoint("BOTTOM", big, "TOP", 0, 6)
     big:SetScript("OnDragStart", function(self)
         if IsShiftKeyDown() and not InCombatLockdown() then
@@ -1862,6 +2006,16 @@ local function makeBig()
         settings().itemPos = { point, relativePoint, x, y }
     end)
     placeBig()
+end
+
+function C.skinItemButtons()
+    local c = C.itemBorder
+    if big and big.bg then
+        big.bg:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
+    end
+    for _, b in ipairs(itemButtons) do
+        if b.bg then b.bg:SetColorTexture(c[1], c[2], c[3], c[4] or 1) end
+    end
 end
 
 -- Places the small buttons beside their quest titles and picks the big button's item. Out of combat only;
@@ -1966,7 +2120,7 @@ end
 ---------------------------------------------------------------------------
 
 local isBoss -- defined with the journal below
-local objectiveSources
+local objectiveSources, objectiveRates
 do
 local npcAreaCache, sourceCache = {}, {}
 
@@ -1980,16 +2134,26 @@ local function npcAreas(id)
     return set
 end
 
--- Up to three names, the ones in the current area first (inside a dungeon: its own mobs), bosses first.
-local function dropNames(npcs)
+local function dropRatesOn()
+    return settings().dropRates ~= false
+end
+
+-- Up to three names, the ones in the current area first (inside a dungeon: its own mobs), bosses first, each
+-- with its chance to drop the item.
+local function dropNames(npcs, item)
     local inArea, other, seen = {}, {}, {}
+    local rates = item and dropRatesOn()
     for i = 1, math.min(#npcs, 40) do
         local npc = npcs[i]
         local n = field(QDB.Npc, npc, "name")
         if n and not seen[n] then
             seen[n] = true
             local boss = isBoss(npc)
-            local entry = { name = boss and (n .. " (" .. L.QT_BOSS .. ")") or n, boss = boss }
+            local tags = {}
+            if boss then tags[#tags + 1] = L.QT_BOSS end
+            local rate = rates and ns.FormatDropRate(ns.DropRate(item, npc))
+            if rate then tags[#tags + 1] = rate end
+            local entry = { name = #tags > 0 and (n .. " (" .. table.concat(tags, ", ") .. ")") or n, boss = boss }
             if here.area and npcAreas(npc)[here.area] then
                 inArea[#inArea + 1] = entry
             else
@@ -2025,7 +2189,7 @@ end
 
 -- { key = lowercased name found in the objective text, text = hint } per objective with a source worth naming.
 function objectiveSources(questID)
-    local key = questID .. ":" .. tostring(here.area)
+    local key = questID .. ":" .. tostring(here.area) .. (dropRatesOn() and ":r" or "")
     local cached = sourceCache[key]
     if cached then return cached end
     local list = {}
@@ -2035,7 +2199,7 @@ function objectiveSources(questID)
             local name = field(QDB.Item, e[1], "name")
             if name then
                 local parts = {}
-                local drops = dropNames(field(QDB.Item, e[1], "npcDrops") or {})
+                local drops = dropNames(field(QDB.Item, e[1], "npcDrops") or {}, e[1])
                 if drops then parts[#parts + 1] = L.QT_DROP:format(drops) end
                 local objects = objectNames(field(QDB.Item, e[1], "objectDrops") or {})
                 if objects then parts[#parts + 1] = L.QT_FROM_OBJECT:format(objects) end
@@ -2054,6 +2218,41 @@ function objectiveSources(questID)
         end
     end
     sourceCache[key] = list
+    return list
+end
+
+-- { key = lowercased item name, text = "34%" or "12-45%" } per item objective whose drop chance is known: the
+-- mobs in the current area count when some drop it here, else all of them.
+local rateCache = {}
+function objectiveRates(questID)
+    if not dropRatesOn() then return nil end
+    local key = questID .. ":" .. tostring(here.area)
+    local cached = rateCache[key]
+    if cached then return cached end
+    local list = {}
+    local o = field(QDB.Quest, questID, "objectives")
+    for _, e in ipairs(type(o) == "table" and o[3] or {}) do
+        local name = field(QDB.Item, e[1], "name")
+        local npcs = field(QDB.Item, e[1], "npcDrops")
+        if name and type(npcs) == "table" then
+            local lo, hi, loHere, hiHere
+            for i = 1, math.min(#npcs, 40) do
+                local r = ns.DropRate(e[1], npcs[i])
+                if r then
+                    lo, hi = math.min(lo or r, r), math.max(hi or r, r)
+                    if here.area and npcAreas(npcs[i])[here.area] then
+                        loHere, hiHere = math.min(loHere or r, r), math.max(hiHere or r, r)
+                    end
+                end
+            end
+            if loHere then lo, hi = loHere, hiHere end
+            if lo then
+                local a, b = ns.FormatDropRate(lo), ns.FormatDropRate(hi)
+                list[#list + 1] = { key = name:lower(), text = a == b and a or (a:gsub("%%$", "") .. "-" .. b) }
+            end
+        end
+    end
+    if #list > 0 then rateCache[key] = list end -- empty: the drop tables may not be ready yet
     return list
 end
 end -- objective sources
@@ -2110,7 +2309,15 @@ isBoss = function(npc)
             end
         end
     end
-    return journalBosses[npc] == true or field(QDB.Npc, npc, "rank") == 3
+    if journalBosses[npc] == true or field(QDB.Npc, npc, "rank") == 3 then
+        return true
+    end
+    local wwt = _G.WhoWonThatAPI
+    if type(wwt) == "table" and type(wwt.IsBossNPC) == "function" then
+        local ok, boss = pcall(wwt.IsBossNPC, npc)
+        if ok and boss then return true end
+    end
+    return false
 end
 
 -- One text field of a journal quest, in the client's language when the journal has it translated.
@@ -2314,6 +2521,16 @@ function nearReminder(unit)
     for _, r in ipairs(lastChecklist.inside) do
         if npc and giversOf(r.id)[npc] then
             remindOnce("take:" .. r.id, L.QT_TAKE_HERE:format(r.name, name or "?"))
+        end
+    end
+    if npc and settings().wwtIntegration ~= false and C.wwtWishlistByNpc then
+        local wished = C.wwtWishlistByNpc[npc]
+        if wished then
+            for _, w in ipairs(wished) do
+                remindOnce("wwt_wish:" .. npc .. ":" .. w.itemID,
+                    L.QT_WWT_WISH_ALERT:format(w.bossName or name or "?", w.name),
+                    getIcon and getIcon(w.itemID))
+            end
         end
     end
 end
@@ -2730,6 +2947,7 @@ local function cleanRow(i)
     r.check = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
     r.check:SetSize(22, 22)
     r.check:SetPoint("LEFT", 0, 0)
+    if ns.Theme and ns.Theme.SkinCheck then ns.Theme.SkinCheck(r.check) end
     r.check:SetScript("OnClick", function(self)
         if r.entry then r.entry.checked = self:GetChecked() and true or false end
         refreshCleanup(true)
@@ -2826,6 +3044,9 @@ function openCleanup()
         again:SetScript("OnClick", function() refreshCleanup() end)
         f:SetScript("OnShow", function() refreshCleanup() end)
         f:Hide()
+        if ns.Theme and ns.Theme.RegisterDialog then
+            ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset, scrollBars = { scrollFrame.ScrollBar } })
+        end
         cleanFrame = f
     end
     cleanFrame:Show()
@@ -3697,6 +3918,172 @@ do
 end
 
 ---------------------------------------------------------------------------
+-- Timed quests: active countdowns from C_QuestLog.GetQuestTimers() and total
+-- duration from C_QuestLog.GetTimeAllowed(), painted in place every second.
+---------------------------------------------------------------------------
+do
+    local timerEnd = {}     -- questID -> GetTime() when its timer expires
+    local timerTotal = {}   -- questID -> total allowed seconds (or nil)
+    local timerLines = {}   -- { line, questID, total, height } placed by last render
+    local tickArmed = false
+    local expireQueued = {} -- questID -> true once 0s refresh was queued
+    local red = { 1, 0.3, 0.3 }
+
+    local function formatClock(sec)
+        sec = math.max(0, math.floor(sec))
+        if SecondsToClock then return SecondsToClock(sec) end
+        local h = math.floor(sec / 3600)
+        local m = math.floor((sec % 3600) / 60)
+        local s = sec % 60
+        if h > 0 then return ("%d:%02d:%02d"):format(h, m, s) end
+        return ("%02d:%02d"):format(m, s)
+    end
+
+    function C.timerText(left)
+        local prefix = (TIME_REMAINING and TIME_REMAINING ~= "") and TIME_REMAINING or L.QT_TIME_LEFT
+        return prefix .. " " .. formatClock(left)
+    end
+
+    function C.timerColor(left, total)
+        if total and total > 0 then
+            local pct = left / total
+            if pct <= 0.15 or left <= 20 then return red end
+            if pct <= 0.33 or left <= 60 then return C.warn end
+            return C.info
+        end
+        if left <= 20 then return red end
+        if left <= 60 then return C.warn end
+        return C.info
+    end
+
+    function C.hasTimer(questID)
+        return questID ~= nil and timerEnd[questID] ~= nil
+    end
+
+    function C.timeLeft(questID)
+        local ends = questID and timerEnd[questID]
+        if not ends then return nil end
+        return math.max(0, ends - GetTime()), timerTotal[questID]
+    end
+
+    function C.clearTimerLines()
+        wipe(timerLines)
+    end
+
+    function C.refreshTimers()
+        wipe(timerEnd)
+        wipe(timerTotal)
+        wipe(timerLines)
+        local timers = C_QuestLog and C_QuestLog.GetQuestTimers and C_QuestLog.GetQuestTimers()
+        if type(timers) ~= "table" then
+            wipe(expireQueued)
+            return
+        end
+        local now = GetTime()
+        local active = {}
+        for _, t in ipairs(timers) do
+            local id = type(t) == "table" and t.questID
+            local rem = type(t) == "table" and t.questTimer
+            if id and type(rem) == "number" and rem > 0 then
+                local failed = C_QuestLog.IsFailed and C_QuestLog.IsFailed(id)
+                if not failed then
+                    active[id] = true
+                    timerEnd[id] = now + rem
+                    if C_QuestLog.GetTimeAllowed then
+                        local ok, total = pcall(C_QuestLog.GetTimeAllowed, id)
+                        if ok and type(total) == "number" and total > 0 then
+                            timerTotal[id] = total
+                        end
+                    end
+                end
+            end
+        end
+        for id in pairs(expireQueued) do
+            if not active[id] then expireQueued[id] = nil end
+        end
+    end
+
+    local function paintLine(entry, now)
+        local l = entry.line
+        local ends = timerEnd[entry.questID]
+        if not ends then return false end
+        local left = math.max(0, ends - now)
+        local text = C.timerText(left)
+        if l.text:GetText() ~= text then
+            l.text:SetText(text)
+            if math.ceil(l.text:GetStringHeight()) ~= entry.height then return false end
+        end
+        local col = C.timerColor(left, entry.total)
+        l.text:SetTextColor(col[1], col[2], col[3])
+        l.mark:SetVertexColor(col[1], col[2], col[3])
+        if entry.total and entry.total > 0 and l.barBg:IsShown() then
+            local f = math.max(0, math.min(1, left / entry.total))
+            if f > 0 then
+                l.bar:SetWidth(math.max(1, l.barBg:GetWidth() * f))
+                l.bar:SetColorTexture(col[1], col[2], col[3], 0.9)
+                l.bar:Show()
+            else
+                l.bar:Hide()
+            end
+        end
+        if left <= 0 and not expireQueued[entry.questID] then
+            expireQueued[entry.questID] = true
+            C_Timer.After(0.5, function() queueRender() end)
+        end
+        return true
+    end
+
+    local function onTick()
+        tickArmed = false
+        if #timerLines == 0 or not (frame and frame:IsShown()) then return end
+        local now = GetTime()
+        for _, entry in ipairs(timerLines) do
+            if not paintLine(entry, now) then
+                queueRender()
+                break
+            end
+        end
+        C.armTimerTick()
+    end
+
+    function C.armTimerTick()
+        if tickArmed or #timerLines == 0 or not (frame and frame:IsShown()) then return end
+        local now = GetTime()
+        local wait = 1
+        for _, entry in ipairs(timerLines) do
+            local ends = timerEnd[entry.questID]
+            if ends then
+                local left = ends - now
+                if left > 0 then
+                    local frac = left - math.floor(left)
+                    if frac < wait then wait = frac end
+                end
+            end
+        end
+        tickArmed = true
+        C_Timer.After(wait + 0.02, onTick)
+    end
+
+    function C.addTimerLine(y, x, questID, title, addLineFn)
+        local ends = timerEnd[questID]
+        if not ends then return y end
+        local left = math.max(0, ends - GetTime())
+        local total = timerTotal[questID]
+        local col = C.timerColor(left, total)
+        local pct = (total and total > 0) and math.max(0, math.min(1, left / total)) or nil
+        local sl
+        y, sl = addLineFn(y, x, C.timerText(left), FONT_TEXT, col, {
+            icon = C.dot, iconSize = 5, iconColor = col, bar = pct, barColor = col,
+        })
+        sl.kind, sl.questID, sl.title = "quest", questID, title
+        timerLines[#timerLines + 1] = {
+            line = sl, questID = questID, total = total, height = math.ceil(sl.text:GetStringHeight()),
+        }
+        return y
+    end
+end
+
+---------------------------------------------------------------------------
 -- Quest details: our own window (Blizzard's map and quest frames taint when opened from addon code on Forever).
 -- What the quest is about, its objectives, why it is worth doing (rewards, upgrades, chain), and buttons to go.
 -- Built from quest log reads for quests in the log, from QuestieDB for the others. Works in combat.
@@ -3776,6 +4163,15 @@ do
             C.addUpgradeLines(GameTooltip, u, self.reward, nil)
             GameTooltip:Show()
         end
+        local r = self.reward
+        local wwt = _G.WhoWonThatAPI
+        if r and r.wwtVal and r.wwtVal > 0 and type(wwt) == "table" and type(wwt.FormatMoney) == "function" then
+            local srcLabel = r.wwtSrc == "disenchant" and L.QT_WWT_VAL_DE
+                or (r.wwtSrc == "vendor" and L.QT_WWT_VAL_VENDOR or L.QT_WWT_VAL_AH)
+            local fmt = r.wwtBestChoice and L.QT_WWT_VALUE_BEST or L.QT_WWT_VALUE
+            GameTooltip:AddLine(fmt:format(srcLabel, wwt.FormatMoney(r.wwtVal)), 0.88, 0.74, 0.45)
+            GameTooltip:Show()
+        end
     end
 
     local function reward(y, r)
@@ -3810,8 +4206,17 @@ do
         b.name:SetText(name)
         if q then b.name:SetTextColor(q.r, q.g, q.b) else b.name:SetTextColor(C.text[1], C.text[2], C.text[3]) end
         local u = C.upgrade(r.itemID)
-        b.tag:SetText(u and C.upgradeText(u) or "")
+        local tagText = u and C.upgradeText(u) or ""
         local tc = C.upgradeBig(u) and C.done or C.dim
+        if tagText == "" and r.wwtVal and r.wwtVal > 0 then
+            local wwt = _G.WhoWonThatAPI
+            if type(wwt) == "table" and type(wwt.FormatMoney) == "function" then
+                local suffix = r.wwtSrc == "disenchant" and (" " .. L.QT_WWT_VAL_DE) or ""
+                tagText = (r.wwtBestChoice and "|cffffd100* |r" or "") .. wwt.FormatMoney(r.wwtVal) .. suffix
+                tc = r.wwtBestChoice and C.shop or C.dim
+            end
+        end
+        b.tag:SetText(tagText)
         b.tag:SetTextColor(tc[1], tc[2], tc[3])
         b.name:SetPoint("RIGHT", b.tag, "LEFT", -6, 0)
         b:Show()
@@ -3825,6 +4230,10 @@ do
         local logIndex = C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(id)
         local inLog = logIndex and logIndex > 0 and onQuest(id)
         local complete = inLog and C_QuestLog.IsComplete(id)
+        local failed = inLog and C_QuestLog.IsFailed and C_QuestLog.IsFailed(id)
+        if inLog and not failed and not (frame and frame:IsShown()) then C.refreshTimers() end
+        local left, total
+        if inLog and not failed then left, total = C.timeLeft(id) end
         local level = field(QDB.Quest, id, "questLevel")
         if inLog then
             local info = C_QuestLog.GetInfo(logIndex)
@@ -3838,10 +4247,18 @@ do
         meta[#meta + 1] = L.QT_D_LEVEL:format(level or 0)
         local z = questZone(id)
         if z then meta[#meta + 1] = areaName(z) end
-        if complete then
+        if failed then
+            meta[#meta + 1] = "|cffff6040" .. (FAILED or "Failed") .. "|r"
+        elseif complete then
             meta[#meta + 1] = "|cff6be080" .. L.QT_COMPLETE .. "|r"
         elseif not inLog then
             meta[#meta + 1] = "|cffffc850" .. L.QT_D_NOT_TAKEN .. "|r"
+        end
+        win.metaBase = table.concat(meta, "  ·  ")
+        win.timedQuest = left and id or nil
+        if left then
+            local col = C.timerColor(left, total)
+            meta[#meta + 1] = ("|cff%02x%02x%02x%s|r"):format(math.floor(col[1] * 255), math.floor(col[2] * 255), math.floor(col[3] * 255), C.timerText(left))
         end
         win.meta:SetText(table.concat(meta, "  ·  "))
 
@@ -3903,7 +4320,7 @@ do
 
         if description and description ~= "" then
             y = section(y, L.QT_D_DESCRIPTION)
-            y = text(y, 0, description, FONT_TEXT, { 0.85, 0.84, 0.8 })
+            y = text(y, 0, description, FONT_TEXT, C.text)
         end
 
         local rewards = C.rewards(id)
@@ -3912,6 +4329,27 @@ do
         xp = type(xp) == "number" and xp or 0
         money = type(money) == "number" and money or 0
         if #rewards > 0 or xp > 0 or money > 0 then
+            if settings().wwtIntegration ~= false and type(_G.WhoWonThatAPI) == "table"
+                and type(_G.WhoWonThatAPI.GetItemValue) == "function" then
+                local hasChoiceUpgrade, bestChoiceVal, bestChoiceRow = false, 0, nil
+                local choiceCount = 0
+                for _, r in ipairs(rewards) do
+                    local ok, val, src = pcall(_G.WhoWonThatAPI.GetItemValue, "item:" .. r.itemID)
+                    r.wwtVal = ok and type(val) == "number" and val or nil
+                    r.wwtSrc = ok and src or nil
+                    r.wwtBestChoice = nil
+                    if r.choice then
+                        choiceCount = choiceCount + 1
+                        if C.upgrade(r.itemID) then hasChoiceUpgrade = true end
+                        if r.wwtVal and r.wwtVal > bestChoiceVal then
+                            bestChoiceVal, bestChoiceRow = r.wwtVal, r
+                        end
+                    end
+                end
+                if choiceCount > 1 and not hasChoiceUpgrade and bestChoiceRow and bestChoiceVal > 0 then
+                    bestChoiceRow.wwtBestChoice = true
+                end
+            end
             y = section(y, L.QT_D_REWARDS)
             local line = {}
             if xp > 0 then line[#line + 1] = L.QT_D_XP:format(xp) end
@@ -3975,21 +4413,18 @@ do
             local point, _, relativePoint, x, y = self:GetPoint()
             settings().detailPos = { point, relativePoint, x, y }
         end)
-        if win.SetBackdrop then
-            win:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-            win:SetBackdropColor(C.bg[1], C.bg[2], C.bg[3], 0.96)
-            win:SetBackdropBorderColor(C.border[1], C.border[2], C.border[3], C.border[4])
-        end
         local band = win:CreateTexture(nil, "BACKGROUND", nil, 1)
         band:SetPoint("TOPLEFT", 1, -1)
         band:SetPoint("TOPRIGHT", -1, -1)
         band:SetHeight(BAND)
         band:SetColorTexture(C.band[1], C.band[2], C.band[3], C.band[4])
+        win.band = band
         local line = win:CreateTexture(nil, "BORDER")
         line:SetPoint("TOPLEFT", band, "BOTTOMLEFT")
         line:SetPoint("TOPRIGHT", band, "BOTTOMRIGHT")
         line:SetHeight(1)
-        line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.45)
+        line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], C.headerLineAlpha or 0.45)
+        win.line = line
         win.title = win:CreateFontString(nil, "OVERLAY", FONT_HEAD)
         win.title:SetPoint("TOPLEFT", DP, -12)
         win.title:SetPoint("RIGHT", -34, 0)
@@ -4002,6 +4437,7 @@ do
         win.meta:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
         local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
         close:SetPoint("TOPRIGHT", 2, 2)
+        if ns.Theme and ns.Theme.SkinClose then ns.Theme.SkinClose(close) end
 
         sf = CreateFrame("ScrollFrame", nil, win)
         sf:SetPoint("TOPLEFT", DP, -(BAND + 10))
@@ -4020,6 +4456,7 @@ do
         foot:SetPoint("BOTTOMRIGHT", -1, 40)
         foot:SetHeight(1)
         foot:SetColorTexture(C.border[1], C.border[2], C.border[3], 0.5)
+        win.foot = foot
         local bw = math.floor((DW - 2 * DP - 18) / 4)
         win.go = ns.MakeButton(win, L.QT_D_GO, bw)
         win.go:SetPoint("BOTTOMLEFT", DP, 10)
@@ -4050,10 +4487,47 @@ do
         win:SetScript("OnHide", function(self)
             self:UnregisterAllEvents()
             current = nil
+            self.timedQuest = nil
+        end)
+        win:SetScript("OnUpdate", function(self, elapsed)
+            if not self.timedQuest then return end
+            self.timerElapsed = (self.timerElapsed or 0) + elapsed
+            if self.timerElapsed < 0.25 then return end
+            self.timerElapsed = 0
+            local l, tot = C.timeLeft(self.timedQuest)
+            if l then
+                local col = C.timerColor(l, tot)
+                local colored = ("|cff%02x%02x%02x%s|r"):format(math.floor(col[1] * 255), math.floor(col[2] * 255), math.floor(col[3] * 255), C.timerText(l))
+                self.meta:SetText((self.metaBase or "") .. "  ·  " .. colored)
+            else
+                self.timedQuest = nil
+                refresh()
+            end
         end)
         win:SetScript("OnEvent", function() refresh() end)
         tinsert(UISpecialFrames, "QuestTrackerProDetailsFrame")
         win:Hide()
+        function C.skinDetails()
+            if not win then return end
+            local hi = (C.backdrop and C.backdrop.headerInset) or 1
+            C.setBackdrop(win, math.max(0.92, C.bg[4] or 0.96))
+            win.band:ClearAllPoints()
+            win.band:SetPoint("TOPLEFT", hi, -hi)
+            win.band:SetPoint("TOPRIGHT", -hi, -hi)
+            win.band:SetHeight(BAND)
+            win.band:SetColorTexture(C.band[1], C.band[2], C.band[3], C.band[4])
+            win.line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], C.headerLineAlpha or 0.45)
+            win.foot:ClearAllPoints()
+            win.foot:SetPoint("BOTTOMLEFT", hi, 40)
+            win.foot:SetPoint("BOTTOMRIGHT", -hi, 40)
+            win.foot:SetColorTexture(C.border[1], C.border[2], C.border[3], 0.5)
+            win.meta:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+            for _, b in ipairs(rows) do
+                if b.hl then b.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4]) end
+            end
+            if win:IsShown() then refresh() end
+        end
+        C.skinDetails()
     end
 
     -- Opens the window on a quest; the same quest again closes it. nil: just repaint (rewards loaded).
@@ -4145,6 +4619,16 @@ local function lineEnter(self)
         GameTooltip:Show()
         return
     end
+    if self.kind == "wwt_wish" and self.wwtWish then
+        local w = self.wwtWish
+        GameTooltip:SetOwner(self, anchor)
+        GameTooltip:SetItemByID(w.itemID)
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L.QT_WWT_WISH_TIP:format(w.bossName or "?"), 1, 0.82, 0, true)
+        GameTooltip:AddLine(L.QT_WWT_WISH_CLICK, 0.4, 1, 0.4)
+        GameTooltip:Show()
+        return
+    end
     local id = self.questID
     if not id then return end
     GameTooltip:SetOwner(self, anchor)
@@ -4162,6 +4646,17 @@ local function lineEnter(self)
     GameTooltip:SetText(self.title or field(QDB.Quest, id, "name") or ("#" .. id), 1, 0.82, 0)
     local z = questZone(id)
     if z then GameTooltip:AddLine(areaName(z), 0.7, 0.7, 0.7) end
+    if self.kind ~= "avail" then
+        if C_QuestLog.IsFailed and C_QuestLog.IsFailed(id) then
+            GameTooltip:AddLine(FAILED or "Failed", C.warn[1], C.warn[2], C.warn[3])
+        else
+            local left, total = C.timeLeft(id)
+            if left then
+                local col = C.timerColor(left, total)
+                GameTooltip:AddLine(C.timerText(left), col[1], col[2], col[3])
+            end
+        end
+    end
     for _, w in ipairs(C.worth(id)) do GameTooltip:AddLine(w[1], w[2][1], w[2][2], w[2][3], true) end
     -- Mobs it shares with other quests.
     for _, c in pairs(C.comboByNpc or {}) do
@@ -4210,6 +4705,13 @@ local function lineClick(self, mouse)
         local a = self.advice
         pointTo(a.point.area, a.point.x, a.point.y, (a.name or "?") .. " - " .. L.QT_TURNIN)
         ns.say(L.QT_GO_SET:format(a.name or "?", areaName(canon(a.point.area)), a.point.x, a.point.y))
+        return
+    end
+    if self.kind == "wwt_wish" and self.wwtWish then
+        local wwt = _G.WhoWonThatAPI
+        if type(wwt) == "table" and type(wwt.OpenDungeon) == "function" then
+            pcall(wwt.OpenDungeon, self.wwtWish.dungeonKey or self.wwtWish.dungeonName)
+        end
         return
     end
     local id = self.questID
@@ -4292,7 +4794,7 @@ local function acquire()
         l:SetScript("OnLeave", C.hideTips)
         lines[used] = l
     end
-    l.kind, l.questID, l.section, l.title, l.buy, l.combo, l.advice = nil, nil, nil, nil, nil, nil, nil
+    l.kind, l.questID, l.section, l.title, l.buy, l.combo, l.advice, l.wwtWish = nil, nil, nil, nil, nil, nil, nil, nil
     l.chip:Hide()
     l.chipBg:Hide()
     l.mark:Hide()
@@ -4471,7 +4973,7 @@ local function addLogQuest(y, e)
     local top = y
     local l
     y, l = addLine(y, item and (ITEM_SIZE + 4) or 0, info.title or ("#" .. id), FONT_TITLE,
-        e.complete and C.done or ((failed and C.warn) or (e.later and C.dim) or C.text), o)
+        e.complete and C.done or ((failed and C.warn) or (e.later and C.dim) or C.questTitle), o)
     l.kind, l.questID, l.title = "quest", id, info.title
     if item then
         wants[#wants + 1] = { questID = id, item = item, line = l }
@@ -4509,9 +5011,10 @@ local function addLogQuest(y, e)
         local by = field(QDB.Quest, id, "finishedBy")
         local who = type(by) == "table" and (names(QDB.Npc, by[1]) ~= "" and names(QDB.Npc, by[1]) or names(QDB.Object, by[2])) or ""
         sub(L.QT_COMPLETE .. (who ~= "" and ("  |cff8f949e" .. who .. "|r") or ""), C.done, { icon = C.check })
-        return y
+        return C.addTimerLine(y, ind, id, info.title, addLine)
     end
     local sources = (here.dungeon or settings().hintsEverywhere) and objectiveSources(id)
+    local rates = objectiveRates(id)
     local party = ns.PartyProgress and ns.PartyProgress.Get(id)
     for i, obj in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
         if obj.text and obj.text ~= "" then
@@ -4520,15 +5023,18 @@ local function addLogQuest(y, e)
             else
                 local need = obj.numRequired or 0
                 local bar = need > 1 and (obj.numFulfilled or 0) / need or nil
-                sub(obj.text, C.text, { icon = C.dot, iconSize = 5, iconColor = C.accent, bar = bar })
                 local hint = sources and hintFor(sources, obj.text)
+                -- The hint names each mob with its chance; without one, the chance follows the objective.
+                local rate = not hint and rates and hintFor(rates, obj.text)
+                local text = rate and (obj.text .. "  |cff8f949e" .. rate .. "|r") or obj.text
+                sub(text, C.text, { icon = C.dot, iconSize = 5, iconColor = C.accent, bar = bar })
                 if hint then sub(hint, C.info, { icon = C.arrow, iconSize = 9, iconColor = C.info }) end
             end
             local others = party and C.partyText(party, i)
             if others then sub(others, C.dim, { icon = C.partyIcon, iconSize = 11 }) end
         end
     end
-    return y
+    return C.addTimerLine(y, ind, id, info.title, addLine)
 end
 
 -- Party members' progress on one objective: "Name 3/8  Name2 done" (green when they have it).
@@ -4555,6 +5061,7 @@ local function render()
     wipe(wants)
     C.hideBlizzQuestMessages(not dbError and s.enabled and s.lootToast and s.hideBlizzMsgs)
     if dbError or not s.enabled then
+        C.clearTimerLines()
         frame:Hide()
         setBlizzardMuted(false)
         syncItems()
@@ -4563,6 +5070,7 @@ local function render()
     -- Ours replaces Blizzard's: muted while ours is on (also catches blocks added since the last pass).
     setBlizzardMuted(true)
     readHere()
+    C.refreshTimers()
     for i = 1, used do lines[i]:Hide() end
     used = 0
 
@@ -4571,6 +5079,12 @@ local function render()
         or "Interface\\AddOns\\QuestTrackerPro\\Logo.tga")
     if head.arrow.SetRotation then head.arrow:SetRotation(s.collapsed and 0 or -math.pi / 2) end
     frame:Show()
+    if C.updateResize then C.updateResize() end
+    if not frame.sizing then
+        frame:SetWidth(WIDTH)
+        scroll:SetWidth(WIDTH - 2 * PAD)
+        content:SetWidth(WIDTH - 2 * PAD)
+    end
 
     if indexState == nil then buildIndex() end
     local all, mine, others, tracked, buys = readLog(), {}, {}, {}, {}
@@ -4580,8 +5094,8 @@ local function render()
         buys[e.id] = e.buys
         if logQuestHere(e) then
             mine[#mine + 1] = e
-        elseif isTracked(e) then
-            -- Tracked in the quest log: shown wherever the player is (under this zone's quests once here).
+        elseif isTracked(e) or C.hasTimer(e.id) then
+            -- Tracked in the quest log or actively timed: shown wherever the player is.
             tracked[#tracked + 1] = e
         elseif e.buys then
             -- A quest of somewhere else that needs something sold here.
@@ -4618,12 +5132,18 @@ local function render()
     local clusterD = {}
     for i, e in ipairs(mine) do
         e.order = i
+        e.timed = C.hasTimer(e.id)
         e.dist = C.questDistance(e.id, e.complete and "turnin" or "objective", pos)
         local c = cluster[e.id] or e.id
         local d = e.dist or 1e9
         if not clusterD[c] or d < clusterD[c] then clusterD[c] = d end
     end
     table.sort(mine, function(a, b)
+        if a.timed ~= b.timed then return a.timed end
+        if a.timed and b.timed then
+            local ta, tb = C.timeLeft(a.id) or 1e9, C.timeLeft(b.id) or 1e9
+            if ta ~= tb then return ta < tb end
+        end
         if a.later ~= b.later then return b.later end
         local ca, cb = cluster[a.id] or a.id, cluster[b.id] or b.id
         if clusterD[ca] ~= clusterD[cb] then return clusterD[ca] < clusterD[cb] end
@@ -4646,6 +5166,7 @@ local function render()
     dungeonReminders(checklist, mine)
 
     if s.collapsed then
+        C.clearTimerLines()
         scroll:Hide()
         updateScrollBar()
         frame:SetHeight(HEADER_H)
@@ -4690,8 +5211,10 @@ local function render()
         end
         y = y + 4
     end
-    -- Inside a dungeon, first what is easy to miss.
-    local missable = #checklist.have + #checklist.inside + #checklist.drops
+    -- Inside a dungeon, first what is easy to miss (including WWT wishlist drops from bosses here).
+    local wishedDrops = (here.dungeon and s.wwtIntegration ~= false and C.wwtWishlistForDungeon)
+        and C.wwtWishlistForDungeon() or {}
+    local missable = #checklist.have + #checklist.inside + #checklist.drops + #wishedDrops
     if missable > 0 then
         y, closed = addSection(y, "missable", L.QT_MISSABLE, missable)
         if not closed then
@@ -4699,6 +5222,12 @@ local function render()
                 local l
                 y, l = addLine(y, 0, text, FONT_TEXT, color, { icon = C.dot, iconSize = 5, iconColor = color })
                 l.kind, l.questID, l.title = "avail", entry.id, entry.name
+            end
+            for _, w in ipairs(wishedDrops) do
+                local l
+                y, l = addLine(y, 0, L.QT_WWT_WISH:format(w.name, w.bossName or "?"), FONT_TEXT, C.accent,
+                    { icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_1", iconSize = 11 })
+                l.kind, l.wwtWish = "wwt_wish", w
             end
             for _, r in ipairs(checklist.have) do row(L.QT_HAVE_ITEM:format(r.item[2] or "?", r.name), C.warn, r) end
             for _, r in ipairs(checklist.inside) do
@@ -4740,11 +5269,17 @@ local function render()
         y, closed = addSection(y + 4, "tracked", L.QT_TRACKED, #tracked)
         for _, e in ipairs(tracked) do
             e.later = not e.complete and tooHard(e.info.level or e.info.difficultyLevel, level) or false
+            e.timed = C.hasTimer(e.id)
             e.dist = C.questDistance(e.id, e.complete and "turnin" or "objective", pos)
             local z = e.complete and finisherAreas(e.id) and next(finisherAreas(e.id)) or questZone(e.id)
             e.where = z and areaName(z) or nil
         end
         table.sort(tracked, function(a, b)
+            if a.timed ~= b.timed then return a.timed end
+            if a.timed and b.timed then
+                local ta, tb = C.timeLeft(a.id) or 1e9, C.timeLeft(b.id) or 1e9
+                if ta ~= tb then return ta < tb end
+            end
             local da, db = a.dist or 1e9, b.dist or 1e9
             if da ~= db then return da < db end
             return (a.info.title or "") < (b.info.title or "")
@@ -4765,7 +5300,7 @@ local function render()
             for _, e in ipairs(others) do
                 local level = e.info.level or e.info.difficultyLevel
                 local l
-                y, l = addLine(y, 0, e.info.title or ("#" .. e.id), FONT_TITLE, C.text,
+                y, l = addLine(y, 0, e.info.title or ("#" .. e.id), FONT_TITLE, C.questTitle,
                     { chip = tostring(level or "?"), chipColor = { difficultyRGB(level) }, abandon = true })
                 l.kind, l.questID, l.title = "quest", e.id, e.info.title
                 local ind = C.chipW + 6
@@ -4784,14 +5319,17 @@ local function render()
 
     y = y + 2
     content:SetHeight(math.max(y, 1))
-    local h = math.min(y, MAX_HEIGHT)
+    local h = frame.sizing and math.max(1, frame:GetHeight() - (HEADER_H + 6 + PAD)) or math.min(y, MAX_HEIGHT)
     scroll:SetHeight(math.max(h, 1))
     local maxScroll = math.max(0, y - h)
     if scroll:GetVerticalScroll() > maxScroll then scroll:SetVerticalScroll(maxScroll) end
-    frame:SetHeight(HEADER_H + 6 + h + PAD)
+    if not frame.sizing then
+        frame:SetHeight(HEADER_H + 6 + h + PAD)
+    end
     updateScrollBar()
     -- Next frame, once the new lines have their positions.
     C_Timer.After(0, syncItems)
+    C.armTimerTick()
 end
 
 local pending = false
@@ -4828,6 +5366,41 @@ local function createFrame()
     frame:SetFrameStrata("MEDIUM")
     frame:SetClampedToScreen(true)
     frame:SetMovable(true)
+    frame:SetResizable(true)
+    local function setResizeBounds(minW, minH, maxW, maxH)
+        if frame.SetResizeBounds then
+            frame:SetResizeBounds(minW, minH, maxW, maxH)
+        elseif frame.SetMinResize then
+            frame:SetMinResize(minW, minH)
+            frame:SetMaxResize(maxW, maxH)
+        end
+    end
+    local function defaultBounds()
+        local maxScreenH = math.max(400, math.floor((UIParent:GetHeight() or 1000) - 40))
+        return 220, HEADER_H + 6 + 80 + PAD, 700, math.min(HEADER_H + 6 + 1000 + PAD, maxScreenH)
+    end
+    setResizeBounds(defaultBounds())
+    local function savePos(pinRight)
+        local top, uiTop = frame:GetTop(), UIParent:GetTop()
+        if not (top and uiTop) then return end
+        if pinRight then
+            local right, uiRight = frame:GetRight(), UIParent:GetRight()
+            if right and uiRight then
+                local x, y = right - uiRight, top - uiTop
+                frame:ClearAllPoints()
+                frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", x, y)
+                settings().pos = { "TOPRIGHT", "TOPRIGHT", x, y }
+            end
+        else
+            local left, uiLeft = frame:GetLeft(), UIParent:GetLeft()
+            if left and uiLeft then
+                local x, y = left - uiLeft, top - uiTop
+                frame:ClearAllPoints()
+                frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x, y)
+                settings().pos = { "TOPLEFT", "TOPLEFT", x, y }
+            end
+        end
+    end
     if frame.SetBackdrop then
         frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8",
             edgeSize = 1 })
@@ -4839,6 +5412,11 @@ local function createFrame()
     frame:HookScript("OnHide", function()
         if head then head:SetScript("OnUpdate", nil) end
         frame.moving = false
+        if frame.sizing then
+            frame.sizing = false
+            frame:StopMovingOrSizing()
+            setResizeBounds(defaultBounds())
+        end
         syncItems()
     end)
 
@@ -4851,11 +5429,13 @@ local function createFrame()
     local band = head:CreateTexture(nil, "BACKGROUND")
     band:SetAllPoints()
     band:SetColorTexture(C.band[1], C.band[2], C.band[3], C.band[4])
+    head.band = band
     local line = head:CreateTexture(nil, "BORDER")
     line:SetPoint("BOTTOMLEFT")
     line:SetPoint("BOTTOMRIGHT")
     line:SetHeight(1)
-    line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.45)
+    line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], C.headerLineAlpha or 0.45)
+    head.line = line
     head.icon = head:CreateTexture(nil, "ARTWORK")
     head.icon:SetSize(18, 18)
     head.icon:SetPoint("LEFT", PAD - 1, 0)
@@ -4873,7 +5453,7 @@ local function createFrame()
     head.text:SetJustifyH("LEFT")
     head.text:SetWordWrap(false)
     head:SetScript("OnDragStart", function()
-        if settings().locked then return end
+        if settings().locked or frame.sizing then return end
         frame.moving = true
         frame:StartMoving()
         if InCombatLockdown() then
@@ -4894,14 +5474,17 @@ local function createFrame()
         if not frame.moving then return end
         frame.moving = false
         frame:StopMovingOrSizing()
-        local point, _, relativePoint, x, y = frame:GetPoint()
-        settings().pos = { point, relativePoint, x, y }
+        local cx = frame:GetCenter()
+        local uiW = UIParent:GetWidth() or 0
+        savePos(cx and uiW > 0 and cx > uiW / 2)
         syncItems()
         C_Timer.After(0, syncItems)
     end)
     head:SetScript("OnClick", function(_, mouse)
         if mouse == "RightButton" then
             if ns.OpenWindow then ns.OpenWindow() end
+        elseif IsControlKeyDown() and type(_G.WhoWonThatAPI) == "table" and type(_G.WhoWonThatAPI.OpenDungeon) == "function" then
+            pcall(_G.WhoWonThatAPI.OpenDungeon, here.dungeon and (here.instanceName or areaName(here.area)) or nil)
         else
             local s = settings()
             s.collapsed = not s.collapsed
@@ -4915,6 +5498,9 @@ local function createFrame()
         GameTooltip:AddLine(L.QT_AREA:format(areaName(here.area) .. (here.area and (" (" .. here.area .. ")") or "")),
             1, 1, 1)
         GameTooltip:AddLine(L.QT_DRAG, 0.4, 1, 0.4)
+        if type(_G.WhoWonThatAPI) == "table" then
+            GameTooltip:AddLine(L.QT_WWT_OPEN_BOOK, 0.4, 1, 0.4)
+        end
         GameTooltip:Show()
     end)
     head:SetScript("OnLeave", ns.HideTooltip)
@@ -4959,6 +5545,7 @@ local function createFrame()
     end
     tint(false)
     scrollBar.thumb = thumb
+    scrollBar.tint = tint
     scrollBar:SetScript("OnUpdate", function(self, elapsed)
         local want = (frame:IsMouseOver() or thumb.dragging or GetTime() - (self.lastScroll or 0) < 1.2) and 1 or 0
         local a = self:GetAlpha()
@@ -5004,6 +5591,223 @@ local function createFrame()
         scrollTo(scroll:GetVerticalScroll() - delta * 30)
         syncItems()
     end)
+
+    -- Resize handles: visible corner grip at bottom-right plus subtle edge / bottom-left strips.
+    frame.resizeHandles = {}
+    local function addHandle(edge, lockW, lockH, pinRight, isGrip)
+        local h = CreateFrame("Frame", nil, frame)
+        h:EnableMouse(true)
+        local function setHot(hot)
+            if h.gripTex then
+                if hot then
+                    h.gripTex:SetVertexColor(C.accent[1], C.accent[2], C.accent[3], 1)
+                else
+                    h.gripTex:SetVertexColor(C.dim[1], C.dim[2], C.dim[3], 0.65)
+                end
+            end
+            if h.hl then
+                for _, t in ipairs(h.hl) do t:SetShown(hot) end
+            end
+        end
+        if isGrip then
+            h:SetSize(16, 16)
+            h:SetPoint("BOTTOMRIGHT", -1, 1)
+            h.gripTex = h:CreateTexture(nil, "OVERLAY")
+            h.gripTex:SetAllPoints()
+            h.gripTex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+            setHot(false)
+        else
+            h.hl = {}
+            local function line()
+                local t = h:CreateTexture(nil, "OVERLAY")
+                t:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.65)
+                t:Hide()
+                h.hl[#h.hl + 1] = t
+                return t
+            end
+            if edge == "RIGHT" then
+                h:SetPoint("TOPLEFT", frame, "TOPRIGHT", -2, -HEADER_H)
+                h:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 4, 16)
+                local t = line()
+                t:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -HEADER_H)
+                t:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 16)
+                t:SetWidth(2)
+            elseif edge == "LEFT" then
+                h:SetPoint("TOPLEFT", frame, "TOPLEFT", -4, -HEADER_H)
+                h:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", 2, 12)
+                local t = line()
+                t:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -HEADER_H)
+                t:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 12)
+                t:SetWidth(2)
+            elseif edge == "BOTTOM" then
+                h:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 12, 2)
+                h:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, -4)
+                local t = line()
+                t:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 12, 0)
+                t:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 0)
+                t:SetHeight(2)
+            elseif edge == "BOTTOMLEFT" then
+                h:SetSize(14, 14)
+                h:SetPoint("BOTTOMLEFT", -2, -2)
+                local t1, t2 = line(), line()
+                t1:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+                t1:SetSize(2, 10)
+                t2:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+                t2:SetSize(10, 2)
+            end
+        end
+
+        local startH, wasClipped, lastRenderW, lastRenderAt = 0, false, 0, 0
+        local function finish(self)
+            self:SetScript("OnUpdate", nil)
+            if frame.sizing ~= edge then return end
+            frame.sizing = false
+            frame:StopMovingOrSizing()
+            setResizeBounds(defaultBounds())
+            local pr = pinRight
+            if pr == nil then
+                local cx = frame:GetCenter()
+                local uiW = UIParent:GetWidth() or 0
+                pr = cx and uiW > 0 and cx > uiW / 2
+            end
+            savePos(pr)
+            local s = settings()
+            if not lockW then
+                s.width = math.max(220, math.min(700, math.floor(frame:GetWidth() + 0.5)))
+            end
+            if not lockH then
+                local finalH = math.floor(frame:GetHeight() + 0.5)
+                local chrome = HEADER_H + 6 + PAD
+                local newMaxH = math.max(80, math.min(1000, finalH - chrome))
+                if edge == "BOTTOM" or wasClipped or math.abs(finalH - startH) >= 12 then
+                    s.maxHeight = newMaxH
+                end
+            end
+            C.applySize()
+            scroll:SetWidth(WIDTH - 2 * PAD)
+            content:SetWidth(WIDTH - 2 * PAD)
+            render()
+            syncItems()
+            if not self:IsMouseOver() then setHot(false) end
+        end
+
+        h:SetScript("OnEnter", function(self)
+            setHot(true)
+            if isGrip then
+                C.hideCard()
+                GameTooltip:SetOwner(self, C.tipSideFor(self) == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
+                GameTooltip:SetText(L.QT_RESIZE_TIP)
+                GameTooltip:Show()
+            end
+        end)
+        h:SetScript("OnLeave", function(self)
+            if frame.sizing ~= edge then setHot(false) end
+            if isGrip then ns.HideTooltip() end
+        end)
+        h:SetScript("OnMouseDown", function(self, mouse)
+            if mouse ~= "LeftButton" or settings().locked or settings().collapsed or frame.sizing or frame.moving then return end
+            C.hideCard()
+            ns.HideTooltip()
+            local curW = math.floor(frame:GetWidth() + 0.5)
+            startH = math.floor(frame:GetHeight() + 0.5)
+            wasClipped = content:GetHeight() > scroll:GetHeight() + 1
+            lastRenderW, lastRenderAt = curW, 0
+            local minW, minH, maxW, maxH = defaultBounds()
+            setResizeBounds(lockW and curW or minW, lockH and startH or minH, lockW and curW or maxW, lockH and startH or maxH)
+            frame.sizing = edge
+            frame:StartSizing(edge)
+            setHot(true)
+            self:SetScript("OnUpdate", function()
+                local w = math.floor(frame:GetWidth() + 0.5)
+                local fh = math.floor(frame:GetHeight() + 0.5)
+                local cw = math.max(40, w - 2 * PAD)
+                local sh = math.max(1, fh - (HEADER_H + 6 + PAD))
+                WIDTH = w
+                scroll:SetWidth(cw)
+                content:SetWidth(cw)
+                scroll:SetHeight(sh)
+                local maxScroll = math.max(0, content:GetHeight() - sh)
+                if scroll:GetVerticalScroll() > maxScroll then scroll:SetVerticalScroll(maxScroll) end
+                updateScrollBar()
+                if not lockW and math.abs(w - lastRenderW) >= 4 and GetTime() - lastRenderAt >= 0.06 then
+                    lastRenderW = w
+                    lastRenderAt = GetTime()
+                    render()
+                elseif not InCombatLockdown() then
+                    syncItems()
+                else
+                    syncPending = true
+                end
+            end)
+        end)
+        h:SetScript("OnMouseUp", function(self, mouse)
+            if mouse == "LeftButton" then finish(self) end
+        end)
+        h:SetScript("OnHide", function(self)
+            if frame.sizing == edge then finish(self) end
+            setHot(false)
+        end)
+        h.setHot = setHot
+        h.edge = edge
+        frame.resizeHandles[#frame.resizeHandles + 1] = h
+    end
+
+    addHandle("BOTTOMRIGHT", false, false, false, true)
+    addHandle("BOTTOMLEFT", false, false, true, false)
+    addHandle("RIGHT", false, true, false, false)
+    addHandle("LEFT", false, true, true, false)
+    addHandle("BOTTOM", true, false, nil, false)
+
+    function C.skinTracker()
+        if not frame then return end
+        local hi = (C.backdrop and C.backdrop.headerInset) or 1
+        PAD = (C.backdrop and C.backdrop.pad) or 8
+        C.setBackdrop(frame)
+        head:ClearAllPoints()
+        head:SetPoint("TOPLEFT", hi, -hi)
+        head:SetPoint("TOPRIGHT", -hi, -hi)
+        head:SetHeight(HEADER_H - hi)
+        head.band:SetColorTexture(C.band[1], C.band[2], C.band[3], C.band[4])
+        head.line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], C.headerLineAlpha or 0.45)
+        head.arrow:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
+        head.count:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+        head.text:SetTextColor(C.title[1], C.title[2], C.title[3])
+        scroll:ClearAllPoints()
+        scroll:SetPoint("TOPLEFT", PAD, -(HEADER_H + 6))
+        scroll:SetWidth(WIDTH - 2 * PAD)
+        content:SetWidth(WIDTH - 2 * PAD)
+        scrollBar:ClearAllPoints()
+        scrollBar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -math.max(1, hi), -(HEADER_H + 8))
+        if scrollBar.tint then
+            scrollBar.tint(scrollBar.thumb and (scrollBar.thumb:IsMouseOver() or scrollBar.thumb.dragging))
+        end
+        for _, rh in ipairs(frame.resizeHandles or {}) do
+            if rh.hl then
+                for _, t in ipairs(rh.hl) do
+                    t:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.65)
+                end
+            end
+            if rh.setHot then rh.setHot(rh:IsMouseOver() or frame.sizing == rh.edge) end
+        end
+        for _, l in ipairs(lines) do
+            if l.hl then l.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4]) end
+            if l.barBg then l.barBg:SetColorTexture(C.barBg[1], C.barBg[2], C.barBg[3], C.barBg[4]) end
+            if l.rule then l.rule:SetColorTexture(C.rule[1], C.rule[2], C.rule[3], C.rule[4]) end
+        end
+    end
+    C.skinTracker()
+
+    function C.updateResize()
+        if not frame or not frame.resizeHandles then return end
+        local s = settings()
+        local show = not s.locked and not s.collapsed
+        local lvl = frame:GetFrameLevel() + 10
+        for _, h in ipairs(frame.resizeHandles) do
+            h:SetFrameLevel(lvl)
+            h:SetShown(show)
+        end
+    end
+    C.updateResize()
 end
 
 ---------------------------------------------------------------------------
@@ -5728,17 +6532,39 @@ local function refreshPage()
         local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
         local version = getMeta and getMeta("QuestieDB", "Version") or "?"
         local state = indexState == "ready" and "" or ("  " .. L.QT_LOADING)
-        statusText = ("QuestieDB %s\n%s%s"):format(version,
+        local wwtLine = ""
+        if type(_G.WhoWonThatAPI) == "table" then
+            local wv = getMeta and getMeta("WhoWonThat", "Version") or ""
+            wwtLine = "\nWho Won That " .. (wv ~= "" and wv or "active")
+        end
+        statusText = ("QuestieDB %s%s\n%s%s"):format(version, wwtLine,
             L.QT_AREA:format(areaName(here.area) .. (here.area and (" (" .. here.area .. ")") or "")), state)
     end
     for _, pg in ipairs(pages) do
         if pg:IsVisible() then
             for key, cb in pairs(pg.checks) do cb:SetChecked(s[key] and true or false) end
             if pg.showSize then pg.showSize() end
+            if pg.refreshTheme then pg.refreshTheme() end
             pg.status:SetText(statusText)
             pg.fit()
         end
     end
+end
+
+function C.refreshTheme()
+    applyFonts()
+    if C.skinTracker then C.skinTracker() end
+    if C.skinAlert then C.skinAlert() end
+    if C.skinToasts then C.skinToasts() end
+    if C.skinItemButtons then C.skinItemButtons() end
+    if C.skinDetails then C.skinDetails() end
+    if frame then
+        frame:SetWidth(WIDTH)
+        scroll:SetWidth(WIDTH - 2 * PAD)
+        content:SetWidth(WIDTH - 2 * PAD)
+    end
+    queueRender(true)
+    refreshPage()
 end
 
 -- The page scrolls: the options do not fit the window's height, and long labels wrap to its width.
@@ -5750,6 +6576,9 @@ local function build(p, width)
     local sf = CreateFrame("ScrollFrame", nil, p, "UIPanelScrollFrameTemplate")
     sf:SetPoint("TOPLEFT", 4, -2)
     sf:SetPoint("BOTTOMRIGHT", -30, 8)
+    if ns.Theme and ns.Theme.SkinScrollBar and sf.ScrollBar then
+        ns.Theme.SkinScrollBar(sf.ScrollBar)
+    end
     local pg = CreateFrame("Frame", nil, sf)
     pg:SetSize(pageW, 1)
     sf:SetScrollChild(pg)
@@ -5787,6 +6616,7 @@ local function build(p, width)
     check("itemButton", L.QT_ITEM_BIG)
     check("itemAlert", L.QT_ITEM_ALERT)
     check("hintsEverywhere", L.QT_HINTS)
+    check("dropRates", L.QT_DROP_RATES)
     check("reminders", L.QT_REMINDERS)
     check("lootToast", L.QT_LOOT_TOAST)
     check("hideBlizzMsgs", L.QT_HIDE_BLIZZ)
@@ -5794,6 +6624,7 @@ local function build(p, width)
     check("autoTurnIn", L.QT_AUTO_TURNIN)
     check("autoAccept", L.QT_AUTO_ACCEPT)
     check("autoShareDungeon", L.QT_AUTO_SHARE_DUNGEON)
+    check("wwtIntegration", L.QT_WWT_OPT)
     check("partyProgress", L.QT_PARTY_OPT)
     check("plater", L.QT_PLATER_OPT)
     check("questTooltips", L.QT_TOOLTIPS_OPT)
@@ -5828,17 +6659,30 @@ local function build(p, width)
     pg.showSize()
     y = y - 30
 
+    if ns.Theme and ns.Theme.BuildOptions then
+        y = ns.Theme.BuildOptions(pg, y, pageW, C.refreshTheme)
+    end
+
     local reset = ns.MakeButton(pg, L.QT_RESET, 170)
     reset:SetPoint("TOPLEFT", 12, y - 4)
     reset:SetScript("OnClick", function()
         settings().pos = nil
+        settings().width = nil
+        settings().maxHeight = nil
         settings().itemPos = nil
         settings().alertPos = nil
         settings().toastPos = nil
+        C.applySize()
         C.placeToasts(true)
-        if frame then placeFrame() end
+        if frame then
+            frame:SetWidth(WIDTH)
+            scroll:SetWidth(WIDTH - 2 * PAD)
+            content:SetWidth(WIDTH - 2 * PAD)
+            placeFrame()
+        end
         if big and not InCombatLockdown() then placeBig() end
         if alertFrame then placeAlert() end
+        queueRender(true)
     end)
     -- Shows the alert until right-clicked, to drag it where it should appear.
     local moveAlert = ns.MakeButton(pg, L.QT_ALERT_MOVE, 170)
@@ -5879,6 +6723,493 @@ ns.QT_SettingsChanged = function()
 end
 
 ---------------------------------------------------------------------------
+-- Who Won That bridge & public QuestTrackerProAPI
+---------------------------------------------------------------------------
+
+function C.setupWWTBridge()
+    local hookedWWT = false
+    local wishCacheKey, wishCacheList, wishCacheByNpc
+
+    local function simpleName(s)
+        if type(s) ~= "string" then return nil end
+        local out = s:lower():gsub("[%p%c%d]", ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " "):gsub("^the ", "")
+        return out ~= "" and out or nil
+    end
+
+    local function wwtDungeonList()
+        local wwt = _G.WhoWonThatAPI
+        if type(wwt) ~= "table" or type(wwt.GetDungeonLoot) ~= "function" or type(wwt.IsWished) ~= "function" then
+            return {}, {}
+        end
+        local key = here.instanceName or (here.area and areaName(here.area)) or (C.currentJournalDungeon and C.currentJournalDungeon())
+        if not key then return {}, {} end
+        if wishCacheKey == key and wishCacheList then
+            return wishCacheList, wishCacheByNpc
+        end
+        local ok, info = pcall(wwt.GetDungeonLoot, key)
+        local list, byNpc = {}, {}
+        if ok and type(info) == "table" and type(info.bosses) == "table" then
+            for _, boss in ipairs(info.bosses) do
+                for _, itemID in ipairs(boss.items or {}) do
+                    local wok, wished = pcall(wwt.IsWished, itemID)
+                    if wok and wished then
+                        local entry = {
+                            itemID = itemID,
+                            name = itemLabel(itemID),
+                            bossName = boss.name,
+                            bossNpc = boss.npc,
+                            dungeonKey = info.key,
+                            dungeonName = info.name,
+                        }
+                        list[#list + 1] = entry
+                        if boss.npc then
+                            byNpc[boss.npc] = byNpc[boss.npc] or {}
+                            table.insert(byNpc[boss.npc], entry)
+                        end
+                    end
+                end
+            end
+        end
+        wishCacheKey, wishCacheList, wishCacheByNpc = key, list, byNpc
+        C.wwtWishlistByNpc = byNpc
+        return list, byNpc
+    end
+
+    function C.wwtWishlistForDungeon()
+        local list = wwtDungeonList()
+        return list
+    end
+
+    local function invalidateWishlist()
+        wishCacheKey, wishCacheList, wishCacheByNpc = nil, nil, nil
+        C.wwtWishlistByNpc = nil
+        queueRender()
+    end
+
+    local lastEndWarn = {}
+    local function onWWTEndOfRun(runInfo)
+        if dbError or not settings().reminders or settings().wwtIntegration == false then return end
+        readHere()
+        if not (here.dungeon and here.area) then return end
+        local warnKey = tostring(runInfo and runInfo.id or here.area) .. ":" .. tostring(here.area)
+        if lastEndWarn[warnKey] and GetTime() - lastEndWarn[warnKey] < 30 then return end
+        lastEndWarn[warnKey] = GetTime()
+
+        local fdj = journal()
+        local cur = C.currentJournalDungeon and C.currentJournalDungeon()
+        local turnInInside, unfinished = {}, {}
+        for _, e in ipairs(readLog()) do
+            if logQuestHere(e) then
+                local complete = C_QuestLog.IsComplete and C_QuestLog.IsComplete(e.id) and true or false
+                local title = (e.info and e.info.title) or ("#" .. e.id)
+                if complete then
+                    local entry = cur and journalQuest(e.id)
+                    local inside = (finisherAreas(e.id)[here.area] == true)
+                        or (entry and entry.dungeon == cur and fdj and fdj.TurnInInsideDungeon
+                            and fdj.TurnInInsideDungeon(entry.q.turnin, entry.dungeon))
+                    if inside then
+                        turnInInside[#turnInInside + 1] = title
+                    end
+                else
+                    unfinished[#unfinished + 1] = title
+                end
+            end
+        end
+        local checklist = dungeonChecklist()
+        local dName = (runInfo and runInfo.name) or areaName(here.area)
+        if #turnInInside > 0 then
+            local msg = L.QT_WWT_END_TURNIN:format(dName, table.concat(turnInInside, ", "))
+            ns.say(msg)
+            toast("wwt_end_turnin", { title = L.QT_TOAST_READY, sub = msg, color = C.done })
+        elseif checklist.have and #checklist.have > 0 then
+            local r = checklist.have[1]
+            local msg = L.QT_WWT_END_HAVE:format(r.item[2] or "?", r.name)
+            ns.say(msg)
+            showAlert(msg, getIcon and getIcon(r.item[1]))
+        elseif #unfinished > 0 then
+            local msg = L.QT_WWT_END_UNFINISHED:format(dName, #unfinished, table.concat(unfinished, ", "))
+            ns.say(msg)
+            toast("wwt_end_open", { title = dName, sub = msg, color = C.warn })
+        end
+    end
+
+    function C.hookWWT()
+        if hookedWWT then return end
+        local wwt = _G.WhoWonThatAPI
+        if type(wwt) ~= "table" then return end
+        hookedWWT = true
+        if type(wwt.RegisterEndOfRun) == "function" then
+            pcall(wwt.RegisterEndOfRun, onWWTEndOfRun)
+        end
+        if type(wwt.OnWishlistChanged) == "function" then
+            pcall(wwt.OnWishlistChanged, invalidateWishlist)
+        end
+        if ns.Theme and ns.Theme.HookExternalEvents then
+            ns.Theme.HookExternalEvents()
+        end
+        queueRender()
+    end
+
+    -- FDJ startItem index by itemID (fallback when QuestieDB has no startQuest for a custom item).
+    local fdjStartItems
+    local function findStartQuest(itemID)
+        local sq = field(QDB.Item, itemID, "startQuest")
+        if type(sq) == "number" and sq > 0 then return sq end
+        local fdj = journal()
+        if fdj and not fdjStartItems then
+            fdjStartItems = {}
+            for _, d in pairs(fdj.DB or {}) do
+                for _, q in ipairs(type(d) == "table" and d.quests or {}) do
+                    if type(q) == "table" and q.id and type(q.startItem) == "table" and type(q.startItem[1]) == "number" then
+                        fdjStartItems[q.startItem[1]] = q.id
+                    end
+                end
+            end
+        end
+        return fdjStartItems and fdjStartItems[itemID] or nil
+    end
+
+    local function getItemQuestInfo(itemID)
+        if dbError or type(itemID) ~= "number" or itemID <= 0 then return nil end
+        local startsQuest
+        local sq = findStartQuest(itemID)
+        if sq and sq > 0 then
+            local Q = QDB.Quest
+            local fits = hasFlag(field(Q, sq, "requiredRaces"), raceFlag)
+                and hasFlag(field(Q, sq, "requiredClasses"), classFlag)
+            local entry = journalQuest(sq)
+            if fits and entry and entry.q then
+                if entry.q.faction and entry.q.faction ~= "Both" and playerFaction and entry.q.faction ~= playerFaction then
+                    fits = false
+                end
+                if type(entry.q.classOnly) == "string" and playerClass and entry.q.classOnly ~= playerClass then
+                    fits = false
+                end
+            end
+            local reqLvl = field(Q, sq, "requiredLevel") or (entry and entry.q and entry.q.requires) or 0
+            local lvl = field(Q, sq, "questLevel") or reqLvl
+            local plvl = UnitLevel("player") or 1
+            local status
+            if done(sq) then
+                status = "done"
+            elseif onQuest(sq) then
+                status = (C_QuestLog.IsComplete and C_QuestLog.IsComplete(sq)) and "complete" or "in_log"
+            elseif fits and reqLvl <= plvl then
+                status = "available"
+            else
+                status = "locked"
+            end
+            local qname = (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(sq))
+                or field(Q, sq, "name") or (entry and journalText(sq, entry, "name")) or ("#" .. sq)
+            startsQuest = {
+                id = sq,
+                name = qname,
+                level = lvl,
+                minLevel = reqLvl,
+                fits = fits,
+                status = status,
+            }
+        end
+        local selfList, partyList
+        if ns.PartyProgress and ns.PartyProgress.ForItem then
+            selfList, partyList = ns.PartyProgress.ForItem(itemID)
+        end
+        if not startsQuest and not selfList and not partyList then return nil end
+        return { startsQuest = startsQuest, neededBySelf = selfList, neededByParty = partyList }
+    end
+
+    local FDJ_ALIASES = {
+        ["stratholme main gate"] = { "stratholme living", "stratholme main gate", "stratholme" },
+        ["stratholme service entrance"] = { "stratholme undead", "stratholme service entrance", "stratholme" },
+        ["blackrock spire"] = { "lower blackrock spire", "upper blackrock spire", "blackrock spire" },
+    }
+
+    local function dungeonMatches(targetKey, candidate)
+        local a = simpleName(targetKey)
+        local b = simpleName(candidate)
+        if not (a and b) then return false end
+        if a == b then return true end
+        local aliases = FDJ_ALIASES[a]
+        if aliases then
+            for _, al in ipairs(aliases) do
+                if b == al or b:find(al, 1, true) == 1 then return true end
+            end
+        end
+        -- Family match (e.g. "scarlet monastery" -> "scarlet monastery graveyard", "library", etc.)
+        if b:find(a .. " ", 1, true) == 1 then return true end
+        return false
+    end
+
+    local STATUS_ORDER = { complete = 1, in_log = 2, available = 3, prereq = 4, locked = 5, done = 6 }
+
+    local function getDungeonQuests(dungeonKey, dungeonName)
+        if dbError then return nil end
+        loadZones()
+        local searchKey = dungeonKey or dungeonName
+        if not searchKey then return nil end
+        local seen, ids = {}, {}
+        local fdjMeta = {}
+        local minLvl, maxLvl
+        local function addQuestId(qid, meta)
+            if type(qid) ~= "number" or qid <= 0 then return end
+            if meta and not fdjMeta[qid] then fdjMeta[qid] = meta end
+            if not seen[qid] then
+                seen[qid] = true
+                ids[#ids + 1] = qid
+            end
+        end
+
+        local fdj = journal()
+        if fdj and type(fdj.DB) == "table" then
+            for dKey, d in pairs(fdj.DB) do
+                if type(d) == "table" and (dungeonMatches(searchKey, dKey) or (dungeonName and dungeonMatches(dungeonName, dKey))) then
+                    if type(d.levelMin) == "number" and (not minLvl or d.levelMin < minLvl) then minLvl = d.levelMin end
+                    if type(d.levelMax) == "number" and (not maxLvl or d.levelMax > maxLvl) then maxLvl = d.levelMax end
+                    for _, q in ipairs(d.quests or {}) do
+                        if type(q) == "table" and q.id and not q.hideFromMainList then
+                            addQuestId(q.id, { dungeon = dKey, q = q })
+                        end
+                    end
+                end
+            end
+        end
+
+        if indexState == "ready" and type(index) == "table" then
+            for areaId, entry in pairs(zone.dungeons or {}) do
+                local areaLabel = C_Map.GetAreaInfo(areaId) or (type(entry) == "table" and entry[1])
+                if dungeonMatches(searchKey, areaLabel) or (dungeonName and dungeonMatches(dungeonName, areaLabel)) then
+                    for _, qid in ipairs(index[areaId] or {}) do
+                        addQuestId(qid)
+                    end
+                end
+            end
+        end
+
+        -- Also include matching quests currently in the player's log (covers custom quests even before index finishes).
+        for _, e in ipairs(readLog()) do
+            if e.header and (dungeonMatches(searchKey, e.header) or (dungeonName and dungeonMatches(dungeonName, e.header))) then
+                addQuestId(e.id)
+            end
+        end
+
+        local level = UnitLevel("player") or 1
+        local hidden = questieHidden()
+        local Q = QDB.Quest
+        local out = {}
+        local counts = { total = 0, inLog = 0, available = 0, done = 0, upgrades = 0 }
+
+        for _, qid in ipairs(ids) do
+            local meta = fdjMeta[qid]
+            local qdata = meta and meta.q
+            local fits = hasFlag(field(Q, qid, "requiredRaces"), raceFlag)
+                and hasFlag(field(Q, qid, "requiredClasses"), classFlag)
+            if fits and qdata then
+                if qdata.faction and qdata.faction ~= "Both" and playerFaction and qdata.faction ~= playerFaction then
+                    fits = false
+                end
+                if type(qdata.classOnly) == "string" and playerClass and qdata.classOnly ~= playerClass then
+                    fits = false
+                elseif type(qdata.classOnly) == "table" and playerClass then
+                    local okClass = false
+                    for _, c in pairs(qdata.classOnly) do
+                        if c == playerClass then okClass = true end
+                    end
+                    if not okClass then fits = false end
+                end
+            end
+            if fits and not (hidden and hidden[qid]) then
+                local isDone = done(qid)
+                local inLog = onQuest(qid)
+                local status, prereqName
+                local reqLvl = field(Q, qid, "requiredLevel") or (qdata and qdata.requires) or 0
+                local qLvl = field(Q, qid, "questLevel") or reqLvl
+                local skip = false
+                if isDone then
+                    status = "done"
+                elseif inLog then
+                    status = (C_QuestLog.IsComplete and C_QuestLog.IsComplete(qid)) and "complete" or "in_log"
+                elseif canTake(qid, level, hidden) then
+                    status = "available"
+                else
+                    -- Check why it is not takeable yet (prereq vs level vs permanently locked by exclusive quest).
+                    local excl = field(Q, qid, "exclusiveTo")
+                    if type(excl) == "table" then
+                        for _, ex in ipairs(excl) do
+                            if done(ex) or onQuest(ex) then skip = true break end
+                        end
+                    end
+                    local untilDone = field(Q, qid, "availableUntilCompleted")
+                    if untilDone and done(untilDone) then skip = true end
+                    local leadsTo = field(Q, qid, "breadcrumbForQuestId")
+                    if leadsTo and leadsTo > 0 and (done(leadsTo) or onQuest(leadsTo)) then skip = true end
+                    if not skip then
+                        local preSingle = field(Q, qid, "preQuestSingle")
+                        local preGroup = field(Q, qid, "preQuestGroup")
+                        local missingPre
+                        if type(preGroup) == "table" then
+                            for _, pq in ipairs(preGroup) do
+                                if not done(pq) then missingPre = pq break end
+                            end
+                        end
+                        if not missingPre and type(preSingle) == "table" and #preSingle > 0 then
+                            local anyPre = false
+                            for _, pq in ipairs(preSingle) do
+                                if done(pq) then anyPre = true break end
+                            end
+                            if not anyPre then missingPre = preSingle[1] end
+                        end
+                        if missingPre then
+                            status = "prereq"
+                            prereqName = field(Q, missingPre, "name") or ("#" .. missingPre)
+                        elseif reqLvl > level then
+                            status = "locked"
+                        else
+                            skip = true
+                        end
+                    end
+                end
+
+                if not skip then
+                    local qname = (inLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(qid))
+                        or (meta and journalText(qid, meta, "name"))
+                        or field(Q, qid, "name") or ("#" .. qid)
+                    local giverName
+                    local by = field(Q, qid, "startedBy")
+                    if type(by) == "table" and type(by[1]) == "table" and by[1][1] then
+                        giverName = field(QDB.Npc, by[1][1], "name")
+                    end
+                    if not giverName and meta then
+                        giverName = journalText(qid, meta, "pickup")
+                    end
+                    local turnInInside = false
+                    if meta and fdj and fdj.TurnInInsideDungeon then
+                        turnInInside = fdj.TurnInInsideDungeon(qdata.turnin, meta.dungeon) and true or false
+                    end
+                    local rawRewards = C.rewards(qid)
+                    local rewards, bestUpg, bestUpText = {}, nil, nil
+                    for _, r in ipairs(rawRewards) do
+                        local u = C.upgrade(r.itemID)
+                        local ut = u and C.upgradeText(u, true) or nil
+                        if u and (not bestUpg or C.upgradeScore(u) > C.upgradeScore(bestUpg)) then
+                            bestUpg, bestUpText = u, ut
+                        end
+                        rewards[#rewards + 1] = {
+                            itemID = r.itemID,
+                            name = r.name or itemLabel(r.itemID),
+                            tex = r.tex,
+                            quality = r.quality,
+                            upgrade = u ~= nil,
+                            upgradeBig = C.upgradeBig(u),
+                            upgradeText = ut,
+                        }
+                    end
+
+                    counts.total = counts.total + 1
+                    if status == "done" then
+                        counts.done = counts.done + 1
+                    elseif status == "in_log" or status == "complete" then
+                        counts.inLog = counts.inLog + 1
+                    elseif status == "available" then
+                        counts.available = counts.available + 1
+                    end
+                    if bestUpg and status ~= "done" then
+                        counts.upgrades = counts.upgrades + 1
+                    end
+
+                    out[#out + 1] = {
+                        id = qid,
+                        name = qname,
+                        level = qLvl,
+                        minLevel = reqLvl,
+                        status = status,
+                        prereqName = prereqName,
+                        giverName = giverName,
+                        turnInInside = turnInInside,
+                        startsInDungeon = qdata and qdata.startsInDungeon == true or false,
+                        startItemID = qdata and type(qdata.startItem) == "table" and qdata.startItem[1] or nil,
+                        startItemName = qdata and type(qdata.startItem) == "table" and qdata.startItem[2] or nil,
+                        upgradeText = bestUpText,
+                        upgradeBig = bestUpg and C.upgradeBig(bestUpg) or false,
+                        rewards = rewards,
+                    }
+                end
+            end
+        end
+
+        table.sort(out, function(a, b)
+            local oa, ob = STATUS_ORDER[a.status] or 9, STATUS_ORDER[b.status] or 9
+            if oa ~= ob then return oa < ob end
+            if (a.level or 0) ~= (b.level or 0) then return (a.level or 0) < (b.level or 0) end
+            return (a.name or "") < (b.name or "")
+        end)
+
+        return { minLevel = minLvl, maxLevel = maxLvl, quests = out, counts = counts }
+    end
+
+    local function pointToQuest(questID)
+        if dbError or type(questID) ~= "number" then return false end
+        if onQuest(questID) then
+            local complete = C_QuestLog.IsComplete and C_QuestLog.IsComplete(questID)
+            local title = (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID))
+                or field(QDB.Quest, questID, "name") or ("#" .. questID)
+            local entry = journalQuest(questID)
+            if complete or not (entry and journalWaypoint(entry.q.objectiveMap, title)) then
+                goThere(questID, complete and "turnin" or "objective", title)
+            end
+            return true
+        end
+        local title = field(QDB.Quest, questID, "name") or ("#" .. questID)
+        if not journalWaypoint(journalStartPoint(questID), title) then
+            goThere(questID, "giver", title)
+        end
+        return true
+    end
+
+    local questLogListeners = {}
+    function C.notifyQuestLogListeners()
+        for _, fn in ipairs(questLogListeners) do
+            pcall(fn)
+        end
+    end
+
+    _G.QuestTrackerProAPI = {
+        version = 1,
+        IsReady = function() return dbError == nil end,
+        IsBossNPC = function(npcID)
+            if dbError or type(npcID) ~= "number" then return false end
+            if journalBosses and journalBosses[npcID] then return true end
+            return field(QDB.Npc, npcID, "rank") == 3
+        end,
+        GetItemQuestInfo = getItemQuestInfo,
+        GetDungeonQuests = getDungeonQuests,
+        OpenQuestDetails = function(questID)
+            if not dbError and type(questID) == "number" then showDetails(questID) end
+        end,
+        PointToQuest = pointToQuest,
+        GetTheme = function()
+            if ns.Theme and ns.Theme.Resolve then
+                local t = ns.Theme.Resolve()
+                return { id = t.id, accent = t.accent, bg = t.bg, font = t.font }
+            end
+            return nil
+        end,
+        OnThemeChanged = function(fn)
+            if ns.Theme and ns.Theme.OnChange and type(fn) == "function" then
+                ns.Theme.OnChange(fn)
+            end
+        end,
+        OnQuestLogChanged = function(fn)
+            if type(fn) == "function" then
+                questLogListeners[#questLogListeners + 1] = fn
+            end
+        end,
+        IsToastShown = function() return C.isToastShown and C.isToastShown() or false end,
+        RepositionToasts = function() if C.repositionToasts then C.repositionToasts() end end,
+    }
+end
+C.setupWWTBridge()
+
+---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
 
@@ -5898,16 +7229,24 @@ events:SetScript("OnEvent", function(self, event, arg1)
         playerFaction = UnitFactionGroup("player")
         playerClass = select(2, UnitClass("player"))
         applyFonts()
+        if ns.Theme and ns.Theme.OnChange then
+            ns.Theme.OnChange(C.refreshTheme)
+        end
         C.setupMapAreas()
         C.setupAutoShare()
         createFrame()
         makeBig()
         makeAlert()
         makeToasts()
+        C.hookWWT()
+        C_Timer.After(0, function()
+            C.hookWWT()
+            C.refreshTheme()
+        end)
         progressQuiet = GetTime() + 5
         for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED",
             "ZONE_CHANGED_INDOORS", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
-            "QUEST_WATCH_UPDATE", "QUEST_WATCH_LIST_CHANGED", "PLAYER_LEVEL_UP", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED",
+            "QUEST_WATCH_UPDATE", "QUEST_WATCH_LIST_CHANGED", "QUEST_TIMERS_UPDATE", "PLAYER_LEVEL_UP", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED",
             "PLAYER_TARGET_CHANGED", "BAG_UPDATE_COOLDOWN", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED",
             "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "QUEST_PROGRESS",
             "GET_ITEM_INFO_RECEIVED", "PLAYER_EQUIPMENT_CHANGED", "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do
@@ -6012,6 +7351,9 @@ events:SetScript("OnEvent", function(self, event, arg1)
         or event == "PLAYER_LEVEL_UP" then
         C.forgetChains()
         if event == "PLAYER_LEVEL_UP" then C.forgetUpgrades() end
+        if C.notifyQuestLogListeners then C.notifyQuestLogListeners() end
+    elseif event == "QUEST_LOG_UPDATE" then
+        if C.notifyQuestLogListeners then C.notifyQuestLogListeners() end
     end
     queueRender()
     refreshPage()

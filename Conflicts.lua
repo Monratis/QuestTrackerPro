@@ -223,6 +223,9 @@ local function show(list)
         f.rows = {}
         f.apply = ns.MakeButton(f, L.CF_APPLY, 120)
         f.apply:SetPoint("BOTTOM", 0, 12)
+        if ns.Theme and ns.Theme.RegisterDialog then
+            ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset })
+        end
         win = f
     end
     local f = win

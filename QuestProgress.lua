@@ -630,19 +630,72 @@ function P.Reset()
     changed()
 end
 
+-- Exposes active quest objective & party progress for an itemID (used by Who Won That during rolls).
+-- Defined with the tooltips below; P.ForItem needs them.
+local index, buildIndex, done
+
+function P.ForItem(itemID)
+    if type(itemID) ~= "number" or not questieLoaded() then return nil, nil end
+    if not index then buildIndex() end
+    local refs = index and index.item and index.item[itemID]
+    if not refs or #refs == 0 then return nil, nil end
+    local byQuest, order = {}, {}
+    for _, r in ipairs(refs) do
+        if not byQuest[r[1]] then
+            byQuest[r[1]] = {}
+            order[#order + 1] = r[1]
+        end
+        byQuest[r[1]][#byQuest[r[1]] + 1] = r[2]
+    end
+    local selfList, partyList = {}, {}
+    local inGroup = IsInGroup()
+    for _, questID in ipairs(order) do
+        local list = C_QuestLog.GetQuestObjectives(questID) or {}
+        local party = inGroup and P.Get(questID) or nil
+        local title = (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID))
+            or dbField("Quest", questID, "name") or ("#" .. questID)
+        for _, objIdx in ipairs(byQuest[questID]) do
+            local o = list[objIdx]
+            if o and not o.finished then
+                selfList[#selfList + 1] = {
+                    questID = questID,
+                    title = title,
+                    text = o.text,
+                    ful = o.numFulfilled or 0,
+                    req = o.numRequired or 0,
+                }
+            end
+            for _, p in ipairs(party or {}) do
+                local po = p.objectives[objIdx]
+                if po and not done(po) then
+                    partyList[#partyList + 1] = {
+                        name = p.name:match("^[^%-]+") or p.name,
+                        questID = questID,
+                        title = title,
+                        ful = po.ful or 0,
+                        req = po.req or 0,
+                    }
+                end
+            end
+        end
+    end
+    return (#selfList > 0 and selfList or nil), (#partyList > 0 and partyList or nil)
+end
+
 ---------------------------------------------------------------------------
 -- Tooltips: a mob, item or object one of our quests needs shows the objective, our progress and the party's.
 -- Questie does the same: who shows them is the player's choice (Conflicts.lua).
 ---------------------------------------------------------------------------
 
 local MAX_DROPS = 40 -- drop sources read per item objective
-local index          -- { npc = {}, item = {}, object = {} }: id (object: name) -> { { questID, index } }
+-- index: { npc = {}, item = {}, object = {} }: id (object: name) -> { { questID, index, item } }
 
 local function tooltipsOn()
     return settings().questTooltips ~= false and not ns.Conflicts.Yields("tooltips")
 end
 
-local function addRef(map, key, questID, i)
+-- item: for an NPC reference, the quest item it drops (for the drop chance).
+local function addRef(map, key, questID, i, item)
     if key == nil then return end
     local list = map[key]
     if not list then
@@ -650,12 +703,15 @@ local function addRef(map, key, questID, i)
         map[key] = list
     end
     for _, r in ipairs(list) do
-        if r[1] == questID and r[2] == i then return end
+        if r[1] == questID and r[2] == i then
+            r[3] = r[3] or item
+            return
+        end
     end
-    list[#list + 1] = { questID, i }
+    list[#list + 1] = { questID, i, item }
 end
 
-local function buildIndex()
+function buildIndex()
     index = { npc = {}, item = {}, object = {} }
     for n = 1, C_QuestLog.GetNumQuestLogEntries() do
         local info = C_QuestLog.GetInfo(n)
@@ -669,7 +725,7 @@ local function buildIndex()
                     addRef(index.item, item, questID, i)
                     local drops = dbField("Item", item, "npcDrops")
                     for d = 1, math.min(MAX_DROPS, type(drops) == "table" and #drops or 0) do
-                        addRef(index.npc, drops[d], questID, i)
+                        addRef(index.npc, drops[d], questID, i, item)
                     end
                     drops = dbField("Item", item, "objectDrops")
                     for d = 1, math.min(MAX_DROPS, type(drops) == "table" and #drops or 0) do
@@ -685,12 +741,13 @@ local function secret(v)
     return issecretvalue and issecretvalue(v) or false
 end
 
-local function done(o)
+function done(o)
     return o.fin or (o.req > 0 and o.ful >= o.req)
 end
 
--- Adds the quest lines for these references; true when something was added.
-local function addQuestLines(tip, refs)
+-- Adds the quest lines for these references; true when something was added. npcID: the mob under the cursor,
+-- whose chance to drop each item is shown.
+local function addQuestLines(tip, refs, npcID)
     if not refs then return false end
     local byQuest, order = {}, {}
     for _, r in ipairs(refs) do
@@ -698,14 +755,15 @@ local function addQuestLines(tip, refs)
             byQuest[r[1]] = {}
             order[#order + 1] = r[1]
         end
-        table.insert(byQuest[r[1]], r[2])
+        table.insert(byQuest[r[1]], r)
     end
     local added = false
     for _, questID in ipairs(order) do
         local list = C_QuestLog.GetQuestObjectives(questID) or {}
         local party = P.Get(questID)
         local lines = {}
-        for _, i in ipairs(byQuest[questID]) do
+        for _, r in ipairs(byQuest[questID]) do
+            local i = r[2]
             local o = list[i]
             local mine = o and not o.finished
             local others = {}
@@ -716,7 +774,10 @@ local function addQuestLines(tip, refs)
                 end
             end
             if o and (mine or #others > 0) then
-                lines[#lines + 1] = { o.text or "", o.finished, others }
+                local text = o.text or ""
+                local rate = npcID and r[3] and settings().dropRates ~= false and ns.FormatDropRate(ns.DropRate(r[3], npcID))
+                if rate then text = text .. "  |cff9d9d9d[" .. rate .. "]|r" end
+                lines[#lines + 1] = { text, o.finished, others }
             end
         end
         if #lines > 0 then
@@ -738,11 +799,24 @@ local function addQuestLines(tip, refs)
 end
 
 local shown = setmetatable({}, { __mode = "k" }) -- tooltips already given our lines since they were cleared
+local shownWWT = setmetatable({}, { __mode = "k" })
+
+local function wwtOn()
+    return settings().wwtIntegration ~= false
+end
+
+local function wwtBossWishlist(npcID)
+    local wwt = wwtOn() and _G.WhoWonThatAPI
+    if type(wwt) ~= "table" or type(wwt.GetBossWishlist) ~= "function" then return nil end
+    local ok, list = pcall(wwt.GetBossWishlist, npcID)
+    if ok and type(list) == "table" and #list > 0 then return list end
+    return nil
+end
 
 local function decorate(tip, map, key)
     if shown[tip] or not tooltipsOn() or key == nil or secret(key) then return end
     if not index then buildIndex() end
-    if addQuestLines(tip, index[map][key]) then
+    if addQuestLines(tip, index[map][key], map == "npc" and key or nil) then
         shown[tip] = true
         tip:Show()
     end
@@ -754,13 +828,44 @@ local function onUnit(tip)
     local guid = UnitGUID(unit)
     if not guid or secret(guid) then return end
     local kind, _, _, _, _, npc = strsplit("-", guid)
-    if kind == "Creature" or kind == "Vehicle" then decorate(tip, "npc", tonumber(npc)) end
+    if kind == "Creature" or kind == "Vehicle" then
+        local npcID = tonumber(npc)
+        decorate(tip, "npc", npcID)
+        if npcID and not shownWWT[tip] then
+            local wished = wwtBossWishlist(npcID)
+            if wished then
+                shownWWT[tip] = true
+                for _, item in ipairs(wished) do
+                    local label = item.name or item.link or ("#" .. tostring(item.id or "?"))
+                    tip:AddLine("|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:0|t Wishlist: " .. label, 1, 0.82, 0)
+                end
+                tip:Show()
+            end
+        end
+    end
 end
 
 local function onItem(tip)
     local _, link = tip:GetItem()
     if not link or secret(link) then return end
     decorate(tip, "item", tonumber(link:match("item:(%d+)")))
+    if not shownWWT[tip] and wwtOn() then
+        local owner = tip.GetOwner and tip:GetOwner()
+        local oname = owner and owner.GetName and owner:GetName()
+        if type(oname) == "string" and oname:find("QuestInfo", 1, true) then
+            local wwt = _G.WhoWonThatAPI
+            if type(wwt) == "table" and type(wwt.GetItemValue) == "function" and type(wwt.FormatMoney) == "function" then
+                local ok, val, src = pcall(wwt.GetItemValue, link)
+                if ok and type(val) == "number" and val > 0 then
+                    shownWWT[tip] = true
+                    local srcLabel = src == "disenchant" and ns.L.QT_WWT_VAL_DE
+                        or (src == "vendor" and ns.L.QT_WWT_VAL_VENDOR or ns.L.QT_WWT_VAL_AH)
+                    tip:AddLine(ns.L.QT_WWT_VALUE:format(srcLabel, wwt.FormatMoney(val)), 0.88, 0.74, 0.45)
+                    tip:Show()
+                end
+            end
+        end
+    end
 end
 
 -- World objects have no ID in the tooltip: their name is the first line, the owner is the world (UIParent).
@@ -773,7 +878,12 @@ end
 
 local function hookTooltips()
     for _, tip in ipairs({ GameTooltip, ItemRefTooltip }) do
-        if tip then tip:HookScript("OnTooltipCleared", function(self) shown[self] = nil end) end
+        if tip then
+            tip:HookScript("OnTooltipCleared", function(self)
+                shown[self] = nil
+                shownWWT[self] = nil
+            end)
+        end
     end
     local function own(tip) return tip == GameTooltip or tip == ItemRefTooltip end
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum.TooltipDataType then
@@ -821,55 +931,77 @@ local function platerQuestData(npcID)
     if not npcID or secret(npcID) then return nil end
     if not index then buildIndex() end
     local refs = index.npc[npcID]
-    if not refs then return nil end
-    local byQuest, order = {}, {}
-    for _, r in ipairs(refs) do
-        if not byQuest[r[1]] then
-            byQuest[r[1]] = {}
-            order[#order + 1] = r[1]
-        end
-        byQuest[r[1]][#byQuest[r[1]] + 1] = r[2]
-    end
     local unitQuestData = {}
     local firstCur, firstTot, firstText, firstName
-    local inGroup = IsInGroup()
-    for _, questID in ipairs(order) do
-        local list = C_QuestLog.GetQuestObjectives(questID) or {}
-        local party = inGroup and P.Get(questID) or nil
-        local title = (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID))
-            or dbField("Quest", questID, "name") or ("#" .. questID)
-        for _, objIdx in ipairs(byQuest[questID]) do
-            local o = list[objIdx]
-            if o and not o.finished then
-                local text = o.text or ""
-                local p1, p2 = text:match("(%d+)/(%d+)")
-                local cur = p1 or tostring(o.numFulfilled or 0)
-                local tot = p2 or tostring(o.numRequired or 1)
-                local isGroup = false
-                local groupCur = tonumber(cur) or 0
-                for _, p in ipairs(party or {}) do
-                    local po = p.objectives[objIdx]
-                    if po and not done(po) then
-                        isGroup = true
-                        if (po.ful or 0) < groupCur then groupCur = po.ful or 0 end
+    if refs then
+        local byQuest, order = {}, {}
+        for _, r in ipairs(refs) do
+            if not byQuest[r[1]] then
+                byQuest[r[1]] = {}
+                order[#order + 1] = r[1]
+            end
+            byQuest[r[1]][#byQuest[r[1]] + 1] = r[2]
+        end
+        local inGroup = IsInGroup()
+        for _, questID in ipairs(order) do
+            local list = C_QuestLog.GetQuestObjectives(questID) or {}
+            local party = inGroup and P.Get(questID) or nil
+            local title = (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID))
+                or dbField("Quest", questID, "name") or ("#" .. questID)
+            for _, objIdx in ipairs(byQuest[questID]) do
+                local o = list[objIdx]
+                if o and not o.finished then
+                    local text = o.text or ""
+                    local p1, p2 = text:match("(%d+)/(%d+)")
+                    local cur = p1 or tostring(o.numFulfilled or 0)
+                    local tot = p2 or tostring(o.numRequired or 1)
+                    local isGroup = false
+                    local groupCur = tonumber(cur) or 0
+                    for _, p in ipairs(party or {}) do
+                        local po = p.objectives[objIdx]
+                        if po and not done(po) then
+                            isGroup = true
+                            if (po.ful or 0) < groupCur then groupCur = po.ful or 0 end
+                        end
+                    end
+                    local groupStr = isGroup and tostring(groupCur) or cur
+                    unitQuestData[#unitQuestData + 1] = {
+                        questName = title,
+                        questText = text,
+                        finished = false,
+                        groupQuest = isGroup,
+                        groupFinished = false,
+                        amount = cur,
+                        groupAmount = groupStr,
+                        total = tot,
+                        yourQuest = true,
+                        isCampaignQuest = false,
+                    }
+                    if not firstName then
+                        firstCur, firstTot, firstText, firstName = groupStr, tot, text, title
                     end
                 end
-                local groupStr = isGroup and tostring(groupCur) or cur
-                unitQuestData[#unitQuestData + 1] = {
-                    questName = title,
-                    questText = text,
-                    finished = false,
-                    groupQuest = isGroup,
-                    groupFinished = false,
-                    amount = cur,
-                    groupAmount = groupStr,
-                    total = tot,
-                    yourQuest = true,
-                    isCampaignQuest = false,
-                }
-                if not firstName then
-                    firstCur, firstTot, firstText, firstName = groupStr, tot, text, title
-                end
+            end
+        end
+    end
+    local wished = wwtBossWishlist(npcID)
+    if wished then
+        for _, item in ipairs(wished) do
+            local itemName = item.name or ("#" .. tostring(item.id or "?"))
+            unitQuestData[#unitQuestData + 1] = {
+                questName = "Wishlist",
+                questText = itemName,
+                finished = false,
+                groupQuest = false,
+                groupFinished = false,
+                amount = "0",
+                groupAmount = "0",
+                total = "1",
+                yourQuest = true,
+                isCampaignQuest = false,
+            }
+            if not firstName then
+                firstCur, firstTot, firstText, firstName = "0", "1", itemName, "Wishlist"
             end
         end
     end
@@ -1030,6 +1162,7 @@ events:SetScript("OnEvent", function(_, event, arg1, ...)
         hookPlater()
         wasInGroup, members = IsInGroup(), GetNumGroupMembers()
         if wasInGroup then C_Timer.After(3, requestLogs) end
+        C_Timer.After(8, ns.WarmDropRates)
     elseif event == "GROUP_ROSTER_UPDATE" then
         local inGroupNow, n = IsInGroup(), GetNumGroupMembers()
         if not inGroupNow then

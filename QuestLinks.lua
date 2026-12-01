@@ -140,6 +140,18 @@ local function addDetails(tip, questID, level)
         tip:AddLine(L.QL_DONE, 0.42, 0.88, 0.5)
     elseif onQuest then
         tip:AddLine(L.QL_IN_LOG, 0.55, 0.76, 1)
+        if C_QuestLog.IsFailed and C_QuestLog.IsFailed(questID) then
+            tip:AddLine(FAILED or "Failed", 1, 0.55, 0.25)
+        elseif C_QuestLog.GetQuestTimers then
+            for _, t in ipairs(C_QuestLog.GetQuestTimers() or {}) do
+                if type(t) == "table" and t.questID == questID and type(t.questTimer) == "number" and t.questTimer > 0 then
+                    local sec = math.max(0, math.floor(t.questTimer))
+                    local clock = SecondsToClock and SecondsToClock(sec) or ("%02d:%02d"):format(math.floor(sec / 60), sec % 60)
+                    tip:AddLine(((TIME_REMAINING and TIME_REMAINING ~= "") and TIME_REMAINING or L.QT_TIME_LEFT) .. " " .. clock, 0.55, 0.76, 1)
+                    break
+                end
+            end
+        end
         for _, o in ipairs(C_QuestLog.GetQuestObjectives(questID) or {}) do
             if o.text and o.text ~= "" then
                 if o.finished then

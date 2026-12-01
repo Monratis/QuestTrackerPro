@@ -14,6 +14,7 @@ ignore:
   - "CURSEFORGE.md"
   - "dist"
   - "images"
+  - "tests"
 
 required-dependencies:
   - questiedb
