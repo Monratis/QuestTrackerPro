@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.21
+
+- **Quest givers on the map**: dungeon quests are no longer hidden as "too hard" once you can take them (they are picked up early and done in a group), so givers of Forever's new dungeon quests such as Light's Justice show up again on the map, the minimap and in NPC tooltips.
+- Redesigned **Setup guide** (`/qtp setup`): every step now shows a live preview of what it changes, with short switches next to it.
+- Added addon list categories to the .toc.
+
 ## 1.0.0.20
 
 - **Armor training check at level 40**: Mail for Hunter/Shaman and Plate for Warrior/Paladin at level 40+ now also check whether you have learned the Mail/Plate proficiency from your class trainer yet, showing `(train)` until trained.

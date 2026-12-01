@@ -1,72 +1,41 @@
--- Quest Tracker Pro: the setup guide. A new player gets a small window that walks through the main choices one step
--- at a time (Back / Next): the tracker, quest items, automation, party and chat, the look and the addons it works
--- with. It changes the same saved settings as the settings page and the same way (ns.QT_SettingChanged), so the two
--- never disagree, and every change shows at once on the real tracker. Again any time: /qtp setup, or the button in
--- the settings.
+-- Quest Tracker Pro: visual first-time setup guide. Each step pairs a live interactive preview or visual
+-- illustration with concise switches that apply immediately to QuestTrackerProDB and the real tracker
+-- (ns.QT_SettingChanged). Reopen any time via /qtp setup or the button in settings.
 local _, ns = ...
 local L = ns.L
 
 local FRAME_NAME = "QuestTrackerProSetup"
-local W = 460
-local PAD = 22
-local TITLE_H = 28  -- the template's title bar
-local COUNT_Y = -(TITLE_H + 10) -- the "Step 2 of 8" line
-local DOTS_Y = -(TITLE_H + 36)  -- the step bar
-local TOP = TITLE_H + 60        -- where a step's page starts
-local FOOT = 52     -- room for the buttons at the bottom
-local ROW = 26      -- height of one switch
+local W = 540
+local PAD = 20
+local INNER_W = W - 2 * PAD
+local TITLE_H = 28
+local COUNT_Y = -(TITLE_H + 10)
+local DOTS_Y = -(TITLE_H + 36)
+local TOP = TITLE_H + 58
+local FOOT = 52
+local ROW = 24
 local LOGIN_DELAY = 4
+local LOGO = "Interface\\AddOns\\QuestTrackerPro\\Logo.tga"
+local TEX_WHITE = "Interface\\Buttons\\WHITE8X8"
+local TEX_QUEST_AVAIL = "Interface\\GossipFrame\\AvailableQuestIcon"
+local TEX_QUEST_TURNIN = "Interface\\GossipFrame\\ActiveQuestIcon"
+local TEX_SKULL = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
+local TEX_STAR = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_1"
+local TEX_PARTY = "Interface\\FriendsFrame\\UI-Toast-FriendOnlineIcon"
+local TEX_ARROW = "Interface\\ChatFrame\\ChatFrameExpandArrow"
+local TEX_GLOW = "Interface\\Buttons\\UI-ActionButton-Border"
+
 local GOLD_R, GOLD_G, GOLD_B = 1, 0.82, 0
-local MUTED_R, MUTED_G, MUTED_B = 0.62, 0.64, 0.7
+local MUTED_R, MUTED_G, MUTED_B = 0.62, 0.65, 0.72
 local ACCENT_R, ACCENT_G, ACCENT_B = 1, 0.78, 0.28
+local GREEN_R, GREEN_G, GREEN_B = 0.25, 0.90, 0.40
 
 local win, step
 local escAdded = false
-local leaving = false -- logging out or reloading: the guide hides with the UI, which is not closing it
+local leaving = false
 
 local function settings()
     return ns.InitDB().quests
-end
-
-local function Text(parent, template, r, g, b)
-    local fs = parent:CreateFontString(nil, "OVERLAY", template or "GameFontHighlight")
-    if r then fs:SetTextColor(r, g, b) end
-    return fs
-end
-
--- A text across the page, wrapped; moves the page's cursor below it.
-local function Para(p, text, template, r, g, b, gap)
-    local fs = Text(p, template, r, g, b)
-    fs:SetPoint("TOPLEFT", PAD, p.y)
-    fs:SetWidth(W - 2 * PAD)
-    fs:SetJustifyH("LEFT")
-    fs:SetWordWrap(true)
-    fs:SetText(text)
-    p.y = p.y - math.ceil(fs:GetStringHeight() or 12) - (gap or 10)
-    return fs
-end
-
-local function Heading(p, text)
-    p.y = p.y - 4
-    Para(p, text, "GameFontNormal", GOLD_R, GOLD_G, GOLD_B, 6)
-end
-
-local function Bullet(p, text)
-    local dot = Text(p, "GameFontNormal", GOLD_R, GOLD_G, GOLD_B)
-    dot:SetPoint("TOPLEFT", PAD + 2, p.y)
-    dot:SetText("\226\128\162")
-    local fs = Text(p, "GameFontHighlight")
-    fs:SetPoint("TOPLEFT", PAD + 16, p.y)
-    fs:SetWidth(W - 2 * PAD - 16)
-    fs:SetJustifyH("LEFT")
-    fs:SetWordWrap(true)
-    fs:SetText(text)
-    p.y = p.y - math.ceil(fs:GetStringHeight() or 12) - 10
-end
-
--- Every control of a page repaints from the saved settings (after any change: one can enable another).
-local function Refresh(p)
-    for _, paint in ipairs(p.paints) do paint() end
 end
 
 local function currentAccent()
@@ -77,7 +46,98 @@ local function currentAccent()
     return ACCENT_R, ACCENT_G, ACCENT_B
 end
 
--- A flat button with the accent fill while chosen.
+local function Text(parent, template, r, g, b)
+    local fs = parent:CreateFontString(nil, "OVERLAY", template or "GameFontHighlight")
+    if r then fs:SetTextColor(r, g, b) end
+    return fs
+end
+
+local function Para(p, text, template, r, g, b, gap)
+    local fs = Text(p, template, r, g, b)
+    fs:SetPoint("TOPLEFT", PAD, p.y)
+    fs:SetWidth(INNER_W)
+    fs:SetJustifyH("LEFT")
+    fs:SetWordWrap(true)
+    fs:SetText(text)
+    p.y = p.y - math.ceil(fs:GetStringHeight() or 12) - (gap or 10)
+    return fs
+end
+
+local function Heading(p, text)
+    p.y = p.y - 2
+    Para(p, text, "GameFontNormal", GOLD_R, GOLD_G, GOLD_B, 6)
+end
+
+local function Refresh(p)
+    for _, paint in ipairs(p.paints) do paint() end
+end
+
+local function IconTex(parent, path, size, layer)
+    local t = parent:CreateTexture(nil, layer or "ARTWORK")
+    t:SetSize(size, size)
+    t:SetTexture(path)
+    if type(path) == "string" and path:find("^Interface\\Icons\\") then
+        t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    end
+    return t
+end
+
+-- Dark rounded-look card with 1px border; SetState dims or highlights the border when toggled.
+local function Card(parent, x, y, w, h, bgA)
+    local f = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    f:SetSize(w, h)
+    f:SetPoint("TOPLEFT", x, y)
+    if f.SetBackdrop then
+        f:SetBackdrop({ bgFile = TEX_WHITE, edgeFile = TEX_WHITE, edgeSize = 1 })
+        f:SetBackdropColor(0.06, 0.07, 0.09, bgA or 0.85)
+        f:SetBackdropBorderColor(1, 1, 1, 0.12)
+    end
+    function f:SetState(on, r, g, b)
+        self:SetAlpha(on and 1 or 0.38)
+        if self.SetBackdropBorderColor then
+            if on and r then
+                self:SetBackdropBorderColor(r, g, b, 0.55)
+            else
+                self:SetBackdropBorderColor(1, 1, 1, on and 0.14 or 0.08)
+            end
+        end
+    end
+    return f
+end
+
+-- Compact colored pill badge.
+local function Pill(parent, text, r, g, b)
+    local f = CreateFrame("Frame", nil, parent)
+    f.bg = f:CreateTexture(nil, "BACKGROUND")
+    f.bg:SetAllPoints()
+    f.label = Text(f, "GameFontHighlightSmall", r, g, b)
+    f.label:SetPoint("CENTER", 0, 0)
+    f.label:SetWordWrap(false)
+    function f:SetPill(newText, nr, ng, nb)
+        if newText ~= nil then self.label:SetText(newText) end
+        local cr, cg, cb = nr or r, ng or g, nb or b
+        self.bg:SetColorTexture(cr, cg, cb, 0.20)
+        self.label:SetTextColor(cr, cg, cb)
+        local tw = math.max(18, math.ceil(self.label:GetStringWidth() or 30))
+        self:SetSize(tw + 12, 16)
+    end
+    f:SetPill(text, r, g, b)
+    return f
+end
+
+-- Horizontal progress bar built from two textures.
+local function MiniBar(parent, w, h, frac, r, g, b)
+    local bg = parent:CreateTexture(nil, "BACKGROUND", nil, 2)
+    bg:SetSize(w, h)
+    bg:SetColorTexture(1, 1, 1, 0.10)
+    local fill = parent:CreateTexture(nil, "ARTWORK")
+    fill:SetSize(math.max(2, math.floor(w * frac)), h)
+    fill:SetPoint("TOPLEFT", bg, "TOPLEFT")
+    fill:SetColorTexture(r, g, b, 0.90)
+    return bg, fill
+end
+
+-- Flat selectable tile (used for step dots and step 6 Look theme grid).
 local function Tile(parent, w, h, text)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(w, h)
@@ -106,10 +166,9 @@ local function Tile(parent, w, h, text)
     return b
 end
 
--- A switch for a true / false setting of the tracker. usable: nil, or a function that says whether it can be used
--- (an option for an addon that is not loaded is greyed out).
-local function Check(p, key, label, usable)
-    local cb = ns.MakeCheck(p, PAD - 4, p.y, label, function(self)
+-- Single-line compact switch; optional tooltip shows full description on hover.
+local function CheckAt(p, key, label, tooltip, x, y, w, usable)
+    local cb = ns.MakeCheck(p, x, y, label, function(self)
         if ns.QT_SettingChanged then
             ns.QT_SettingChanged(key, self:GetChecked() and true or false)
         else
@@ -118,17 +177,201 @@ local function Check(p, key, label, usable)
         Refresh(p)
     end)
     cb.label:ClearAllPoints()
-    cb.label:SetPoint("TOPLEFT", cb, "TOPRIGHT", 2, -5)
-    cb.label:SetWidth(W - 2 * PAD - 30)
+    cb.label:SetPoint("LEFT", cb, "RIGHT", 2, 0)
+    cb.label:SetWidth(w - 28)
     cb.label:SetJustifyH("LEFT")
-    cb.label:SetWordWrap(true)
+    cb.label:SetWordWrap(false)
+    if tooltip then
+        cb:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(label, 1, 0.82, 0)
+            GameTooltip:AddLine(tooltip, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        cb:SetScript("OnLeave", ns.HideTooltip)
+    end
     p.paints[#p.paints + 1] = function()
         local on = not usable or usable()
         cb:SetChecked(settings()[key] and true or false)
         cb:SetEnabled(on)
         cb.label:SetAlpha(on and 1 or 0.45)
     end
-    p.y = p.y - math.max(ROW, math.ceil(cb.label:GetStringHeight() or 12) + 10)
+    return cb
+end
+
+-- Two-column grid of compact switches below a visual showcase.
+local function CheckGrid(p, defs, cols)
+    cols = cols or 2
+    local gap = 12
+    local cw = math.floor((INNER_W - (cols - 1) * gap) / cols)
+    local startY = p.y
+    for i, d in ipairs(defs) do
+        local col = (i - 1) % cols
+        local row = math.floor((i - 1) / cols)
+        CheckAt(p, d[1], d[2], d[3], PAD - 4 + col * (cw + gap), startY - row * ROW, cw, d[4])
+    end
+    p.y = startY - math.ceil(#defs / cols) * ROW - 6
+end
+
+local function SetPvFont(fs, path, size, flags, shadow)
+    local fallback = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+    local ok = pcall(fs.SetFont, fs, path or fallback, size, flags or "")
+    if not ok then pcall(fs.SetFont, fs, fallback, size, flags or "") end
+    if shadow then
+        fs:SetShadowOffset(1, -1)
+        fs:SetShadowColor(0, 0, 0, 0.85)
+    else
+        fs:SetShadowOffset(0, 0)
+    end
+end
+
+-- Reusable live themed mini-tracker preview (used on Tracker, Look, and Welcome).
+local function MiniTracker(parent, x, y, w, h, opts)
+    opts = opts or {}
+    local pv = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    pv:SetSize(w, h)
+    pv:SetPoint("TOPLEFT", x, y)
+    pv.band = pv:CreateTexture(nil, "BACKGROUND", nil, 1)
+    pv.headLine = pv:CreateTexture(nil, "BORDER")
+    pv.headLine:SetHeight(1)
+
+    pv.logo = IconTex(pv, LOGO, 12, "ARTWORK")
+    pv.title = Text(pv, "GameFontNormal")
+    pv.title:SetJustifyH("LEFT")
+    pv.title:SetWordWrap(false)
+    pv.title:SetText(L.THEME_PREVIEW_ZONE)
+
+    pv.lockPill = Pill(pv, L.SU_MOCK_LOCKED, GOLD_R, GOLD_G, GOLD_B)
+    pv.count = Text(pv, "GameFontHighlightSmall")
+    pv.count:SetText("2")
+
+    pv.chip1 = Pill(pv, "12", GOLD_R, GOLD_G, GOLD_B)
+    pv.chip1:SetSize(20, 14)
+    pv.q1 = Text(pv, "GameFontHighlight")
+    pv.q1:SetJustifyH("LEFT")
+    pv.q1:SetWordWrap(false)
+    pv.q1:SetText(L.THEME_PREVIEW_Q1)
+    pv.obj1 = Text(pv, "GameFontHighlightSmall")
+    pv.obj1:SetJustifyH("LEFT")
+    pv.obj1:SetWordWrap(false)
+    pv.obj1:SetText(L.THEME_PREVIEW_OBJ)
+    pv.barBg = pv:CreateTexture(nil, "BACKGROUND", nil, 2)
+    pv.barBg:SetHeight(3)
+    pv.barFill = pv:CreateTexture(nil, "ARTWORK")
+    pv.barFill:SetHeight(3)
+
+    pv.chip2 = Pill(pv, "10", GREEN_R, GREEN_G, GREEN_B)
+    pv.chip2:SetSize(20, 14)
+    pv.q2 = Text(pv, "GameFontHighlight")
+    pv.q2:SetJustifyH("LEFT")
+    pv.q2:SetWordWrap(false)
+    pv.q2:SetText(L.THEME_PREVIEW_Q2)
+    pv.turnInPill = Pill(pv, L.SU_MOCK_TURNIN_FIRST, GREEN_R, GREEN_G, GREEN_B)
+
+    function pv:Paint(themeId, scaleFont)
+        local T = ns.Theme
+        local pt = (T and T.Resolve) and T.Resolve(themeId, themeId ~= nil) or {
+            bg = { 0.05, 0.06, 0.08, 0.90 },
+            border = { 1, 1, 1, 0.16 },
+            band = { 0.09, 0.10, 0.14, 0.95 },
+            accent = { ACCENT_R, ACCENT_G, ACCENT_B },
+            title = { 1, 0.85, 0.25 },
+            dim = { MUTED_R, MUTED_G, MUTED_B },
+            questTitle = { 1, 1, 1 },
+            text = { 0.85, 0.87, 0.92 },
+            done = { GREEN_R, GREEN_G, GREEN_B },
+            barBg = { 1, 1, 1, 0.10 },
+            font = { size = 12 },
+            backdrop = { bgFile = TEX_WHITE, edgeFile = TEX_WHITE, edgeSize = 1, pad = 8, headerInset = 1 },
+        }
+        local bd = pt.backdrop or {}
+        local hi = bd.headerInset or 1
+        local pad = math.min(10, bd.pad or 8)
+        if self.SetBackdrop then
+            self:SetBackdrop({
+                bgFile = bd.bgFile or TEX_WHITE,
+                edgeFile = bd.edgeFile,
+                edgeSize = bd.edgeSize or 0,
+                insets = bd.insets,
+            })
+            self:SetBackdropColor(pt.bg[1], pt.bg[2], pt.bg[3], pt.bg[4])
+            if self.SetBackdropBorderColor and bd.edgeFile then
+                self:SetBackdropBorderColor(pt.border[1], pt.border[2], pt.border[3], pt.border[4] or 1)
+            end
+        end
+        self.band:ClearAllPoints()
+        self.band:SetPoint("TOPLEFT", hi, -hi)
+        self.band:SetPoint("TOPRIGHT", -hi, -hi)
+        self.band:SetHeight(22)
+        local band = pt.band or pt.bg
+        self.band:SetColorTexture(band[1], band[2], band[3], band[4])
+
+        self.headLine:ClearAllPoints()
+        self.headLine:SetPoint("TOPLEFT", self.band, "BOTTOMLEFT")
+        self.headLine:SetPoint("TOPRIGHT", self.band, "BOTTOMRIGHT")
+        self.headLine:SetColorTexture(pt.accent[1], pt.accent[2], pt.accent[3], pt.headerLineAlpha or 0.45)
+
+        self.logo:ClearAllPoints()
+        self.logo:SetPoint("LEFT", self.band, "LEFT", pad, 0)
+        self.title:ClearAllPoints()
+        self.title:SetPoint("LEFT", self.logo, "RIGHT", 5, 0)
+        self.title:SetTextColor(pt.title[1], pt.title[2], pt.title[3])
+        self.count:ClearAllPoints()
+        self.count:SetPoint("RIGHT", self.band, "RIGHT", -pad, 0)
+        self.count:SetTextColor(pt.dim[1], pt.dim[2], pt.dim[3])
+        self.lockPill:ClearAllPoints()
+        self.lockPill:SetPoint("RIGHT", self.count, "LEFT", -6, 0)
+        self.lockPill:SetShown(opts.showLock == true and (settings().locked and true or false))
+
+        local topY = -28
+        self.chip1:ClearAllPoints()
+        self.chip1:SetPoint("TOPLEFT", pad, topY)
+        self.q1:ClearAllPoints()
+        self.q1:SetPoint("LEFT", self.chip1, "RIGHT", 5, 0)
+        self.q1:SetPoint("RIGHT", -pad, 0)
+        self.q1:SetTextColor(pt.questTitle[1], pt.questTitle[2], pt.questTitle[3])
+
+        self.obj1:ClearAllPoints()
+        self.obj1:SetPoint("TOPLEFT", self.q1, "BOTTOMLEFT", 0, -2)
+        self.obj1:SetPoint("RIGHT", -pad, 0)
+        self.obj1:SetTextColor(pt.text[1], pt.text[2], pt.text[3])
+
+        local bw = math.max(40, w - pad * 2 - 26)
+        self.barBg:ClearAllPoints()
+        self.barBg:SetPoint("TOPLEFT", self.obj1, "BOTTOMLEFT", 0, -3)
+        self.barBg:SetWidth(bw)
+        self.barBg:SetColorTexture(pt.barBg[1], pt.barBg[2], pt.barBg[3], pt.barBg[4])
+        self.barFill:ClearAllPoints()
+        self.barFill:SetPoint("TOPLEFT", self.barBg, "TOPLEFT")
+        self.barFill:SetWidth(math.floor(bw * 0.375))
+        self.barFill:SetColorTexture(pt.accent[1], pt.accent[2], pt.accent[3], 0.9)
+
+        local q2Y = topY - 38
+        self.chip2:ClearAllPoints()
+        self.chip2:SetPoint("TOPLEFT", pad, q2Y)
+        self.turnInPill:ClearAllPoints()
+        self.turnInPill:SetPoint("RIGHT", -pad, 0)
+        self.turnInPill:SetPoint("TOP", self.chip2, "TOP", 0, 1)
+        self.turnInPill:SetShown(not opts.showTurnIn or (settings().turnInAdvice and true or false))
+
+        self.q2:ClearAllPoints()
+        self.q2:SetPoint("LEFT", self.chip2, "RIGHT", 5, 0)
+        if self.turnInPill:IsShown() then
+            self.q2:SetPoint("RIGHT", self.turnInPill, "LEFT", -4, 0)
+        else
+            self.q2:SetPoint("RIGHT", -pad, 0)
+        end
+        self.q2:SetTextColor(pt.done[1], pt.done[2], pt.done[3])
+
+        local f = pt.font or {}
+        local base = scaleFont and math.max(9, math.min(15, (settings().fontSize or 13) - 2)) or 11
+        SetPvFont(self.title, f.path, base, f.flags, f.shadow)
+        SetPvFont(self.count, f.path, base - 2, f.flags, f.shadow)
+        SetPvFont(self.q1, f.path, base, f.flags, f.shadow)
+        SetPvFont(self.obj1, f.path, base - 2, f.flags, f.shadow)
+        SetPvFont(self.q2, f.path, base, f.flags, f.shadow)
+    end
+    return pv
 end
 
 local function AddonLoaded(name)
@@ -138,7 +381,6 @@ local function AddonLoaded(name)
     return ok and yes and true or false
 end
 
--- "active", "disabled" (installed, not loaded) or "missing".
 local function AddonState(name)
     if AddonLoaded(name) then return "active" end
     local info = (C_AddOns and C_AddOns.GetAddOnInfo) or GetAddOnInfo
@@ -149,58 +391,423 @@ local function AddonState(name)
     return "missing"
 end
 
+local function AddonIcon(folder, fallback)
+    local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    if getMeta then
+        local ok, tex = pcall(getMeta, folder, "IconTexture")
+        if ok and type(tex) == "string" and tex ~= "" then return tex end
+    end
+    return fallback
+end
+
 ---------------------------------------------------------------------------
 -- The pages
 ---------------------------------------------------------------------------
 local Pages = {}
 
+-- 1. Welcome: hero banner + 3 visual preview cards showing what the addon looks like.
 function Pages.welcome(p)
-    Bullet(p, L.SU_WELCOME_1)
-    Bullet(p, L.SU_WELCOME_2)
-    Bullet(p, L.SU_WELCOME_3)
-    p.y = p.y - 4
-    Para(p, L.SU_WELCOME_NOTE, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+    local hero = Card(p, PAD, p.y, INNER_W, 56, 0.90)
+    hero:SetState(true, ACCENT_R, ACCENT_G, ACCENT_B)
+    local logo = IconTex(hero, LOGO, 38)
+    logo:SetPoint("LEFT", 10, 0)
+    local hTitle = Text(hero, "GameFontNormalLarge", GOLD_R, GOLD_G, GOLD_B)
+    hTitle:SetPoint("TOPLEFT", logo, "TOPRIGHT", 10, -2)
+    hTitle:SetText(L.TITLE)
+    local hSub = Text(hero, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+    hSub:SetPoint("TOPLEFT", hTitle, "BOTTOMLEFT", 0, -2)
+    hSub:SetText(L.SU_WELCOME_NOTE)
+    local live = Pill(hero, "QuestieDB", GREEN_R, GREEN_G, GREEN_B)
+    live:SetPoint("RIGHT", -12, 0)
+    p.y = p.y - 66
+
+    local GAP = 10
+    local CW = math.floor((INNER_W - 2 * GAP) / 3)
+    local CH = 152
+
+    -- Card 1: Smart tracker mini-scene
+    local c1 = Card(p, PAD, p.y, CW, CH)
+    local c1Head = Text(c1, "GameFontNormal", GOLD_R, GOLD_G, GOLD_B)
+    c1Head:SetPoint("TOPLEFT", 10, -10)
+    c1Head:SetText(L.SU_CARD_TRACKER)
+    local mini = MiniTracker(c1, 8, -30, CW - 16, 84, {})
+    mini:Paint()
+    local c1Sub = Text(c1, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+    c1Sub:SetPoint("BOTTOMLEFT", 10, 8)
+    c1Sub:SetPoint("BOTTOMRIGHT", -10, 8)
+    c1Sub:SetJustifyH("LEFT")
+    c1Sub:SetWordWrap(true)
+    c1Sub:SetText(L.SU_CARD_TRACKER_SUB)
+
+    -- Card 2: Big glowing item button + loot toast
+    local c2 = Card(p, PAD + CW + GAP, p.y, CW, CH)
+    local c2Head = Text(c2, "GameFontNormal", GOLD_R, GOLD_G, GOLD_B)
+    c2Head:SetPoint("TOPLEFT", 10, -10)
+    c2Head:SetText(L.SU_CARD_ITEMS)
+
+    local slot = Card(c2, 12, -34, 34, 34, 0.95)
+    local itemIcon = IconTex(slot, "Interface\\Icons\\INV_Misc_Herb_07", 28)
+    itemIcon:SetPoint("CENTER")
+    local glow = slot:CreateTexture(nil, "OVERLAY")
+    glow:SetTexture(TEX_GLOW)
+    glow:SetBlendMode("ADD")
+    glow:SetSize(56, 56)
+    glow:SetPoint("CENTER")
+    glow:SetVertexColor(1, 0.82, 0.25, 0.85)
+    local usePill = Pill(c2, L.SU_MOCK_USE_ITEM, GOLD_R, GOLD_G, GOLD_B)
+    usePill:SetPoint("LEFT", slot, "RIGHT", 8, 0)
+
+    local toast = Card(c2, 10, -76, CW - 20, 36, 0.95)
+    local tIcon = IconTex(toast, "Interface\\Icons\\INV_Fabric_Linen_01", 22)
+    tIcon:SetPoint("LEFT", 6, 0)
+    local tTxt = Text(toast, "GameFontHighlightSmall")
+    tTxt:SetPoint("TOPLEFT", tIcon, "TOPRIGHT", 6, -1)
+    tTxt:SetText(L.SU_MOCK_TOAST_ITEM)
+    local tSub = Text(toast, "GameFontHighlightSmall", GREEN_R, GREEN_G, GREEN_B)
+    tSub:SetPoint("TOPLEFT", tTxt, "BOTTOMLEFT", 0, -1)
+    tSub:SetText(L.SU_MOCK_TOAST_DELTA .. "  18%")
+
+    local c2Sub = Text(c2, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+    c2Sub:SetPoint("BOTTOMLEFT", 10, 8)
+    c2Sub:SetPoint("BOTTOMRIGHT", -10, 8)
+    c2Sub:SetJustifyH("LEFT")
+    c2Sub:SetWordWrap(true)
+    c2Sub:SetText(L.SU_CARD_ITEMS_SUB)
+
+    -- Card 3: Party & dungeons
+    local c3 = Card(p, PAD + 2 * (CW + GAP), p.y, CW, CH)
+    local c3Head = Text(c3, "GameFontNormal", GOLD_R, GOLD_G, GOLD_B)
+    c3Head:SetPoint("TOPLEFT", 10, -10)
+    c3Head:SetText(L.SU_CARD_PARTY)
+
+    local pBox = Card(c3, 10, -32, CW - 20, 44, 0.95)
+    local pIcon = IconTex(pBox, TEX_PARTY, 14)
+    pIcon:SetPoint("TOPLEFT", 7, -6)
+    local pTxt = Text(pBox, "GameFontHighlightSmall", 0.55, 0.85, 1)
+    pTxt:SetPoint("LEFT", pIcon, "RIGHT", 5, 0)
+    pTxt:SetText("M: 5/8   T: 3/8")
+    local pBar = MiniBar(pBox, CW - 36, 4, 0.62, 0.40, 0.78, 1)
+    pBar:SetPoint("BOTTOMLEFT", 8, 8)
+
+    local dBox = Card(c3, 10, -82, CW - 20, 30, 0.95)
+    local skull = IconTex(dBox, TEX_SKULL, 16)
+    skull:SetPoint("LEFT", 6, 0)
+    local dPill = Pill(dBox, L.SU_MOCK_BOSS, 0.75, 0.52, 1)
+    dPill:SetPoint("LEFT", skull, "RIGHT", 6, 0)
+
+    local c3Sub = Text(c3, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+    c3Sub:SetPoint("BOTTOMLEFT", 10, 8)
+    c3Sub:SetPoint("BOTTOMRIGHT", -10, 8)
+    c3Sub:SetJustifyH("LEFT")
+    c3Sub:SetWordWrap(true)
+    c3Sub:SetText(L.SU_CARD_PARTY_SUB)
+
+    p.y = p.y - CH - 6
 end
 
+-- 2. The tracker: live mini-tracker + live mini-map preview on the left, 6 short switches on the right.
 function Pages.tracker(p)
-    Check(p, "enabled", L.QT_ENABLE)
-    Check(p, "locked", L.QT_LOCK)
-    Check(p, "turnInAdvice", L.QT_TURNIN_OPT)
-    Check(p, "mapAreas", L.QT_MAP_AREAS)
-    Check(p, "questGivers", L.QT_GIVERS)
-    Check(p, "questGiversMinimap", L.QT_GIVERS_MINIMAP, function() return settings().questGivers end)
+    local LW, RW = 250, INNER_W - 262
+    local startY = p.y
+
+    local mini = MiniTracker(p, PAD, startY, LW, 92, { showLock = true, showTurnIn = true })
+
+    -- Live mini-map card under the mini-tracker
+    local mapCard = Card(p, PAD, startY - 98, LW, 72, 0.92)
+    local terrain = mapCard:CreateTexture(nil, "BACKGROUND", nil, 1)
+    terrain:SetPoint("TOPLEFT", 4, -4)
+    terrain:SetPoint("BOTTOMRIGHT", -4, 4)
+    terrain:SetColorTexture(0.08, 0.16, 0.11, 0.9)
+
+    local mapLbl = Text(mapCard, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+    mapLbl:SetPoint("TOPLEFT", 8, -6)
+    mapLbl:SetText(L.SU_MOCK_MAP)
+
+    local areaBlob = mapCard:CreateTexture(nil, "ARTWORK")
+    areaBlob:SetSize(64, 34)
+    areaBlob:SetPoint("CENTER", -22, -4)
+    areaBlob:SetColorTexture(0.95, 0.25, 0.22, 0.30)
+    local areaEdge = mapCard:CreateTexture(nil, "BORDER")
+    areaEdge:SetPoint("TOPLEFT", areaBlob, "TOPLEFT", -1, 1)
+    areaEdge:SetPoint("BOTTOMRIGHT", areaBlob, "BOTTOMRIGHT", 1, -1)
+    areaEdge:SetColorTexture(1, 0.35, 0.30, 0.70)
+
+    local g1 = IconTex(mapCard, TEX_QUEST_AVAIL, 16)
+    g1:SetPoint("CENTER", -42, -2)
+    local g2 = IconTex(mapCard, TEX_QUEST_AVAIL, 16)
+    g2:SetPoint("CENTER", 4, 8)
+
+    -- Circular minimap inset on the right side of mapCard
+    local mm = Card(mapCard, LW - 64, -8, 56, 56, 0.98)
+    local mmBg = mm:CreateTexture(nil, "BACKGROUND", nil, 1)
+    mmBg:SetAllPoints()
+    mmBg:SetColorTexture(0.10, 0.20, 0.14, 0.95)
+    local mmLbl = Text(mm, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+    mmLbl:SetPoint("BOTTOM", 0, 3)
+    mmLbl:SetText(L.SU_MOCK_MINIMAP)
+    local mmPin = IconTex(mm, TEX_QUEST_AVAIL, 14)
+    mmPin:SetPoint("CENTER", 0, 5)
+
+    p.paints[#p.paints + 1] = function()
+        local s = settings()
+        mini:Paint()
+        mini:SetAlpha(s.enabled and 1 or 0.35)
+        areaBlob:SetShown(s.mapAreas and true or false)
+        areaEdge:SetShown(s.mapAreas and true or false)
+        g1:SetShown(s.questGivers and true or false)
+        g2:SetShown(s.questGivers and true or false)
+        local miniOn = (s.questGivers and s.questGiversMinimap) and true or false
+        mmPin:SetShown(miniOn)
+        mm:SetState(miniOn, GOLD_R, GOLD_G, GOLD_B)
+    end
+
+    local rx = PAD + LW + 10
+    local defs = {
+        { "enabled", L.SU_OPT_ENABLE, L.QT_ENABLE },
+        { "locked", L.SU_OPT_LOCK, L.QT_LOCK },
+        { "turnInAdvice", L.SU_OPT_TURNIN, L.QT_TURNIN_OPT },
+        { "mapAreas", L.SU_OPT_MAP_AREAS, L.QT_MAP_AREAS },
+        { "questGivers", L.SU_OPT_GIVERS, L.QT_GIVERS },
+        { "questGiversMinimap", L.SU_OPT_GIVERS_MINI, L.QT_GIVERS_MINIMAP, function() return settings().questGivers end },
+    }
+    for i, d in ipairs(defs) do
+        CheckAt(p, d[1], d[2], d[3], rx, startY - (i - 1) * (ROW + 3), RW, d[4])
+    end
+    p.y = startY - 178
 end
 
+-- 3. Quest items: 3 live visual cards above 2-column switches.
 function Pages.items(p)
-    Check(p, "itemButton", L.QT_ITEM_BIG)
-    Check(p, "itemAlert", L.QT_ITEM_ALERT)
-    Check(p, "lootToast", L.QT_LOOT_TOAST)
-    Check(p, "hideBlizzMsgs", L.QT_HIDE_BLIZZ, function() return settings().lootToast end)
-    Check(p, "dropRates", L.QT_DROP_RATES)
-    Check(p, "hintsEverywhere", L.QT_HINTS)
+    local GAP = 10
+    local CW = math.floor((INNER_W - 2 * GAP) / 3)
+    local CH = 104
+    local y = p.y
+
+    -- Card A: Big button + usable alert
+    local cA = Card(p, PAD, y, CW, CH)
+    local alertPill = Pill(cA, L.SU_MOCK_USE_ITEM, GOLD_R, GOLD_G, GOLD_B)
+    alertPill:SetPoint("TOP", 0, -10)
+    local btnFrame = Card(cA, math.floor((CW - 40) / 2), -34, 40, 40, 0.96)
+    local btnIcon = IconTex(btnFrame, "Interface\\Icons\\INV_Misc_Herb_07", 34)
+    btnIcon:SetPoint("CENTER")
+    local btnGlow = btnFrame:CreateTexture(nil, "OVERLAY")
+    btnGlow:SetTexture(TEX_GLOW)
+    btnGlow:SetBlendMode("ADD")
+    btnGlow:SetSize(64, 64)
+    btnGlow:SetPoint("CENTER")
+    btnGlow:SetVertexColor(1, 0.82, 0.25, 0.9)
+    local keyBadge = Pill(btnFrame, "F", 1, 1, 1)
+    keyBadge:SetPoint("BOTTOMRIGHT", -2, 2)
+    local cALbl = Text(cA, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+    cALbl:SetPoint("BOTTOM", 0, 8)
+    cALbl:SetText(L.SU_OPT_ITEM_BTN)
+
+    -- Card B: Loot toast + hidden Blizzard text
+    local cB = Card(p, PAD + CW + GAP, y, CW, CH)
+    local toast = Card(cB, 8, -10, CW - 16, 42, 0.96)
+    local tIcon = IconTex(toast, "Interface\\Icons\\INV_Fabric_Linen_01", 26)
+    tIcon:SetPoint("LEFT", 6, 0)
+    local tTitle = Text(toast, "GameFontHighlightSmall")
+    tTitle:SetPoint("TOPLEFT", tIcon, "TOPRIGHT", 6, -1)
+    tTitle:SetText(L.SU_MOCK_TOAST_ITEM)
+    local tDelta = Text(toast, "GameFontHighlightSmall", GREEN_R, GREEN_G, GREEN_B)
+    tDelta:SetPoint("TOPLEFT", tTitle, "BOTTOMLEFT", 0, -1)
+    tDelta:SetText(L.SU_MOCK_TOAST_DELTA)
+    local tBar = MiniBar(toast, CW - 60, 3, 0.3, ACCENT_R, ACCENT_G, ACCENT_B)
+    tBar:SetPoint("BOTTOMLEFT", tIcon, "BOTTOMRIGHT", 6, -2)
+
+    local blizzPill = Pill(cB, L.SU_MOCK_BLIZZ_HIDDEN, MUTED_R, MUTED_G, MUTED_B)
+    blizzPill:SetPoint("TOP", toast, "BOTTOM", 0, -8)
+    local cBLbl = Text(cB, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+    cBLbl:SetPoint("BOTTOM", 0, 8)
+    cBLbl:SetText(L.SU_OPT_LOOT_TOAST)
+
+    -- Card C: Drop rate % + hints everywhere
+    local cC = Card(p, PAD + 2 * (CW + GAP), y, CW, CH)
+    local obj = Text(cC, "GameFontHighlightSmall")
+    obj:SetPoint("TOPLEFT", 10, -12)
+    obj:SetText(L.THEME_PREVIEW_OBJ)
+    local arr = IconTex(cC, TEX_ARROW, 11)
+    arr:SetPoint("TOPLEFT", 12, -32)
+    local mob = Text(cC, "GameFontHighlightSmall", 0.55, 0.85, 1)
+    mob:SetPoint("LEFT", arr, "RIGHT", 4, 0)
+    mob:SetText(L.SU_MOCK_DROP_HINT)
+    local dropPill = Pill(cC, "18%", GOLD_R, GOLD_G, GOLD_B)
+    dropPill:SetPoint("TOPLEFT", 12, -50)
+    local hintsPill = Pill(cC, L.SU_MOCK_HINTS_ALL, 0.55, 0.85, 1)
+    hintsPill:SetPoint("LEFT", dropPill, "RIGHT", 6, 0)
+    local cCLbl = Text(cC, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+    cCLbl:SetPoint("BOTTOM", 0, 8)
+    cCLbl:SetText(L.SU_OPT_DROP_RATES)
+
+    p.paints[#p.paints + 1] = function()
+        local s = settings()
+        btnFrame:SetState(s.itemButton, GOLD_R, GOLD_G, GOLD_B)
+        alertPill:SetAlpha(s.itemAlert and 1 or 0.25)
+        cA:SetState(s.itemButton or s.itemAlert, GOLD_R, GOLD_G, GOLD_B)
+
+        toast:SetState(s.lootToast, ACCENT_R, ACCENT_G, ACCENT_B)
+        blizzPill:SetAlpha((s.lootToast and s.hideBlizzMsgs) and 1 or 0.25)
+        cB:SetState(s.lootToast, ACCENT_R, ACCENT_G, ACCENT_B)
+
+        dropPill:SetAlpha(s.dropRates and 1 or 0.25)
+        hintsPill:SetAlpha(s.hintsEverywhere and 1 or 0.25)
+        cC:SetState(s.dropRates or s.hintsEverywhere, 0.55, 0.85, 1)
+    end
+
+    p.y = y - CH - 12
+    CheckGrid(p, {
+        { "itemButton", L.SU_OPT_ITEM_BTN, L.QT_ITEM_BIG },
+        { "itemAlert", L.SU_OPT_ITEM_ALERT, L.QT_ITEM_ALERT },
+        { "lootToast", L.SU_OPT_LOOT_TOAST, L.QT_LOOT_TOAST },
+        { "hideBlizzMsgs", L.SU_OPT_HIDE_BLIZZ, L.QT_HIDE_BLIZZ, function() return settings().lootToast end },
+        { "dropRates", L.SU_OPT_DROP_RATES, L.QT_DROP_RATES },
+        { "hintsEverywhere", L.SU_OPT_HINTS_ALL, L.QT_HINTS },
+    })
 end
 
+-- 4. Autopilot: 3 visual flow cards above 2x2 switches.
 function Pages.auto(p)
-    Check(p, "autoAccept", L.QT_AUTO_ACCEPT)
-    Check(p, "autoTurnIn", L.QT_AUTO_TURNIN)
-    Check(p, "autoShareDungeon", L.QT_AUTO_SHARE_DUNGEON)
-    Check(p, "reminders", L.QT_REMINDERS)
+    local GAP = 10
+    local CW = math.floor((INNER_W - 2 * GAP) / 3)
+    local CH = 96
+    local y = p.y
+
+    -- Card 1: NPC ! -> ? + Shift skip
+    local c1 = Card(p, PAD, y, CW, CH)
+    local npcLbl = Text(c1, "GameFontNormal", GOLD_R, GOLD_G, GOLD_B)
+    npcLbl:SetPoint("TOP", 0, -10)
+    npcLbl:SetText(L.SU_MOCK_NPC)
+    local qBang = IconTex(c1, TEX_QUEST_AVAIL, 22)
+    qBang:SetPoint("CENTER", -28, 0)
+    local arrow = IconTex(c1, TEX_ARROW, 14)
+    arrow:SetPoint("CENTER", 0, 0)
+    local qAsk = IconTex(c1, TEX_QUEST_TURNIN, 22)
+    qAsk:SetPoint("CENTER", 28, 0)
+    local shiftPill = Pill(c1, L.SU_MOCK_SHIFT, MUTED_R, MUTED_G, MUTED_B)
+    shiftPill:SetPoint("BOTTOM", 0, 10)
+
+    -- Card 2: Dungeon auto-share
+    local c2 = Card(p, PAD + CW + GAP, y, CW, CH)
+    local sSkull = IconTex(c2, TEX_SKULL, 22)
+    sSkull:SetPoint("CENTER", -20, 8)
+    local sParty = IconTex(c2, TEX_PARTY, 20)
+    sParty:SetPoint("CENTER", 20, 8)
+    local sPill = Pill(c2, L.SU_MOCK_SHARE, GREEN_R, GREEN_G, GREEN_B)
+    sPill:SetPoint("BOTTOM", 0, 14)
+
+    -- Card 3: Dungeon reminders
+    local c3 = Card(p, PAD + 2 * (CW + GAP), y, CW, CH)
+    local dIcon = IconTex(c3, "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01", 26)
+    dIcon:SetPoint("TOP", 0, -12)
+    local dPill = Pill(c3, L.SU_MOCK_BOSS, 0.78, 0.55, 1)
+    dPill:SetPoint("BOTTOM", 0, 14)
+
+    p.paints[#p.paints + 1] = function()
+        local s = settings()
+        qBang:SetAlpha(s.autoAccept and 1 or 0.25)
+        qAsk:SetAlpha(s.autoTurnIn and 1 or 0.25)
+        c1:SetState(s.autoAccept or s.autoTurnIn, GOLD_R, GOLD_G, GOLD_B)
+        c2:SetState(s.autoShareDungeon, GREEN_R, GREEN_G, GREEN_B)
+        c3:SetState(s.reminders, 0.78, 0.55, 1)
+    end
+
+    p.y = y - CH - 12
+    CheckGrid(p, {
+        { "autoAccept", L.SU_OPT_AUTO_ACCEPT, L.QT_AUTO_ACCEPT },
+        { "autoTurnIn", L.SU_OPT_AUTO_TURNIN, L.QT_AUTO_TURNIN },
+        { "autoShareDungeon", L.SU_OPT_AUTO_SHARE, L.QT_AUTO_SHARE_DUNGEON },
+        { "reminders", L.SU_OPT_REMINDERS, L.QT_REMINDERS },
+    })
 end
 
+-- 5. Group: 2x2 visual preview cards above 2-column switches.
 function Pages.group(p)
-    Check(p, "partyProgress", L.QT_PARTY_OPT)
-    Check(p, "announceProgress", L.QT_ANNOUNCE_OPT)
-    Check(p, "questLinks", L.QT_LINKS_OPT)
-    Check(p, "questTooltips", L.QT_TOOLTIPS_OPT)
-    Check(p, "plater", L.QT_PLATER_OPT, function() return AddonLoaded("Plater") end)
-    Check(p, "wwtIntegration", L.QT_WWT_OPT, function() return type(_G.WhoWonThatAPI) == "table" end)
+    local GAP = 10
+    local CW = math.floor((INNER_W - GAP) / 2)
+    local CH = 52
+    local y = p.y
+
+    -- Card 1: Party progress + chat announce
+    local c1 = Card(p, PAD, y, CW, CH)
+    local pIco = IconTex(c1, TEX_PARTY, 16)
+    pIco:SetPoint("TOPLEFT", 10, -9)
+    local pNames = Text(c1, "GameFontHighlightSmall", 0.55, 0.85, 1)
+    pNames:SetPoint("LEFT", pIco, "RIGHT", 6, 0)
+    pNames:SetText("M: 5/8   T: 3/8")
+    local annPill = Pill(c1, "Chat: 4/8!", GREEN_R, GREEN_G, GREEN_B)
+    annPill:SetPoint("RIGHT", -10, 8)
+    local pBar = MiniBar(c1, CW - 20, 4, 0.62, 0.40, 0.78, 1)
+    pBar:SetPoint("BOTTOMLEFT", 10, 10)
+
+    -- Card 2: Chat links + quest tooltips
+    local c2 = Card(p, PAD + CW + GAP, y, CW, CH)
+    local linkTxt = Text(c2, "GameFontHighlightSmall", GOLD_R, GOLD_G, GOLD_B)
+    linkTxt:SetPoint("TOPLEFT", 10, -10)
+    linkTxt:SetText(L.SU_MOCK_CHAT_LINK)
+    local tipPill = Pill(c2, L.SU_MOCK_TOOLTIP, 0.55, 0.85, 1)
+    tipPill:SetPoint("BOTTOMLEFT", 10, 8)
+
+    -- Card 3: Plater quest mobs
+    local c3 = Card(p, PAD, y - CH - 8, CW, CH)
+    local plate = Card(c3, 10, -12, CW - 48, 22, 0.95)
+    local pFill = plate:CreateTexture(nil, "BACKGROUND", nil, 1)
+    pFill:SetPoint("TOPLEFT", 1, -1)
+    pFill:SetPoint("BOTTOMRIGHT", -1, 1)
+    pFill:SetColorTexture(0.75, 0.18, 0.16, 0.85)
+    local pMob = Text(plate, "GameFontHighlightSmall")
+    pMob:SetPoint("CENTER")
+    pMob:SetText(L.SU_MOCK_DROP_HINT)
+    local pBang = IconTex(c3, TEX_QUEST_AVAIL, 18)
+    pBang:SetPoint("LEFT", plate, "RIGHT", 6, 0)
+    local pCap = Text(c3, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+    pCap:SetPoint("BOTTOMLEFT", 10, 4)
+    pCap:SetText("Plater: " .. L.SU_MOCK_PLATER)
+
+    -- Card 4: WWT wishlist boss
+    local c4 = Card(p, PAD + CW + GAP, y - CH - 8, CW, CH)
+    local wSkull = IconTex(c4, TEX_SKULL, 20)
+    wSkull:SetPoint("LEFT", 10, 0)
+    local wStar = IconTex(c4, TEX_STAR, 14)
+    wStar:SetPoint("LEFT", wSkull, "RIGHT", 6, 0)
+    local wPill = Pill(c4, L.SU_MOCK_WWT, GOLD_R, GOLD_G, GOLD_B)
+    wPill:SetPoint("LEFT", wStar, "RIGHT", 6, 0)
+
+    p.paints[#p.paints + 1] = function()
+        local s = settings()
+        pNames:SetAlpha(s.partyProgress and 1 or 0.3)
+        annPill:SetAlpha(s.announceProgress and 1 or 0.25)
+        c1:SetState(s.partyProgress or s.announceProgress, 0.55, 0.85, 1)
+
+        linkTxt:SetAlpha(s.questLinks and 1 or 0.3)
+        tipPill:SetAlpha(s.questTooltips and 1 or 0.25)
+        c2:SetState(s.questLinks or s.questTooltips, GOLD_R, GOLD_G, GOLD_B)
+
+        local hasPlater = AddonLoaded("Plater")
+        c3:SetState(hasPlater and s.plater, 0.90, 0.35, 0.30)
+        local hasWWT = type(_G.WhoWonThatAPI) == "table"
+        c4:SetState(hasWWT and s.wwtIntegration, GOLD_R, GOLD_G, GOLD_B)
+    end
+
+    p.y = y - 2 * CH - 20
+    CheckGrid(p, {
+        { "partyProgress", L.SU_OPT_PARTY, L.QT_PARTY_OPT },
+        { "announceProgress", L.SU_OPT_ANNOUNCE, L.QT_ANNOUNCE_OPT },
+        { "questLinks", L.SU_OPT_LINKS, L.QT_LINKS_OPT },
+        { "questTooltips", L.SU_OPT_TOOLTIPS, L.QT_TOOLTIPS_OPT },
+        { "plater", L.SU_OPT_PLATER, L.QT_PLATER_OPT, function() return AddonLoaded("Plater") end },
+        { "wwtIntegration", L.SU_OPT_WWT, L.QT_WWT_OPT, function() return type(_G.WhoWonThatAPI) == "table" end },
+    })
 end
 
--- The look: a tile per theme (the ones of UI addons that are not loaded greyed out) and the text size.
+-- 6. Look: theme tiles (preserving Tile/CardLabel contract), live mini-tracker preview, and font size.
 function Pages.look(p)
     local T = ns.Theme
+    local hoverThemeId
+    local preview = MiniTracker(p, PAD, 0, INNER_W, 86, {})
+
     if T and T.LIST then
-        local COLS, BH, GAP = 3, 26, 4
+        local COLS, BH, GAP = 3, 24, 4
         local box = CreateFrame("Frame", nil, p)
         box:SetPoint("TOPLEFT", PAD, p.y)
         box:SetPoint("TOPRIGHT", -PAD, p.y)
@@ -209,7 +816,7 @@ function Pages.look(p)
         local bg = box:CreateTexture(nil, "BACKGROUND", nil, -1)
         bg:SetAllPoints()
         bg:SetColorTexture(0, 0, 0, 0.35)
-        local BW = math.floor((W - 2 * PAD - (COLS + 1) * GAP) / COLS)
+        local BW = math.floor((INNER_W - (COLS + 1) * GAP) / COLS)
         for i, entry in ipairs(T.LIST) do
             local col, row = (i - 1) % COLS, math.floor((i - 1) / COLS)
             local label = (T.CardLabel and T.CardLabel(entry.id)) or T.ThemeLabel(entry.id)
@@ -218,24 +825,41 @@ function Pages.look(p)
             t:SetScript("OnClick", function()
                 if T.IsThemeAvailable and not T.IsThemeAvailable(entry.id) then return end
                 settings().theme = entry.id
-                T.NotifyChange() -- the tracker and the dialogs restyle
+                hoverThemeId = nil
+                T.NotifyChange()
                 Refresh(p)
             end)
             t:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:SetText(T.ThemeLabel(entry.id), 1, 1, 1)
-                if not T.IsThemeAvailable(entry.id) then
+                if T.IsThemeAvailable(entry.id) then
+                    hoverThemeId = entry.id
+                    preview:Paint(hoverThemeId, true)
+                else
                     GameTooltip:AddLine(L.THEME_UNAVAILABLE, MUTED_R, MUTED_G, MUTED_B, true)
                 end
                 GameTooltip:Show()
             end)
-            t:SetScript("OnLeave", ns.HideTooltip)
+            t:SetScript("OnLeave", function()
+                if hoverThemeId then
+                    hoverThemeId = nil
+                    preview:Paint(nil, true)
+                end
+                ns.HideTooltip()
+            end)
             p.paints[#p.paints + 1] = function()
                 t:Paint((settings().theme or "auto") == entry.id, T.IsThemeAvailable(entry.id))
             end
         end
-        p.y = p.y - box:GetHeight() - 12
+        p.y = p.y - box:GetHeight() - 10
     end
+
+    preview:ClearAllPoints()
+    preview:SetPoint("TOPLEFT", PAD, p.y)
+    p.paints[#p.paints + 1] = function()
+        preview:Paint(hoverThemeId, true)
+    end
+    p.y = p.y - 94
 
     local size = Text(p, "GameFontHighlight")
     size:SetPoint("TOPLEFT", PAD, p.y - 4)
@@ -243,6 +867,10 @@ function Pages.look(p)
     smaller:SetPoint("LEFT", size, "RIGHT", 10, 0)
     local bigger = ns.MakeButton(p, "+", 28)
     bigger:SetPoint("LEFT", smaller, "RIGHT", 4, 0)
+    local more = Text(p, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+    more:SetPoint("LEFT", bigger, "RIGHT", 14, 0)
+    more:SetText(L.SU_LOOK_MORE)
+
     local function Resize(delta)
         if ns.QT_ChangeFontSize then ns.QT_ChangeFontSize(delta) end
         Refresh(p)
@@ -252,43 +880,57 @@ function Pages.look(p)
     p.paints[#p.paints + 1] = function()
         size:SetText(L.QT_FONT_SIZE:format(settings().fontSize or 13))
     end
-    p.y = p.y - 34
-    Para(p, L.SU_LOOK_MORE, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+    p.y = p.y - 28
 end
 
--- Addons: what was found that Quest Tracker Pro uses, and the recommended ones that are missing.
+-- 7. Addons: 2-column visual addon cards with WoW icons and status pills.
 local ADDONS = {
-    { folder = "Questie", name = "Questie", text = "SU_ADDON_QUESTIE" },
-    { folder = "TomTom", name = "TomTom", text = "SU_ADDON_TOMTOM", recommend = true },
-    { folder = "Pawn", name = "Pawn", text = "SU_ADDON_PAWN", recommend = true },
-    { folder = "GearQuestForever", name = "GearQuest Forever", text = "SU_ADDON_GEARQUEST" },
-    { folder = "ForeverDungeonJournal", name = "Forever Dungeon Journal", text = "SU_ADDON_FDJ" },
-    { folder = "WhoWonThat", name = "Who Won That", text = "SU_ADDON_WWT", recommend = true },
-    { folder = "Plater", name = "Plater", text = "SU_ADDON_PLATER" },
+    { folder = "Questie", name = "Questie", text = "SU_ADDON_QUESTIE", icon = TEX_QUEST_AVAIL },
+    { folder = "TomTom", name = "TomTom", text = "SU_ADDON_TOMTOM", icon = "Interface\\Icons\\INV_Misc_Map_01", recommend = true },
+    { folder = "Pawn", name = "Pawn", text = "SU_ADDON_PAWN", icon = "Interface\\Icons\\INV_Chest_Plate06", recommend = true },
+    { folder = "GearQuestForever", name = "GearQuest Forever", text = "SU_ADDON_GEARQUEST", icon = "Interface\\Icons\\INV_Sword_04" },
+    { folder = "ForeverDungeonJournal", name = "Forever Dungeon Journal", text = "SU_ADDON_FDJ", icon = TEX_SKULL },
+    { folder = "WhoWonThat", name = "Who Won That", text = "SU_ADDON_WWT", icon = TEX_STAR, recommend = true },
+    { folder = "Plater", name = "Plater", text = "SU_ADDON_PLATER", icon = "Interface\\Icons\\Ability_DualWield" },
 }
 
-local function AddonRow(p, a, state)
-    local row = CreateFrame("Frame", nil, p)
-    row:SetPoint("TOPLEFT", PAD, p.y)
-    row:SetPoint("TOPRIGHT", -PAD, p.y)
-    row:SetHeight(ROW - 4)
-    local name = Text(row, "GameFontHighlight")
-    name:SetPoint("LEFT", 4, 0)
-    name:SetWidth(150)
-    name:SetJustifyH("LEFT")
-    name:SetWordWrap(false)
-    name:SetText(a.name)
-    local right = Text(row, "GameFontHighlightSmall")
-    right:SetPoint("RIGHT")
-    right:SetJustifyH("RIGHT")
-    right:SetText(state == "active" and L.SU_ACTIVE or state == "disabled" and L.SU_DISABLED or "")
-    local feature = Text(row, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
-    feature:SetPoint("LEFT", name, "RIGHT", 6, 0)
-    feature:SetPoint("RIGHT", right, "LEFT", -8, 0)
-    feature:SetJustifyH("LEFT")
-    feature:SetWordWrap(false)
-    feature:SetText(L[a.text])
-    p.y = p.y - ROW + 2
+local function AddonCards(p, list)
+    local GAP = 10
+    local CW = math.floor((INNER_W - GAP) / 2)
+    local CH = 38
+    local startY = p.y
+    for i, item in ipairs(list) do
+        local a, state = item[1], item[2]
+        local col = (i - 1) % 2
+        local row = math.floor((i - 1) / 2)
+        local c = Card(p, PAD + col * (CW + GAP), startY - row * (CH + 6), CW, CH)
+        local ico = IconTex(c, AddonIcon(a.folder, a.icon), 24)
+        ico:SetPoint("LEFT", 8, 0)
+        local stText = state == "active" and L.SU_ACTIVE or state == "disabled" and L.SU_DISABLED or L.SU_MISSING
+        local st = Text(c, "GameFontHighlightSmall")
+        st:SetPoint("RIGHT", -8, 0)
+        st:SetText(stText)
+        local nm = Text(c, "GameFontHighlight")
+        nm:SetPoint("TOPLEFT", ico, "TOPRIGHT", 8, -2)
+        nm:SetPoint("RIGHT", st, "LEFT", -6, 0)
+        nm:SetJustifyH("LEFT")
+        nm:SetWordWrap(false)
+        nm:SetText(a.name)
+        local sub = Text(c, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+        sub:SetPoint("TOPLEFT", nm, "BOTTOMLEFT", 0, -1)
+        sub:SetPoint("RIGHT", st, "LEFT", -6, 0)
+        sub:SetJustifyH("LEFT")
+        sub:SetWordWrap(false)
+        sub:SetText(L[a.text])
+        if state == "active" then
+            c:SetState(true, GREEN_R, GREEN_G, GREEN_B)
+        elseif state == "disabled" then
+            c:SetState(true, GOLD_R, GOLD_G, GOLD_B)
+        else
+            c:SetState(false)
+        end
+    end
+    p.y = startY - math.ceil(#list / 2) * (CH + 6) - 4
 end
 
 function Pages.addons(p)
@@ -296,35 +938,73 @@ function Pages.addons(p)
     for _, a in ipairs(ADDONS) do
         local state = AddonState(a.folder)
         if state ~= "missing" then found[#found + 1] = { a, state } end
-        if a.recommend and state ~= "active" then missing[#missing + 1] = a end
+        if a.recommend and state ~= "active" then missing[#missing + 1] = { a, "missing" } end
     end
     Heading(p, L.SU_ADDONS_FOUND)
     if #found == 0 then
-        Para(p, L.SU_ADDONS_NONE, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+        Para(p, L.SU_ADDONS_NONE, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B, 8)
+    else
+        AddonCards(p, found)
     end
-    for _, f in ipairs(found) do AddonRow(p, f[1], f[2]) end
-    -- With Questie: who does the features both addons have.
     if ns.Conflicts and ns.Conflicts.Any and ns.Conflicts.Any() then
-        p.y = p.y - 4
-        local shared = ns.MakeButton(p, L.CF_OPEN, W - 2 * PAD)
+        local shared = ns.MakeButton(p, L.CF_OPEN, INNER_W)
         shared:SetPoint("TOPLEFT", PAD, p.y)
         shared:SetScript("OnClick", function() ns.Conflicts.Open() end)
         p.y = p.y - 30
     end
     if #missing > 0 then
         Heading(p, L.SU_ADDONS_RECOMMEND)
-        for _, a in ipairs(missing) do AddonRow(p, a, "missing") end
+        AddonCards(p, missing)
     end
 end
 
+-- 8. Done: 2x2 visual shortcut cards with icons instead of bullet text.
 function Pages.done(p)
-    Bullet(p, L.SU_TIP_SLASH)
-    Bullet(p, L.SU_TIP_MINIMAP)
-    Bullet(p, L.SU_TIP_CLEAN)
-    Bullet(p, L.SU_TIP_AGAIN)
+    local GAP = 10
+    local CW = math.floor((INNER_W - GAP) / 2)
+    local CH = 60
+    local startY = p.y
+
+    local shortcuts = {
+        { minimap = true, title = L.SU_DONE_MINIMAP, sub = L.SU_DONE_MINIMAP_SUB },
+        { icon = "Interface\\Icons\\INV_Misc_Gear_01", title = "/qtp", sub = L.SU_DONE_QTP_SUB },
+        { icon = "Interface\\Icons\\INV_Misc_Map_01", title = "/mqt", sub = L.SU_DONE_MQT_SUB },
+        { icon = "Interface\\Icons\\INV_Misc_Bag_08", title = "/mqt clean", sub = L.SU_DONE_CLEAN_SUB },
+    }
+    for i, s in ipairs(shortcuts) do
+        local col = (i - 1) % 2
+        local row = math.floor((i - 1) / 2)
+        local c = Card(p, PAD + col * (CW + GAP), startY - row * (CH + 10), CW, CH)
+        c:SetState(true, ACCENT_R, ACCENT_G, ACCENT_B)
+        if s.minimap then
+            local bg = c:CreateTexture(nil, "BACKGROUND", nil, 1)
+            bg:SetSize(28, 28)
+            bg:SetPoint("LEFT", 12, 0)
+            bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+            local ico = IconTex(c, LOGO, 20)
+            ico:SetPoint("CENTER", bg, "CENTER")
+            local ring = c:CreateTexture(nil, "OVERLAY")
+            ring:SetSize(46, 46)
+            ring:SetPoint("TOPLEFT", bg, "TOPLEFT", -7, 7)
+            ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+        else
+            local ico = IconTex(c, s.icon, 30)
+            ico:SetPoint("LEFT", 12, 0)
+        end
+        local ttl = Text(c, "GameFontNormal", GOLD_R, GOLD_G, GOLD_B)
+        ttl:SetPoint("TOPLEFT", 54, -13)
+        ttl:SetText(s.title)
+        local sub = Text(c, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+        sub:SetPoint("TOPLEFT", ttl, "BOTTOMLEFT", 0, -4)
+        sub:SetPoint("RIGHT", -10, 0)
+        sub:SetJustifyH("LEFT")
+        sub:SetText(s.sub)
+    end
+    p.y = startY - 2 * CH - 24
+    Para(p, L.SU_TIP_AGAIN, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
 end
 
--- the steps: page, title, the line under it
+-- the steps: page, title, short 1-line tagline
 local STEPS = {
     { "welcome", "SU_WELCOME_TITLE", "SU_WELCOME_INTRO" },
     { "tracker", "SU_TRACKER_TITLE", "SU_TRACKER_INTRO" },
@@ -339,9 +1019,8 @@ local STEPS = {
 ---------------------------------------------------------------------------
 -- The window
 ---------------------------------------------------------------------------
--- The step bar: a numbered square per step on a thin line; the ones done and the one you are on in the accent.
 local function MakeDots(f)
-    local SIZE, span = 20, 280
+    local SIZE, span = 20, 310
     local first = -span / 2
     local spacing = span / (#STEPS - 1)
     local line = f:CreateTexture(nil, "ARTWORK")
@@ -356,7 +1035,7 @@ local function MakeDots(f)
         d.label:SetJustifyH("CENTER")
         local bg = d:CreateTexture(nil, "BACKGROUND", nil, -1)
         bg:SetAllPoints()
-        bg:SetColorTexture(0.05, 0.05, 0.06, 1) -- covers the line under it
+        bg:SetColorTexture(0.05, 0.05, 0.06, 1)
         d:SetFrameLevel(f:GetFrameLevel() + 5)
         d:SetPoint("CENTER", f, "TOP", first + (i - 1) * spacing, DOTS_Y)
         d:SetScript("OnClick", function() f:Go(i) end)
@@ -375,8 +1054,8 @@ local function MakePage(f, s)
     p:SetPoint("TOPLEFT", 0, -TOP)
     p:SetSize(W, 10)
     p.paints, p.y = {}, 0
-    Para(p, L[s[2]], "GameFontNormalLarge", GOLD_R, GOLD_G, GOLD_B, 6)
-    Para(p, L[s[3]], "GameFontHighlight", MUTED_R, MUTED_G, MUTED_B, 14)
+    Para(p, L[s[2]], "GameFontNormalLarge", GOLD_R, GOLD_G, GOLD_B, 4)
+    Para(p, L[s[3]], "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B, 12)
     Pages[s[1]](p)
     p:SetHeight(-p.y)
     p:Hide()
@@ -393,16 +1072,14 @@ local function Build()
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    f:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
     f:Hide()
 
     local title = Text(f, "GameFontHighlight")
     title:SetPoint("TOP", 8, -5)
     title:SetText(L.TITLE .. " - " .. L.SU_TITLE)
-    local logo = f:CreateTexture(nil, "ARTWORK")
-    logo:SetSize(16, 16)
+    local logo = IconTex(f, LOGO, 16)
     logo:SetPoint("RIGHT", title, "LEFT", -6, 0)
-    logo:SetTexture("Interface\\AddOns\\QuestTrackerPro\\Logo.tga")
 
     f.count = Text(f, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
     f.count:SetPoint("TOP", 0, COUNT_Y)
@@ -428,43 +1105,28 @@ local function Build()
     f.skip:SetPoint("RIGHT", f.next, "LEFT", -8, 0)
     f.skip:SetScript("OnClick", function() f:Hide() end)
 
-    function f:Go(i)
-        step = math.max(1, math.min(#STEPS, i))
-        for n, p in ipairs(self.pages) do
-            p:SetShown(n == step)
-            if n == step then Refresh(p) end
+    function f:Go(n)
+        step = math.max(1, math.min(#STEPS, n))
+        for i, p in ipairs(self.pages) do
+            p:SetShown(i == step)
+            if i == step then Refresh(p) end
         end
-        for n, d in ipairs(self.dots) do
-            d:Paint(n <= step)
-            d.fill:SetAlpha(n == step and 1 or 0.45)
-        end
-        if self.dotLine then
-            local ar, ag, ab = currentAccent()
-            self.dotLine:SetColorTexture(ar, ag, ab, 0.35)
-        end
+        local ar, ag, ab = currentAccent()
+        self.dotLine:SetColorTexture(ar, ag, ab, 0.35)
+        for i, d in ipairs(self.dots) do d:Paint(i <= step, true) end
         self.count:SetText(L.SU_STEP:format(step, #STEPS))
-        self.back:SetShown(step > 1)
+        self.back:SetEnabled(step > 1)
         self.skip:SetShown(step < #STEPS)
         self.next:SetText(step < #STEPS and L.SU_NEXT or L.SU_FINISH)
     end
 
-    -- Closed in any way (Finish, Skip, X, Escape): done, it will not open by itself again. Not when the UI goes
-    -- away (logout, /reload).
-    f:HookScript("OnHide", function()
+    f:SetScript("OnHide", function()
         if leaving then return end
         ns.InitDB().setupDone = true
-        step = nil -- opened again later: from the first step
     end)
-
-    if ns.Theme and ns.Theme.RegisterDialog then
-        ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset,
-            buttons = { f.back, f.next, f.skip } })
-    end
-    if ns.Theme and ns.Theme.OnChange then
-        ns.Theme.OnChange(function()
-            if win and win:IsShown() and step then
-                win:Go(step)
-            end
+    if f.CloseButton then
+        f.CloseButton:HookScript("OnClick", function()
+            ns.InitDB().setupDone = true
         end)
     end
     return f
@@ -472,7 +1134,6 @@ end
 
 local function Show()
     if not ns.InitDB() then return end
-    -- opened from the game's settings: they close, or they would cover the guide
     local panel = _G.SettingsPanel
     if panel and panel:IsShown() and HideUIPanel then pcall(HideUIPanel, panel) end
     local options = _G.QuestTrackerProOptionsFrame
@@ -480,7 +1141,7 @@ local function Show()
     if not win then
         win = Build()
         if type(UISpecialFrames) == "table" and not escAdded then
-            table.insert(UISpecialFrames, FRAME_NAME) -- Esc closes it
+            table.insert(UISpecialFrames, FRAME_NAME)
             escAdded = true
         end
     end
@@ -489,8 +1150,6 @@ local function Show()
     win:Raise()
 end
 
--- First use: a moment after login, so it does not open in the middle of the loading screen or the login chat;
--- during combat it waits. Marked as done only once it was really shown and closed.
 local function ShowSetupSoon()
     if not (C_Timer and C_Timer.After) then
         Show()
@@ -507,7 +1166,7 @@ local function ShowSetupSoon()
 end
 
 local watcher = CreateFrame("Frame")
-watcher:RegisterEvent("PLAYER_LOGOUT") -- also fires on /reload
+watcher:RegisterEvent("PLAYER_LOGOUT")
 watcher:SetScript("OnEvent", function()
     leaving = true
 end)
