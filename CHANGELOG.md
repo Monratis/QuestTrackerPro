@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.26
+
+- **Party quests on the map** with Questie installed: you now pick who draws them, Quest Tracker Pro or Questie, as with the other shared features (the choice window, or Options > Party and chat).
+
 ## 1.0.0.25
 
 - **Party quests on the map**: your party's quest objectives show on the world map and the minimap, the same way Questie draws them - dots in each member's class colour where they still have mobs to kill or items to get, with their progress in the tooltip. Click for a waypoint. Works both ways with party members who use Questie (party of up to 5, online members, quests they hid in Questie stay hidden; objectives you still need yourself are left out). With Questie installed, Questie draws them instead. Options > Party and chat.

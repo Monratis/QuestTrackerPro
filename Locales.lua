@@ -141,7 +141,7 @@ local strings = {
         QT_GIVERS_REPEAT = "...repeatable quests too (blue \"!\")",
         QT_GIVERS_PROF = "...profession quests too (orange \"!\")",
         QT_GIVERS_HIGH = "...quests 4+ levels above you too (like 60-level cloth donations you could take at 12)",
-        QT_PARTY_MAP = "Your party's quest objectives on the world map: where each member still has mobs to kill or items to get, in their class colour - as Questie shows them (with Questie loaded, Questie draws them). Needs party progress; members with Questie or Quest Tracker Pro.",
+        QT_PARTY_MAP = "Your party's quest objectives on the world map: where each member still has mobs to kill or items to get, in their class colour - as Questie shows them (with Questie: you pick which of the two draws them). Needs party progress; members with Questie or Quest Tracker Pro.",
         PM_TITLE = "Party quests (Quest Tracker Pro)",
         QG_TITLE = "Quest givers (Quest Tracker Pro)",
         QG_REPEAT = "repeatable",
@@ -213,6 +213,7 @@ local strings = {
         CF_AUTO_ACCEPT = "Accept quests automatically",
         CF_AUTO_TURNIN = "Turn in quests automatically",
         CF_GIVERS = "Quests you can take on the map and minimap",
+        CF_PARTY_MAP = "Party quest objectives on the map",
         -- The game's settings panel (Panel.lua): short names, the full text in the tooltip.
         OPT_GENERAL = "General",
         OPT_LOOK = "Look",
