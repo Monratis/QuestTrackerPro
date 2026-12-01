@@ -25,6 +25,7 @@ if type(QT) ~= "table" or QT.dbError then return end
 local QDB, field = QT.db, QT.field
 local STEP = 300            -- quests checked per frame
 local SPAWNS = 30           -- places drawn for one giver on one map
+local TOO_HARD = 4          -- quest levels above the player: shown only when asked for (as the tracker's "too hard")
 local DROPPERS = 6          -- kinds of mobs / objects an item may drop from to be drawn; more: a world drop
 local DROP_LINK = 10        -- map percent: a drop's spawns this close are one place
 local DROP_PLACES = 3       -- places drawn for one drop on one map (where most of its mobs stand)
@@ -111,6 +112,21 @@ local function spellKnown(id)
     return nil
 end
 
+-- Holidays and world events (zoneOrSort): their quests only while the event is on.
+local EVENT_SORT = { [-404] = true, [-402] = true, [-378] = true, [-376] = true, [-375] = true, [-374] = true,
+    [-370] = true, [-369] = true, [-366] = true, [-364] = true, [-41] = true, [-22] = true, [-21] = true,
+    [-368] = true, [-365] = true }
+
+-- The quests of the events on now, from Questie (QuestieEvent.activeQuests); nil without Questie: then no event
+-- quest is shown (the game does not tell which holiday is on without the calendar).
+local function activeEventQuests()
+    local loader = _G.QuestieLoader
+    if type(loader) ~= "table" or type(loader.ImportModule) ~= "function" then return nil end
+    local ok, ev = pcall(loader.ImportModule, loader, "QuestieEvent")
+    if ok and type(ev) == "table" and type(ev.activeQuests) == "table" then return ev.activeQuests end
+    return nil
+end
+
 -- Forever's Legacy Reward quests: only for those who unlocked the legacy rewards (the game does not say who has).
 -- Questie hides them on its map too.
 local HIDDEN_PREFIX = { "Legacy Reward:" }
@@ -135,9 +151,10 @@ local function chainOpen(id, hidden)
     return not matters
 end
 
-local function doable(id, level, isDoable, hidden)
-    if not chainOpen(id, hidden) then return false end
+local function doable(id, level, isDoable, hidden, events)
     local Q = QDB.Quest
+    if EVENT_SORT[field(Q, id, "zoneOrSort") or 0] and not (events and events[id]) then return false end
+    if not chainOpen(id, hidden) then return false end
     local name = field(Q, id, "name")
     if type(name) == "string" then
         for _, prefix in ipairs(HIDDEN_PREFIX) do
@@ -401,14 +418,17 @@ local function work()
     local showRepeat = settings().questGiversRepeat ~= false
     local showProf = settings().questGiversProf ~= false
     local isDoable = questieDoable()
+    local events = activeEventQuests()
+    local showHigh = settings().questGiversHigh
     local givers, result = {}, {}
     local friendlyNpc = {}
     for i, c in ipairs(candidates) do
         local id = c.id
-        if QT.canTake(id, level, hidden, true) and doable(id, level, isDoable, hidden) then
+        if QT.canTake(id, level, hidden, true) and doable(id, level, isDoable, hidden, events) then
             local qLevel = field(Q, id, "questLevel")
             local low = type(qLevel) == "number" and qLevel > 0 and level - qLevel > green
-            if showLow or not low then
+            local high = type(qLevel) == "number" and qLevel - level >= TOO_HARD
+            if (showLow or not low) and (showHigh or not high) then
                 local flags = field(Q, id, "specialFlags")
                 local rep = type(flags) == "number" and flags % 2 == 1
                 local dungeon = dungeonOf(id)
