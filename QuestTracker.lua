@@ -3559,8 +3559,28 @@ local function neededItems()
     return need
 end
 
+-- A quest this character can never take any more: its alternative is done, the quest it leads to is done, it closed
+-- with another quest, or the player is past its top level (levels only go up).
+local function closedForGood(q, level)
+    local Q = QDB.Quest
+    local exclusive = field(Q, q, "exclusiveTo")
+    if type(exclusive) == "table" then
+        for _, other in ipairs(exclusive) do
+            if done(other) then return true end
+        end
+    end
+    local untilDone = field(Q, q, "availableUntilCompleted")
+    if untilDone and done(untilDone) then return true end
+    local leadsTo = field(Q, q, "breadcrumbForQuestId")
+    if leadsTo and leadsTo > 0 and done(leadsTo) then return true end
+    local maxLevel = field(Q, q, "requiredMaxLevel")
+    if maxLevel and maxLevel > 0 and level > maxLevel then return true end
+    return false
+end
+
 local function cleanupCandidates()
     local need = neededItems()
+    local level = UnitLevel("player") or 1
     local out = {}
     for _, bag in ipairs(playerBags()) do
         for slot = 1, getNumSlots(bag) or 0 do
@@ -3579,7 +3599,7 @@ local function cleanupCandidates()
                 if active then keep = true end
                 for _, q in ipairs(related) do
                     -- On it, or still to do: keep. (Repeatable quests never count as done, so they keep theirs.)
-                    if onQuest(q) or (not done(q) and fitsPlayer(q)) then keep = true end
+                    if onQuest(q) or (not done(q) and fitsPlayer(q) and not closedForGood(q, level)) then keep = true end
                 end
                 if not keep then
                     if #related > 0 then
@@ -3601,6 +3621,8 @@ local function cleanupCandidates()
 end
 
 local cleanRows, cleanList = {}, {}
+-- The player's own ticks, by item: a new scan (after each delete) keeps them.
+local cleanTicks = {}
 
 local function cleanChecked()
     local n = 0
@@ -3610,39 +3632,46 @@ local function cleanChecked()
     return n
 end
 
-local function deleteChecked()
+-- The next item the Delete button takes: the first ticked one (highlighted in the list).
+local function cleanNext()
+    for _, r in ipairs(cleanList) do
+        if r.checked then return r end
+    end
+end
+
+-- The game deletes an item only inside the player's own click (a hardware event), one per click: not from a timer,
+-- and not from a confirmation popup's button either. So each click on Delete destroys the next ticked item, the one
+-- the button and the highlight name. Never in combat or over something already on the cursor.
+local function deleteNext()
     if InCombatLockdown() then
         ns.say(L.QC_COMBAT)
         return
     end
-    ClearCursor()
-    for _, r in ipairs(cleanList) do
-        if r.checked then
-            -- Still the same item in the same slot (the bags may have changed since the list was made).
-            local id, _, _, _, locked = slotInfo(r.bag, r.slot)
-            if id == r.id and not locked then
-                pickupItem(r.bag, r.slot)
-                if CursorHasItem() then
-                    DeleteCursorItem()
-                    ns.say(L.QC_DELETED:format(r.link or r.name))
-                end
-                ClearCursor()
-            end
+    if GetCursorInfo() then return end
+    local r = cleanNext()
+    if not r then return end
+    -- Still the same item in the same slot (the bags may have changed since the list was made).
+    local id, _, _, _, locked = slotInfo(r.bag, r.slot)
+    if id == r.id and not locked then
+        pickupItem(r.bag, r.slot)
+        local kind, cursorID = GetCursorInfo()
+        if kind == "item" and cursorID == r.id then
+            DeleteCursorItem()
+            ns.say(L.QC_DELETED:format(r.link or r.name))
+        elseif CursorHasItem() then
+            ClearCursor()
         end
     end
+    -- Off the list at once, so the next click takes the next item; a scan follows once the bags update.
+    for i, e in ipairs(cleanList) do
+        if e == r then
+            table.remove(cleanList, i)
+            break
+        end
+    end
+    refreshCleanup(true)
     C_Timer.After(0.5, function() refreshCleanup() end)
 end
-
-StaticPopupDialogs.QUESTTRACKERPRO_CLEANUP = {
-    text = L.QC_CONFIRM,
-    button1 = YES,
-    button2 = NO,
-    OnAccept = deleteChecked,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    preferredIndex = 3,
-}
 
 local CLEAN_ROW_H = 26
 
@@ -3657,9 +3686,16 @@ local function cleanRow(i)
     r.check:SetPoint("LEFT", 0, 0)
     if ns.Theme and ns.Theme.SkinCheck then ns.Theme.SkinCheck(r.check) end
     r.check:SetScript("OnClick", function(self)
-        if r.entry then r.entry.checked = self:GetChecked() and true or false end
+        if r.entry then
+            r.entry.checked = self:GetChecked() and true or false
+            cleanTicks[r.entry.id] = r.entry.checked
+        end
         refreshCleanup(true)
     end)
+    r.next = r:CreateTexture(nil, "BACKGROUND")
+    r.next:SetAllPoints()
+    r.next:SetColorTexture(1, 0.25, 0.2, 0.18)
+    r.next:Hide()
     r.icon = r:CreateTexture(nil, "ARTWORK")
     r.icon:SetSize(20, 20)
     r.icon:SetPoint("LEFT", r.check, "RIGHT", 2, 0)
@@ -3685,7 +3721,13 @@ end
 -- keep: only repaint (a tick changed), do not scan the bags again.
 function refreshCleanup(keep)
     if not (cleanFrame and cleanFrame:IsShown()) then return end
-    if not keep then cleanList = cleanupCandidates() end
+    if not keep then
+        cleanList = cleanupCandidates()
+        for _, e in ipairs(cleanList) do
+            if cleanTicks[e.id] ~= nil then e.checked = cleanTicks[e.id] end
+        end
+    end
+    local nextEntry = cleanNext()
     for i, e in ipairs(cleanList) do
         local r = cleanRow(i)
         r.entry = e
@@ -3693,6 +3735,7 @@ function refreshCleanup(keep)
         r.icon:SetTexture(e.icon or (getIcon and getIcon(e.id)) or 134400)
         r.name:SetText((e.link or e.name) .. (e.count > 1 and (" x" .. e.count) or ""))
         r.reason:SetText(e.reason or "")
+        r.next:SetShown(e == nextEntry)
         r:Show()
     end
     for i = #cleanList + 1, #cleanRows do
@@ -3702,14 +3745,14 @@ function refreshCleanup(keep)
     cleanFrame.content:SetHeight(math.max(1, #cleanList * CLEAN_ROW_H))
     cleanFrame.empty:SetShown(#cleanList == 0)
     local n = cleanChecked()
-    cleanFrame.delete:SetText(L.QC_DELETE:format(n))
+    cleanFrame.delete:SetText(L.QC_DELETE_NEXT:format(n))
     cleanFrame.delete:SetEnabled(n > 0)
 end
 
 function openCleanup()
     if not cleanFrame then
         local f = CreateFrame("Frame", "QuestTrackerProCleanupFrame", UIParent, "BasicFrameTemplateWithInset")
-        f:SetSize(380, 430)
+        f:SetSize(380, 450)
         f:SetFrameStrata("HIGH")
         f:SetClampedToScreen(true)
         f:SetMovable(true)
@@ -3733,7 +3776,7 @@ function openCleanup()
         hint:SetJustifyH("LEFT")
         hint:SetText(L.QC_HINT)
         local scrollFrame = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-        scrollFrame:SetPoint("TOPLEFT", 12, -70)
+        scrollFrame:SetPoint("TOPLEFT", 12, -88)
         scrollFrame:SetPoint("BOTTOMRIGHT", -32, 44)
         f.content = CreateFrame("Frame", nil, scrollFrame)
         f.content:SetSize(320, 1)
@@ -3743,10 +3786,16 @@ function openCleanup()
         f.empty:SetText(L.QC_EMPTY)
         f.delete = ns.MakeButton(f, "", 170)
         f.delete:SetPoint("BOTTOMRIGHT", -12, 12)
-        f.delete:SetScript("OnClick", function()
-            local n = cleanChecked()
-            if n > 0 then StaticPopup_Show("QUESTTRACKERPRO_CLEANUP", n) end
+        f.delete:SetScript("OnClick", deleteNext)
+        -- The button names the item its next click destroys.
+        f.delete:SetScript("OnEnter", function(self)
+            local r = cleanNext()
+            if not r then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(L.QC_NEXT_TIP:format(r.link or r.name), 1, 1, 1, 1, true)
+            GameTooltip:Show()
         end)
+        f.delete:SetScript("OnLeave", ns.HideTooltip)
         local again = ns.MakeButton(f, L.QC_REFRESH, 100)
         again:SetPoint("BOTTOMLEFT", 12, 12)
         again:SetScript("OnClick", function() refreshCleanup() end)
@@ -8381,6 +8430,7 @@ local function build(p, width)
     check("questGiversRepeat", L.QT_GIVERS_REPEAT)
     check("questGiversProf", L.QT_GIVERS_PROF)
     check("questGiversHigh", L.QT_GIVERS_HIGH)
+    check("escortAlert", L.QT_ESCORT_OPT)
     end
 
     -- Text size of the tracker: - / + buttons.
@@ -8445,6 +8495,7 @@ ns.QT_Refresh = function() queueRender() end
 ns.QT = {
     dbError = dbError, db = QDB, field = field, settings = settings, loadZones = loadZones, zone = zone,
     canon = canon, canTake = canTake, hidden = questieHidden, done = done, onQuest = onQuest, fits = function(...) return C.fitsPlayer(...) end, playerPos = playerPos, difficultyRGB = difficultyRGB,
+    toWorld = toWorld, nearbyNpcs = nearbyNpcs, showAlert = showAlert,
     waypoint = function(...) return C.waypoint(...) end,
     -- Where a quest is done (mode "objective" or "turnin"): groups { label, match, pts = { map, x, y } }.
     groups = function(...) return C.questGroups(...) end,

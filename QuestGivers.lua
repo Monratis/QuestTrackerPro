@@ -74,6 +74,26 @@ local function tipsOn()
         and not (ns.Conflicts and ns.Conflicts.Yields and ns.Conflicts.Yields("tooltips"))
 end
 
+-- At the start of an escort quest: tell the player whether its NPC is there (escorts run per layer).
+local function escortOn()
+    return settings().escortAlert ~= false
+end
+
+-- Escort quests: the database's "party accept" flag (the game asks the group to join an escort), plus the classic
+-- escorts Questie lists (its auto accept leaves them alone) in case the flag is missing.
+local ESCORTS = {}
+for _, id in ipairs({ 155, 219, 309, 434, 435, 648, 660, 665, 667, 731, 836, 863, 898, 938, 945, 976, 994, 995, 1144,
+    1222, 1249, 1270, 1273, 1324, 1393, 1440, 1560, 2742, 2767, 2845, 2904, 3367, 3382, 3982, 4121, 4245, 4261, 4322,
+    4491, 4492, 4770, 4901, 4904, 4966, 5203, 5321, 5713, 5821, 5943, 5944, 6132, 6403, 6482, 6523, 6544, 6641 }) do
+    ESCORTS[id] = true
+end
+local PARTY_ACCEPT = 2      -- questFlags bit
+local function isEscort(id)
+    if ESCORTS[id] then return true end
+    local flags = field(QDB.Quest, id, "questFlags")
+    return type(flags) == "number" and math.floor(flags / PARTY_ACCEPT) % 2 == 1
+end
+
 ---------------------------------------------------------------------------
 -- Can the player take it: the rules canTake leaves out
 ---------------------------------------------------------------------------
@@ -511,9 +531,11 @@ local function work()
                             end
                         end
                         if not seen then
+                            local escort = kind == 1 and not dungeon and isEscort(id) or nil
                             g.quests[#g.quests + 1] = { id = id, level = qLevel, low = low, rep = rep,
-                                prof = prof, dungeon = dungeon, pvp = battleground, item = item }
+                                prof = prof, dungeon = dungeon, pvp = battleground, item = item, escort = escort }
                             if dungeon then g.dungeon = true end
+                            if escort then g.escort = true end
                         end
                     end
                 end
@@ -537,7 +559,7 @@ local function compute()
         again = true
         return
     end
-    if not (mapOn() or tipsOn()) then
+    if not (mapOn() or tipsOn() or escortOn()) then
         if next(byMap) then
             byMap = {}
             giverIndex = {}
@@ -685,6 +707,7 @@ local function addQuestLines(tip, g)
         if q.dungeon then text = SKULL_ICON .. text end
         if q.prof then text = text .. " |cffff8020(" .. L.QG_PROF .. ")|r" end
         if q.rep then text = text .. " |cff73bfff(" .. L.QG_REPEAT .. ")|r" end
+        if q.escort then text = text .. " |cffffb040(" .. L.QG_ESCORT .. ")|r" end
         tip:AddLine(text, r, gr, b)
         if q.dungeon then tip:AddLine("    " .. L.QG_DUNGEON:format(q.dungeon), 0.72, 0.6, 1) end
         if q.pvp then tip:AddLine("    " .. L.QG_PVP:format(q.pvp), 1, 0.45, 0.4) end
@@ -1130,6 +1153,91 @@ local function setupTooltips()
     end
 end
 
+---------------------------------------------------------------------------
+-- Escort quests: their NPC walks off with whoever takes the quest and comes back minutes later, separately on
+-- every layer. Standing at the start of one the player can take: say whether the NPC is in sight (take it now) or
+-- not (someone on this layer may be on the escort: wait or change layer). "In sight" is the target, focus,
+-- mouseover or a nameplate: with friendly nameplates off the NPC may stand there unseen, so the "not in sight"
+-- alert only says to look. Once per visit: walking ESCORT_AWAY yards off lets it be said again.
+---------------------------------------------------------------------------
+
+local ESCORT_NEAR = 80      -- yards from one of the NPC's spawns: the player is at the start
+local ESCORT_AWAY = 250     -- yards: the visit is over
+local ESCORT_TICK = 1       -- seconds between checks
+local ESCORT_WAIT = 6       -- seconds at the start without seeing the NPC before saying so
+local ESCORT_ICON = "Interface\\GossipFrame\\AvailableQuestIcon"
+
+local escortList, escortGen -- { { giver, pts = { { cont, wx, wy } } } } for the givers of this generation
+local escortVisit = {}      -- NPC ID -> { at = arrival time, said = "here" / "away" }
+
+local function escortGivers()
+    if escortGen == generation then return escortList end
+    escortGen, escortList = generation, {}
+    for key, g in pairs(giverIndex) do
+        if g.escort and g.kind == 1 and key == "1:" .. g.id then
+            local pts = {}
+            for _, p in ipairs(placesOf(true, g.id)) do
+                local cont, wx, wy = QT.toWorld(p.map, p.x, p.y)
+                if cont then pts[#pts + 1] = { cont = cont, wx = wx, wy = wy } end
+            end
+            if pts[1] then escortList[#escortList + 1] = { giver = g, pts = pts } end
+        end
+    end
+    return escortList
+end
+
+local function sayEscort(g, here)
+    local names = {}
+    for _, q in ipairs(g.quests) do
+        if q.escort then names[#names + 1] = questName(q.id) end
+    end
+    local quests, npc = table.concat(names, ", "), giverName(g)
+    local msg = (here and L.QG_ESCORT_HERE or L.QG_ESCORT_AWAY):format(npc)
+    local sub = (here and L.QG_ESCORT_HERE_SUB or L.QG_ESCORT_AWAY_SUB):format(quests)
+    if QT.showAlert then QT.showAlert(msg, ESCORT_ICON, false, sub) end
+    DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99Quest Tracker Pro|r: " .. msg .. " " .. sub)
+end
+
+local function escortTick()
+    if not escortOn() or not next(giverIndex) or IsInInstance() then return end
+    local p = QT.playerPos()
+    if not (p and p.cont and p.wx) then return end
+    local now, seen = GetTime(), nil
+    for _, e in ipairs(escortGivers()) do
+        local best
+        for _, q in ipairs(e.pts) do
+            if q.cont == p.cont then
+                local dx, dy = q.wx - p.wx, q.wy - p.wy
+                local d = dx * dx + dy * dy
+                if not best or d < best then best = d end
+            end
+        end
+        local id = e.giver.id
+        local visit = escortVisit[id]
+        if best and best <= ESCORT_NEAR * ESCORT_NEAR then
+            if not visit then
+                visit = { at = now }
+                escortVisit[id] = visit
+            end
+            if not seen then
+                seen = {}
+                for _, n in ipairs(QT.nearbyNpcs and QT.nearbyNpcs() or {}) do seen[n.id] = true end
+            end
+            if seen[id] then
+                if visit.said ~= "here" then
+                    visit.said = "here"
+                    sayEscort(e.giver, true)
+                end
+            elseif not visit.said and now - visit.at >= ESCORT_WAIT then
+                visit.said = "away"
+                sayEscort(e.giver, false)
+            end
+        elseif visit and (not best or best > ESCORT_AWAY * ESCORT_AWAY) then
+            escortVisit[id] = nil
+        end
+    end
+end
+
 local repPending = false
 local turnInToken = 0
 local events = CreateFrame("Frame")
@@ -1139,6 +1247,7 @@ events:SetScript("OnEvent", function(self, event)
         drawMap = setupWorldMap(giversLayer)
         drawMini = setupMinimap(giversLayer)
         setupTooltips()
+        C_Timer.NewTicker(ESCORT_TICK, escortTick)
         for _, name in ipairs({ "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "PLAYER_LEVEL_UP",
             "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "UPDATE_FACTION", "SKILL_LINES_CHANGED",
             "LEARNED_SPELL_IN_TAB" }) do

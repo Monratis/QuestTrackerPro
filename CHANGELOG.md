@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.29
+
+- **Escort quest alerts**: at the start of an escort quest you can take, an alert says whether its NPC is here (take it now - escorts run per layer and reset) or not in sight (someone may be on it: wait or change layer). Escort quests are also tagged in the quest giver tooltips. Options > Map.
+- **Quest item clean-up** (`/mqt clean`) reworked: each click on Delete destroys the next ticked item (highlighted), one per click - the game only deletes items on your own click, so the old confirmation popup did nothing. Your ticks are kept between deletes.
+- **Quest item clean-up** now also offers items of quests you can no longer take (an alternative quest done, a breadcrumb whose quest is done, or a level cap passed).
+
 ## 1.0.0.28
 
 - **Drop chances**: objectives with no drop chance found are checked again after a while, so the chances show up once the drop data has loaded (no `/reload` needed).
