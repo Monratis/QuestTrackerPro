@@ -19,6 +19,10 @@
 local ADDON, ns = ...
 
 local PREFIX = "questie"
+-- Questie's "QuestieV1" messages: which of a member's quests they want drawn on the party's maps (a full snapshot
+-- { [questID] = true/false }, CBOR, deflated, LibDeflate's addon-channel encoding). Read only, when we can decode it.
+local VIS_PREFIX = "QuestieV1"
+local VIS_MAX_BYTES = 254 * 3
 local MSG_VER = 5
 local MAX_GROUP = 5        -- party only: no broadcasts to raids
 local BLOCK_BYTES = 200    -- full quest list: bytes of quest data per packet (as Questie)
@@ -34,6 +38,8 @@ ns.PartyProgress = P
 
 -- remote[questID][player] = { [objectiveIndex] = { ful, req, fin } }
 local remote = {}
+-- visibility[player] = { [questID] = true } from QuestieV1; no entry: every quest shown
+local visibility = {}
 
 local function settings()
     return ns.InitDB().quests
@@ -500,6 +506,8 @@ local function broadcastChanges()
     last = now
     -- The nameplates follow only a real change of progress (the quest log tells of much more).
     if moved and ns.Plater_LogChanged then ns.Plater_LogChanged() end
+    -- The party's marks leave out what our own quests still need.
+    if moved and ns.PartyMap_Refresh then ns.PartyMap_Refresh() end
 end
 
 local lastRequest = 0
@@ -533,6 +541,7 @@ end
 
 local function changed()
     if ns.QT_Refresh then ns.QT_Refresh() end
+    if ns.PartyMap_Refresh then ns.PartyMap_Refresh() end
 end
 
 local function store(questID, player, objectives)
@@ -547,7 +556,8 @@ local function readPacket(p, sender)
         local objs = {}
         for i, o in pairs(p.quest.objectives) do
             if type(i) == "number" and type(o) == "table" then
-                objs[i] = { ful = tonumber(o.ful) or 0, req = tonumber(o.req) or 0, fin = o.fin and true or false }
+                objs[i] = { ful = tonumber(o.ful) or 0, req = tonumber(o.req) or 0, fin = o.fin and true or false,
+                    id = tonumber(o.id), typ = type(o.typ) == "string" and o.typ or nil }
             end
         end
         store(p.quest.id, who, objs)
@@ -567,7 +577,9 @@ local function readPacket(p, sender)
             local objs = {}
             for i = 1, n do
                 local ful, req = tonumber(b[pos + 2]) or 0, tonumber(b[pos + 3]) or 0
-                objs[i] = { ful = ful, req = req, fin = ful >= req }
+                local typ = tonumber(b[pos + 1])
+                objs[i] = { ful = ful, req = req, fin = ful >= req, id = tonumber(b[pos]),
+                    typ = typ and typ > 0 and typ < 256 and char(typ) or nil }
                 pos = pos + 4
             end
             store(questID, who, objs)
@@ -580,12 +592,30 @@ end
 
 local spool = {}
 
+local function decodeVisibility(text)
+    if #text > VIS_MAX_BYTES or not (C_EncodingUtil and C_EncodingUtil.DeserializeCBOR
+        and C_EncodingUtil.DecompressString and Enum and Enum.CompressionMethod and LibStub) then return nil end
+    local lib = LibStub("LibDeflate", true)
+    if not (lib and lib.DecodeForWoWAddonChannel) then return nil end
+    local ok, t = pcall(function()
+        local packed = lib:DecodeForWoWAddonChannel(text)
+        local cbor = packed and C_EncodingUtil.DecompressString(packed, Enum.CompressionMethod.Deflate)
+        return cbor and C_EncodingUtil.DeserializeCBOR(cbor)
+    end)
+    if not (ok and type(t) == "table") then return nil end
+    -- The whole snapshot or nothing (as Questie).
+    for questID, show in pairs(t) do
+        if type(questID) ~= "number" or type(show) ~= "boolean" then return nil end
+    end
+    return t
+end
+
 local function onMessage(prefix, text, distribution, sender)
-    if prefix ~= PREFIX or not enabled() or not sender or isMe(sender) then return end
+    if (prefix ~= PREFIX and prefix ~= VIS_PREFIX) or not enabled() or not sender or isMe(sender) then return end
     if distribution ~= "WHISPER" and distribution ~= "PARTY" and distribution ~= "RAID"
         and distribution ~= "INSTANCE_CHAT" then return end
     if not inGroup(sender) then return end
-    local key = distribution .. "\t" .. sender
+    local key = prefix .. "\t" .. distribution .. "\t" .. sender
     local mark = text:sub(1, 1)
     if mark == "\001" then
         spool[key] = { text:sub(2) }
@@ -601,6 +631,14 @@ local function onMessage(prefix, text, distribution, sender)
         text = table.concat(parts)
     elseif mark == "\004" then
         text = text:sub(2)
+    end
+    if prefix == VIS_PREFIX then
+        local snapshot = decodeVisibility(text)
+        if snapshot then
+            visibility[short(sender)] = snapshot
+            changed()
+        end
+        return
     end
     local p = deserialize(text)
     if p and type(p.msgVer) == "number" and floor(p.msgVer) == MSG_VER and type(p.msgId) == "number" then
@@ -620,6 +658,9 @@ local function prune()
         end
         if not next(players) then remote[questID] = nil end
     end
+    for name in pairs(visibility) do
+        if not inGroup(name) then visibility[name] = nil end
+    end
     if any then changed() end
 end
 
@@ -638,8 +679,27 @@ function P.Get(questID)
     return out
 end
 
+-- Every party member's quests: { [questID] = { [name] = objectives } } (read only), nil when switched off.
+function P.All()
+    return enabled() and remote or nil
+end
+
+-- Our own objectives of a quest in the log ({ id, typ, fin } per objective), or nil when it is not in the log.
+function P.Mine(questID)
+    local inLog = C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(questID)
+    if not inLog then return nil end
+    return ourObjectives(questID) or {}
+end
+
+-- Whether a member wants their quest drawn on the party's maps (Questie's QuestieV1; unknown: yes).
+function P.Visible(name, questID)
+    local v = visibility[name]
+    return not v or v[questID] == true
+end
+
 function P.Reset()
     wipe(remote)
+    wipe(visibility)
     changed()
 end
 
@@ -1171,6 +1231,7 @@ events:SetScript("OnEvent", function(_, event, arg1, ...)
     elseif event == "PLAYER_LOGIN" then
         if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
             C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
+            C_ChatInfo.RegisterAddonMessagePrefix(VIS_PREFIX)
         end
         last = readLog()
         hookTooltips()

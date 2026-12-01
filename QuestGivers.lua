@@ -748,9 +748,14 @@ end
 
 local drawMap -- (set up at login)
 
-local function setupWorldMap()
+-- A layer of marks (the quest givers here, the party's quests in PartyMap.lua): on() - drawn at all, byMap() -
+-- { [uiMapID] = { { map, x, y (percent), ... } } }, gen() - goes up with every new set, make(parent) - a new mark,
+-- set(mark, point) - shows the point on it, above - frame levels over the map art; menu - the switch in OpenMap's
+-- menu (optional). Returns the function that draws it again (a moment later).
+local function setupWorldMap(layer)
     local map = _G.WorldMapFrame
     if not (map and map.GetCanvas and map.GetMapID) then return end
+    local makeMark, setMark = layer.make, layer.set
     local pool, used = {}, 0
     local pending
     local corners               -- the zones' corners on the stitched map shown (see draw)
@@ -801,7 +806,8 @@ local function setupWorldMap()
         pending = nil
         for i = 1, used do pool[i]:Hide() end
         used = 0
-        if not (mapOn() and map:IsShown()) then return end
+        if not (layer.on() and map:IsShown()) then return end
+        local byMap, generation = layer.byMap(), layer.gen()
         local mapID = map:GetMapID()
         local canvas = map:GetCanvas()
         local w, h = canvas:GetWidth(), canvas:GetHeight()
@@ -814,7 +820,7 @@ local function setupWorldMap()
             local ok, top = pcall(api.ArtTopLevel)
             if ok and type(top) == "number" then level = math.max(level, top + 1) end
         end
-        level = level + 4 -- over the red quest areas
+        level = level + (layer.above or 4) -- over the red quest areas
         local x0, y0, x1, y1 = inView(canvas, w, h)
         local function put(p, x, y)
             if used >= MAX_MAP or x < x0 or x > x1 or y < y0 or y > y1 then return end
@@ -864,8 +870,6 @@ local function setupWorldMap()
         pending = true
         C_Timer.After(0.05, draw)
     end
-    drawMap = queue
-
     if map.OnMapChanged then hooksecurefunc(map, "OnMapChanged", queue) end
     if map.OnCanvasScaleChanged then hooksecurefunc(map, "OnCanvasScaleChanged", queue) end
     map:HookScript("OnShow", queue)
@@ -903,7 +907,8 @@ end
 
 local drawMini -- (set up at login)
 
-local function setupMinimap()
+-- (the same layer; ref names its HereBeDragons icons, miniOn() says if it shows on the minimap)
+local function setupMinimap(layer)
     local hbd
     if LibStub then
         for _, name in ipairs({ "HereBeDragons-Pins-2.0", "HereBeDragonsQuestie-Pins-2.0" }) do
@@ -914,7 +919,8 @@ local function setupMinimap()
             end
         end
     end
-    local REF = "QuestTrackerProGivers"
+    local REF = layer.ref
+    local makeMark, setMark, byMap, generation = layer.make, layer.set, nil, nil
     local pool, used = {}, 0
     local near = {}             -- the marks shown now (our own placing)
     local from, fromGen         -- where (and for which set) the shown marks were chosen
@@ -1005,7 +1011,8 @@ local function setupMinimap()
 
     -- The givers around the player, chosen again after a walk or a new set.
     local function update(force)
-        if not miniOn() then
+        byMap, generation = layer.byMap(), layer.gen()
+        if not layer.miniOn() then
             if used > 0 then clear() end
             from = nil
             placer:Hide()
@@ -1043,9 +1050,31 @@ local function setupMinimap()
         end
         if hbd then placer:Hide() else placer:Show() end
     end
-    drawMini = update
     C_Timer.NewTicker(2, function() update(false) end)
+    return update
 end
+
+-- For PartyMap.lua (the party's quests on the same maps).
+ns.MapLayer = { world = setupWorldMap, mini = setupMinimap }
+
+local giversLayer = {
+    on = mapOn, miniOn = miniOn, ref = "QuestTrackerProGivers", make = makeMark, set = setMark,
+    byMap = function() return byMap end, gen = function() return generation end,
+    menu = {
+        id = "questGivers",
+        label = L.QG_TITLE,
+        icon = "Interface\\GossipFrame\\AvailableQuestIcon",
+        get = function() return settings().questGivers and true or false end,
+        set = function(v)
+            if ns.QT_SettingChanged then
+                ns.QT_SettingChanged("questGivers", v and true or false)
+            else
+                settings().questGivers = v and true or false
+                ns.QG_Refresh()
+            end
+        end,
+    },
+}
 
 ---------------------------------------------------------------------------
 -- Events
@@ -1108,8 +1137,8 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
 events:SetScript("OnEvent", function(self, event)
     if event == "PLAYER_LOGIN" then
-        setupWorldMap()
-        setupMinimap()
+        drawMap = setupWorldMap(giversLayer)
+        drawMini = setupMinimap(giversLayer)
         setupTooltips()
         for _, name in ipairs({ "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "PLAYER_LEVEL_UP",
             "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "UPDATE_FACTION", "SKILL_LINES_CHANGED",

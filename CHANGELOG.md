@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.25
+
+- **Party quests on the map**: your party's quest objectives show on the world map and the minimap, the same way Questie draws them - dots in each member's class colour where they still have mobs to kill or items to get, with their progress in the tooltip. Click for a waypoint. Works both ways with party members who use Questie (party of up to 5, online members, quests they hid in Questie stay hidden; objectives you still need yourself are left out). With Questie installed, Questie draws them instead. Options > Party and chat.
+
 ## 1.0.0.24
 
 - **Quest items at vendors**: items your quests still need glow in the vendor window, their tooltip says how many more and for which quest, and a "Buy for quests" button buys exactly what is missing. Optional: buy them automatically when you open the vendor (off by default).

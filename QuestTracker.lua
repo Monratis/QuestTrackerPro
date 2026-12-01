@@ -4567,8 +4567,9 @@ do
         local list = cache[ck]
         if list then return list end
         list = {}
-        local function group(key, label)
-            local g = { key = key, label = label or key, pts = {}, npcs = {}, paths = {} }
+        -- match: the objective as the party protocol names it ("m:npcID", "o:objectID", "i:itemID").
+        local function group(key, label, match)
+            local g = { key = key, label = label or key, pts = {}, npcs = {}, paths = {}, match = match }
             list[#list + 1] = g
             return g
         end
@@ -4590,15 +4591,15 @@ do
             if type(o) == "table" then
                 for _, e in ipairs(o[1] or {}) do
                     local n = field(QDB.Npc, e[1], "name")
-                    entity(group(n), QDB.Npc, e[1])
+                    entity(group(n, nil, "m:" .. tostring(e[1])), QDB.Npc, e[1])
                 end
                 for _, e in ipairs(o[2] or {}) do
                     local n = field(QDB.Object, e[1], "name")
-                    entity(group(n), QDB.Object, e[1])
+                    entity(group(n, nil, "o:" .. tostring(e[1])), QDB.Object, e[1])
                 end
                 for _, e in ipairs(o[3] or {}) do
                     local item = field(QDB.Item, e[1], "name")
-                    local g = group(item)
+                    local g = group(item, nil, "i:" .. tostring(e[1]))
                     local npcs = field(QDB.Item, e[1], "npcDrops") or {}
                     for i = 1, math.min(#npcs, 15) do entity(g, QDB.Npc, npcs[i]) end
                     local objects = field(QDB.Item, e[1], "objectDrops") or {}
@@ -4616,7 +4617,8 @@ do
                     end
                 end
                 for _, e in ipairs(o[5] or {}) do
-                    local g = group(type(e[3]) == "string" and e[3] or field(QDB.Npc, e[2], "name"))
+                    local g = group(type(e[3]) == "string" and e[3] or field(QDB.Npc, e[2], "name"), nil,
+                        "m:" .. tostring(e[2]))
                     for _, npc in ipairs(e[1] or {}) do entity(g, QDB.Npc, npc) end
                     entity(g, QDB.Npc, e[2])
                 end
@@ -4630,6 +4632,8 @@ do
         cache[ck] = list
         return list
     end
+
+    C.questGroups = groups
 
     -- The nearest point still to be done: point, label, distance in yards (nil when it cannot be told).
     local function nearest(questID, mode, pos)
@@ -8160,6 +8164,7 @@ function C.settingsChanged(changes)
     if changes.plater ~= nil and ns.Plater_Refresh then ns.Plater_Refresh() end
     if C.redrawMapAreas then C.redrawMapAreas() end
     if ns.QG_Refresh then ns.QG_Refresh() end
+    if ns.PartyMap_Refresh then ns.PartyMap_Refresh() end
     if C.shopRefresh then C.shopRefresh() end
     queueRender(true)
     refreshPage()
@@ -8267,6 +8272,8 @@ local function build(p, width)
     check("autoShareDungeon", L.QT_AUTO_SHARE_DUNGEON)
     check("wwtIntegration", L.QT_WWT_OPT)
     check("partyProgress", L.QT_PARTY_OPT)
+    check("partyMap", L.QT_PARTY_MAP)
+    check("partyMapMinimap", L.QT_GIVERS_MINIMAP)
     check("plater", L.QT_PLATER_OPT)
     check("questTooltips", L.QT_TOOLTIPS_OPT)
     check("questLinks", L.QT_LINKS_OPT)
@@ -8343,6 +8350,8 @@ ns.QT = {
     dbError = dbError, db = QDB, field = field, settings = settings, loadZones = loadZones, zone = zone,
     canon = canon, canTake = canTake, hidden = questieHidden, done = done, onQuest = onQuest, fits = function(...) return C.fitsPlayer(...) end, playerPos = playerPos, difficultyRGB = difficultyRGB,
     waypoint = function(...) return C.waypoint(...) end,
+    -- Where a quest is done (mode "objective" or "turnin"): groups { label, match, pts = { map, x, y } }.
+    groups = function(...) return C.questGroups(...) end,
 }
 -- The setup guide changes the same settings the same way the settings page does.
 ns.QT_SettingChanged = C.settingChanged
