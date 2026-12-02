@@ -22,7 +22,6 @@ Right-click the tracker header, click the minimap button, open **Options > AddOn
 - **Turn in first:** tells you when handing in finished quests in this zone is faster than questing on. It suggests a turn-in when it is on your way, when nothing is left to do here, when it levels you up, when it opens follow-up quests of a chain, or when several quests end at one stop. It also lists the quests the turn-in opens next. Click for a waypoint.
 - **Your level counts:** quests that are too hard yet are not pushed on you. They move to the bottom of the list, and a notification tells you when your level is right for them.
 - **Tracked:** quests you track in the quest log are shown at the bottom wherever you are, with where they are done; once you are in their zone they join its list.
-- **Combos:** mobs that count for several of your quests at once.
 - **Quest items:** a button next to each quest with a usable item, plus one big button (with a key binding) that lights up when the item should be used right here.
 - **Rewards:** upgrade tags on quests whose rewards are upgrades for you, using Pawn and GearQuestForever when installed, including upgrades further along a quest chain.
 - **Quest givers on the map:** a "!" over NPCs and objects with a quest you can take now, on the world map and the minimap.

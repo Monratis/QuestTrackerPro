@@ -21,7 +21,7 @@ local MERGE = 1.5           -- map percent: spawns of one quest this close are o
 local MAX_PINS = 3000       -- marks at most (all quests, all maps)
 local PIN = 16              -- UI units: a mark (the layer sizes it; this when it has no size yet)
 local DOT = 0.4             -- the dot's share of the mark's size
-local ALPHA = 0.7           -- the dot's opacity
+local ALPHA = 0.5           -- the dot's opacity
 
 -- A colour per quest (soft), so marks of different quests can be told apart.
 local COLORS = {
@@ -145,16 +145,11 @@ local function click(self)
     if e and IsControlKeyDown() then QT.waypoint(p.map, p.x, p.y, e.label or questTitle(e.questID)) end
 end
 
--- Kept discreet: a small see-through dot with a thin dark edge in the middle of the (hoverable) mark, no sign.
+-- Kept discreet: a small see-through dot with a thin dark edge in the middle of the (hoverable) mark, no sign
+-- (ns.MapDot, QuestGivers.lua).
 local function makeMark(parent)
     local f = CreateFrame("Button", nil, parent)
-    f.ring = f:CreateTexture(nil, "OVERLAY")
-    f.ring:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
-    f.ring:SetPoint("CENTER")
-    f.ring:SetVertexColor(0, 0, 0, 0.5)
-    f.dot = f:CreateTexture(nil, "OVERLAY", nil, 1)
-    f.dot:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
-    f.dot:SetPoint("CENTER")
+    ns.MapDot.make(f)
     f:RegisterForClicks("LeftButtonUp")
     f:SetScript("OnEnter", showTip)
     f:SetScript("OnLeave", hideTip)
@@ -167,10 +162,8 @@ local function setMark(f, p)
     local s = f:GetWidth() or 0
     if s <= 0 then s = PIN end
     local d = math.max(4, math.floor(s * DOT + 0.5))
-    f.ring:SetSize(d + 2, d + 2)
-    f.dot:SetSize(d, d)
     local c = COLORS[(p.entries[1].questID % #COLORS) + 1]
-    f.dot:SetVertexColor(c[1], c[2], c[3], ALPHA)
+    ns.MapDot.set(f, d, c[1], c[2], c[3], ALPHA)
 end
 
 ---------------------------------------------------------------------------

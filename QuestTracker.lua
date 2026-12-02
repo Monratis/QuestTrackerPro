@@ -5259,12 +5259,12 @@ do
             list[#list + 1] = g
             return g
         end
-        -- noCombo: a vendor or quest giver, not a mob the objective is done on.
-        local function entity(g, ent, id, noCombo)
+        -- notMob: a vendor or quest giver, not a mob the objective is done on.
+        local function entity(g, ent, id, notMob)
             if not id then return end
             addSpawnList(g.pts, field(ent, id, "spawns"))
             addPaths(g.paths, field(ent, id, "waypoints"))
-            if ent == QDB.Npc and not noCombo then g.npcs[id] = true end
+            if ent == QDB.Npc and not notMob then g.npcs[id] = true end
         end
         if mode == "giver" or mode == "turnin" then
             local by = field(QDB.Quest, questID, mode == "giver" and "startedBy" or "finishedBy")
@@ -5342,72 +5342,6 @@ do
             end
         end
         return best, bestLabel, bestD, bestG
-    end
-
-    -- The mobs a quest still needs (kill targets, droppers of items still missing): npcID -> objective label.
-    function C.questNpcs(questID)
-        local out = {}
-        for _, g in ipairs(groups(questID, "objective")) do
-            if not (g.key and objectiveDone(questID, g.key)) then
-                for npc in pairs(g.npcs) do out[npc] = out[npc] or g.label or true end
-            end
-        end
-        return out
-    end
-
-    -- Mobs that count for two or more of the given quests: { npc, name, quests = { { id, title, label } } },
-    -- most quests first. Also a map questID -> cluster (quests linked through shared mobs share one).
-    function C.combos(entries)
-        -- Not in dungeons: everything there gets killed anyway.
-        if here.dungeon then return {}, {} end
-        local byNpc = {}
-        for _, e in ipairs(entries) do
-            if not e.complete then
-                for npc, label in pairs(C.questNpcs(e.id)) do
-                    local list = byNpc[npc]
-                    if not list then
-                        list = {}
-                        byNpc[npc] = list
-                    end
-                    list[#list + 1] = { id = e.id, title = e.info.title or ("#" .. e.id), label = label ~= true and label or nil }
-                end
-            end
-        end
-        local out, parent = {}, {}
-        local function root(id)
-            while parent[id] and parent[id] ~= id do id = parent[id] end
-            return id
-        end
-        -- Only mobs of this zone: a combo is something to do here.
-        local function spawnsHere(npc)
-            if not here.area then return true end
-            local spawns = field(QDB.Npc, npc, "spawns")
-            if type(spawns) == "table" then
-                for area in pairs(spawns) do
-                    if canon(area) == here.area then return true end
-                end
-            end
-            local z = field(QDB.Npc, npc, "zoneID")
-            return type(z) == "number" and z > 0 and canon(z) == here.area
-        end
-        for npc, list in pairs(byNpc) do
-            if #list >= 2 and spawnsHere(npc) then
-                out[#out + 1] = { npc = npc, name = field(QDB.Npc, npc, "name") or ("#" .. npc), quests = list }
-                for _, q in ipairs(list) do parent[q.id] = parent[q.id] or q.id end
-                local first = root(list[1].id)
-                for i = 2, #list do
-                    local r = root(list[i].id)
-                    if r ~= first then parent[r] = first end
-                end
-            end
-        end
-        table.sort(out, function(a, b)
-            if #a.quests ~= #b.quests then return #a.quests > #b.quests end
-            return a.name < b.name
-        end)
-        local cluster = {}
-        for id in pairs(parent) do cluster[id] = root(id) end
-        return out, cluster
     end
 
     -- A waypoint to the nearest spawn of one mob.
@@ -7612,20 +7546,6 @@ function C.yards(d)
     return ("%.1fk yd"):format(d / 1000)
 end
 
--- Targeting a combo mob: one note saying which quests it counts for (once per mob per session).
-local comboTold = {}
-function C.comboTarget()
-    if not (settings().lootToast and C.comboByNpc) then return end
-    local npc = npcIdOf("target")
-    local c = npc and C.comboByNpc[npc]
-    if not c or comboTold[npc] then return end
-    comboTold[npc] = true
-    local titles = {}
-    for _, q in ipairs(c.quests) do titles[#titles + 1] = q.title end
-    toast("combo:" .. npc, { title = L.QT_TOAST_COMBO:format(c.name, #c.quests), sub = table.concat(titles, "  +  "),
-        icon = "Interface\\Icons\\Ability_DualWield", color = C.purple })
-end
-
 local function lineEnter(self)
     C.hideCard()
     local side = C.tipSideFor(self)
@@ -7656,19 +7576,6 @@ local function lineEnter(self)
         end
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine(L.QT_CLICK_TURNIN, 0.4, 1, 0.4)
-        GameTooltip:Show()
-        return
-    end
-    if self.kind == "combo" and self.combo then
-        local c = self.combo
-        GameTooltip:SetOwner(self, anchor)
-        GameTooltip:SetText(c.name, C.purple[1], C.purple[2], C.purple[3])
-        GameTooltip:AddLine(L.QT_COMBO_TIP:format(#c.quests), 1, 1, 1, true)
-        for _, q in ipairs(c.quests) do
-            GameTooltip:AddLine("- " .. q.title .. (q.label and ("  |cff8f949e(" .. q.label .. ")|r") or ""), 0.9, 0.9, 0.9, true)
-        end
-        GameTooltip:AddLine(" ")
-        GameTooltip:AddLine(L.QT_CLICK_COMBO, 0.4, 1, 0.4)
         GameTooltip:Show()
         return
     end
@@ -7733,17 +7640,6 @@ local function lineEnter(self)
         end
     end
     for _, w in ipairs(C.worth(id)) do GameTooltip:AddLine(w[1], w[2][1], w[2][2], w[2][3], true) end
-    -- Mobs it shares with other quests.
-    for _, c in pairs(C.comboByNpc or {}) do
-        local others = {}
-        local mine = false
-        for _, q in ipairs(c.quests) do
-            if q.id == id then mine = true else others[#others + 1] = q.title end
-        end
-        if mine then
-            GameTooltip:AddLine(L.QT_COMBO_LINE:format(c.name, table.concat(others, ", ")), C.purple[1], C.purple[2], C.purple[3], true)
-        end
-    end
     local text = field(QDB.Quest, id, "objectivesText")
     if type(text) == "table" and text[1] then
         GameTooltip:AddLine(" ")
@@ -7771,10 +7667,6 @@ local function lineClick(self, mouse)
         local s = settings()
         s.closed[self.section] = not s.closed[self.section]
         queueRender(true)
-        return
-    end
-    if self.kind == "combo" and self.combo then
-        C.goNpc(self.combo.npc, self.combo.name)
         return
     end
     if self.kind == "turnin" and self.advice then
@@ -7884,7 +7776,7 @@ local function acquire()
         l:SetScript("OnLeave", C.hideTips)
         lines[used] = l
     end
-    l.kind, l.questID, l.section, l.title, l.buy, l.combo, l.advice, l.wwtWish = nil, nil, nil, nil, nil, nil, nil, nil
+    l.kind, l.questID, l.section, l.title, l.buy, l.advice, l.wwtWish = nil, nil, nil, nil, nil, nil, nil
     l.take = nil
     l.chip:Hide()
     l.chipBg:Hide()
@@ -8052,7 +7944,7 @@ end
 
 -- The tracker's sections, in their default order. The player may reorder and hide them (sectionOrder,
 -- sectionHidden); an order saved before a section existed gets it at its default place.
-C.SECTIONS = { "turnin", "missable", "combo", "log", "dungeons", "tracked", "shop" }
+C.SECTIONS = { "turnin", "missable", "log", "dungeons", "tracked", "shop" }
 function C.sectionOrder()
     local saved = settings().sectionOrder
     local out, seen, known = {}, {}, {}
@@ -8082,7 +7974,7 @@ function C.sectionOrder()
     return out
 end
 function C.sectionLabel(key)
-    local labels = { turnin = L.QT_TURNIN, missable = L.QT_MISSABLE, combo = L.QT_COMBO, log = L.QT_IN_LOG,
+    local labels = { turnin = L.QT_TURNIN, missable = L.QT_MISSABLE, log = L.QT_IN_LOG,
         dungeons = L.QT_SEC_DUNGEONS, tracked = L.QT_TRACKED, shop = L.QT_SHOP }
     return ((labels[key] or key):gsub("%s*%(%%d%)", ""))
 end
@@ -8437,11 +8329,6 @@ local function renderDemo(s)
         sub(L.QT_TURNIN_NEXT:format("The Ancient Egg, Ancient Sinew Wrapped Lamina"), C.purple,
             { icon = C.arrow, iconSize = 9, iconColor = C.purple })
     end
-    if section("combo", L.QT_COMBO, 1) then
-        y = addLine(y, 0, "Wastewander Bandit", FONT_TEXT, C.purple,
-            { icon = C.dot, iconSize = 6, iconColor = C.purple, right = "x2", rightColor = C.purple })
-        y = addLine(y, C.markW, "Wastewander Justice  +  Water Pouch Bounty", FONT_TEXT, C.dim)
-    end
     if section("log", L.QT_IN_LOG, 4) then
         quest("Screecher Spirits", 45, { item = { itemID = 10699, tex = "Interface\\Icons\\INV_Misc_Herb_07" },
             right = L.QT_USE_NOW, rightColor = C.done })
@@ -8581,7 +8468,7 @@ local function render()
         updateScrollBar()
         frame:SetHeight(HEADER_H)
         -- Folded: reminders still run and the big item button still offers the items of the quests here,
-        -- without sorting/distance/combo/turn-in calculations.
+        -- without sorting/distance/turn-in calculations.
         local checklist = here.dungeon and dungeonChecklist() or { have = {}, inside = {}, drops = {} }
         lastChecklist = checklist
         dungeonReminders(checklist, mine)
@@ -8593,17 +8480,14 @@ local function render()
         return
     end
 
-    -- Nearest first: the next objective still open, or the turn-in once complete. Quests that share a mob
-    -- (combos) stay together, at the place of the nearest of them.
+    -- Nearest first: the next objective still open, or the turn-in once complete.
     local pos = playerPos()
     C.sortPos = pos
-    -- Too hard yet: listed last, left out of combos and advice; a note once the player's level is right.
+    -- Too hard yet: listed last, left out of advice; a note once the player's level is right.
     local level = UnitLevel("player")
-    local doable = {}
     C.laterQuests = C.laterQuests or {}
     for _, e in ipairs(mine) do
         e.later = not e.complete and tooHard(e.info.level or e.info.difficultyLevel, level) or false
-        if not e.later then doable[#doable + 1] = e end
     end
     for _, e in ipairs(all) do
         local lvl = e.info.level or e.info.difficultyLevel
@@ -8614,17 +8498,10 @@ local function render()
         end
         C.laterQuests[e.id] = later or nil
     end
-    local combos, cluster = C.combos(doable)
-    C.comboByNpc = {}
-    for _, c in ipairs(combos) do C.comboByNpc[c.npc] = c end
-    local clusterD = {}
     for i, e in ipairs(mine) do
         e.order = i
         e.timed = C.hasTimer(e.id)
         e.dist = C.questDistance(e.id, e.complete and "turnin" or "objective", pos)
-        local c = cluster[e.id] or e.id
-        local d = e.dist or 1e9
-        if not clusterD[c] or d < clusterD[c] then clusterD[c] = d end
     end
     table.sort(mine, function(a, b)
         if a.timed ~= b.timed then return a.timed end
@@ -8633,9 +8510,6 @@ local function render()
             if ta ~= tb then return ta < tb end
         end
         if a.later ~= b.later then return b.later end
-        local ca, cb = cluster[a.id] or a.id, cluster[b.id] or b.id
-        if clusterD[ca] ~= clusterD[cb] then return clusterD[ca] < clusterD[cb] end
-        if ca ~= cb then return ca < cb end
         local da, db = a.dist or 1e9, b.dist or 1e9
         if da ~= db then return da < db end
         return a.order < b.order
@@ -8711,24 +8585,6 @@ local function render()
                 row(L.QT_TAKE_INSIDE:format(r.name, journalText(r.id, r.entry, "pickup") or "?"), C.accent, r)
             end
             for _, r in ipairs(checklist.drops) do row(L.QT_LOOT:format(journalItem(r.item) or "?", r.name), C.text, r) end
-        end
-        return true
-    end
-    -- Combos: one mob, several quests.
-    R.combo = function()
-        if #combos == 0 then return false end
-        y, closed = addSection(y, "combo", L.QT_COMBO, #combos)
-        if not closed then
-            for _, c in ipairs(combos) do
-                local titles = {}
-                for _, q in ipairs(c.quests) do titles[#titles + 1] = q.title end
-                local l
-                y, l = addLine(y, 0, c.name, FONT_TEXT, C.purple,
-                    { icon = C.dot, iconSize = 6, iconColor = C.purple, right = "x" .. #c.quests, rightColor = C.purple })
-                l.kind, l.combo = "combo", c
-                y, l = addLine(y, C.markW, table.concat(titles, "  +  "), FONT_TEXT, C.dim)
-                l.kind, l.combo = "combo", c
-            end
         end
         return true
     end
@@ -10000,7 +9856,7 @@ end
 
 ---------------------------------------------------------------------------
 -- Quest areas on the world map, for the quest right-clicked in the tracker only (until the map closes): a
--- see-through red circle over each place it is still done (the turn-in once it is complete), and a red line along
+-- see-through red circle over each place it is still done (worked out once per quest state and map, kept) (the turn-in once it is complete), and a red line along
 -- the whole route of NPCs that walk around. Hovering one tells the quest and the objectives under the mouse.
 ---------------------------------------------------------------------------
 
@@ -10011,6 +9867,7 @@ function C.setupMapAreas()
     local PAD = 0.015       -- room around an area's outer points
     local MIN_R, MAX_R = 0.02, 0.16
     local RED = { 1, 0.15, 0.1 }
+    local AREA_ALPHA = 0.35  -- the areas' opacity (Media\Area.tga: a light fill, a clear rim)
     local ROUTE = 0.008      -- a patrol route's width (share of the map width)
     local MAX_SEGMENTS = 3000
     local pool, used = {}, 0
@@ -10077,7 +9934,8 @@ function C.setupMapAreas()
             f = CreateFrame("Frame", nil, map:GetCanvas())
             f.tex = f:CreateTexture(nil, "BACKGROUND")
             f.tex:SetAllPoints()
-            f.tex:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+            -- (a light fill and a clear rim: Media\Area.tga, white so the vertex colour tints it)
+            f.tex:SetTexture("Interface\\AddOns\\QuestTrackerPro\\Media\\Area")
             -- Hover only: clicks go on to the map.
             if f.SetMouseClickEnabled then
                 f:SetMouseClickEnabled(false)
@@ -10246,20 +10104,72 @@ function C.setupMapAreas()
     local queue
     local retries = 0
 
-    local function draw()
-        pending = nil
+    -- What is drawn now was worked out for this key: the same again (the settling redraws after the map opens,
+    -- a quest log update that changed nothing for the quest) keeps it as it is.
+    local drawnKey
+    -- Worked out circles and route segments by key (the quest's areas and their place on a map are the same
+    -- each time the map shows them): { circles, segments }. Kept for a few maps only.
+    local layouts, layoutCount = {}, 0
+    local LAYOUTS = 16
+
+    local function clear()
         for i = 1, used do pool[i]:Hide() end
         for i = 1, linesUsed do lines[i]:Hide() end
         hover = nil
         used, linesUsed = 0, 0
         hasRoutes = false
         wipe(shown)
+        drawnKey = nil
+    end
+
+    -- The quest's state: its areas change only with it (objectives done, complete).
+    local function questState(id)
+        local s = { id, C_QuestLog.IsComplete(id) and "c" or "" }
+        for _, obj in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
+            s[#s + 1] = obj.finished and "1" or "0"
+        end
+        return table.concat(s, ":")
+    end
+
+    local function layout(id, mapID, w, h, api)
+        local ok, areas, complete = pcall(C.questAreas, id)
+        local out = { circles = {}, segments = {}, complete = complete }
+        if not (ok and areas) then return out end
+        local width = math.max(4, ROUTE * w)
+        out.width = width
+        for _, a in ipairs(areas) do
+            for _, c in ipairs(clusters(a.pts, mapID, w, h, api)) do
+                c.label = a.label
+                out.circles[#out.circles + 1] = c
+            end
+            -- Where its NPCs walk: the whole route, not just where they stand.
+            for _, path in ipairs(a.paths or {}) do
+                local px, py
+                for _, q in ipairs(path.pts) do
+                    local x, y = toShown(api, path.map, mapID, q[1], q[2])
+                    if x then x, y = x * w, y * h end
+                    if x and px and #out.segments < MAX_SEGMENTS then
+                        out.segments[#out.segments + 1] = { px, py, x, y, a.label }
+                    end
+                    px, py = x, y
+                end
+            end
+        end
+        return out
+    end
+
+    local function draw()
+        pending = nil
         local focus = C.mapFocus
-        if dbError or not focus or not settings().mapAreas or not map:IsShown() then return end
+        if dbError or not focus or not settings().mapAreas or not map:IsShown() then
+            clear()
+            return
+        end
         local mapID = map:GetMapID()
         local canvas = map:GetCanvas()
         local w, h = canvas:GetWidth(), canvas:GetHeight()
         if not mapID or w <= 0 then
+            clear()
             -- The map is not laid out yet (just opened): again on the next frames.
             if retries < 40 then
                 retries = retries + 1
@@ -10268,6 +10178,15 @@ function C.setupMapAreas()
             return
         end
         retries = 0
+        local title
+        for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+            local info = C_QuestLog.GetInfo(i)
+            if info and not info.isHeader and info.questID == focus then title = info.title or ("#" .. focus) end
+        end
+        if not title then
+            clear()
+            return
+        end
         local api = stitched()
         -- Over the map art: OpenMap's reaches up to its own level.
         local level = canvas:GetFrameLevel() + 2
@@ -10275,52 +10194,50 @@ function C.setupMapAreas()
             local ok, top = pcall(api.ArtTopLevel)
             if ok and type(top) == "number" then level = math.max(level, top + 1) end
         end
+        local lkey = table.concat({ questState(focus), mapID, ("%.1f:%.1f"):format(w, h), api and "s" or "" }, "|")
+        local key = table.concat({ lkey, level, InCombatLockdown() and "c" or "" }, "|")
+        if key == drawnKey then return end
+        clear()
+        drawnKey = key
+        local lay = layouts[lkey]
+        if not lay then
+            if layoutCount >= LAYOUTS then
+                wipe(layouts)
+                layoutCount = 0
+            end
+            lay = layout(focus, mapID, w, h, api)
+            -- (nothing found may be the quest data still loading: worked out again next time)
+            if #lay.circles > 0 or #lay.segments > 0 then
+                layouts[lkey] = lay
+                layoutCount = layoutCount + 1
+            end
+        end
         local rf = routeFrame()
         if not InCombatLockdown() then rf:SetFrameLevel(level) end
         rf:SetAlpha(0.45)
-        for i = 1, C_QuestLog.GetNumQuestLogEntries() do
-            local info = C_QuestLog.GetInfo(i)
-            if info and not info.isHeader and info.questID == focus then
-                local id = focus
-                local ok, areas, complete = pcall(C.questAreas, id)
-                if ok and areas then
-                    for _, a in ipairs(areas) do
-                        for _, c in ipairs(clusters(a.pts, mapID, w, h, api)) do
-                            local f = circle()
-                            f:ClearAllPoints()
-                            f:SetPoint("CENTER", canvas, "TOPLEFT", c.x, -c.y)
-                            f:SetSize(2 * c.r, 2 * c.r)
-                            -- (a frame level on the map cannot change in combat)
-                            if not InCombatLockdown() then f:SetFrameLevel(level) end
-                            f.tex:SetVertexColor(RED[1], RED[2], RED[3], 0.3)
-                            f:Show()
-                            shown[#shown + 1] = { x = c.x, y = c.y, r = c.r, questID = id,
-                                title = info.title or ("#" .. id), label = a.label, turnin = complete }
-                        end
-                        -- Where its NPCs walk: the whole route, not just where they stand.
-                        local width = math.max(4, ROUTE * w)
-                        for _, path in ipairs(a.paths or {}) do
-                            local px, py
-                            for _, q in ipairs(path.pts) do
-                                local x, y = toShown(api, path.map, mapID, q[1], q[2])
-                                if x then x, y = x * w, y * h end
-                                if x and px and linesUsed < MAX_SEGMENTS then
-                                    local l = line()
-                                    l:SetStartPoint("TOPLEFT", canvas, px, -py)
-                                    l:SetEndPoint("TOPLEFT", canvas, x, -y)
-                                    l:SetThickness(width)
-                                    l:Show()
-                                    shown[#shown + 1] = { x = px, y = py, x2 = x, y2 = y, r = width / 2 + 2,
-                                        questID = id, title = info.title or ("#" .. id), label = a.label,
-                                        turnin = complete }
-                                    hasRoutes = true
-                                end
-                                px, py = x, y
-                            end
-                        end
-                    end
-                end
-            end
+        local complete = lay.complete
+        for _, c in ipairs(lay.circles) do
+            local f = circle()
+            f:ClearAllPoints()
+            f:SetPoint("CENTER", canvas, "TOPLEFT", c.x, -c.y)
+            f:SetSize(2 * c.r, 2 * c.r)
+            -- (a frame level on the map cannot change in combat)
+            if not InCombatLockdown() then f:SetFrameLevel(level) end
+            f.tex:SetVertexColor(RED[1], RED[2], RED[3], AREA_ALPHA)
+            f:Show()
+            shown[#shown + 1] = { x = c.x, y = c.y, r = c.r, questID = focus, title = title, label = c.label,
+                turnin = complete }
+        end
+        local width = lay.width
+        for _, s in ipairs(lay.segments) do
+            local l = line()
+            l:SetStartPoint("TOPLEFT", canvas, s[1], -s[2])
+            l:SetEndPoint("TOPLEFT", canvas, s[3], -s[4])
+            l:SetThickness(width)
+            l:Show()
+            shown[#shown + 1] = { x = s[1], y = s[2], x2 = s[3], y2 = s[4], r = width / 2 + 2, questID = focus,
+                title = title, label = s[5], turnin = complete }
+            hasRoutes = true
         end
     end
 
@@ -10344,7 +10261,11 @@ function C.setupMapAreas()
             safeDraw()
         end)
     end
-    C.redrawMapAreas = function() queue() end
+    -- (asked from outside: a new quest to show or a setting, always drawn again)
+    C.redrawMapAreas = function()
+        drawnKey = nil
+        queue()
+    end
 
     -- The map opened or shows another map: drawn at once, and again when its layout has settled (not waiting
     -- on queue's flag, so nothing in between swallows it).
@@ -10364,18 +10285,17 @@ function C.setupMapAreas()
         C.mapFocus = nil
         drawToken = drawToken + 1
         pending = nil
-        hover = nil
-        hasRoutes = false
-        for i = 1, used do pool[i]:Hide() end
-        for i = 1, linesUsed do lines[i]:Hide() end
-        used, linesUsed = 0, 0
-        wipe(shown)
+        clear()
     end)
     -- OpenMap: its view moves the map underneath, or switches between its map and Blizzard's.
     local api = _G.OpenMapAPI
     if api and api.RegisterCallback then
         local owner = {}
-        pcall(api.RegisterCallback, owner, "OpenMap_StitchedChanged", function() queue() end)
+        pcall(api.RegisterCallback, owner, "OpenMap_StitchedChanged", function()
+            wipe(layouts)
+            layoutCount = 0
+            queue()
+        end)
         pcall(api.RegisterCallback, owner, "OpenMap_ViewChanged", function() queue() end)
     end
     local ev = CreateFrame("Frame")
@@ -11338,7 +11258,6 @@ events:SetScript("OnEvent", function(self, event, arg1)
         return
     end
     if event == "PLAYER_TARGET_CHANGED" then
-        C.comboTarget()
         checkNow()
         nearReminder("target")
         return

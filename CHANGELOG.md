@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.61
+
+- **Cleaner map dots**: quest objective and party dots on the world map and minimap are more see-through, with smooth edges and a thin outline.
+- **Clearer quest areas**: the red areas of a right-clicked quest are more see-through, with a clear edge, so the map under them stays readable.
+- **Faster world map**: quest areas and map marks are worked out once and kept, instead of being drawn again each time the map opens or the quest log updates.
+- **Combos removed**: the Combos section, its notes when targeting a mob and the combo lines in quest tooltips are gone; quests are simply sorted by distance.
+
 ## 1.0.0.60
 
 - **More realistic EasyTank routes in the new Forever dungeons**: the route now follows roads, corridors and cave passages instead of cutting through walls, and in Ruins of Lordaeron, Shaper's Terrace, Krol'dok Stronghold, the Drowned City and Dalaran the bosses are taken in one sweep without crossing the map back and forth. Optional quest bosses branch off from the nearest boss.

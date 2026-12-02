@@ -811,16 +811,26 @@ local function setupWorldMap(layer)
     local queue
     local retries = 0
 
+    -- What the shown marks were drawn for: the same again (the settling redraws after the map opens, an event
+    -- that changed nothing, the map opened again as it was) keeps them as they are.
+    local drawnKey
+
     local function draw()
         pending = nil
-        for i = 1, used do pool[i]:Hide() end
-        used = 0
-        if not (layer.on() and map:IsShown()) then return end
+        if not (layer.on() and map:IsShown()) then
+            for i = 1, used do pool[i]:Hide() end
+            used = 0
+            drawnKey = nil
+            return
+        end
         local byMap, generation = layer.byMap(), layer.gen()
         local mapID = map:GetMapID()
         local canvas = map:GetCanvas()
         local w, h = canvas:GetWidth(), canvas:GetHeight()
         if not mapID or w <= 0 or h <= 0 then
+            for i = 1, used do pool[i]:Hide() end
+            used = 0
+            drawnKey = nil
             -- The map is not laid out yet (just opened): again on the next frames, never given up on at once.
             if retries < 40 then
                 retries = retries + 1
@@ -839,6 +849,13 @@ local function setupWorldMap(layer)
         end
         level = level + (layer.above or 4) -- over the red quest areas
         local x0, y0, x1, y1 = inView(canvas, w, h, api)
+        local key = table.concat({ mapID, generation, ("%.1f:%.1f:%.3f"):format(w, h, size),
+            ("%.3f:%.3f:%.3f:%.3f"):format(x0, y0, x1, y1), api and "s" or "", level,
+            InCombatLockdown() and "c" or "", tostring(byMap) }, "|")
+        if key == drawnKey then return end
+        drawnKey = key
+        for i = 1, used do pool[i]:Hide() end
+        used = 0
         local function put(p, x, y)
             if used >= MAX_MAP or x < x0 or x > x1 or y < y0 or y > y1 then return end
             local f = mark()
@@ -938,7 +955,11 @@ local function setupWorldMap(layer)
     if layer.menu and api and api.RegisterMenuToggle then
         pcall(api.RegisterMenuToggle, "QuestTrackerPro", layer.menu)
     end
-    return queue
+    -- (asked from outside: something changed that the key may not tell, so always drawn)
+    return function(delay)
+        drawnKey = nil
+        queue(delay)
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -1096,6 +1117,30 @@ end
 
 -- For PartyMap.lua (the party's quests on the same maps).
 ns.MapLayer = { world = setupWorldMap, mini = setupMinimap }
+
+-- The small dots of ObjectiveMap.lua and PartyMap.lua: a flat fill in the mark's colour with a very gentle gradient
+-- and a smooth edge, over a thin dark outline (Media\Dot*.tga, white so the vertex colour tints them).
+local MEDIA = "Interface\\AddOns\\QuestTrackerPro\\Media\\"
+
+ns.MapDot = {
+    -- Builds the dot's textures on the mark f (centred).
+    make = function(f)
+        f.ring = f:CreateTexture(nil, "OVERLAY")
+        f.ring:SetTexture(MEDIA .. "DotRing")
+        f.ring:SetPoint("CENTER")
+        f.ring:SetVertexColor(0, 0, 0, 0.45)
+        f.dot = f:CreateTexture(nil, "OVERLAY", nil, 1)
+        f.dot:SetTexture(MEDIA .. "Dot")
+        f.dot:SetPoint("CENTER")
+    end,
+    -- d: the dot's size (UI units); r, g, b, a: its colour.
+    set = function(f, d, r, g, b, a)
+        -- (both textures hold the same circle: the fill's edge sits inside the outline's)
+        f.ring:SetSize(d + 2, d + 2)
+        f.dot:SetSize(d + 2, d + 2)
+        f.dot:SetVertexColor(r, g, b, a)
+    end,
+}
 
 local giversLayer = {
     on = mapOn, miniOn = miniOn, ref = "QuestTrackerProGivers", make = makeMark, set = setMark,

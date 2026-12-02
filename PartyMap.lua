@@ -27,7 +27,7 @@ local MAX_GROUP = 5          -- party only (as Questie)
 local PIN = 16              -- UI units: a mark (the layer sizes it; this when it has no size yet)
 local FALLBACK = { r = 0.4, g = 0.8, b = 1 }
 local DOT = 0.45            -- the dot's share of the mark's size
-local ALPHA = 0.75          -- the dot's opacity
+local ALPHA = 0.55          -- the dot's opacity
 
 local function settings() return QT.settings() end
 
@@ -103,16 +103,10 @@ local function click(self)
 end
 
 -- Kept discreet (as ObjectiveMap.lua): a small see-through dot in the class colour with a thin dark edge in the
--- middle of the (hoverable) mark, no sign.
+-- middle of the (hoverable) mark, no sign (ns.MapDot, QuestGivers.lua).
 local function makeMark(parent)
     local f = CreateFrame("Button", nil, parent)
-    f.ring = f:CreateTexture(nil, "OVERLAY")
-    f.ring:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
-    f.ring:SetPoint("CENTER")
-    f.ring:SetVertexColor(0, 0, 0, 0.5)
-    f.dot = f:CreateTexture(nil, "OVERLAY", nil, 1)
-    f.dot:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
-    f.dot:SetPoint("CENTER")
+    ns.MapDot.make(f)
     f:RegisterForClicks("LeftButtonUp")
     f:SetScript("OnEnter", showTip)
     f:SetScript("OnLeave", hideTip)
@@ -125,10 +119,8 @@ local function setMark(f, p)
     local s = f:GetWidth() or 0
     if s <= 0 then s = PIN end
     local d = math.max(4, math.floor(s * DOT + 0.5))
-    f.ring:SetSize(d + 2, d + 2)
-    f.dot:SetSize(d, d)
     local c = classColor(p.entries[1].name)
-    f.dot:SetVertexColor(c.r, c.g, c.b, ALPHA)
+    ns.MapDot.set(f, d, c.r, c.g, c.b, ALPHA)
 end
 
 ---------------------------------------------------------------------------
