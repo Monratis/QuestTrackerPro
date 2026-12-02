@@ -32,6 +32,11 @@ local KEEP = 9           -- a reading older than this is dropped from the fit
 local MIN_USED = 5       -- readings needed for a fit (4 unknowns would be the bare minimum)
 local MAX_MISS = 14      -- worst accepted fit residual (yards, rms)
 local COMBAT_STEP = 0.2  -- slower pin cycling in combat: every switch makes the whole UI react to the tracker change
+local TAU = 1.5          -- while moving, a reading's weight halves about every second (exp(-age / TAU))
+local VEL_SPAN = 1.2     -- seconds of fixes the walking direction is taken from
+local MAX_AHEAD = 1.5    -- never extrapolate a fix further than this (seconds)
+local JUMP_SLACK = 6     -- yards a new fix may land away from where we expected you, beyond your own movement
+local MAX_REJECTS = 3    -- after this many odd fixes in a row, believe them (you were teleported, fell, ...)
 
 local driver = CreateFrame("Frame")
 driver:Hide()
@@ -46,21 +51,53 @@ local status = ""
 local blocked = 0
 local stillReads = 0      -- readings taken since the player stopped moving
 local pausedAt            -- set while standing still with a settled fix: no pin switching then
+local velX, velY = 0, 0   -- walking velocity (yards/s, world x/y), from recent fixes and the game's own speed
+local history = {}        -- recent fixes { x, y, t }, for the walking direction
+local rejects = 0         -- odd fixes skipped in a row
 
 local function isSecret(v)
     return issecretvalue ~= nil and issecretvalue(v) or false
 end
 
-local function isMoving()
-    if type(GetUnitSpeed) ~= "function" then return true end
+-- The player's speed in yards per second (nil when the game does not say).
+local function unitSpeed()
+    if type(GetUnitSpeed) ~= "function" then return nil end
     local ok, speed = pcall(GetUnitSpeed, "player")
-    if not ok or isSecret(speed) or type(speed) ~= "number" then return true end
-    if speed > 0 then return true end
+    if not ok or isSecret(speed) or type(speed) ~= "number" or speed ~= speed then return nil end
+    return speed
+end
+
+local function isMoving()
+    local speed = unitSpeed()
+    if speed == nil or speed > 0 then return true end
     if type(IsFalling) == "function" then
         local okF, falling = pcall(IsFalling)
         if okF and not isSecret(falling) and falling then return true end
     end
     return false
+end
+
+-- Direction from the fixes of the last second or so, length from the game's own speed: the fixes are a few yards
+-- noisy, the speed is exact.
+local function updateVelocity(now, x, y, moving)
+    if not moving then
+        velX, velY = 0, 0
+        wipe(history)
+        history[1] = { x = x, y = y, t = now }
+        return
+    end
+    history[#history + 1] = { x = x, y = y, t = now }
+    while #history > 2 and now - history[2].t > VEL_SPAN do table.remove(history, 1) end
+    local old = history[1]
+    local dt = now - old.t
+    if dt < 0.4 then return end
+    local rx, ry = (x - old.x) / dt, (y - old.y) / dt
+    local mag = math.sqrt(rx * rx + ry * ry)
+    local speed = unitSpeed()
+    if speed and mag > 0.5 then
+        rx, ry = rx / mag * speed, ry / mag * speed
+    end
+    velX, velY = velX * 0.5 + rx * 0.5, velY * 0.5 + ry * 0.5
 end
 
 local function available()
@@ -75,13 +112,17 @@ local function readDistance()
     return d
 end
 
--- Least squares for (x, y, z) from ranges: points = { { px, py, pz, range }, ... }. Damped Gauss-Newton.
+-- Weighted least squares for (x, y, z) from ranges: points = { { px, py, pz, range, weight }, ... }.
+-- Damped Gauss-Newton.
 local function solve(points, x, y, z)
+    local sumW = 0
+    for _, p in ipairs(points) do sumW = sumW + p[5] end
+    if sumW <= 0 then return nil end
     local function cost(cx, cy, cz)
         local sum = 0
         for _, p in ipairs(points) do
             local e = math.sqrt((cx - p[1]) ^ 2 + (cy - p[2]) ^ 2 + (cz - p[3]) ^ 2) - p[4]
-            sum = sum + e * e
+            sum = sum + p[5] * e * e
         end
         return sum
     end
@@ -93,11 +134,12 @@ local function solve(points, x, y, z)
             local dx, dy, dz = x - p[1], y - p[2], z - p[3]
             local len = math.sqrt(dx * dx + dy * dy + dz * dz)
             if len < 1e-3 then len = 1e-3 end
+            local w = p[5]
             local gx, gy, gz = dx / len, dy / len, dz / len
             local e = len - p[4]
-            a11, a12, a13 = a11 + gx * gx, a12 + gx * gy, a13 + gx * gz
-            a22, a23, a33 = a22 + gy * gy, a23 + gy * gz, a33 + gz * gz
-            b1, b2, b3 = b1 + gx * e, b2 + gy * e, b3 + gz * e
+            a11, a12, a13 = a11 + w * gx * gx, a12 + w * gx * gy, a13 + w * gx * gz
+            a22, a23, a33 = a22 + w * gy * gy, a23 + w * gy * gz, a33 + w * gz * gz
+            b1, b2, b3 = b1 + w * gx * e, b2 + w * gy * e, b3 + w * gz * e
         end
         local m11, m22, m33 = a11 * (1 + lambda) + 1e-9, a22 * (1 + lambda) + 1e-9, a33 * (1 + lambda) + 1e-6
         local det = m11 * (m22 * m33 - a23 * a23) - a12 * (a12 * m33 - a23 * a13) + a13 * (a12 * a23 - m22 * a13)
@@ -117,7 +159,7 @@ local function solve(points, x, y, z)
         end
     end
     if x ~= x or y ~= y or z ~= z then return nil end
-    return x, y, z, math.sqrt(best / #points)
+    return x, y, z, math.sqrt(best / sumW)
 end
 
 -- Remember what the player was tracking, and hide the on-screen marker while we borrow the tracker.
@@ -167,12 +209,17 @@ local function trackerBlocked()
     return false
 end
 
-local function refit(now)
+local function refit(now, moving)
     local points, n = {}, 0
     for i, r in pairs(readings) do
-        if now - r.at <= KEEP then
+        local age = now - r.at
+        if age <= KEEP then
             local a = ANCHORS[i]
-            points[#points + 1] = { a[2], a[3], a[4], r.d }
+            -- Each reading was taken where you stood `age` seconds ago, i.e. at (now - velocity * age): moving the
+            -- anchor by velocity * age instead gives the same range from where you stand now. Older readings count
+            -- less while walking (turns make that shift less exact).
+            local w = moving and math.exp(-age / TAU) or 1
+            points[#points + 1] = { a[2] + velX * age, a[3] + velY * age, a[4], r.d, w }
             n = n + 1
         end
     end
@@ -182,14 +229,26 @@ local function refit(now)
         return
     end
     local sx, sy, sz = 0, 0, 50
+    local ahead = fix and math.min(now - fix.time, MAX_AHEAD) or 0
     if fix then
-        sx, sy, sz = fix.x, fix.y, fix.z
+        sx, sy, sz = fix.x + velX * ahead, fix.y + velY * ahead, fix.z
     elseif hint then
         sx, sy, sz = hint[1], hint[2], hint[3]
     end
     local x, y, z, miss = solve(points, sx, sy, sz)
     if x and miss <= MAX_MISS then
+        -- A fix far from where you should be by now is most likely a bad round of readings: skip a few of those.
+        if fix and now - fix.time <= KEEP then
+            local dx, dy = x - sx, y - sy
+            local limit = JUMP_SLACK + (unitSpeed() or 7) * (now - fix.time) * 1.5
+            if dx * dx + dy * dy > limit * limit and rejects < MAX_REJECTS then
+                rejects = rejects + 1
+                return
+            end
+        end
+        rejects = 0
         fix = { x = x, y = y, z = z, miss = miss, time = now, n = n }
+        updateVelocity(now, x, y, moving)
         status = ""
     else
         status = x and ("poor fit (%.0f yd)"):format(miss) or "fit failed"
@@ -202,13 +261,17 @@ driver:SetScript("OnUpdate", function()
     local now = GetTime()
     -- Standing still: once a full round of readings was taken after stopping, the fix cannot change, so stop
     -- switching pins and keep the fix and readings fresh until the player moves again.
-    if isMoving() then
+    local moving = isMoving()
+    if moving then
         stillReads = 0
         if pausedAt then
             pausedAt = nil
             switchedAt = now
         end
-    elseif fix and stillReads >= #ANCHORS then
+    else
+        velX, velY = 0, 0
+    end
+    if not moving and fix and stillReads >= #ANCHORS then
         pausedAt = pausedAt or now
         fix.time = now
         for _, r in pairs(readings) do r.at = now end
@@ -240,7 +303,7 @@ driver:SetScript("OnUpdate", function()
         advance = true
     end
     if not advance then return end
-    refit(now)
+    refit(now, moving)
     idx = idx % #ANCHORS + 1
     switchedAt = now
     pcall(C_SuperTrack.SetSuperTrackedMapPin, Enum.SuperTrackingMapPinType.TaxiNode, ANCHORS[idx][1])
@@ -257,6 +320,8 @@ function Loc.Start(hintX, hintY)
     running = true
     readings, fix, lastD, idx = {}, nil, nil, 0
     stillReads, pausedAt = 0, nil
+    velX, velY, rejects = 0, 0, 0
+    wipe(history)
     status = "locating..."
     keepTracking()
     driver:Show()
@@ -270,6 +335,8 @@ function Loc.Stop()
     giveBack()
     readings, fix = {}, nil
     stillReads, pausedAt = 0, nil
+    velX, velY, rejects = 0, 0, 0
+    wipe(history)
     status = ""
 end
 
@@ -278,10 +345,19 @@ function Loc.IsRunning()
 end
 
 -- x, y, z (world yards, the instance's own space), fit residual; nil when there is no fresh fix.
+-- While walking, the fix is carried forward along your movement up to now, so the arrow does not lag behind.
 function Loc.Get()
     if not (running and fix) then return nil end
-    if GetTime() - fix.time > KEEP then return nil end
-    return fix.x, fix.y, fix.z, fix.miss
+    local age = GetTime() - fix.time
+    if age > KEEP then return nil end
+    local ahead = math.min(age, MAX_AHEAD)
+    return fix.x + velX * ahead, fix.y + velY * ahead, fix.z, fix.miss
+end
+
+-- Walking velocity in world yards per second (0, 0 when standing still or not known yet).
+function Loc.Velocity()
+    if not running then return 0, 0 end
+    return velX, velY
 end
 
 function Loc.Status()

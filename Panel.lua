@@ -20,7 +20,7 @@ local DEFAULTS = {
     questGivers = true, questGiversMinimap = true, questGiversLow = false, questGiversRepeat = true,
     questGiversProf = true, questGiversHigh = false, escortAlert = true, rareAlert = true,
     autoAccept = false, autoTurnIn = false, autoShareDungeon = true,
-    partyProgress = true, partyMap = true, partyMapMinimap = true, announceProgress = false, questTooltips = true, questLinks = true,
+    partyProgress = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
     wwtIntegration = true, plater = true,
     easyTank = true, easyTankGPS = true, easyTankOpenMap = true,
 }

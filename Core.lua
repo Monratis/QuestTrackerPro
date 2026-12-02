@@ -45,6 +45,7 @@ function ns.InitDB()
     if q.partyProgress == nil then q.partyProgress = true end
     if q.partyMap == nil then q.partyMap = true end
     if q.partyMapMinimap == nil then q.partyMapMinimap = true end
+    if q.announceProgress == nil then q.announceProgress = true end
     if q.questTooltips == nil then q.questTooltips = true end
     if q.questLinks == nil then q.questLinks = true end
     if q.mapAreas == nil then q.mapAreas = true end
