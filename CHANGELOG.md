@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.56
+
+- **Party names in class colours** in the tooltip of a quest mob, item or object (their progress next to them), and for members from another realm in the tooltip of your quest objective dots.
+
 ## 1.0.0.55
 
 - **Quest objectives on the minimap and the world map**: the spawn points of the mobs you still have to kill, the objects to use and whatever drops the items you still need, as small, see-through dots in the quest's colour. On the minimap the ones around you show, so walking into a quest's area shows where its mobs are. Finished objectives and complete quests disappear. Hover: the quests and your progress; click: a waypoint. With Questie, the shared-features choice decides who draws them (Questie's "Objectives" icons). Options: Map and minimap > "Quest objectives on the map" and "On the minimap too".

@@ -873,6 +873,22 @@ end
 
 -- Adds the quest lines for these references; true when something was added. npcID: the mob under the cursor,
 -- whose chance to drop each item is shown.
+-- A member's name (without the realm) in their class colour; full is "Name" or "Name-Realm" as the protocol has it.
+local function classColored(full)
+    local name = full:match("^[^%-]+") or full
+    local _, class = UnitClass(full)
+    if not class then _, class = UnitClass(name) end
+    if not class then
+        for i = 1, 4 do
+            local unit = "party" .. i
+            if UnitExists(unit) and UnitName(unit) == name then _, class = UnitClass(unit) end
+        end
+    end
+    local c = class and ((CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[class]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]))
+    if not c then return name end
+    return ("|cff%02x%02x%02x%s|r"):format(c.r * 255, c.g * 255, c.b * 255, name)
+end
+
 local function addQuestLines(tip, refs, npcID)
     if not refs then return false end
     local byQuest, order = {}, {}
@@ -896,7 +912,7 @@ local function addQuestLines(tip, refs, npcID)
             for _, p in ipairs(party or {}) do
                 local po = p.objectives[i]
                 if po and not done(po) then
-                    others[#others + 1] = ("%s %d/%d"):format(p.name:match("^[^%-]+") or p.name, po.ful, po.req)
+                    others[#others + 1] = ("%s %d/%d"):format(classColored(p.name), po.ful, po.req)
                 end
             end
             if o and (mine or #others > 0) then
