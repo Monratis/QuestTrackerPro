@@ -10243,6 +10243,9 @@ function C.setupMapAreas()
         return out
     end
 
+    local queue
+    local retries = 0
+
     local function draw()
         pending = nil
         for i = 1, used do pool[i]:Hide() end
@@ -10256,7 +10259,15 @@ function C.setupMapAreas()
         local mapID = map:GetMapID()
         local canvas = map:GetCanvas()
         local w, h = canvas:GetWidth(), canvas:GetHeight()
-        if not mapID or w <= 0 then return end
+        if not mapID or w <= 0 then
+            -- The map is not laid out yet (just opened): again on the next frames.
+            if retries < 40 then
+                retries = retries + 1
+                queue(0)
+            end
+            return
+        end
+        retries = 0
         local api = stitched()
         -- Over the map art: OpenMap's reaches up to its own level.
         local level = canvas:GetFrameLevel() + 2
@@ -10315,19 +10326,40 @@ function C.setupMapAreas()
 
     -- Many changes come at once (map change, quest log): draw once, a moment later.
     local drawToken = 0
-    local function queue()
+    -- Drawn inside Blizzard's map calls too: an error of ours is reported but never stops the map's own code.
+    local function safeDraw()
+        local ok, err = pcall(draw)
+        if not ok then
+            pending = nil
+            local handler = geterrorhandler and geterrorhandler()
+            if handler then handler(err) end
+        end
+    end
+    queue = function(delay)
         if pending then return end
         pending = true
         local tok = drawToken
-        C_Timer.After(0.05, function()
+        C_Timer.After(delay or 0.05, function()
             if tok ~= drawToken then return end
-            draw()
+            safeDraw()
         end)
     end
-    C.redrawMapAreas = queue
+    C.redrawMapAreas = function() queue() end
 
-    if map.OnMapChanged then hooksecurefunc(map, "OnMapChanged", queue) end
-    map:HookScript("OnShow", queue)
+    -- The map opened or shows another map: drawn at once, and again when its layout has settled (not waiting
+    -- on queue's flag, so nothing in between swallows it).
+    local function now()
+        retries = 0
+        safeDraw()
+        local tok = drawToken
+        for _, delay in ipairs({ 0.15, 0.6 }) do
+            C_Timer.After(delay, function()
+                if tok == drawToken and map:IsShown() then safeDraw() end
+            end)
+        end
+    end
+    if map.OnMapChanged then hooksecurefunc(map, "OnMapChanged", now) end
+    map:HookScript("OnShow", now)
     map:HookScript("OnHide", function()
         C.mapFocus = nil
         drawToken = drawToken + 1
@@ -10348,6 +10380,8 @@ function C.setupMapAreas()
     end
     local ev = CreateFrame("Frame")
     ev:RegisterEvent("QUEST_LOG_UPDATE")
+    -- (drawn in combat at the map's default level: set right once it ends)
+    ev:RegisterEvent("PLAYER_REGEN_ENABLED")
     ev:SetScript("OnEvent", function()
         if map:IsShown() then queue() end
     end)

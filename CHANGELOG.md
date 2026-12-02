@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.60
+
+- **More realistic EasyTank routes in the new Forever dungeons**: the route now follows roads, corridors and cave passages instead of cutting through walls, and in Ruins of Lordaeron, Shaper's Terrace, Krol'dok Stronghold, the Drowned City and Dalaran the bosses are taken in one sweep without crossing the map back and forth. Optional quest bosses branch off from the nearest boss.
+- **Classic dungeon routes fixed where they cut through walls**: Blackrock Depths (both levels, now one sweep per level), Ragefire Chasm and Dire Maul West and East.
+- **Map marks always show when you open the map**: quest objectives, quest givers, party marks and quest areas are drawn the moment the map opens (and again once it has settled), instead of sometimes not at all.
+
 ## 1.0.0.59
 
 - **EasyTank has its own maps of the new Forever dungeons**: the drawn maps by Santiago Reyes (Atlas de Azeroth: Forever, https://sreyesmaps.com, used with his permission) now come with the addon, so the dungeon map, the route and your position work without OpenMap or ForeverDungeonJournal.
