@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.51
+
+- **Dungeon Map arrow**: steadier and more accurate while walking. The locator accounts for your movement between readings, trusts fresh readings more, skips odd jumps and carries your position forward between fixes; the arrow glides instead of stepping and turns smoothly.
+- **Party chat announcements work like Questie's**: every finished objective is said once, the last one too, as "<objective> for [Quest]!". Our prefix shows as the addon's logo in chat. Now on by default (unless you turned it off; with Questie announcing, the shared-features choice still decides).
+
 ## 1.0.0.50
 
 - **M opens the normal world map again**, also inside dungeons and in combat. In a dungeon with a known route it also opens the Dungeon Map window next to it if it was closed (`/dm` still toggles it).

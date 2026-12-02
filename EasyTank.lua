@@ -633,7 +633,8 @@ local function projectPointOnBounds(bndsTbl, floorIdx, wx, wy)
     return nil
 end
 
--- Returns u, v, facing; or nil, nil, nil, reason (a short text for the GPS footer).
+-- Returns u, v, facing, nil, walkRot (the walking direction on the map, when the locator knows it);
+-- or nil, nil, nil, reason (a short text for the GPS footer).
 local function getProjectedPlayerPos(instID, floorIdx)
     local bndsTbl = ns.EasyTankBounds and ns.EasyTankBounds[instID]
     if not bndsTbl then return nil, nil, nil, "no floor bounds for this dungeon yet" end
@@ -646,7 +647,19 @@ local function getProjectedPlayerPos(instID, floorIdx)
             local u, v, flipY = projectPointOnBounds(bndsTbl, floorIdx, wx, wy)
             if u and v then
                 if flipY and facing then facing = math.pi - facing end
-                return u, v, facing
+                -- Where one second of walking takes you, on the map: a steadier direction than comparing positions.
+                local walkRot
+                local vx, vy = 0, 0
+                if own.Velocity then vx, vy = own.Velocity() end
+                if vx * vx + vy * vy > 1 then
+                    local u2, v2 = projectPointOnBounds(bndsTbl, floorIdx, wx + vx, wy + vy)
+                    if u2 and v2 then
+                        local mx, my = (u2 - u) * PIC_W, (v2 - v) * PIC_H
+                        -- screen y grows downward, SetRotation turns counter-clockwise from "up"
+                        if mx * mx + my * my > 0.25 then walkRot = atan2(-mx, -my) end
+                    end
+                end
+                return u, v, facing, nil, walkRot
             end
         end
         local st = own.Status()
@@ -2011,34 +2024,63 @@ local function buildGPSFrame()
                 layoutGPSMap(true)
             end
         end
+        -- Every frame: ease the shown arrow toward the latest position and direction, so it slides instead of
+        -- stepping (and single noisy fixes are softened).
+        if f.tgtU and f.dispU and arrow:IsShown() then
+            local k = math.min(1, dt * 8)
+            f.dispU = f.dispU + (f.tgtU - f.dispU) * k
+            f.dispV = f.dispV + (f.tgtV - f.dispV) * k
+            local pw, ph = page:GetWidth() or 0, page:GetHeight() or 0
+            local ax, ay = f.dispU * pw, -f.dispV * ph
+            if not f.arrowX or math.abs(ax - f.arrowX) + math.abs(ay - f.arrowY) > 0.05 then
+                arrow:ClearAllPoints()
+                arrow:SetPoint("CENTER", page, "TOPLEFT", ax, ay)
+                f.arrowX, f.arrowY = ax, ay
+            end
+            local tr = f.tgtRot
+            if tr and arrow.SetRotation then
+                local cur = f.dispRot or tr
+                local diff = (tr - cur + math.pi) % (2 * math.pi) - math.pi
+                cur = cur + diff * math.min(1, dt * 10)
+                if f.dispRot ~= cur then
+                    arrow:SetRotation(cur)
+                    f.dispRot = cur
+                end
+            end
+        end
         f.locWait = (f.locWait or 0) + dt
         if f.locWait >= 0.1 then
             f.locWait = 0
             local pw, ph = page:GetWidth() or 0, page:GetHeight() or 0
             if hereID and pw > 0 and ph > 0 then
-                local u, v, heading, why = getProjectedPlayerPos(hereID, gpsView.floor)
+                local u, v, heading, why, walkRot = getProjectedPlayerPos(hereID, gpsView.floor)
                 if u and v then
-                    local ax, ay = u * pw, -v * ph
-                    if f.arrowX ~= ax or f.arrowY ~= ay then
-                        arrow:ClearAllPoints()
-                        arrow:SetPoint("CENTER", page, "TOPLEFT", ax, ay)
-                        f.arrowX, f.arrowY = ax, ay
-                    end
                     if not f.haloAnchored then
                         halo:ClearAllPoints()
                         halo:SetPoint("CENTER", arrow, "CENTER")
                         f.haloAnchored = true
                     end
                     halo:Show()
-                    -- The arrowhead points where you are moving: the direction from the last reference point on the map
-                    -- (kept until you have moved a few pixels). Standing still keeps the last direction; before any
-                    -- movement it falls back to the way the character faces.
+                    -- The arrow glides to this target every frame (below). A new floor, a first fix or a big jump
+                    -- (a teleport) moves it at once.
                     if f.trkFloor ~= gpsView.floor then
                         f.trkU, f.trkV, f.moveRot, f.trkFloor = nil, nil, nil, gpsView.floor
+                        f.dispU = nil
                     end
-                    if f.trkU then
+                    local jumpU, jumpV = (u - (f.dispU or u)) * PIC_W, (v - (f.dispV or v)) * PIC_H
+                    if not f.dispU or not arrow:IsShown() or jumpU * jumpU + jumpV * jumpV > 120 * 120 then
+                        f.dispU, f.dispV = u, v
+                    end
+                    f.tgtU, f.tgtV = u, v
+                    -- The arrowhead points where you are walking: from the locator's velocity when it has one;
+                    -- otherwise from the last reference point on the map (kept until you have moved some pixels).
+                    -- Standing still keeps the last direction; before any movement it is the way the character faces.
+                    if walkRot then
+                        f.moveRot = walkRot
+                        f.trkU, f.trkV = u, v
+                    elseif f.trkU then
                         local mx, my = (u - f.trkU) * PIC_W, (v - f.trkV) * PIC_H
-                        if mx * mx + my * my >= 16 then
+                        if mx * mx + my * my >= 64 then
                             -- screen y grows downward, SetRotation turns counter-clockwise from "up"
                             f.moveRot = atan2(-mx, -my)
                             f.trkU, f.trkV = u, v
@@ -2046,10 +2088,13 @@ local function buildGPSFrame()
                     else
                         f.trkU, f.trkV = u, v
                     end
-                    local rot = f.moveRot or heading
-                    if rot and rot ~= f.arrowRot and arrow.SetRotation then
-                        arrow:SetRotation(rot)
-                        f.arrowRot = rot
+                    f.tgtRot = f.moveRot or heading
+                    if not arrow:IsShown() then
+                        arrow:ClearAllPoints()
+                        arrow:SetPoint("CENTER", page, "TOPLEFT", f.dispU * pw, -f.dispV * ph)
+                        f.arrowX, f.arrowY = f.dispU * pw, -f.dispV * ph
+                        f.dispRot = f.tgtRot
+                        if f.dispRot and arrow.SetRotation then arrow:SetRotation(f.dispRot) end
                     end
                     arrow:Show()
                     if f.nativeArrow then f.nativeArrow:Hide() end
