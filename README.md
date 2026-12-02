@@ -23,6 +23,10 @@ Requires **QuestieDB**. Optional: Questie, TomTom, Pawn, GearQuestForever, Forev
 
 Pushing a `v*` tag builds the zip with the BigWigs packager and uploads it to CurseForge (project 1842465). The CurseForge API token is the `CURSE` repository secret.
 
+## Credits
+
+The drawn maps of the new Forever dungeons (the textures in the `Maps` folder) are the work of **Santiago Reyes** ([Atlas de Azeroth: Forever](https://sreyesmaps.com)), used with his permission. They are his reinterpretations, not official Blizzard art.
+
 ## License
 
-MIT
+MIT, for the addon's own code and files. Santiago Reyes's maps in the `Maps` folder remain his work and are not covered by the MIT license.

@@ -546,7 +546,43 @@ local FDJ_NAME_BY_ID = {
     [3065] = "Hall of Thanes",
 }
 
+-- Drawn maps of the new Forever dungeons by Santiago Reyes (Atlas de Azeroth: Forever, https://sreyesmaps.com),
+-- used with his permission. Each floor is 3 by 2 tiles of 512 pixels (Maps\<name>1..6) that together are the map.
+-- Floors are in EasyTankRoutes order. These pictures are not covered by the addon's license.
+local FAN_DIR = "Interface\\AddOns\\QuestTrackerPro\\Maps\\"
+local FAN_ART = {
+    [2959] = { { "Dalaran", "City of Dalaran" }, { "Underbelly", "The Underbelly" } },
+    [2970] = { { "DrownedCity", "The Drowned City" }, { "AtalByzal", "Atal'Byzal" } },
+    [2974] = {
+        { "BlackmawHold", "Blackmaw Grove" }, { "FesteringGrotto", "Festering Grotto" },
+        { "FallenGrove", "Depths of the Fallen Grove" }, { "Elders", "Depths of the Elders" },
+        { "Burrow", "Depths of the Burrow" }, { "ForbiddenMagic", "Depths of Forbidden Magic" },
+    },
+    [2994] = { { "AlcazMain", "Main Unit" }, { "AlcazMaxSecurity", "Maximum Security" } },
+    [2998] = { { "ExcavationSite", "Excavation Site: Wetlands" } },
+    [2999] = { { "RuinsOfLordaeron", "Ruins of Lordaeron" } },
+    [3001] = { { "ShapersTerrace", "Shaper's Terrace" } },
+    [3039] = { { "KroldokStronghold", "Krol'dok Stronghold" } },
+    [3065] = { { "HallOfThanes", "Hall of Thanes" } },
+}
+local FAN_CREDIT = "Map: Santiago Reyes, Atlas de Azeroth: Forever"
+local fanCache = {}
+
 local function getDungeonFloors(instID)
+    local fan = FAN_ART[instID]
+    if fan then
+        local out = fanCache[instID]
+        if not out then
+            out = {}
+            for i, f in ipairs(fan) do
+                local tiles = {}
+                for k = 1, 6 do tiles[k] = FAN_DIR .. f[1] .. k end
+                out[i] = { fanTiles = tiles, name = f[2] }
+            end
+            fanCache[instID] = out
+        end
+        return out, "fan"
+    end
     local om = _G.OpenMap
     if om then
         if type(om.MapDungeonMaps) == "table" and type(om.MapDungeonMaps[instID]) == "table" then
@@ -1592,6 +1628,16 @@ local function layoutGPSMap(panOnly)
         gpsFrame.singleTex:SetSize(pw, ph)
         gpsFrame.singleTex:ClearAllPoints()
         gpsFrame.singleTex:SetAllPoints(gpsFrame.page)
+    elseif gpsView.mode == "fan" then
+        for i, tex in ipairs(gpsView.tiles) do
+            if i <= 6 then
+                local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
+                tex:SetSize(pw / 3, ph / 2)
+                tex:ClearAllPoints()
+                tex:SetPoint("TOPLEFT", gpsFrame.page, "TOPLEFT", col * pw / 3, -row * ph / 2)
+                tex:SetTexCoord(0, 1, 0, 1)
+            end
+        end
     else
         for i, tex in ipairs(gpsView.tiles) do
             local col, row = (i - 1) % 4, math.floor((i - 1) / 4)
@@ -1654,6 +1700,14 @@ local function renderGPSContent()
         gpsFrame.singleTex:Show()
         for _, tex in ipairs(gpsView.tiles) do tex:Hide() end
         gpsFrame.noArtText:Hide()
+    elseif artMode == "fan" and floors[fl] and floors[fl].fanTiles then
+        gpsFrame.singleTex:Hide()
+        for k, tex in ipairs(gpsView.tiles) do
+            local file = floors[fl].fanTiles[k]
+            if file then tex:SetTexture(file, nil, nil, "TRILINEAR") end
+            tex:SetShown(file ~= nil)
+        end
+        gpsFrame.noArtText:Hide()
     elseif artMode == "tiles" and floors[fl] and floors[fl].tiles then
         gpsFrame.singleTex:Hide()
         for k, tex in ipairs(gpsView.tiles) do
@@ -1668,6 +1722,7 @@ local function renderGPSContent()
         gpsFrame.noArtText:Show()
     end
     gpsView.artKey = artKey
+    gpsFrame.creditText:SetShown(artMode == "fan")
 
     gpsFrame.titleText:SetText("Dungeon Map  |cffffd100" .. (route.name or hereName or "") .. "|r")
     local wingBtns = gpsFrame.wingBtns
@@ -1931,7 +1986,13 @@ local function buildGPSFrame()
     f.singleTex = page:CreateTexture(nil, "ARTWORK")
     f.singleTex:Hide()
 
-    f.posText = port:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.creditText = port:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    f.creditText:SetPoint("TOPRIGHT", -4, -3)
+    f.creditText:SetText(FAN_CREDIT)
+    f.creditText:SetAlpha(0.8)
+    f.creditText:Hide()
+
+    f.posText =port:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.posText:SetPoint("BOTTOMLEFT", 4, 3)
     f.posText:SetPoint("BOTTOMRIGHT", -4, 3)
     f.posText:SetJustifyH("LEFT")
