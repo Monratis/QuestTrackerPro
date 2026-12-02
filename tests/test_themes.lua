@@ -756,6 +756,7 @@ do
         end
         return nil
     end
+    _G.C_QuestLog.IsOnQuest = function(id) return id == 101 end
     _G.C_QuestLog.GetLogIndexForQuestID = function(id) return id == 101 and 1 or nil end
     _G.C_QuestLog.GetQuestObjectives = function(id)
         if id == 101 then
@@ -832,10 +833,46 @@ do
     local df = _G["QuestTrackerProDetailsFrame"]
     check(df ~= nil and df:IsShown(), "QuestTrackerProDetailsFrame opened on click")
     checkEq(df:GetBackdrop().edgeFile, nil, "DetailsFrame starts in minimal borderless theme")
+    check(df.edgeFrame ~= nil and df.edgeFrame:IsShown(), "DetailsFrame shows hairline edgeFrame in borderless theme")
+    check(df.go ~= nil and df.map ~= nil and df.link ~= nil and df.abandon ~= nil and df.close ~= nil,
+        "DetailsFrame creates themed footer and close buttons")
+    checkEq(df.go:GetBackdrop().edgeFile, "Interface\\Buttons\\WHITE8X8", "DetailsFrame Go button uses flat themed backdrop")
+    checkEq(df.abandon:GetBackdrop().edgeFile, "Interface\\Buttons\\WHITE8X8", "DetailsFrame Abandon button uses flat themed backdrop")
 
     q.theme = "slate"
     ns.Theme.NotifyChange()
     checkEq(df:GetBackdrop().edgeFile, "Interface\\Buttons\\WHITE8X8", "Live theme change updates open DetailsFrame border")
+    check(not df.edgeFrame:IsShown(), "DetailsFrame hides hairline edgeFrame when theme has border")
+    checkColor(df.go._backdropBorderColor, 0.25, 0.78, 0.92, 0.60, "DetailsFrame primary CTA respects class accent override")
+    q.themeAccentMode = "theme"
+    ns.Theme.NotifyChange()
+    checkColor(df.go._backdropBorderColor, 1.0, 0.78, 0.28, 0.60, "DetailsFrame primary CTA updates accent color on live theme switch")
+
+    -- Abandon from DetailsFrame syncs both selections and never passes blank GetAbandonQuestName() (" ")
+    local selectedLegacy, selectedModern = 2, 999
+    local abandonArmedLegacy, abandonArmedModern = false, false
+    local popupShownWhich, popupShownName
+    _G.GetQuestLogSelection = function() return selectedLegacy end
+    _G.SelectQuestLogEntry = function(idx) selectedLegacy = idx end
+    _G.C_QuestLog.GetSelectedQuest = function() return selectedModern end
+    _G.C_QuestLog.SetSelectedQuest = function(qid) selectedModern = qid end
+    _G.SetAbandonQuest = function() abandonArmedLegacy = (selectedLegacy == 1) end
+    _G.C_QuestLog.SetAbandonQuest = function() abandonArmedModern = (selectedModern == 101) end
+    _G.GetAbandonQuestName = function() return " " end
+    _G.StaticPopup_Hide = function() end
+    _G.StaticPopup_Show = function(which, arg1)
+        popupShownWhich, popupShownName = which, arg1
+    end
+    df.abandon:FireScript("OnClick", "LeftButton")
+    check(abandonArmedLegacy and abandonArmedModern, "Abandon syncs both legacy and C_QuestLog selections before arming")
+    checkEq(selectedLegacy, 2, "Abandon restores legacy quest log selection")
+    checkEq(selectedModern, 999, "Abandon restores C_QuestLog selection")
+    checkEq(popupShownWhich, "ABANDON_QUEST", "Abandon shows ABANDON_QUEST confirmation popup")
+    checkEq(popupShownName, "Quest #101", "Abandon passes real quest title instead of blank GetAbandonQuestName()")
+    _G.GetQuestLogSelection, _G.SelectQuestLogEntry = nil, nil
+    _G.C_QuestLog.GetSelectedQuest, _G.C_QuestLog.SetSelectedQuest = nil, nil
+    _G.SetAbandonQuest, _G.C_QuestLog.SetAbandonQuest, _G.GetAbandonQuestName = nil, nil, nil
+    _G.StaticPopup_Hide, _G.StaticPopup_Show = nil, function() end
 
     -- Reset appearance live
     ns.Theme.ResetOverrides()

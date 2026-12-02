@@ -595,18 +595,34 @@ function C.abandonQuest(questID)
     local index = Q.GetLogIndexForQuestID and Q.GetLogIndexForQuestID(questID)
         or GetQuestLogIndexByID and GetQuestLogIndexByID(questID)
     if not index or index == 0 then return end
-    local setAbandon = SetAbandonQuest or Q.SetAbandonQuest
-    if not setAbandon then return end
+    if not (SetAbandonQuest or Q.SetAbandonQuest) then return end
     local prev, prevIdx = Q.GetSelectedQuest and Q.GetSelectedQuest(), GetQuestLogSelection and GetQuestLogSelection()
-    if Q.SetSelectedQuest then
-        Q.SetSelectedQuest(questID)
-    elseif SelectQuestLogEntry then
-        SelectQuestLogEntry(index)
-    end
-    setAbandon()
+    -- Sync both legacy quest-log selection and C_QuestLog selection: Forever may read either one.
+    if SelectQuestLogEntry then SelectQuestLogEntry(index) end
+    if Q.SetSelectedQuest then Q.SetSelectedQuest(questID) end
+    if Q.SetAbandonQuest then Q.SetAbandonQuest() end
+    if SetAbandonQuest and SetAbandonQuest ~= Q.SetAbandonQuest then SetAbandonQuest() end
+    local title = (Q.GetTitleForQuestID and Q.GetTitleForQuestID(questID))
+        or (GetQuestLogTitle and GetQuestLogTitle(index))
+        or field(QDB.Quest, questID, "name")
     local getName = GetAbandonQuestName or Q.GetAbandonQuestName
-    local name = getName and getName() or ""
+    local abandonName = getName and getName()
+    local name = (type(title) == "string" and title:match("%S")) and title
+        or ((type(abandonName) == "string" and abandonName:match("%S")) and abandonName)
+        or ("#" .. questID)
     local items = GetAbandonQuestItems and GetAbandonQuestItems()
+    if not items and Q.GetAbandonQuestItems then
+        local ok, list = pcall(Q.GetAbandonQuestItems)
+        if ok and type(list) == "table" and #list > 0 then
+            local names = {}
+            local getItemName = (C_Item and C_Item.GetItemNameByID) or GetItemInfo
+            for _, itemID in ipairs(list) do
+                local n = getItemName and getItemName(itemID)
+                if type(n) == "string" and n ~= "" then names[#names + 1] = n end
+            end
+            if #names > 0 then items = table.concat(names, ", ") end
+        end
+    end
     if items then
         StaticPopup_Hide("ABANDON_QUEST")
         StaticPopup_Show("ABANDON_QUEST_WITH_ITEMS", name, items)
@@ -615,10 +631,11 @@ function C.abandonQuest(questID)
         StaticPopup_Show("ABANDON_QUEST", name)
     end
     -- The abandon target stays set; give the quest log its selection back.
+    if prevIdx and prevIdx > 0 and SelectQuestLogEntry then
+        SelectQuestLogEntry(prevIdx)
+    end
     if prev and prev ~= 0 and Q.SetSelectedQuest then
         Q.SetSelectedQuest(prev)
-    elseif prevIdx and prevIdx > 0 and SelectQuestLogEntry then
-        SelectQuestLogEntry(prevIdx)
     end
 end
 
@@ -5320,14 +5337,45 @@ end
 ---------------------------------------------------------------------------
 
 local showDetails
-do
-    local DW, DH, DP, BAND = 390, 500, 14, 58
-    local win, sf, child
-    local texts, rows, marks = {}, {}, {}
-    local usedT, usedR, usedM = 0, 0, 0
+function C.setupDetails()
+    local DW, DH = 412, 530
+    local win, sf, child, scrollBar
+    local texts, rows, marks, callouts = {}, {}, {}, {}
+    local usedT, usedR, usedM, usedCal = 0, 0, 0, 0
     local current
 
-    local function text(y, x, s, font, color)
+    local function metrics()
+        local hi = (C.backdrop and C.backdrop.headerInset) or 1
+        local pad = math.max(12, (C.backdrop and C.backdrop.pad or 8) + 4)
+        local cw = DW - 2 * pad - 12
+        return hi, pad, cw
+    end
+
+    local function proseColor()
+        return {
+            C.text[1] * 0.78 + C.dim[1] * 0.22,
+            C.text[2] * 0.78 + C.dim[2] * 0.22,
+            C.text[3] * 0.78 + C.dim[3] * 0.22,
+        }
+    end
+
+    local function hairlineBorder()
+        local b = C.border
+        if not b or (b[4] or 0) < 0.12 or (b[1] + b[2] + b[3]) < 0.25 then
+            return { 1, 1, 1, 0.16 }
+        end
+        return { b[1], b[2], b[3], math.max(0.32, b[4] or 0.45) }
+    end
+
+    local function titleColor(level)
+        local r, g, b = difficultyRGB(level)
+        if r < 0.58 and math.abs(r - g) < 0.05 and math.abs(g - b) < 0.05 then
+            return 0.68, 0.68, 0.68
+        end
+        return r, g, b
+    end
+
+    local function text(y, x, s, font, color, spacing)
         usedT = usedT + 1
         local fs = texts[usedT]
         if not fs then
@@ -5336,10 +5384,12 @@ do
             fs:SetJustifyV("TOP")
             texts[usedT] = fs
         end
+        local _, _, cw = metrics()
         fs:SetFontObject(font or FONT_TEXT)
+        if fs.SetSpacing then fs:SetSpacing(spacing or 0) end
         fs:ClearAllPoints()
         fs:SetPoint("TOPLEFT", x, -y)
-        fs:SetWidth(DW - 2 * DP - x - 4)
+        fs:SetWidth(math.max(40, cw - x - 2))
         fs:SetText(s)
         local c = color or C.text
         fs:SetTextColor(c[1], c[2], c[3])
@@ -5355,17 +5405,55 @@ do
             marks[usedM] = t
         end
         size = size or 12
+        local fo = _G[FONT_TEXT]
+        local fh = fo and select(2, fo:GetFont()) or 13
+        local cy = math.floor(fh * 0.54 + 0.5)
         t:SetTexture(tex)
         t:SetSize(size, size)
         t:ClearAllPoints()
-        t:SetPoint("CENTER", child, "TOPLEFT", C.markW / 2 - 2, -y - 7)
+        t:SetPoint("CENTER", child, "TOPLEFT", C.markW / 2 - 2, -(y + cy))
         local c = color or { 1, 1, 1 }
         t:SetVertexColor(c[1], c[2], c[3])
         t:Show()
     end
 
+    local function callout(y, s, color)
+        usedCal = usedCal + 1
+        local box = callouts[usedCal]
+        local _, _, cw = metrics()
+        if not box then
+            box = CreateFrame("Frame", nil, child)
+            box.bg = box:CreateTexture(nil, "BACKGROUND")
+            box.bg:SetAllPoints()
+            box.bar = box:CreateTexture(nil, "BORDER")
+            box.bar:SetPoint("TOPLEFT", 0, 0)
+            box.bar:SetPoint("BOTTOMLEFT", 0, 0)
+            box.bar:SetWidth(2)
+            box.fs = box:CreateFontString(nil, "OVERLAY")
+            box.fs:SetJustifyH("LEFT")
+            box.fs:SetJustifyV("TOP")
+            box.fs:SetPoint("TOPLEFT", 9, -5)
+            callouts[usedCal] = box
+        end
+        box.fs:SetFontObject(FONT_TEXT)
+        if box.fs.SetSpacing then box.fs:SetSpacing(2) end
+        box.fs:SetWidth(math.max(40, cw - 16))
+        box.fs:SetText(s)
+        local c = color or C.info
+        box.fs:SetTextColor(c[1], c[2], c[3])
+        box.bg:SetColorTexture(c[1], c[2], c[3], 0.08)
+        box.bar:SetColorTexture(c[1], c[2], c[3], 0.85)
+        local h = math.ceil(box.fs:GetStringHeight()) + 10
+        box:ClearAllPoints()
+        box:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
+        box:SetSize(cw, h)
+        box:Show()
+        return y + h + 4
+    end
+
     local function section(y, label)
-        y = y + 6
+        if y > 4 then y = y + 12 end
+        local _, _, cw = metrics()
         local ny = text(y, 0, label:upper(), FONT_TEXT, C.accent)
         usedM = usedM + 1
         local t = marks[usedM]
@@ -5377,9 +5465,9 @@ do
         t:SetVertexColor(C.rule[1], C.rule[2], C.rule[3], C.rule[4])
         t:ClearAllPoints()
         t:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -(ny - 1))
-        t:SetSize(DW - 2 * DP, 1)
+        t:SetSize(cw, 1)
         t:Show()
-        return ny + 5
+        return ny + 7
     end
 
     local function rowEnter(self)
@@ -5412,22 +5500,25 @@ do
     local function reward(y, r)
         usedR = usedR + 1
         local b = rows[usedR]
+        local _, _, cw = metrics()
         if not b then
-            b = CreateFrame("Button", nil, child)
+            b = CreateFrame("Button", nil, child, BackdropTemplateMixin and "BackdropTemplate" or nil)
+            b.iconBrd = b:CreateTexture(nil, "BORDER")
+            b.iconBrd:SetSize(30, 30)
+            b.iconBrd:SetPoint("LEFT", 4, 0)
             b.icon = b:CreateTexture(nil, "ARTWORK")
-            b.icon:SetSize(26, 26)
-            b.icon:SetPoint("LEFT", 0, 0)
+            b.icon:SetSize(28, 28)
+            b.icon:SetPoint("CENTER", b.iconBrd, "CENTER")
             b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
             b.name = b:CreateFontString(nil, "OVERLAY", FONT_TEXT)
-            b.name:SetPoint("LEFT", b.icon, "RIGHT", 8, 0)
+            b.name:SetPoint("LEFT", b.iconBrd, "RIGHT", 8, 0)
             b.name:SetJustifyH("LEFT")
             b.name:SetWordWrap(false)
             b.tag = b:CreateFontString(nil, "OVERLAY", FONT_TEXT)
-            b.tag:SetPoint("RIGHT", -4, 0)
+            b.tag:SetPoint("RIGHT", -7, 0)
             b.tag:SetJustifyH("RIGHT")
             b.hl = b:CreateTexture(nil, "HIGHLIGHT")
             b.hl:SetAllPoints()
-            b.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
             b:RegisterForClicks("LeftButtonUp")
             b:SetScript("OnEnter", rowEnter)
             b:SetScript("OnLeave", C.hideTips)
@@ -5446,10 +5537,13 @@ do
             end)
             rows[usedR] = b
         end
+        local ib = C.itemBorder or C.border
+        b.iconBrd:SetColorTexture(ib[1], ib[2], ib[3], ib[4] or 0.9)
+        b.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
         b.itemID, b.reward = r.itemID, r
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
-        b:SetSize(DW - 2 * DP, 30)
+        b:SetSize(cw, 36)
         b.icon:SetTexture(r.tex or (getIcon and getIcon(r.itemID)) or 134400)
         local q = r.quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[r.quality]
         local name = (r.name or itemName(r.itemID)) .. ((r.count or 1) > 1 and (" x" .. r.count) or "")
@@ -5458,26 +5552,314 @@ do
         local u = C.upgrade(r.itemID)
         local tagText = u and C.upgradeText(u) or ""
         local tc = (u and u.needsTrain) and C.shop or (C.upgradeBig(u) and C.done or C.dim)
+        local featured = C.upgradeBig(u)
         if tagText == "" and settings().wwtIntegration ~= false and r.wwtVal and r.wwtVal > 0 then
             local wwt = _G.WhoWonThatAPI
             if type(wwt) == "table" and type(wwt.FormatMoney) == "function" then
                 local suffix = r.wwtSrc == "disenchant" and (" " .. L.QT_WWT_VAL_DE) or ""
                 tagText = (r.wwtBestChoice and "|cffffd100* |r" or "") .. wwt.FormatMoney(r.wwtVal) .. suffix
                 tc = r.wwtBestChoice and C.shop or C.dim
+                if r.wwtBestChoice then featured = true end
+            end
+        end
+        b.featured = featured and tc or nil
+        if b.SetBackdrop then
+            b:SetBackdrop({ bgFile = C.dot, edgeFile = C.dot, edgeSize = 1 })
+            if b.featured then
+                b:SetBackdropColor(b.featured[1], b.featured[2], b.featured[3], 0.08)
+                b:SetBackdropBorderColor(b.featured[1], b.featured[2], b.featured[3], 0.42)
+            else
+                b:SetBackdropColor(1, 1, 1, 0.035)
+                b:SetBackdropBorderColor(1, 1, 1, 0.08)
             end
         end
         b.tag:SetText(tagText)
         b.tag:SetTextColor(tc[1], tc[2], tc[3])
         b.name:ClearAllPoints()
-        b.name:SetPoint("LEFT", b.icon, "RIGHT", 8, 0)
+        b.name:SetPoint("LEFT", b.iconBrd, "RIGHT", 8, 0)
         b.name:SetPoint("RIGHT", b.tag, "LEFT", -6, 0)
         b:Show()
-        return y + 32
+        return y + 40
+    end
+
+    local function updateScrollBar()
+        if not (sf and scrollBar) then return end
+        local sfH = sf:GetHeight()
+        if not sfH or sfH < 10 then
+            sfH = DH - (win.hi or 1) - (win.bandH or 58) - 8 - 54
+        end
+        local childH = math.max(1, child:GetHeight() or 1)
+        local maxScroll = math.max(0, childH - sfH)
+        local curScroll = math.max(0, math.min(maxScroll, sf:GetVerticalScroll() or 0))
+        if win.topFade then
+            win.topFade:SetShown(maxScroll > 1 and curScroll > 2)
+        end
+        if win.botFade then
+            win.botFade:SetShown(maxScroll > 1 and curScroll < maxScroll - 2)
+        end
+        if maxScroll <= 1 then
+            scrollBar:Hide()
+            return
+        end
+        scrollBar:Show()
+        local trackH = scrollBar:GetHeight()
+        if not trackH or trackH < 10 then trackH = sfH end
+        local thumbH = math.max(24, math.floor(trackH * (sfH / childH)))
+        local offset = math.floor((curScroll / maxScroll) * math.max(0, trackH - thumbH))
+        scrollBar.thumbH = thumbH
+        scrollBar.thumb:SetHeight(thumbH)
+        scrollBar.thumb:ClearAllPoints()
+        scrollBar.thumb:SetPoint("TOP", scrollBar, "TOP", 0, -offset)
+    end
+
+    local function updateLayout()
+        if not win then return end
+        local hi, pad, cw = metrics()
+        win.band:ClearAllPoints()
+        win.band:SetPoint("TOPLEFT", hi, -hi)
+        win.band:SetPoint("TOPRIGHT", -hi, -hi)
+        win.close:ClearAllPoints()
+        win.close:SetPoint("TOPRIGHT", win.band, "TOPRIGHT", -(pad - hi - 2), -8)
+        win.title:ClearAllPoints()
+        win.title:SetPoint("TOPLEFT", win.band, "TOPLEFT", pad - hi, -10)
+        win.title:SetPoint("RIGHT", win.close, "LEFT", -10, 0)
+        win.meta:ClearAllPoints()
+        win.meta:SetPoint("TOPLEFT", win.title, "BOTTOMLEFT", 0, -4)
+        win.meta:SetPoint("RIGHT", win.band, "RIGHT", -(pad - hi), 0)
+
+        local titleH = math.max(15, math.ceil(win.title:GetStringHeight() or 16))
+        local metaH = math.max(12, math.ceil(win.meta:GetStringHeight() or 13))
+        local pillH = 0
+        if win.statusPill and win.statusPill:IsShown() then
+            win.statusPill:ClearAllPoints()
+            win.statusPill:SetPoint("TOPLEFT", win.meta, "BOTTOMLEFT", 0, -6)
+            pillH = win.statusPill:GetHeight() + 6
+        end
+        local bandH = math.max(58, 10 + titleH + 4 + metaH + pillH + 10)
+        win.hi, win.bandH = hi, bandH
+        win.band:SetHeight(bandH)
+
+        sf:ClearAllPoints()
+        sf:SetPoint("TOPLEFT", win, "TOPLEFT", pad, -(hi + bandH + 8))
+        sf:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -(pad + 12), 54)
+        child:SetWidth(cw)
+
+        if win.topFade then
+            win.topFade:ClearAllPoints()
+            win.topFade:SetPoint("TOPLEFT", sf, "TOPLEFT", 0, 0)
+            win.topFade:SetPoint("TOPRIGHT", sf, "TOPRIGHT", 0, 0)
+        end
+        if win.botFade then
+            win.botFade:ClearAllPoints()
+            win.botFade:SetPoint("BOTTOMLEFT", sf, "BOTTOMLEFT", 0, 0)
+            win.botFade:SetPoint("BOTTOMRIGHT", sf, "BOTTOMRIGHT", 0, 0)
+        end
+        if win.fadeLayer then
+            win.fadeLayer:SetFrameLevel(sf:GetFrameLevel() + 5)
+        end
+
+        scrollBar:ClearAllPoints()
+        scrollBar:SetPoint("TOPRIGHT", win, "TOPRIGHT", -(pad - 2), -(hi + bandH + 8))
+        scrollBar:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -(pad - 2), 54)
+
+        win.foot:ClearAllPoints()
+        win.foot:SetPoint("BOTTOMLEFT", hi, 46)
+        win.foot:SetPoint("BOTTOMRIGHT", -hi, 46)
+
+        local innerW = DW - 2 * pad
+        local goW = math.max(96, math.floor(innerW * 0.27))
+        local secW = math.max(66, math.floor(innerW * 0.19))
+        local abW = math.max(84, math.floor(innerW * 0.23))
+        win.go:SetWidth(goW)
+        win.go:ClearAllPoints()
+        win.go:SetPoint("BOTTOMLEFT", win, "BOTTOMLEFT", pad, 10)
+        win.map:SetWidth(secW)
+        win.map:ClearAllPoints()
+        win.map:SetPoint("LEFT", win.go, "RIGHT", 8, 0)
+        win.link:SetWidth(secW)
+        win.link:ClearAllPoints()
+        win.link:SetPoint("LEFT", win.map, "RIGHT", 8, 0)
+        win.abandon:SetWidth(abW)
+        win.abandon:ClearAllPoints()
+        win.abandon:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -pad, 10)
+    end
+
+    local function makeDetailButton(parent, label, width, kind)
+        local b = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        b:SetSize(width, 26)
+        b:RegisterForClicks("LeftButtonUp")
+        if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
+        b.kind = kind or "secondary"
+        local fs = b:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        fs:SetPoint("LEFT", 6, 0)
+        fs:SetPoint("RIGHT", -6, 0)
+        fs:SetJustifyH("CENTER")
+        fs:SetWordWrap(false)
+        b.label = fs
+        function b:SetText(txt)
+            self.label:SetText(txt or "")
+        end
+        function b:GetText()
+            return self.label:GetText()
+        end
+        b:SetText(label)
+        function b:Paint()
+            local enabled = self:IsEnabled()
+            local hb = hairlineBorder()
+            local bgR, bgG, bgB, bgA
+            local brR, brG, brB, brA
+            local txR, txG, txB, txA = C.text[1], C.text[2], C.text[3], 1
+            if not enabled then
+                bgR, bgG, bgB, bgA = 1, 1, 1, 0.02
+                brR, brG, brB, brA = hb[1], hb[2], hb[3], hb[4] * 0.45
+                txR, txG, txB, txA = C.dim[1], C.dim[2], C.dim[3], 0.45
+            elseif self.kind == "primary" then
+                bgR, bgG, bgB = C.accent[1], C.accent[2], C.accent[3]
+                bgA = self.pressed and 0.34 or (self.hot and 0.25 or 0.16)
+                brR, brG, brB = C.accent[1], C.accent[2], C.accent[3]
+                brA = self.hot and 0.92 or 0.60
+                txR, txG, txB = 1, 0.98, 0.94
+            elseif self.kind == "danger" then
+                bgR, bgG, bgB = 0.85, 0.20, 0.18
+                bgA = self.pressed and 0.36 or (self.hot and 0.26 or 0.13)
+                brR, brG, brB = 0.90, 0.28, 0.25
+                brA = self.hot and 0.90 or 0.48
+                if self.hot then txR, txG, txB = 1, 0.80, 0.76 else txR, txG, txB = 0.96, 0.58, 0.54 end
+            else
+                bgR, bgG, bgB = 1, 1, 1
+                bgA = self.pressed and 0.16 or (self.hot and 0.11 or 0.05)
+                if self.hot then
+                    brR, brG, brB, brA = C.accent[1], C.accent[2], C.accent[3], 0.70
+                    txR, txG, txB = 1, 1, 1
+                else
+                    brR, brG, brB, brA = hb[1], hb[2], hb[3], hb[4]
+                end
+            end
+            if self.SetBackdrop then
+                self:SetBackdrop({ bgFile = C.dot, edgeFile = C.dot, edgeSize = 1 })
+                self:SetBackdropColor(bgR, bgG, bgB, bgA)
+                self:SetBackdropBorderColor(brR, brG, brB, brA)
+            end
+            self.label:SetFontObject(FONT_TEXT)
+            self.label:SetTextColor(txR, txG, txB, txA)
+        end
+        b:SetScript("OnEnter", function(self)
+            self.hot = true
+            self:Paint()
+            if self.tipFn then self:tipFn() end
+        end)
+        b:SetScript("OnLeave", function(self)
+            self.hot = false
+            self.pressed = false
+            self:Paint()
+            GameTooltip:Hide()
+        end)
+        b:SetScript("OnMouseDown", function(self)
+            if not self:IsEnabled() then return end
+            self.pressed = true
+            self:Paint()
+        end)
+        b:SetScript("OnMouseUp", function(self)
+            self.pressed = false
+            self:Paint()
+        end)
+        b:SetScript("OnEnable", b.Paint)
+        b:SetScript("OnDisable", b.Paint)
+        b:Paint()
+        return b
+    end
+
+    local function makeCloseButton(parent)
+        local b = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        b:SetSize(22, 22)
+        b:RegisterForClicks("LeftButtonUp")
+        if b.CreateLine then
+            local function diag(x1, y1, x2, y2)
+                local ln = b:CreateLine(nil, "ARTWORK")
+                ln:SetThickness(1.6)
+                ln:SetStartPoint("CENTER", x1, y1)
+                ln:SetEndPoint("CENTER", x2, y2)
+                return ln
+            end
+            b.x1 = diag(-4.5, 4.5, 4.5, -4.5)
+            b.x2 = diag(-4.5, -4.5, 4.5, 4.5)
+        else
+            b.glyph = b:CreateFontString(nil, "OVERLAY", FONT_HEAD)
+            b.glyph:SetPoint("CENTER", 0, 1)
+            b.glyph:SetText("x")
+        end
+        function b:Paint()
+            local hb = hairlineBorder()
+            local bgA = self.pressed and 0.38 or (self.hot and 0.24 or 0.04)
+            local bgR, bgG, bgB = 1, 1, 1
+            local brR, brG, brB, brA = hb[1], hb[2], hb[3], hb[4] * 0.85
+            local fgR, fgG, fgB = proseColor()[1], proseColor()[2], proseColor()[3]
+            if self.hot or self.pressed then
+                bgR, bgG, bgB = 0.88, 0.24, 0.22
+                brR, brG, brB, brA = 0.95, 0.36, 0.32, 0.85
+                fgR, fgG, fgB = 1, 0.92, 0.90
+            end
+            if self.SetBackdrop then
+                self:SetBackdrop({ bgFile = C.dot, edgeFile = C.dot, edgeSize = 1 })
+                self:SetBackdropColor(bgR, bgG, bgB, bgA)
+                self:SetBackdropBorderColor(brR, brG, brB, brA)
+            end
+            if self.x1 then
+                self.x1:SetColorTexture(fgR, fgG, fgB, 1)
+                self.x2:SetColorTexture(fgR, fgG, fgB, 1)
+            elseif self.glyph then
+                self.glyph:SetTextColor(fgR, fgG, fgB)
+            end
+        end
+        b:SetScript("OnEnter", function(self)
+            self.hot = true
+            self:Paint()
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:SetText(CLOSE or "Close", 1, 1, 1)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function(self)
+            self.hot = false
+            self.pressed = false
+            self:Paint()
+            GameTooltip:Hide()
+        end)
+        b:SetScript("OnMouseDown", function(self)
+            self.pressed = true
+            self:Paint()
+        end)
+        b:SetScript("OnMouseUp", function(self)
+            self.pressed = false
+            self:Paint()
+        end)
+        b:SetScript("OnClick", function() win:Hide() end)
+        b:Paint()
+        return b
+    end
+
+    local function setStatusPill(label, col)
+        if not (win and win.statusPill) then return end
+        local p = win.statusPill
+        if not label or not col then
+            p:Hide()
+            return
+        end
+        p.label:SetFontObject(FONT_TEXT)
+        p.label:SetText(label)
+        p.label:SetTextColor(col[1], col[2], col[3])
+        local tw = math.max(30, math.ceil(p.label:GetStringWidth() or 40))
+        p:SetSize(tw + 14, 18)
+        if p.SetBackdrop then
+            p:SetBackdrop({ bgFile = C.dot, edgeFile = C.dot, edgeSize = 1 })
+            p:SetBackdropColor(col[1], col[2], col[3], 0.14)
+            p:SetBackdropBorderColor(col[1], col[2], col[3], 0.42)
+        end
+        p:Show()
     end
 
     local function refresh()
         if not (win and win:IsShown() and current) then return end
-        usedT, usedR, usedM = 0, 0, 0
+        usedT, usedR, usedM, usedCal = 0, 0, 0, 0
         local id = current
         local logIndex = C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(id)
         local inLog = logIndex and logIndex > 0 and onQuest(id)
@@ -5494,18 +5876,11 @@ do
         local title = (inLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id))
             or field(QDB.Quest, id, "name") or ("#" .. id)
         win.title:SetText(title)
-        win.title:SetTextColor(difficultyRGB(level))
+        win.title:SetTextColor(titleColor(level))
         local meta = {}
         meta[#meta + 1] = L.QT_D_LEVEL:format(level or 0)
         local z = questZone(id)
         if z then meta[#meta + 1] = areaName(z) end
-        if failed then
-            meta[#meta + 1] = "|cffff6040" .. (FAILED or "Failed") .. "|r"
-        elseif complete then
-            meta[#meta + 1] = "|cff6be080" .. L.QT_COMPLETE .. "|r"
-        elseif not inLog then
-            meta[#meta + 1] = "|cffffc850" .. L.QT_D_NOT_TAKEN .. "|r"
-        end
         win.metaBase = table.concat(meta, "  ·  ")
         win.timedQuest = left and id or nil
         if left then
@@ -5513,8 +5888,21 @@ do
             meta[#meta + 1] = ("|cff%02x%02x%02x%s|r"):format(math.floor(col[1] * 255), math.floor(col[2] * 255), math.floor(col[3] * 255), C.timerText(left))
         end
         win.meta:SetText(table.concat(meta, "  ·  "))
+        local pc = proseColor()
+        win.meta:SetTextColor(pc[1], pc[2], pc[3])
+        if failed then
+            setStatusPill(FAILED or "Failed", C.warn)
+        elseif complete then
+            setStatusPill(L.QT_COMPLETE, C.done)
+        elseif not inLog then
+            setStatusPill(L.QT_D_NOT_TAKEN, C.shop)
+        else
+            setStatusPill(nil, nil)
+        end
+        updateLayout()
 
-        local y = 0
+        local _, _, cw = metrics()
+        local y = 2
         -- Why it matters, first: upgrades and the chain.
         local worth = C.worth(id)
         if #worth > 0 then
@@ -5531,9 +5919,11 @@ do
             local ok, d, o = pcall(GetQuestLogQuestText, logIndex)
             if ok then description, objectivesText = d, o end
         end
+        local hadLiveObj = false
         if inLog then
             for _, o in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
                 if o.text and o.text ~= "" then
+                    hadLiveObj = true
                     if o.finished then
                         mark(y, C.check, nil, 13)
                         y = text(y, C.markW, o.text, FONT_TEXT, C.dim)
@@ -5548,14 +5938,21 @@ do
             local t = field(QDB.Quest, id, "objectivesText")
             if type(t) == "table" then objectivesText = table.concat(t, "\n") end
         end
-        if objectivesText and objectivesText ~= "" then y = text(y + 2, 0, objectivesText, FONT_TEXT, C.dim) end
+        if objectivesText and objectivesText ~= "" then
+            if hadLiveObj then y = y + 4 end
+            y = text(y, 0, objectivesText, FONT_TEXT, proseColor(), 2)
+        end
 
         -- The Dungeon Journal's guide, when it has this quest.
         local entry = journalQuest(id)
         if entry then
+            local firstNote = true
             for _, key in ipairs({ "objective", "note", "warning" }) do
                 local s = journalText(id, entry, key)
-                if s then y = text(y, 0, s, FONT_TEXT, key == "warning" and C.warn or C.info) end
+                if s then
+                    if firstNote then y = y + 4; firstNote = false end
+                    y = callout(y, s, key == "warning" and C.warn or C.info)
+                end
             end
         end
 
@@ -5565,7 +5962,9 @@ do
             local who = names(QDB.Npc, by[1])
             if who == "" then who = names(QDB.Object, by[2]) end
             if who == "" and not inLog then who = names(QDB.Item, by[3]) end
-            if who ~= "" then y = text(y, 0, (inLog and L.QT_ENDS or L.QT_STARTS):format(who), FONT_TEXT, C.text) end
+            if who ~= "" then
+                y = text(y, 0, (inLog and L.QT_ENDS or L.QT_STARTS):format("|cffffffff" .. who .. "|r"), FONT_TEXT, proseColor())
+            end
         end
         local minLevel = field(QDB.Quest, id, "requiredLevel")
         if not inLog and minLevel and minLevel > 0 then y = text(y, 0, L.QT_REQ_LEVEL:format(minLevel), FONT_TEXT, C.dim) end
@@ -5586,6 +5985,14 @@ do
                 local b = win.chainRows[usedC]
                 if not b then
                     b = CreateFrame("Button", nil, child)
+                    b.curBg = b:CreateTexture(nil, "BACKGROUND")
+                    b.curBg:SetAllPoints()
+                    b.curBg:Hide()
+                    b.curBar = b:CreateTexture(nil, "BORDER")
+                    b.curBar:SetPoint("TOPLEFT", 0, 0)
+                    b.curBar:SetPoint("BOTTOMLEFT", 0, 0)
+                    b.curBar:SetWidth(2)
+                    b.curBar:Hide()
                     b.icon = b:CreateTexture(nil, "ARTWORK")
                     b.icon:SetPoint("LEFT", 0, 0)
                     b.label = b:CreateFontString(nil, "OVERLAY")
@@ -5595,7 +6002,6 @@ do
                     b.label:SetWordWrap(false)
                     b.hl = b:CreateTexture(nil, "HIGHLIGHT")
                     b.hl:SetAllPoints()
-                    b.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
                     b:RegisterForClicks("LeftButtonUp")
                     b:SetScript("OnClick", function(self)
                         if self.questID and self.questID ~= current then showDetails(self.questID) end
@@ -5610,6 +6016,7 @@ do
                     b:SetScript("OnLeave", C.hideTips)
                     win.chainRows[usedC] = b
                 end
+                b.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
                 local q = n.id
                 local lvl = field(QDB.Quest, q, "questLevel")
                 local name = field(QDB.Quest, q, "name") or ("#" .. q)
@@ -5617,39 +6024,47 @@ do
                 b.questID = q
                 b:ClearAllPoints()
                 b:SetPoint("TOPLEFT", child, "TOPLEFT", x, -y)
-                b:SetSize(DW - 2 * DP - x, 17)
+                b:SetSize(cw - x, 19)
                 b.label:SetFontObject(FONT_TEXT)
                 b.label:SetText(("[%s] %s"):format(lvl and lvl > 0 and lvl or "?", name))
                 local col, tex, size, tint
                 if n.current then
                     col, tex, size, tint = C.accent, C.arrow, 12, C.accent
-                elseif done(q) then
-                    col, tex, size, tint = C.dim, C.check, 12, nil
-                elseif onQuest(q) then
-                    col, tex, size, tint = C.info, C.dot, 5, C.info
+                    b.curBg:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.12)
+                    b.curBg:Show()
+                    b.curBar:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.85)
+                    b.curBar:Show()
                 else
-                    local r, g, bl = difficultyRGB(lvl)
-                    col, tex, size, tint = { r, g, bl }, C.dot, 5, C.dim
+                    b.curBg:Hide()
+                    b.curBar:Hide()
+                    if done(q) then
+                        col, tex, size, tint = C.dim, C.check, 12, nil
+                    elseif onQuest(q) then
+                        col, tex, size, tint = C.info, C.dot, 5, C.info
+                    else
+                        local r, g, bl = difficultyRGB(lvl)
+                        col, tex, size, tint = { r, g, bl }, C.dot, 5, C.dim
+                    end
                 end
                 b.icon:SetTexture(tex)
                 b.icon:SetSize(size, size)
                 b.icon:ClearAllPoints()
-                b.icon:SetPoint("LEFT", (12 - size) / 2, 0)
+                b.icon:SetPoint("LEFT", (12 - size) / 2 + 4, 0)
                 b.label:ClearAllPoints()
-                b.label:SetPoint("LEFT", 17, 0)
+                b.label:SetPoint("LEFT", 20, 0)
                 b.label:SetPoint("RIGHT", -4, 0)
                 local t = tint or { 1, 1, 1 }
                 b.icon:SetVertexColor(t[1], t[2], t[3])
                 b.label:SetTextColor(col[1], col[2], col[3])
                 b:Show()
-                y = y + 18
+                y = y + 20
             end
         end
         for i = usedC + 1, #win.chainRows do win.chainRows[i]:Hide() end
 
         if description and description ~= "" then
             y = section(y, L.QT_D_DESCRIPTION)
-            y = text(y, 0, description, FONT_TEXT, C.text)
+            y = text(y, 0, description, FONT_TEXT, C.text, 2)
         end
 
         local rewards = C.rewards(id)
@@ -5685,12 +6100,15 @@ do
             local line = {}
             if xp > 0 then line[#line + 1] = L.QT_D_XP:format(xp) end
             if money > 0 then line[#line + 1] = ns.FormatMoney(money) end
-            if #line > 0 then y = text(y, 0, table.concat(line, "   "), FONT_TEXT, C.text) end
+            if #line > 0 then
+                y = text(y, 0, table.concat(line, "   "), FONT_TEXT, C.text)
+                if #rewards > 0 then y = y + 2 end
+            end
             local choiceShown = false
             for _, r in ipairs(rewards) do
                 if r.choice and not choiceShown then
                     choiceShown = true
-                    y = text(y + 2, 0, L.QT_D_CHOICE, FONT_TEXT, C.dim)
+                    y = text(y + 2, 0, L.QT_D_CHOICE, FONT_TEXT, proseColor())
                 end
                 y = reward(y, r)
             end
@@ -5700,16 +6118,26 @@ do
         for i = usedT + 1, #texts do texts[i]:Hide() end
         for i = usedR + 1, #rows do rows[i]:Hide() end
         for i = usedM + 1, #marks do marks[i]:Hide() end
-        child:SetHeight(math.max(1, y))
-        local maxScroll = math.max(0, y - sf:GetHeight())
+        for i = usedCal + 1, #callouts do callouts[i]:Hide() end
+        child:SetHeight(math.max(1, y + 6))
+        local sfH = sf:GetHeight()
+        if not sfH or sfH < 10 then
+            sfH = DH - (win.hi or 1) - (win.bandH or 58) - 8 - 54
+        end
+        local maxScroll = math.max(0, (y + 6) - sfH)
         if sf:GetVerticalScroll() > maxScroll then sf:SetVerticalScroll(maxScroll) end
+        updateScrollBar()
 
-        -- Buttons: map (in the log), go there, link.
+        -- Buttons: go there, map (in the log), link, abandon (in the log).
         win.mode = complete and "turnin" or (inLog and "objective" or "giver")
         win.go:SetText(complete and L.QT_D_GO_TURNIN or (inLog and L.QT_D_GO or L.QT_D_GO_GIVER))
         win.map:SetEnabled(inLog and not InCombatLockdown() or false)
         win.inLog = inLog
         win.abandon:SetEnabled(inLog and not InCombatLockdown() or false)
+        win.go:Paint()
+        win.map:Paint()
+        win.link:Paint()
+        win.abandon:Paint()
     end
 
     local function place()
@@ -5747,70 +6175,211 @@ do
             settings().detailPos = { point, relativePoint, x, y }
         end)
         local band = win:CreateTexture(nil, "BACKGROUND", nil, 1)
-        band:SetPoint("TOPLEFT", 1, -1)
-        band:SetPoint("TOPRIGHT", -1, -1)
-        band:SetHeight(BAND)
-        band:SetColorTexture(C.band[1], C.band[2], C.band[3], C.band[4])
         win.band = band
+        local sheen = win:CreateTexture(nil, "BACKGROUND", nil, 2)
+        sheen:SetAllPoints(band)
+        if sheen.SetGradient and CreateColor then
+            sheen:SetColorTexture(1, 1, 1, 1)
+            sheen:SetGradient("VERTICAL", CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, 0.05))
+        else
+            sheen:SetColorTexture(1, 1, 1, 0.02)
+        end
+        win.sheen = sheen
         local line = win:CreateTexture(nil, "BORDER")
         line:SetPoint("TOPLEFT", band, "BOTTOMLEFT")
         line:SetPoint("TOPRIGHT", band, "BOTTOMRIGHT")
         line:SetHeight(1)
-        line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], C.headerLineAlpha or 0.45)
         win.line = line
+        win.close = makeCloseButton(win)
         win.title = win:CreateFontString(nil, "OVERLAY", FONT_HEAD)
-        win.title:SetPoint("TOPLEFT", DP, -12)
-        win.title:SetPoint("RIGHT", -34, 0)
         win.title:SetJustifyH("LEFT")
-        win.title:SetWordWrap(false)
+        win.title:SetWordWrap(true)
         win.meta = win:CreateFontString(nil, "OVERLAY", FONT_TEXT)
-        win.meta:SetPoint("TOPLEFT", win.title, "BOTTOMLEFT", 0, -5)
-        win.meta:SetPoint("RIGHT", -DP, 0)
         win.meta:SetJustifyH("LEFT")
-        win.meta:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
-        local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
-        close:SetPoint("TOPRIGHT", 2, 2)
-        if ns.Theme and ns.Theme.SkinClose then ns.Theme.SkinClose(close) end
+        win.meta:SetWordWrap(true)
+
+        local pill = CreateFrame("Frame", nil, win, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        pill.label = pill:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        pill.label:SetPoint("CENTER", 0, 0)
+        pill.label:SetWordWrap(false)
+        pill:Hide()
+        win.statusPill = pill
 
         sf = CreateFrame("ScrollFrame", nil, win)
-        sf:SetPoint("TOPLEFT", DP, -(BAND + 10))
-        sf:SetPoint("BOTTOMRIGHT", -DP, 46)
         child = CreateFrame("Frame", nil, sf)
-        child:SetSize(DW - 2 * DP, 1)
+        child:SetSize(DW - 40, 1)
         sf:SetScrollChild(child)
         sf:EnableMouseWheel(true)
-        sf:SetScript("OnMouseWheel", function(self, delta)
-            local maxScroll = math.max(0, child:GetHeight() - self:GetHeight())
-            self:SetVerticalScroll(math.min(maxScroll, math.max(0, self:GetVerticalScroll() - delta * 40)))
+        local function scrollBy(delta)
+            local sfH = sf:GetHeight()
+            if not sfH or sfH < 10 then return end
+            local maxScroll = math.max(0, child:GetHeight() - sfH)
+            sf:SetVerticalScroll(math.min(maxScroll, math.max(0, sf:GetVerticalScroll() - delta * 40)))
+            updateScrollBar()
+        end
+        sf:SetScript("OnMouseWheel", function(_, delta) scrollBy(delta) end)
+        sf:SetScript("OnSizeChanged", function() updateScrollBar() end)
+
+        local edgeFrame = CreateFrame("Frame", nil, win, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        edgeFrame:SetAllPoints(win)
+        if edgeFrame.EnableMouse then edgeFrame:EnableMouse(false) end
+        edgeFrame:Hide()
+        win.edgeFrame = edgeFrame
+
+        local fadeLayer = CreateFrame("Frame", nil, win)
+        fadeLayer:SetAllPoints(sf)
+        fadeLayer:EnableMouse(false)
+        fadeLayer:SetFrameLevel(sf:GetFrameLevel() + 5)
+        win.fadeLayer = fadeLayer
+
+        if fadeLayer.CreateTexture and CreateColor then
+            local topFade = fadeLayer:CreateTexture(nil, "OVERLAY")
+            topFade:SetHeight(10)
+            topFade:SetColorTexture(1, 1, 1, 1)
+            if topFade.SetGradient then
+                topFade:SetGradient("VERTICAL", CreateColor(0, 0, 0, 0), CreateColor(0, 0, 0, 0.42))
+            else
+                topFade:SetColorTexture(0, 0, 0, 0.16)
+            end
+            topFade:Hide()
+            win.topFade = topFade
+
+            local botFade = fadeLayer:CreateTexture(nil, "OVERLAY")
+            botFade:SetHeight(12)
+            botFade:SetColorTexture(1, 1, 1, 1)
+            if botFade.SetGradient then
+                botFade:SetGradient("VERTICAL", CreateColor(0, 0, 0, 0.45), CreateColor(0, 0, 0, 0))
+            else
+                botFade:SetColorTexture(0, 0, 0, 0.18)
+            end
+            botFade:Hide()
+            win.botFade = botFade
+        end
+
+        scrollBar = CreateFrame("Frame", nil, win)
+        scrollBar:SetWidth(6)
+        scrollBar:EnableMouse(true)
+        scrollBar:EnableMouseWheel(true)
+        scrollBar.track = scrollBar:CreateTexture(nil, "BACKGROUND")
+        scrollBar.track:SetPoint("TOP", 0, 0)
+        scrollBar.track:SetPoint("BOTTOM", 0, 0)
+        scrollBar.track:SetWidth(2)
+        local thumb = CreateFrame("Frame", nil, scrollBar)
+        thumb:SetWidth(6)
+        thumb:EnableMouse(true)
+        thumb.tex = thumb:CreateTexture(nil, "ARTWORK")
+        thumb.tex:SetPoint("TOP", 0, 0)
+        thumb.tex:SetPoint("BOTTOM", 0, 0)
+        thumb.tex:SetWidth(4)
+        function scrollBar:Tint(hot)
+            self.track:SetColorTexture(1, 1, 1, 0.05)
+            if hot then
+                thumb.tex:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.88)
+                thumb.tex:SetWidth(5)
+            else
+                thumb.tex:SetColorTexture(C.text[1], C.text[2], C.text[3], 0.28)
+                thumb.tex:SetWidth(4)
+            end
+        end
+        scrollBar.thumb = thumb
+        scrollBar:Tint(false)
+        thumb:SetScript("OnEnter", function() scrollBar:Tint(true) end)
+        thumb:SetScript("OnLeave", function(self) if not self.dragging then scrollBar:Tint(false) end end)
+        thumb:SetScript("OnMouseDown", function(self, mouse)
+            if mouse ~= "LeftButton" then return end
+            local _, cy = GetCursorPosition()
+            self.dragging = { y = cy / self:GetEffectiveScale(), start = sf:GetVerticalScroll() }
+            self:SetScript("OnUpdate", function(me)
+                local _, ny = GetCursorPosition()
+                local range = scrollBar:GetHeight() - (scrollBar.thumbH or 24)
+                local maxScroll = child:GetHeight() - sf:GetHeight()
+                if range <= 0 or maxScroll <= 0 then return end
+                local moved = me.dragging.y - ny / me:GetEffectiveScale()
+                sf:SetVerticalScroll(math.min(maxScroll, math.max(0, me.dragging.start + moved * maxScroll / range)))
+                updateScrollBar()
+            end)
         end)
+        thumb:SetScript("OnMouseUp", function(self)
+            self.dragging = nil
+            self:SetScript("OnUpdate", nil)
+            if not self:IsMouseOver() then scrollBar:Tint(false) end
+        end)
+        scrollBar:SetScript("OnMouseDown", function(_, mouse)
+            if mouse ~= "LeftButton" then return end
+            local _, cy = GetCursorPosition()
+            cy = cy / scrollBar:GetEffectiveScale()
+            local page = sf:GetHeight() * 0.85
+            local maxScroll = math.max(0, child:GetHeight() - sf:GetHeight())
+            if cy > thumb:GetTop() then
+                sf:SetVerticalScroll(math.max(0, sf:GetVerticalScroll() - page))
+            elseif cy < thumb:GetBottom() then
+                sf:SetVerticalScroll(math.min(maxScroll, sf:GetVerticalScroll() + page))
+            end
+            updateScrollBar()
+        end)
+        scrollBar:SetScript("OnMouseWheel", function(_, delta) scrollBy(delta) end)
+        scrollBar:Hide()
 
         local foot = win:CreateTexture(nil, "BORDER")
-        foot:SetPoint("BOTTOMLEFT", 1, 40)
-        foot:SetPoint("BOTTOMRIGHT", -1, 40)
         foot:SetHeight(1)
-        foot:SetColorTexture(C.border[1], C.border[2], C.border[3], 0.5)
         win.foot = foot
-        local bw = math.floor((DW - 2 * DP - 18) / 4)
-        win.go = ns.MakeButton(win, L.QT_D_GO, bw)
-        win.go:SetPoint("BOTTOMLEFT", DP, 10)
+        win.go = makeDetailButton(win, L.QT_D_GO, 80, "primary")
         win.go:SetScript("OnClick", function()
             if current then goThere(current, win.mode, win.title:GetText()) end
         end)
-        win.map = ns.MakeButton(win, L.QT_D_MAP, bw)
-        win.map:SetPoint("LEFT", win.go, "RIGHT", 6, 0)
+        win.go.tipFn = function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(self:GetText() or L.QT_D_GO, 1, 1, 1)
+            GameTooltip:AddLine(win.mode == "giver" and L.QT_CLICK_GO_GIVER or L.QT_CLICK_GO, 0.4, 1, 0.4, true)
+            GameTooltip:Show()
+        end
+
+        win.map = makeDetailButton(win, L.QT_D_MAP, 80, "secondary")
         win.map:SetScript("OnClick", function()
             if current and win.inLog then showInLog(current) end
         end)
-        local link = ns.MakeButton(win, L.QT_D_LINK, bw)
-        link:SetPoint("LEFT", win.map, "RIGHT", 6, 0)
-        link:SetScript("OnClick", function()
+        win.map.tipFn = function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(L.QT_D_MAP, 1, 1, 1)
+            if not win.inLog then
+                GameTooltip:AddLine(L.QT_D_NOT_TAKEN, C.dim[1], C.dim[2], C.dim[3], true)
+            elseif InCombatLockdown() then
+                GameTooltip:AddLine(L.QC_COMBAT, C.warn[1], C.warn[2], C.warn[3], true)
+            else
+                GameTooltip:AddLine(L.QT_CLICK_MAP, 0.4, 1, 0.4, true)
+            end
+            GameTooltip:Show()
+        end
+
+        win.link = makeDetailButton(win, L.QT_D_LINK, 80, "secondary")
+        win.link:SetScript("OnClick", function()
             if current then linkQuest(current, win.title:GetText()) end
         end)
-        win.abandon = ns.MakeButton(win, L.QT_D_ABANDON, bw)
-        win.abandon:SetPoint("LEFT", link, "RIGHT", 6, 0)
+        win.link.tipFn = function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(L.QT_D_LINK, 1, 1, 1)
+            GameTooltip:AddLine(L.QT_CLICK_LINK, 0.4, 1, 0.4, true)
+            GameTooltip:Show()
+        end
+
+        win.abandon = makeDetailButton(win, L.QT_D_ABANDON, 80, "danger")
         win.abandon:SetScript("OnClick", function()
             if current and win.inLog then C.abandonQuest(current) end
         end)
+        win.abandon.tipFn = function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(L.QT_ABANDON_TIP, 1, 0.5, 0.4)
+            local title = win.title and win.title:GetText()
+            if title and title ~= "" then
+                GameTooltip:AddLine(title, 1, 1, 1, true)
+            end
+            if not win.inLog then
+                GameTooltip:AddLine(L.QT_D_NOT_TAKEN, C.dim[1], C.dim[2], C.dim[3], true)
+            elseif InCombatLockdown() then
+                GameTooltip:AddLine(L.QC_COMBAT, C.warn[1], C.warn[2], C.warn[3], true)
+            end
+            GameTooltip:Show()
+        end
 
         win:SetScript("OnShow", function(self)
             self:RegisterEvent("QUEST_LOG_UPDATE")
@@ -5842,22 +6411,39 @@ do
         win:Hide()
         function C.skinDetails()
             if not win then return end
-            local hi = (C.backdrop and C.backdrop.headerInset) or 1
-            C.setBackdrop(win, math.max(0.92, C.bg[4] or 0.96))
-            win.band:ClearAllPoints()
-            win.band:SetPoint("TOPLEFT", hi, -hi)
-            win.band:SetPoint("TOPRIGHT", -hi, -hi)
-            win.band:SetHeight(BAND)
-            win.band:SetColorTexture(C.band[1], C.band[2], C.band[3], C.band[4])
-            win.line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], C.headerLineAlpha or 0.45)
-            win.foot:ClearAllPoints()
-            win.foot:SetPoint("BOTTOMLEFT", hi, 40)
-            win.foot:SetPoint("BOTTOMRIGHT", -hi, 40)
-            win.foot:SetColorTexture(C.border[1], C.border[2], C.border[3], 0.5)
-            win.meta:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+            local hb = hairlineBorder()
+            C.setBackdrop(win, math.max(0.94, C.bg[4] or 0.96))
+            if win.edgeFrame then
+                if not (C.backdrop and C.backdrop.edgeFile) and win.edgeFrame.SetBackdrop then
+                    win.edgeFrame:SetBackdrop({ edgeFile = C.dot, edgeSize = 1 })
+                    if win.edgeFrame.SetBackdropBorderColor then
+                        win.edgeFrame:SetBackdropBorderColor(hb[1], hb[2], hb[3], hb[4])
+                    end
+                    win.edgeFrame:Show()
+                else
+                    win.edgeFrame:Hide()
+                end
+            end
+            win.band:SetColorTexture(C.band[1], C.band[2], C.band[3], math.max(0.86, C.band[4] or 0.94))
+            win.line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], math.max(0.50, C.headerLineAlpha or 0.50))
+            win.foot:SetColorTexture(hb[1], hb[2], hb[3], hb[4] * 0.75)
+            local pc = proseColor()
+            win.meta:SetTextColor(pc[1], pc[2], pc[3])
+            win.close:Paint()
+            scrollBar:Tint(scrollBar.thumb and (scrollBar.thumb:IsMouseOver() or scrollBar.thumb.dragging))
+            win.go:Paint()
+            win.map:Paint()
+            win.link:Paint()
+            win.abandon:Paint()
+            local ib = C.itemBorder or C.border
             for _, b in ipairs(rows) do
                 if b.hl then b.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4]) end
+                if b.iconBrd then b.iconBrd:SetColorTexture(ib[1], ib[2], ib[3], ib[4] or 0.9) end
             end
+            for _, b in ipairs(win.chainRows or {}) do
+                if b.hl then b.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4]) end
+            end
+            updateLayout()
             if win:IsShown() then refresh() end
         end
         C.skinDetails()
@@ -5881,6 +6467,7 @@ do
         refresh()
     end
 end
+C.setupDetails()
 
 ---------------------------------------------------------------------------
 -- Tracker lines
@@ -6132,8 +6719,12 @@ local function acquire()
         x:SetScript("OnEnter", function(self)
             C.hideCard()
             self.icon:SetAlpha(1)
+            local p = self:GetParent()
             GameTooltip:SetOwner(self, C.tipSideFor(self) == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
             GameTooltip:SetText(L.QT_ABANDON_TIP, 1, 0.5, 0.4)
+            if p and p.title and p.title ~= "" then
+                GameTooltip:AddLine(p.title, 1, 1, 1, true)
+            end
             GameTooltip:Show()
         end)
         x:SetScript("OnLeave", function(self)
