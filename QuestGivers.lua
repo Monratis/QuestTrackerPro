@@ -1161,7 +1161,7 @@ local function sayEscort(g, here)
     local quests, npc = table.concat(names, ", "), giverName(g)
     local msg = (here and L.QG_ESCORT_HERE or L.QG_ESCORT_AWAY):format(npc)
     local sub = (here and L.QG_ESCORT_HERE_SUB or L.QG_ESCORT_AWAY_SUB):format(quests)
-    if QT.showAlert then QT.showAlert(msg, ESCORT_ICON, false, sub) end
+    if QT.showAlert then QT.showAlert(msg, g.id and { npc = g.id } or ESCORT_ICON, false, sub) end
     DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99Quest Tracker Pro|r: " .. msg .. " " .. sub)
 end
 

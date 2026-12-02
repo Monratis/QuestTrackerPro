@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.39
+
+- **Escort quest alert** shows the face of the NPC to look for instead of an exclamation mark.
+- **No more "buy" hints for items you do not buy**: items that come out of a bundle or are handed out by a quest (such as the Warsong reports) are no longer offered at a vendor.
+- **No more "quest mob spotted" alerts for friendly NPCs** that a quest lists as an objective (a quest giver is not a mob to kill).
+
 ## 1.0.0.38
 
 - **"What to look for" widened**: besides mobs, the quest details now cover objects to find, items dropped by objects, and "go to" areas (trigger and extra objectives), each with clickable places for a waypoint. Finished objectives fold into one line (click to show).
