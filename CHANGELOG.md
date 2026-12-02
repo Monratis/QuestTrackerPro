@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.42
+
+- **Key chain tooltip**: hovering a quest of the Onyxia attunement or the Tier 0.5 set shows which one and the step, e.g. "Onyxia Attunement  3/11" (steps from the Dungeon Journal).
+- **Shorter level hint**: a quest that is too hard for now shows just the level it opens at (e.g. "24") instead of "at level 24".
+
 ## 1.0.0.41
 
 - **Key chains are marked, not grouped**: quests of the Onyxia attunement and the Tier 0.5 set chain get a small icon next to their name in the tracker (the Dungeon Journal tells which quests belong to them; without it, by quest name). Long quest chains are no longer put in sections of their own.

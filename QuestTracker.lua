@@ -4842,10 +4842,10 @@ do
     local FEATURED_CHAINS = {
         -- Onyxia's Lair attunement: Alliance (Dragonkin Menace ... Drakefire Amulet), Horde (Warlord's Command ... Blood of
         -- the Black Dragon Champion).
-        { label = "Onyxia attunement", icon = C.ICON_ONYXIA, names = nameSet("Dragonkin Menace", "Drakefire Amulet", "Warlord's Command",
+        { label = "Onyxia attunement", icon = C.ICON_ONYXIA, tip = L.QT_CHAIN_ONYXIA, names = nameSet("Dragonkin Menace", "Drakefire Amulet", "Warlord's Command",
             "Blood of the Black Dragon Champion") },
         -- Tier 0.5 (the dungeon set upgrade): one chain for every class, from An Earnest Proposition to its last quest.
-        { label = "Tier 0.5 set", icon = C.ICON_TIER05, names = nameSet("An Earnest Proposition", "Saving the Best for Last",
+        { label = "Tier 0.5 set", icon = C.ICON_TIER05, tip = L.QT_CHAIN_T05, names = nameSet("An Earnest Proposition", "Saving the Best for Last",
             "Back to the Beginning") },
     }
 
@@ -4864,14 +4864,34 @@ do
             for _, page in ipairs({ fdj.ONYXIA_PAGE or false, fdj.TIER05_PAGE or false }) do
                 local d = page and fdj.DB and fdj.DB[page]
                 if type(d) == "table" and type(d.quests) == "table" then
-                    local entry = { key = page, label = fdj.LocalizeDungeonName and fdj.LocalizeDungeonName(page) or page,
-                        icon = page == fdj.ONYXIA_PAGE and C.ICON_ONYXIA or C.ICON_TIER05 }
+                    local label = fdj.LocalizeDungeonName and fdj.LocalizeDungeonName(page) or page
+                    local isOnyxia = page == fdj.ONYXIA_PAGE
+                    local function entryFor(step, total)
+                        return { key = page, label = label, icon = isOnyxia and C.ICON_ONYXIA or C.ICON_TIER05,
+                            tip = isOnyxia and L.QT_CHAIN_ONYXIA or L.QT_CHAIN_T05, step = step, total = total }
+                    end
                     for _, q in ipairs(d.quests) do
                         if type(q) == "table" and q.id then
-                            index[q.id] = index[q.id] or entry
-                            for _, step in ipairs(type(chains[q.id]) == "table" and chains[q.id] or {}) do
-                                if type(step) == "table" and step.id then index[step.id] = index[step.id] or entry end
+                            -- Steps in order; the alternatives of one step (same name in a row) count once.
+                            local steps = type(chains[q.id]) == "table" and chains[q.id] or {}
+                            local number, lastName, ids = 0, nil, {}
+                            for _, st in ipairs(steps) do
+                                if type(st) == "table" and st.id then
+                                    if st.name ~= lastName then number, lastName = number + 1, st.name end
+                                    ids[#ids + 1] = { st.id, number }
+                                end
                             end
+                            local total = number
+                            local endStep = total
+                            local present = false
+                            for _, pair in ipairs(ids) do
+                                if pair[1] == q.id then present = true end
+                            end
+                            if not present then total = total + 1; endStep = total end
+                            for _, pair in ipairs(ids) do
+                                if not index[pair[1]] then index[pair[1]] = entryFor(pair[2], total) end
+                            end
+                            if not index[q.id] then index[q.id] = entryFor(endStep, total) end
                         end
                     end
                 end
@@ -4911,7 +4931,7 @@ do
         local first, finish = field(QDB.Quest, root, "name"), field(QDB.Quest, last, "name")
         for _, f in ipairs(FEATURED_CHAINS) do
             if (first and f.names[first:lower()]) or (finish and f.names[finish:lower()]) then
-                result = { key = root, label = f.label, icon = f.icon, total = total }
+                result = { key = root, label = f.label, icon = f.icon, tip = f.tip, total = total }
                 break
             end
         end
@@ -7576,7 +7596,7 @@ local function lineEnter(self)
             for _, id in ipairs(a.later) do
                 local ql = field(QDB.Quest, id, "questLevel") or 0
                 GameTooltip:AddLine("- " .. (field(QDB.Quest, id, "name") or ("#" .. id)) .. "  |cff8f949e("
-                    .. L.QT_LATER_LOG:format(readyAt(ql)) .. ")|r", 0.9, 0.9, 0.9, true)
+                    .. readyAt(ql) .. ")|r", 0.9, 0.9, 0.9, true)
             end
         end
         GameTooltip:AddLine(" ")
@@ -7624,6 +7644,12 @@ local function lineEnter(self)
     GameTooltip:SetText(self.title or field(QDB.Quest, id, "name") or ("#" .. id), 1, 0.82, 0)
     local z = questZone(id)
     if z then GameTooltip:AddLine(areaName(z), 0.7, 0.7, 0.7) end
+    -- A step of a key chain (Onyxia attunement, Tier 0.5): the icon beside its name says which.
+    local fc = C.chainGroup(id)
+    if fc and fc.tip then
+        local line = fc.step and ("%s  %d/%d"):format(fc.tip, fc.step, fc.total) or fc.tip
+        GameTooltip:AddLine(line, C.purple[1], C.purple[2], C.purple[3])
+    end
     if self.take then
         local t = self.take
         local entry = journalQuest(id)
@@ -8047,7 +8073,7 @@ local function addLogQuest(y, e)
     local failed = C_QuestLog.IsFailed and C_QuestLog.IsFailed(id)
     local o = tagOptions(id, { chip = tostring(level or "?"), chipColor = { difficultyRGB(level) }, abandon = true })
     if e.later then
-        o.right, o.rightColor = L.QT_LATER_LOG:format(readyAt(level)), C.warn
+        o.right, o.rightColor = tostring(readyAt(level)), C.warn
     elseif not o.right and e.dist then
         o.right = C.yards(e.dist)
     end
