@@ -31,6 +31,7 @@ local TIMEOUT = 0.7      -- give up on one pin after this long
 local KEEP = 9           -- a reading older than this is dropped from the fit
 local MIN_USED = 5       -- readings needed for a fit (4 unknowns would be the bare minimum)
 local MAX_MISS = 14      -- worst accepted fit residual (yards, rms)
+local COMBAT_STEP = 0.2  -- slower pin cycling in combat: every switch makes the whole UI react to the tracker change
 
 local driver = CreateFrame("Frame")
 driver:Hide()
@@ -43,9 +44,23 @@ local hint                -- { x, y, z } first guess for the fit
 local kept, markerAlpha
 local status = ""
 local blocked = 0
+local stillReads = 0      -- readings taken since the player stopped moving
+local pausedAt            -- set while standing still with a settled fix: no pin switching then
 
 local function isSecret(v)
     return issecretvalue ~= nil and issecretvalue(v) or false
+end
+
+local function isMoving()
+    if type(GetUnitSpeed) ~= "function" then return true end
+    local ok, speed = pcall(GetUnitSpeed, "player")
+    if not ok or isSecret(speed) or type(speed) ~= "number" then return true end
+    if speed > 0 then return true end
+    if type(IsFalling) == "function" then
+        local okF, falling = pcall(IsFalling)
+        if okF and not isSecret(falling) and falling then return true end
+    end
+    return false
 end
 
 local function available()
@@ -185,20 +200,37 @@ end
 driver:SetScript("OnUpdate", function()
     if not running then return end
     local now = GetTime()
-    local advance = false
+    -- Standing still: once a full round of readings was taken after stopping, the fix cannot change, so stop
+    -- switching pins and keep the fix and readings fresh until the player moves again.
+    if isMoving() then
+        stillReads = 0
+        if pausedAt then
+            pausedAt = nil
+            switchedAt = now
+        end
+    elseif fix and stillReads >= #ANCHORS then
+        pausedAt = pausedAt or now
+        fix.time = now
+        for _, r in pairs(readings) do r.at = now end
+        return
+    end
     local a = ANCHORS[idx]
+    local waited = now - switchedAt
+    if a and waited < SETTLE then return end
+    if InCombatLockdown() and waited < COMBAT_STEP then return end
+    local advance = false
     if a then
-        local waited = now - switchedAt
         if trackerBlocked() then
             blocked = blocked + 1
             status = "another tracked target is in the way"
             if waited > TIMEOUT then advance = true end
         else
             local d = readDistance()
-            if waited >= SETTLE and d and (lastD == nil or math.abs(d - lastD) > 0.05) then
+            if d and (lastD == nil or math.abs(d - lastD) > 0.05) then
                 readings[idx] = { d = d, at = now }
                 lastD = d
                 advance = true
+                stillReads = stillReads + 1
             elseif waited > TIMEOUT then
                 readings[idx] = nil
                 advance = true
@@ -224,6 +256,7 @@ function Loc.Start(hintX, hintY)
     hint = hintX and hintY and { hintX, hintY, 50 } or nil
     running = true
     readings, fix, lastD, idx = {}, nil, nil, 0
+    stillReads, pausedAt = 0, nil
     status = "locating..."
     keepTracking()
     driver:Show()
@@ -236,6 +269,7 @@ function Loc.Stop()
     driver:Hide()
     giveBack()
     readings, fix = {}, nil
+    stillReads, pausedAt = 0, nil
     status = ""
 end
 

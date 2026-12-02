@@ -561,6 +561,8 @@ local strings = {
         ET_SWITCH_FLOOR = "Go to Floor %d using the floor arrows.",
         ET_EDIT_OM_TIP = "Toggle Dungeon Map route editor: Ctrl+Left-click on the map to add bends, bosses, or stairs.",
         ET_EDIT_STATUS = "Dungeon Map Editor | ID %d | Floor %d | Mode: %s (Ctrl+Click map)",
+        QT_DEMO_ON = "showcase mode: sample quests for screenshots (/qtp test again to go back).",
+        QT_DEMO_OFF = "showcase mode off.",
     },
     deDE = {
         VC_OUTDATED = "Eine neuere Version ist verfügbar: |cff00ff00%s|r (du hast %s). Aktualisiere sie über CurseForge.",
