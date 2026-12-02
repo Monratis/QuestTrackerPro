@@ -82,7 +82,8 @@ local function showTip(self)
         if e.req and e.req > 0 then what = ("%s: %d/%d"):format(what, e.ful or 0, e.req) end
         GameTooltip:AddLine("  " .. colored(e.name) .. " - " .. what, 1, 1, 1)
     end
-    GameTooltip:AddLine(L.QG_CLICK, 0.5, 0.5, 0.5)
+    GameTooltip:AddLine(L.PM_CTRL_CLICK, 0.5, 0.5, 0.5)
+    GameTooltip:AddLine(L.PM_SHIFT_CLICK, 0.5, 0.5, 0.5)
     GameTooltip:Show()
 end
 
@@ -92,7 +93,13 @@ end
 
 local function click(self)
     local p = self.pin
-    if p then QT.waypoint(p.map, p.x, p.y, p.entries[1] and p.entries[1].label or questTitle(p.entries[1].questID)) end
+    -- Shift: the quest window (the tracker's), for a quest the player may not have.
+    if p and IsShiftKeyDown() and ns.QT_ShowDetails and p.entries[1] then
+        ns.QT_ShowDetails(p.entries[1].questID)
+        return
+    end
+    -- Ctrl: a waypoint; a plain click does nothing (no waypoint by mistake).
+    if p and IsControlKeyDown() then QT.waypoint(p.map, p.x, p.y, p.entries[1] and p.entries[1].label or questTitle(p.entries[1].questID)) end
 end
 
 -- Kept discreet (as ObjectiveMap.lua): a small see-through dot in the class colour with a thin dark edge in the
