@@ -1,10 +1,9 @@
 -- Quest Tracker Pro: EasyTank - dummy-proof dungeon tank routes on OpenMap and in a live GPS window.
--- Disabled by default (QuestTrackerProDB.quests.easyTank = false).
+-- Enabled by default (QuestTrackerProDB.quests.easyTank = true; /et off or Options > EasyTank turns it off).
 -- Features:
 --   * Corridor-following routes, numbered boss order, floor transitions, and optional party quest branches
 --   * Automatic kill & instance-copy tracking (ENCOUNTER_END w/ units, BOSS_KILL, target/mouseover/nameplates)
---   * Compact themed EasyTank GPS window inside dungeons (with live player arrow when DungeonNavLocator is loaded)
---   * Suppresses the game's minimap while EasyTank GPS is active inside an instance (restored cleanly on exit / off)
+--   * Compact themed EasyTank GPS window inside dungeons (with a live player arrow from EasyTankLocator)
 --   * Overlay directly onto OpenMapDungeonView (and Blizzard dungeon maps)
 --   * Built-in click-to-edit route editor (/et edit) with instant Save and Lua Export
 local _, ns = ...
@@ -34,10 +33,6 @@ end
 
 local function openMapEnabled()
     return isEnabled() and S().easyTankOpenMap ~= false
-end
-
-local function hideMinimapEnabled()
-    return isEnabled() and S().easyTankGPS ~= false and S().easyTankHideMinimap ~= false
 end
 
 local function isSecret(v)
@@ -578,26 +573,24 @@ local function getDungeonFloors(instID)
 end
 
 ---------------------------------------------------------------------------
--- Live Player Projection (optional DungeonNavLocator bridge)
+-- Live Player Projection (EasyTankLocator, then DungeonNavLocator if loaded, then UnitPosition)
 ---------------------------------------------------------------------------
 
-local weStartedLocator = false
-
+-- The locator borrows the game's quest tracker only while the GPS is open inside an instance.
 local function updateLocatorState()
-    local loc = _G.DungeonNavLocator
-    if type(loc) ~= "table" then return end
-    local want = gpsEnabled() and hereID ~= nil and gpsFrame and gpsFrame:IsShown()
-    local dnavOpen = _G.DungeonNavFrame and _G.DungeonNavFrame.IsShown and _G.DungeonNavFrame:IsShown()
+    local Locator = ns.EasyTankLocator
+    if not Locator then return end
+    local want = gpsEnabled() and hereID ~= nil and gpsFrame ~= nil and gpsFrame:IsShown()
     if want then
-        if type(loc.IsRunning) == "function" and not loc.IsRunning() and type(loc.Start) == "function" then
-            local ok, started = pcall(loc.Start, hereID)
-            if ok and started then weStartedLocator = true end
+        if not Locator.IsRunning() then
+            local hx, hy
+            local b = ns.EasyTankBounds and ns.EasyTankBounds[hereID]
+            local f = b and (b[currentFloor or 1] or b[1])
+            if f and f.n then hx, hy = (f.n + f.s) / 2, (f.w + f.e) / 2 end
+            Locator.Start(hx, hy)
         end
-    elseif weStartedLocator then
-        weStartedLocator = false
-        if not dnavOpen and type(loc.Stop) == "function" then
-            pcall(loc.Stop)
-        end
+    elseif Locator.IsRunning() then
+        Locator.Stop()
     end
 end
 
@@ -608,7 +601,7 @@ local function projectPointOnBounds(bndsTbl, floorIdx, wx, wy)
         local u = (b.w - wy) / (b.w - b.e)
         local v = (b.n - wx) / (b.n - b.s)
         if u >= -0.04 and u <= 1.04 and v >= -0.04 and v <= 1.04 then
-            return math.max(0, math.min(1, u)), math.max(0, math.min(1, v)), (b.w - wy) * (b.n - wx) >= 0 and false or false
+            return math.max(0, math.min(1, u)), math.max(0, math.min(1, v)), false
         end
     elseif b.sx and bndsTbl.w2p then
         local w2p = bndsTbl.w2p
@@ -623,144 +616,103 @@ local function projectPointOnBounds(bndsTbl, floorIdx, wx, wy)
     return nil
 end
 
+-- Returns u, v, facing; or nil, nil, nil, reason (a short text for the GPS footer).
 local function getProjectedPlayerPos(instID, floorIdx)
-    local loc = _G.DungeonNavLocator
-    if type(loc) ~= "table" or type(loc.Get) ~= "function" then return nil end
-    local ok, wx, wy, _, heading = pcall(loc.Get)
-    wx, wy, heading = safeNum(wx), safeNum(wy), safeNum(heading)
-    if not (ok and wx and wy) then return nil end
-    local facing = safeNum(GetPlayerFacing and GetPlayerFacing()) or heading
     local bndsTbl = ns.EasyTankBounds and ns.EasyTankBounds[instID]
-    if not bndsTbl then return nil end
-    local u, v, flipY = projectPointOnBounds(bndsTbl, floorIdx, wx, wy)
-    if u and v then
-        if flipY and facing then facing = math.pi - facing end
-        return u, v, facing
-    end
-    return nil
-end
-
----------------------------------------------------------------------------
--- Minimap Suppression while EasyTank GPS is active inside an instance
--- Uses deferred non-combat alpha/mouse suppression only when actually active,
--- never touching Minimap/MinimapCluster when EasyTank is off or outside.
--- Never calls Hide()/Show() on MinimapCluster or Minimap to avoid EditMode
--- and Blizzard secure UI taint (ADDON_ACTION_BLOCKED).
----------------------------------------------------------------------------
-
-local minimapWanted = false
-local minimapSuppressed = false
-local minimapPending = false
-local minimapHooked = false
-local savedMinimapAlpha, savedMinimapMouse
-local savedClusterAlpha, savedClusterMouse
-
-local applyMinimapState
-
-local function scheduleMinimapSync()
-    if minimapPending then return end
-    minimapPending = true
-    if C_Timer and C_Timer.After then
-        C_Timer.After(0, applyMinimapState)
-    else
-        applyMinimapState()
-    end
-end
-
-local function setupMinimapHooks()
-    if minimapHooked then return end
-    minimapHooked = true
-    local mm = _G.Minimap
-    local mc = _G.MinimapCluster
-    local function onSetAlpha(self, a)
-        if not (minimapWanted and minimapSuppressed) then return end
-        if self == _G.MinimapCluster and savedClusterAlpha == nil then return end
-        local n = safeNum(a)
-        if n and n > 0.05 then
-            scheduleMinimapSync()
-        end
-    end
-    if mm and mm.SetAlpha then
-        hooksecurefunc(mm, "SetAlpha", onSetAlpha)
-    end
-    if mc and mc.SetAlpha then
-        hooksecurefunc(mc, "SetAlpha", onSetAlpha)
-    end
-end
-
-applyMinimapState = function()
-    minimapPending = false
-    if not minimapWanted and not minimapSuppressed then return end
-    if InCombatLockdown and InCombatLockdown() then return end
-
-    local mm = _G.Minimap
-    local mc = _G.MinimapCluster
-
-    if minimapWanted then
-        if mm then
-            if not minimapSuppressed then
-                local cur = safeNum(mm:GetAlpha())
-                savedMinimapAlpha = (cur and cur > 0.05) and cur or 1
-                if mm.IsMouseEnabled and not (mm.IsProtected and mm:IsProtected()) and mm:IsMouseEnabled() then
-                    savedMinimapMouse = true
-                else
-                    savedMinimapMouse = nil
-                end
-            end
-            mm:SetAlpha(0)
-            if savedMinimapMouse and mm.EnableMouse and not (mm.IsProtected and mm:IsProtected()) then
-                pcall(mm.EnableMouse, mm, false)
+    if not bndsTbl then return nil, nil, nil, "no floor bounds for this dungeon yet" end
+    local facing = safeNum(GetPlayerFacing and GetPlayerFacing())
+    local own = ns.EasyTankLocator
+    local ownWhy
+    if own and own.IsRunning() then
+        local wx, wy = own.Get()
+        if wx and wy then
+            local u, v, flipY = projectPointOnBounds(bndsTbl, floorIdx, wx, wy)
+            if u and v then
+                if flipY and facing then facing = math.pi - facing end
+                return u, v, facing
             end
         end
-        if mc then
-            if not minimapSuppressed then
-                local cur = safeNum(mc:GetAlpha())
-                -- Leave MinimapCluster untouched if another addon (e.g. EllesmereUIMinimap) already hid it.
-                if cur and cur > 0.05 then
-                    savedClusterAlpha = cur
-                    if mc.IsMouseEnabled and not (mc.IsProtected and mc:IsProtected()) and mc:IsMouseEnabled() then
-                        savedClusterMouse = true
-                    else
-                        savedClusterMouse = nil
-                    end
-                else
-                    savedClusterAlpha, savedClusterMouse = nil, nil
-                end
+        local st = own.Status()
+        if st and st ~= "" then ownWhy = st end
+    end
+    local loc = _G.DungeonNavLocator
+    if type(loc) == "table" and type(loc.Get) == "function" then
+        local ok, wx, wy, _, heading = pcall(loc.Get)
+        wx, wy, heading = safeNum(wx), safeNum(wy), safeNum(heading)
+        if ok and wx and wy then
+            facing = facing or heading
+            local u, v, flipY = projectPointOnBounds(bndsTbl, floorIdx, wx, wy)
+            if u and v then
+                if flipY and facing then facing = math.pi - facing end
+                return u, v, facing
             end
-            if savedClusterAlpha ~= nil then
-                mc:SetAlpha(0)
-                if savedClusterMouse and mc.EnableMouse and not (mc.IsProtected and mc:IsProtected()) then
-                    pcall(mc.EnableMouse, mc, false)
+        end
+    end
+    -- No DungeonNav: use the game's own instance coordinates. The axis order of UnitPosition differs between
+    -- clients, so accept whichever order lands inside this floor's bounds.
+    if ownWhy then return nil, nil, nil, ownWhy end
+    if not UnitPosition then return nil, nil, nil, "UnitPosition missing" end
+    local ok, a, b = pcall(UnitPosition, "player")
+    if not ok then return nil, nil, nil, "UnitPosition failed" end
+    if isSecret(a) or isSecret(b) then return nil, nil, nil, "position hidden by the game" end
+    a, b = safeNum(a), safeNum(b)
+    if not (a and b) then return nil, nil, nil, "UnitPosition returns nothing here" end
+    for _, pair in ipairs({ { a, b }, { b, a } }) do
+        local u, v, flipY = projectPointOnBounds(bndsTbl, floorIdx, pair[1], pair[2])
+        if u and v then
+            local f = facing
+            if flipY and f then f = math.pi - f end
+            return u, v, f
+        end
+    end
+    for fl in pairs(bndsTbl) do
+        if type(fl) == "number" and fl ~= floorIdx then
+            for _, pair in ipairs({ { a, b }, { b, a } }) do
+                if projectPointOnBounds(bndsTbl, fl, pair[1], pair[2]) then
+                    return nil, nil, nil, ("you are on floor %d"):format(fl)
                 end
             end
         end
-        minimapSuppressed = true
-    else
-        if mc and savedClusterAlpha ~= nil then
-            mc:SetAlpha(savedClusterAlpha)
-            if savedClusterMouse and mc.EnableMouse and not (mc.IsProtected and mc:IsProtected()) then
-                pcall(mc.EnableMouse, mc, true)
-            end
-        end
-        if mm then
-            if savedMinimapAlpha ~= nil then
-                mm:SetAlpha(savedMinimapAlpha)
-            end
-            if savedMinimapMouse and mm.EnableMouse and not (mm.IsProtected and mm:IsProtected()) then
-                pcall(mm.EnableMouse, mm, true)
-            end
-        end
-        minimapSuppressed = false
-        savedMinimapAlpha, savedMinimapMouse = nil, nil
-        savedClusterAlpha, savedClusterMouse = nil, nil
     end
+    return nil, nil, nil, ("outside map bounds (%.0f, %.0f)"):format(a, b)
 end
 
-local function refreshMinimapSuppression()
-    minimapWanted = hideMinimapEnabled() and hereID ~= nil and gpsFrame ~= nil and gpsFrame:IsShown()
-    if not minimapWanted and not minimapSuppressed then return end
-    if minimapWanted then setupMinimapHooks() end
-    scheduleMinimapSync()
+-- This client hides instance coordinates (UnitPosition returns only the instance id), but the game's own map
+-- frames can still draw you. playerMapInfo gives the map the game puts you on, and which of our floors it is.
+local floorByMap = {}
+
+local function playerMapInfo(instID)
+    if not (C_Map and C_Map.GetBestMapForUnit) then return nil end
+    local ok, mapID = pcall(C_Map.GetBestMapForUnit, "player")
+    mapID = ok and safeNum(mapID) or nil
+    if not mapID then return nil end
+    local idx = floorByMap[mapID]
+    if idx == nil then
+        idx = false
+        local floors = getDungeonFloors(instID)
+        local nFloors = floors and #floors or 0
+        local okI, info = pcall(C_Map.GetMapInfo, mapID)
+        local nm = okI and type(info) == "table" and safeStr(info.name) or nil
+        if nm and floors then
+            local low = nm:lower()
+            for i, fl in ipairs(floors) do
+                if fl.name and fl.name:lower() == low then idx = i break end
+            end
+        end
+        if not idx and C_Map.GetMapGroupID and C_Map.GetMapGroupMembersInfo then
+            local okG, g = pcall(C_Map.GetMapGroupID, mapID)
+            local okM, members = false, nil
+            if okG and g then okM, members = pcall(C_Map.GetMapGroupMembersInfo, g) end
+            if okM and type(members) == "table" then
+                for k, m in ipairs(members) do
+                    if type(m) == "table" and m.mapID == mapID and k <= nFloors then idx = k break end
+                end
+            end
+        end
+        if not idx and nFloors == 1 then idx = 1 end
+        floorByMap[mapID] = idx
+    end
+    return mapID, idx or nil
 end
 
 ---------------------------------------------------------------------------
@@ -1576,7 +1528,7 @@ local function applyGPSTheme()
     end
 end
 
-local function layoutGPSMap()
+local function layoutGPSMap(panOnly)
     if not (gpsFrame and gpsFrame.port and gpsFrame.page) then return end
     local w = gpsFrame.port:GetWidth() or 0
     local h = gpsFrame.port:GetHeight() or 0
@@ -1589,6 +1541,8 @@ local function layoutGPSMap()
     gpsFrame.page:SetSize(pw, ph)
     gpsFrame.page:ClearAllPoints()
     gpsFrame.page:SetPoint("CENTER", gpsFrame.port, "CENTER", gpsView.ox, gpsView.oy)
+    -- Dragging only moves the page: map tiles and route layer are children of it, so skip the re-layout/redraw.
+    if panOnly == true then return end
 
     if gpsView.mode == "single" then
         gpsFrame.singleTex:SetSize(pw, ph)
@@ -1631,7 +1585,6 @@ local function renderGPSContent()
     local route = getActiveRoute(hereID, activeWingId, manualFloor or currentFloor)
     if not route then
         gpsFrame:Hide()
-        refreshMinimapSuppression()
         return
     end
     gpsView.route = route
@@ -1792,7 +1745,6 @@ local function buildGPSFrame()
 
     f.closeBtn = makeCloseGlyphBtn(hdr, 18, function()
         f:Hide()
-        refreshMinimapSuppression()
         updateLocatorState()
     end, L.ET_CLOSE_TIP)
     f.closeBtn:SetPoint("RIGHT", -3, 0)
@@ -1926,6 +1878,13 @@ local function buildGPSFrame()
     f.singleTex = page:CreateTexture(nil, "ARTWORK")
     f.singleTex:Hide()
 
+    f.posText = port:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.posText:SetPoint("BOTTOMLEFT", 4, 3)
+    f.posText:SetPoint("BOTTOMRIGHT", -4, 3)
+    f.posText:SetJustifyH("LEFT")
+    f.posText:SetWordWrap(false)
+    f.posText:Hide()
+
     f.noArtText = port:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     f.noArtText:SetPoint("CENTER")
     f.noArtText:SetText(L.ET_NO_ART)
@@ -1933,11 +1892,30 @@ local function buildGPSFrame()
 
     f.routeLayer = createOverlayPool(page, 6)
 
-    local arrow = page:CreateTexture(nil, "OVERLAY", nil, 7)
+    local arrowHost = CreateFrame("Frame", nil, page)
+    arrowHost:SetAllPoints(page)
+    arrowHost:SetFrameLevel((page:GetFrameLevel() or 1) + 40)
+    -- "You are here": a dark halo under a bright green arrow, so it stands out over the route lines.
+    local halo = arrowHost:CreateTexture(nil, "OVERLAY", nil, 6)
+    halo:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+    halo:SetSize(20, 20)
+    halo:SetVertexColor(0, 0, 0, 0.35)
+    halo:Hide()
+    local arrow = arrowHost:CreateTexture(nil, "OVERLAY", nil, 7)
     arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
-    arrow:SetSize(20, 20)
+    arrow:SetSize(17, 17)
+    arrow:SetVertexColor(0.3, 1, 0.4, 1)
     arrow:Hide()
     f.playerArrow = arrow
+
+    -- The game's own unit frame draws you even where coordinates are hidden.
+    local okN, native = pcall(CreateFrame, "UnitPositionFrame", nil, arrowHost)
+    if okN and native then
+        native:SetAllPoints(page)
+        native:EnableMouse(false)
+        native:Hide()
+        f.nativeArrow = native
+    end
 
     port:SetScript("OnMouseWheel", function(_, delta)
         local z = math.max(1, math.min(5, gpsView.zoom * (delta > 0 and 1.2 or 0.83)))
@@ -1977,7 +1955,7 @@ local function buildGPSFrame()
                 gpsView.ox = gpsView.ox + (nx - dragStart.x)
                 gpsView.oy = gpsView.oy + (ny - dragStart.y)
                 dragStart.x, dragStart.y = nx, ny
-                layoutGPSMap()
+                layoutGPSMap(true)
             end
         end
         f.locWait = (f.locWait or 0) + dt
@@ -1985,21 +1963,84 @@ local function buildGPSFrame()
             f.locWait = 0
             local pw, ph = page:GetWidth() or 0, page:GetHeight() or 0
             if hereID and pw > 0 and ph > 0 then
-                local loc = _G.DungeonNavLocator
-                if type(loc) == "table" and type(loc.IsRunning) == "function" and not loc.IsRunning() then
-                    updateLocatorState()
-                end
-                local u, v, heading = getProjectedPlayerPos(hereID, gpsView.floor)
+                local u, v, heading, why = getProjectedPlayerPos(hereID, gpsView.floor)
                 if u and v then
                     arrow:ClearAllPoints()
                     arrow:SetPoint("CENTER", page, "TOPLEFT", u * pw, -v * ph)
-                    if heading and arrow.SetRotation then arrow:SetRotation(heading) end
+                    halo:ClearAllPoints()
+                    halo:SetPoint("CENTER", arrow, "CENTER")
+                    halo:Show()
+                    -- The arrowhead points where you are moving: the direction from the last reference point on the map
+                    -- (kept until you have moved a few pixels). Standing still keeps the last direction; before any
+                    -- movement it falls back to the way the character faces.
+                    if f.trkFloor ~= gpsView.floor then
+                        f.trkU, f.trkV, f.moveRot, f.trkFloor = nil, nil, nil, gpsView.floor
+                    end
+                    if f.trkU then
+                        local mx, my = (u - f.trkU) * PIC_W, (v - f.trkV) * PIC_H
+                        if mx * mx + my * my >= 16 then
+                            -- screen y grows downward, SetRotation turns counter-clockwise from "up"
+                            f.moveRot = atan2(-mx, -my)
+                            f.trkU, f.trkV = u, v
+                        end
+                    else
+                        f.trkU, f.trkV = u, v
+                    end
+                    local rot = f.moveRot or heading
+                    if rot and arrow.SetRotation then arrow:SetRotation(rot) end
                     arrow:Show()
+                    if f.nativeArrow then f.nativeArrow:Hide() end
+                    f.posText:Hide()
                 else
                     arrow:Hide()
+                    halo:Hide()
+                    local native = f.nativeArrow
+                    local mapID, pf
+                    if native then mapID, pf = playerMapInfo(hereID) end
+                    if native and mapID then
+                        if pf and pf ~= f.lastPF then
+                            -- You changed floor: follow you (a manual floor pick stays until then).
+                            f.lastPF = pf
+                            if pf ~= currentFloor then
+                                currentFloor, manualFloor = pf, nil
+                                ET.RefreshAll(false)
+                            end
+                        end
+                        if not pf or pf == gpsView.floor then
+                            local okA = true
+                            if native.map ~= mapID then
+                                okA = pcall(function()
+                                    native:SetUiMapID(mapID)
+                                    native:ClearUnits()
+                                    native:AddUnit("player", "Interface\\Minimap\\MinimapArrow", 17, 17, 0.3, 1, 0.4, 1, 7, true)
+                                    native:FinalizeUnits()
+                                end)
+                                native.map = okA and mapID or nil
+                            end
+                            if okA then
+                                native:Show()
+                                f.posText:Hide()
+                            else
+                                native:Hide()
+                                f.posText:SetText("|cffffb040native arrow failed|r")
+                                f.posText:Show()
+                            end
+                        else
+                            native:Hide()
+                            f.posText:SetText("|cffffb040" .. (L.ET_ON_FLOOR:format(pf)) .. "|r")
+                            f.posText:Show()
+                        end
+                    else
+                        if native then native:Hide() end
+                        f.posText:SetText("|cffffb040" .. (why or "?") .. "|r")
+                        f.posText:Show()
+                    end
                 end
             else
                 arrow:Hide()
+                halo:Hide()
+                if f.nativeArrow then f.nativeArrow:Hide() end
+                f.posText:Hide()
             end
         end
     end)
@@ -2074,7 +2115,6 @@ function ET.RefreshAll(forceShowGPS)
     elseif gpsFrame then
         gpsFrame:Hide()
     end
-    refreshMinimapSuppression()
     updateLocatorState()
     openMapRedraw()
     refreshEditorToolbar()
@@ -2096,7 +2136,6 @@ function ET.ToggleGPS()
             gpsFrame:Show()
             renderGPSContent()
         end
-        refreshMinimapSuppression()
         updateLocatorState()
     else
         s.easyTank = false
@@ -2206,7 +2245,6 @@ ev:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
 ev:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 ev:RegisterEvent("QUEST_LOG_UPDATE")
 ev:RegisterEvent("CHAT_MSG_SYSTEM")
-ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 if ev.RegisterUnitEvent then
     pcall(ev.RegisterUnitEvent, ev, "UNIT_HEALTH", "target", "mouseover")
 end
@@ -2214,14 +2252,7 @@ end
 ev:SetScript("OnEvent", function(_, event, arg1, arg2, _, _, arg5, arg6)
     if event == "PLAYER_LOGIN" then
         initOpenMapBridge()
-        if ns.Theme and ns.Theme.OnChange then
-            ns.Theme.OnChange(applyGPSTheme)
-        end
         ET.RefreshAll()
-        return
-    end
-    if event == "PLAYER_REGEN_ENABLED" then
-        refreshMinimapSuppression()
         return
     end
     if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
@@ -2259,7 +2290,18 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, _, _, arg5, arg6)
     end
     if not isEnabled() then return end
 
-    if event == "ENCOUNTER_END" and hereID then
+    if event == "CHAT_MSG_SYSTEM" then
+        -- Instance reset messages arrive outside the dungeon, so no hereID gate here.
+        local msg = resetPattern and safeStr(arg1)
+        if msg and msg:match(resetPattern) then
+            resetRun(hereID, nil)
+            ET.RefreshAll(false)
+        end
+        return
+    end
+    if not hereID then return end
+
+    if event == "ENCOUNTER_END" then
         if safeNum(arg5) == 1 then
             local encName = safeStr(arg2)
             if encName then markKilled(nil, encName) end
@@ -2270,20 +2312,18 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, _, _, arg5, arg6)
                 end
             end
         end
-    elseif event == "BOSS_KILL" and hereID then
+    elseif event == "BOSS_KILL" then
         markKilled(nil, safeStr(arg2))
     elseif event == "PLAYER_TARGET_CHANGED" then
         inspectUnit("target")
     elseif event == "UPDATE_MOUSEOVER_UNIT" then
         inspectUnit("mouseover")
-    elseif event == "NAME_PLATE_UNIT_ADDED" or event == "UNIT_HEALTH" then
+    elseif event == "NAME_PLATE_UNIT_ADDED" then
         inspectUnit(arg1)
-    elseif event == "CHAT_MSG_SYSTEM" and resetPattern then
-        local msg = safeStr(arg1)
-        if msg and msg:match(resetPattern) then
-            resetRun(hereID, nil)
-            ET.RefreshAll(false)
-        end
+    elseif event == "UNIT_HEALTH" then
+        -- Fires constantly in combat: only a dead unit is interesting here.
+        local dead = UnitIsDead(arg1)
+        if not isSecret(dead) and dead then inspectUnit(arg1) end
     end
 end)
 
@@ -2310,6 +2350,23 @@ SlashCmdList.EASYTANK = function(msg)
         end
         buildEditorToolbar()
         refreshEditorToolbar()
+    elseif cmd == "pos" then
+        local loc = _G.DungeonNavLocator
+        ns.say("EasyTank pos: instance " .. tostring(hereID) .. ", floor " .. tostring(gpsView.floor)
+            .. ", DungeonNav " .. (type(loc) == "table" and "yes" or "no")
+            .. ", bounds " .. ((hereID and ns.EasyTankBounds and ns.EasyTankBounds[hereID]) and "yes" or "NO"))
+        local own = ns.EasyTankLocator
+        if own then
+            local ox, oy, oz, om = own.Get()
+            ns.say(("Locator: running=%s fix=%s %s %s rms=%s status=%s"):format(tostring(own.IsRunning()),
+                tostring(ox and math.floor(ox)), tostring(oy and math.floor(oy)), tostring(oz and math.floor(oz)),
+                tostring(om and math.floor(om * 10) / 10), tostring(own.Status())))
+        end
+        local ok, a, b, c, d = pcall(UnitPosition or function() end, "player")
+        ns.say(("UnitPosition: ok=%s %s, %s, %s, %s"):format(tostring(ok), tostring(a), tostring(b), tostring(c), tostring(d)))
+        local u, v = nil, nil
+        if hereID then u, v = getProjectedPlayerPos(hereID, gpsView.floor or 1) end
+        ns.say("Projected: " .. tostring(u) .. ", " .. tostring(v))
     elseif cmd == "reset" then
         if hereID then
             resetRun(hereID, getRun().zone)

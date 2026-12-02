@@ -8327,6 +8327,8 @@ local function render()
     for i = 1, used do lines[i]:Hide() end
     used = 0
 
+    head.text:ClearAllPoints()
+    head.text:SetWidth(0)
     head.text:SetText(areaName(here.area))
     if head.arrow.SetRotation then head.arrow:SetRotation(s.collapsed and 0 or -math.pi / 2) end
     frame:Show()
@@ -8353,11 +8355,31 @@ local function render()
             others[#others + 1] = e
         end
     end
-    -- The zone name in the middle of the bar, kept clear of the fold arrow on both sides.
-    local inset = PAD + 12 + 6
-    head.text:ClearAllPoints()
-    head.text:SetPoint("LEFT", inset, 0)
-    head.text:SetPoint("RIGHT", -inset, 0)
+    do
+        local _, numQuests = C_QuestLog.GetNumQuestLogEntries()
+        local questCount = type(numQuests) == "number" and numQuests or #all
+        head.count:ClearAllPoints()
+        head.count:SetPoint("LEFT", PAD, 0)
+        head.count:SetText(("%d/40"):format(questCount))
+        head.updateCountColor(questCount)
+
+        -- The zone name in the middle of the bar, kept clear of the quest counter on the left and fold arrow on the right.
+        local countW = math.ceil(head.count:GetStringWidth() or 0)
+        local leftInset = PAD + countW + 6
+        local rightInset = PAD + 12 + 6
+        local symInset = math.max(leftInset, rightInset)
+        local barW = frame:GetWidth() or WIDTH
+        local titleW = math.ceil((head.text.GetUnboundedStringWidth and head.text:GetUnboundedStringWidth())
+            or head.text:GetStringWidth() or 0)
+        head.text:ClearAllPoints()
+        if titleW > 0 and titleW <= (barW - 2 * symInset) then
+            head.text:SetPoint("LEFT", symInset, 0)
+            head.text:SetPoint("RIGHT", -symInset, 0)
+        else
+            head.text:SetPoint("LEFT", leftInset, 0)
+            head.text:SetPoint("RIGHT", -rightInset, 0)
+        end
+    end
     shopReminders(all, buys)
 
     if s.collapsed then
@@ -8860,8 +8882,24 @@ local function createFrame()
     head.arrow:SetSize(12, 12)
     head.arrow:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
     head.arrow:SetPoint("RIGHT", -PAD, 0)
+    head.count = head:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+    head.count:SetPoint("LEFT", PAD, 0)
+    head.count:SetJustifyH("LEFT")
+    head.count:SetWordWrap(false)
+    head.countVal = 0
+    function head.updateCountColor(n)
+        head.countVal = n or 0
+        if head.countVal >= 40 then
+            head.count:SetTextColor(1, 0.35, 0.35)
+        elseif head.countVal >= 35 then
+            head.count:SetTextColor(C.warn[1], C.warn[2], C.warn[3])
+        else
+            head.count:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+        end
+    end
+    head.updateCountColor(0)
     head.text = head:CreateFontString(nil, "OVERLAY", FONT_HEAD)
-    head.text:SetPoint("LEFT", PAD + 18, 0)
+    head.text:SetPoint("LEFT", head.count, "RIGHT", 6, 0)
     head.text:SetPoint("RIGHT", head.arrow, "LEFT", -6, 0)
     head.text:SetJustifyH("CENTER")
     head.text:SetWordWrap(false)
@@ -9206,7 +9244,14 @@ local function createFrame()
         head:SetHeight(HEADER_H - hi)
         head.band:SetColorTexture(C.band[1], C.band[2], C.band[3], C.band[4])
         head.line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], C.headerLineAlpha or 0.45)
+        head.arrow:ClearAllPoints()
+        head.arrow:SetPoint("RIGHT", -PAD, 0)
         head.arrow:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
+        if head.count then
+            head.count:ClearAllPoints()
+            head.count:SetPoint("LEFT", PAD, 0)
+            if head.updateCountColor then head.updateCountColor(head.countVal or 0) end
+        end
         head.text:SetTextColor(C.title[1], C.title[2], C.title[3])
         scroll:ClearAllPoints()
         scroll:SetPoint("TOPLEFT", PAD, -(HEADER_H + 6))
@@ -10156,7 +10201,7 @@ function C.settingsChanged(changes)
     if changes.itemAlert ~= nil or changes.itemButton ~= nil then checkNow() end
     if changes.plater ~= nil and ns.Plater_Refresh then ns.Plater_Refresh() end
     if ns.EasyTank and ns.EasyTank.RefreshAll and (changes.easyTank ~= nil or changes.easyTankGPS ~= nil
-        or changes.easyTankOpenMap ~= nil or changes.easyTankHideMinimap ~= nil) then
+        or changes.easyTankOpenMap ~= nil) then
         ns.EasyTank.RefreshAll()
     end
     if C.redrawMapAreas then C.redrawMapAreas() end
@@ -10288,7 +10333,6 @@ local function build(p, width)
     check("rareAlert", L.QT_RARE_OPT)
     check("easyTank", L.OPT_ET_ENABLE)
     check("easyTankGPS", L.OPT_ET_GPS)
-    check("easyTankHideMinimap", L.OPT_ET_HIDEMINI)
     check("easyTankOpenMap", L.OPT_ET_OPENMAP)
     end
 
