@@ -8135,6 +8135,9 @@ local function addLogQuest(y, e)
         return sl
     end
     if e.where then sub(L.QT_QUEST_IN:format(e.where), C.dim) end
+    -- Party members on it too: their names in class colours (hover the quest: their progress).
+    local with = C.partyWith(id, party)
+    if with then sub(("|T%s:11:11|t %s"):format(C.partyIcon, with), C.dim) end
     -- A quest item left in the bank: the quest cannot be finished with it there.
     local inBank = not e.complete and bankNeeds(id)
     if inBank then sub(L.QB_IN_BANK:format(bankText(inBank)), C.warn, { icon = C.dot, iconSize = 5, iconColor = C.warn }) end
@@ -8250,10 +8253,15 @@ function C.partyOn(questID, progress)
     return #out > 0 and out or nil
 end
 
+-- Whether the quest is done in a dungeon (or leads to one in the Dungeon Journal).
+local function dungeonQuest(questID)
+    local entry = journalQuest(questID)
+    return (C.questDungeon(questID) or (entry and entry.dungeon)) and true or false
+end
+
 -- "2/5" for a dungeon quest in a party: how many of us (the player included) have it; green when all do.
 function C.partyBadge(questID, party, progress)
-    local entry = journalQuest(questID)
-    if not (C.questDungeon(questID) or (entry and entry.dungeon)) then return nil end
+    if not dungeonQuest(questID) then return nil end
     party = party or C.partyOn(questID, progress)
     if not party then return nil end
     local have = 1
@@ -8265,25 +8273,65 @@ function C.partyBadge(questID, party, progress)
     return ("|T%s:12:12|t|cff%s%d/%d|r"):format(C.partyIcon, color, have, total)
 end
 
+-- The other members on a quest, by name in class colours ("Ann, Bob"), finished ones with a tick; nil for none.
+function C.partyWith(questID, progress)
+    local party = C.partyOn(questID, progress)
+    if not party then return nil end
+    local names = {}
+    for _, p in ipairs(party) do
+        if p.has then
+            local cc = p.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[p.class]
+            local n = (cc and cc.colorStr) and ("|c%s%s|r"):format(cc.colorStr, p.name) or p.name
+            if p.objectives then
+                local all, any = true, false
+                for _, o in pairs(p.objectives) do
+                    any = true
+                    if not (o.fin or (o.req > 0 and o.ful >= o.req)) then all = false end
+                end
+                if any and all then n = n .. " |TInterface\\RaidFrame\\ReadyCheck-Ready:10:10|t" end
+            end
+            names[#names + 1] = n
+        end
+    end
+    return names[1] and table.concat(names, ", ") or nil
+end
+
 -- An objective's name without its count ("Kobold slain: 3/8" -> "Kobold slain").
 local function objectiveName(text)
     text = text:gsub(":%s*%d+%s*/%s*%d+%s*$", ""):gsub("^%s*%d+%s*/%s*%d+%s*", "")
     return text
 end
 
--- The tooltip: each party member - has it or not, and their objectives when their addon shares them.
+-- An objective a member reported, by name: the player's own log line, else the mob, item or object it names.
+local function partyObjectiveName(o, i, mine)
+    local text = mine[i] and mine[i].text and objectiveName(mine[i].text) or ""
+    if text ~= "" then return text end
+    local ent = (o.typ == "m" and QDB.Npc) or (o.typ == "i" and QDB.Item) or (o.typ == "o" and QDB.Object)
+    local n = ent and o.id and field(ent, o.id, "name")
+    return type(n) == "string" and n or ("#" .. i)
+end
+C.partyObjectiveName = partyObjectiveName
+
+-- The tooltip: each party member - has it or not, and their objectives when their addon shares them. Every
+-- dungeon quest; any other quest only names the members who have it.
 function C.addPartyTooltip(tip, questID)
-    local entry = journalQuest(questID)
-    if not (C.questDungeon(questID) or (entry and entry.dungeon)) then return end
     local party = C.partyOn(questID)
     if not party then return end
+    local dungeon = dungeonQuest(questID)
+    if not dungeon then
+        local any = false
+        for _, p in ipairs(party) do any = any or (p.has and true or false) end
+        if not any then return end
+    end
     tip:AddLine(" ")
     tip:AddLine(L.QT_PARTY_HEAD, 1, 0.82, 0)
     local mine = C_QuestLog.GetQuestObjectives(questID) or {}
     for _, p in ipairs(party) do
         local cc = p.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[p.class]
         local name = (cc and cc.colorStr) and ("|c%s%s|r"):format(cc.colorStr, p.name) or p.name
-        if p.has == false then
+        if not dungeon and not p.has then
+            -- (not on it: left out)
+        elseif p.has == false then
             tip:AddDoubleLine(name, L.QT_PARTY_NO, 1, 1, 1, 1, 0.4, 0.3)
         elseif p.has == nil then
             tip:AddDoubleLine(name, L.QT_PARTY_UNKNOWN, 1, 1, 1, 0.6, 0.6, 0.6)
@@ -8301,8 +8349,7 @@ function C.addPartyTooltip(tip, questID)
                 table.sort(idx)
                 for _, i in ipairs(idx) do
                     local o = p.objectives[i]
-                    local text = mine[i] and mine[i].text and objectiveName(mine[i].text) or ""
-                    if text == "" then text = "#" .. i end
+                    local text = partyObjectiveName(o, i, mine)
                     local doneIt = o.fin or (o.req > 0 and o.ful >= o.req)
                     if doneIt then
                         tip:AddDoubleLine("   " .. text, L.QT_PARTY_DONE, 0.75, 0.75, 0.75, 0.42, 0.88, 0.5)
@@ -10360,6 +10407,7 @@ function C.settingsChanged(changes)
     if C.redrawMapAreas then C.redrawMapAreas() end
     if ns.QG_Refresh then ns.QG_Refresh() end
     if ns.PartyMap_Refresh then ns.PartyMap_Refresh() end
+    if ns.ObjectiveMap_Refresh then ns.ObjectiveMap_Refresh() end
     if C.shopRefresh then C.shopRefresh() end
     queueRender(true)
     refreshPage()
@@ -10478,6 +10526,8 @@ local function build(p, width)
     check("linkWindow", L.QT_LINK_WINDOW)
     check("announceProgress", L.QT_ANNOUNCE_OPT)
     check("mapAreas", L.QT_MAP_AREAS)
+    check("objectiveMap", L.QT_OBJ_MAP)
+    check("objectiveMapMinimap", L.QT_GIVERS_MINIMAP)
     check("questGivers", L.QT_GIVERS)
     check("questGiversMinimap", L.QT_GIVERS_MINIMAP)
     check("questGiversLow", L.QT_GIVERS_LOW)
@@ -10618,6 +10668,8 @@ ns.QT = {
     waypoint = function(...) return C.waypoint(...) end,
     -- Where a quest is done (mode "objective" or "turnin"): groups { label, match, pts = { map, x, y } }.
     groups = function(...) return C.questGroups(...) end,
+    -- Is the quest's objective of this name (a mob, an item) finished in the quest log?
+    objectiveDone = objectiveDone,
 }
 -- The setup guide changes the same settings the same way the settings page does.
 ns.QT_SettingChanged = C.settingChanged
@@ -10644,6 +10696,7 @@ end
 -- Conflicts.lua changed our settings.
 ns.QT_SettingsChanged = function()
     if ns.QG_Refresh then ns.QG_Refresh() end
+    if ns.ObjectiveMap_Refresh then ns.ObjectiveMap_Refresh() end
     queueRender(true)
     refreshPage()
 end

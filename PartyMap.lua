@@ -5,12 +5,13 @@
 -- Questie's party protocol). Questie's rules: a party of up to 5 only, online members only, each objective a member
 -- has not finished yet (the mobs, objects, the droppers of an item) - no turn-ins, and nothing for a quest the
 -- member asked not to show (Questie's QuestieV1 snapshot: hidden or untracked in their Questie). An objective the
--- player still needs on the same quest is not drawn (the player's own quest covers it); once the player's quest
--- is complete, the party's are drawn again. Its extra objectives (no party progress) only without the quest.
+-- player still needs on the same quest is not drawn: the player's own mark (ObjectiveMap.lua) is there, and its
+-- tooltip names the members on it and their progress. Once the player's quest is complete, the party's are drawn
+-- again. Its extra objectives (no party progress) only without the quest.
 -- With Questie loaded here the player picks who draws them (Conflicts.lua, as every feature both addons have).
 --
--- A mark is a dot in the member's class colour with a small sign (kill, item, object); its tooltip names the
--- quest, the members and their progress. Click: a waypoint.
+-- A mark is a small, see-through dot in the member's class colour; its tooltip names the quest, the members and
+-- their progress. Click: a waypoint.
 --
 -- Drawn by the same map layers as the quest givers (QuestGivers.lua, ns.MapLayer), so OpenMap's stitched map and
 -- the minimap (HereBeDragons or our own placing) work the same.
@@ -25,12 +26,8 @@ local MAX_PINS = 500        -- marks at most (the whole party)
 local MAX_GROUP = 5          -- party only (as Questie)
 local PIN = 16              -- UI units: a mark (the layer sizes it; this when it has no size yet)
 local FALLBACK = { r = 0.4, g = 0.8, b = 1 }
-
-local SIGN = {
-    m = "Interface\\CURSOR\\Attack",
-    i = "Interface\\CURSOR\\Pickup",
-    o = "Interface\\CURSOR\\Interact",
-}
+local DOT = 0.45            -- the dot's share of the mark's size
+local ALPHA = 0.75          -- the dot's opacity
 
 local function settings() return QT.settings() end
 
@@ -98,17 +95,17 @@ local function click(self)
     if p then QT.waypoint(p.map, p.x, p.y, p.entries[1] and p.entries[1].label or questTitle(p.entries[1].questID)) end
 end
 
+-- Kept discreet (as ObjectiveMap.lua): a small see-through dot in the class colour with a thin dark edge in the
+-- middle of the (hoverable) mark, no sign.
 local function makeMark(parent)
     local f = CreateFrame("Button", nil, parent)
     f.ring = f:CreateTexture(nil, "OVERLAY")
-    f.ring:SetAllPoints()
     f.ring:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
-    f.ring:SetVertexColor(0, 0, 0, 0.85)
+    f.ring:SetPoint("CENTER")
+    f.ring:SetVertexColor(0, 0, 0, 0.5)
     f.dot = f:CreateTexture(nil, "OVERLAY", nil, 1)
     f.dot:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
     f.dot:SetPoint("CENTER")
-    f.sign = f:CreateTexture(nil, "OVERLAY", nil, 2)
-    f.sign:SetPoint("CENTER")
     f:RegisterForClicks("LeftButtonUp")
     f:SetScript("OnEnter", showTip)
     f:SetScript("OnLeave", hideTip)
@@ -120,11 +117,11 @@ local function setMark(f, p)
     f.pin = p
     local s = f:GetWidth() or 0
     if s <= 0 then s = PIN end
-    f.dot:SetSize(s * 0.72, s * 0.72)
+    local d = math.max(4, math.floor(s * DOT + 0.5))
+    f.ring:SetSize(d + 2, d + 2)
+    f.dot:SetSize(d, d)
     local c = classColor(p.entries[1].name)
-    f.dot:SetVertexColor(c.r, c.g, c.b, 1)
-    f.sign:SetTexture(SIGN[p.kind] or SIGN.o)
-    f.sign:SetSize(s * 0.55, s * 0.55)
+    f.dot:SetVertexColor(c.r, c.g, c.b, ALPHA)
 end
 
 ---------------------------------------------------------------------------

@@ -52,6 +52,8 @@ function ns.InitDB()
     if q.questLinks == nil then q.questLinks = true end
     if q.linkWindow == nil then q.linkWindow = true end
     if q.mapAreas == nil then q.mapAreas = true end
+    if q.objectiveMap == nil then q.objectiveMap = true end
+    if q.objectiveMapMinimap == nil then q.objectiveMapMinimap = true end
     if q.questGivers == nil then q.questGivers = true end
     if q.questGiversMinimap == nil then q.questGiversMinimap = true end
     if q.questGiversLow == nil then q.questGiversLow = false end
