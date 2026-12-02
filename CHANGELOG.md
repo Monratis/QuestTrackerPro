@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.53
+
+- **New party chat announcement style**: the quest comes first and there is no raid star any more: "[QTP] [Kobold Camp Cleanup] Kobold Vermin slain: 8/8". Announcements from older versions show without the star too.
+
 ## 1.0.0.52
 
 - **Auto accept and auto turn-in are now on by default** (as auto repair and junk selling already were), unless you turned them off. With Questie, NDui or EllesmereUI automating quests too, the shared-features choice still decides who does it. Hold Shift to handle an NPC yourself.
