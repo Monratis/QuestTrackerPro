@@ -2295,28 +2295,21 @@ local resetPattern = _G.INSTANCE_RESET_SUCCESS
     or nil
 
 local questRedrawPending = false
--- Pressing M (world map key) inside a dungeon with a known route toggles the Dungeon Map GPS instead of the
--- Blizzard world map. Hold Shift to open the normal map; in combat the normal map opens (it cannot be hidden safely).
+-- Opening the world map (M) inside a dungeon with a known route also brings up the Dungeon Map GPS if it was
+-- closed. The world map itself always opens normally: it is never hidden or replaced.
 local mapKeyHooked = false
 local function hookMapKey()
     if mapKeyHooked or not (_G.WorldMapFrame and _G.WorldMapFrame.HookScript) then return end
     mapKeyHooked = true
-    _G.WorldMapFrame:HookScript("OnShow", function(self)
-        if InCombatLockdown() or IsShiftKeyDown() then return end
+    _G.WorldMapFrame:HookScript("OnShow", function()
         syncInstanceState()
         if not (hereID and gpsEnabled() and getActiveRoute(hereID, activeWingId, manualFloor or currentFloor)) then return end
-        C_Timer.After(0, function()
-            if InCombatLockdown() or not self:IsShown() then return end
-            if HideUIPanel then HideUIPanel(self) else self:Hide() end
-            buildGPSFrame()
-            if gpsFrame:IsShown() then
-                gpsFrame:Hide()
-            else
-                gpsFrame:Show()
-                renderGPSContent()
-            end
+        buildGPSFrame()
+        if not gpsFrame:IsShown() then
+            gpsFrame:Show()
+            renderGPSContent()
             updateLocatorState()
-        end)
+        end
     end)
 end
 
