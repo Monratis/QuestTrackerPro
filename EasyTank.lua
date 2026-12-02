@@ -49,9 +49,27 @@ local function safeNum(v)
     return v
 end
 
+local normCache = {}
 local function normName(s)
     if type(s) ~= "string" then return "" end
-    return (s:lower():gsub("^the ", ""):gsub("[%p%c%s]", ""))
+    local n = normCache[s]
+    if not n then
+        n = (s:lower():gsub("^the ", ""):gsub("[%p%c%s]", ""))
+        normCache[s] = n
+    end
+    return n
+end
+
+-- SetBackdrop rebuilds the border pieces: do it once per button, later paints only change colours.
+local FLAT_BACKDROP = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 }
+local function paintBackdrop(btn, bgR, bgG, bgB, bgA, brR, brG, brB, brA)
+    if not btn.SetBackdrop then return end
+    if not btn.bdDone then
+        btn:SetBackdrop(FLAT_BACKDROP)
+        btn.bdDone = true
+    end
+    btn:SetBackdropColor(bgR, bgG, bgB, bgA)
+    btn:SetBackdropBorderColor(brR, brG, brB, brA)
 end
 
 local function safeSetFont(fs, path, size, flags)
@@ -102,7 +120,11 @@ local function makeFlatBtn(parent, w, h, label, onClick, fontSize)
     function b:GetText() return self.label:GetText() end
     function b:Paint()
         local c = etTheme()
-        safeSetFont(self.label, c.fontPath, self.fontSize, c.fontFlags)
+        local fontKey = tostring(c.fontPath) .. "|" .. self.fontSize .. "|" .. tostring(c.fontFlags)
+        if self.fontKey ~= fontKey then
+            safeSetFont(self.label, c.fontPath, self.fontSize, c.fontFlags)
+            self.fontKey = fontKey
+        end
         local bgR, bgG, bgB, bgA
         local brR, brG, brB, brA
         local txR, txG, txB, txA = c.text[1], c.text[2], c.text[3], 1
@@ -125,11 +147,7 @@ local function makeFlatBtn(parent, w, h, label, onClick, fontSize)
                 brR, brG, brB, brA = c.hb[1], c.hb[2], c.hb[3], c.hb[4] * 0.85
             end
         end
-        if self.SetBackdrop then
-            self:SetBackdrop({ bgFile = c.dot, edgeFile = c.dot, edgeSize = 1 })
-            self:SetBackdropColor(bgR, bgG, bgB, bgA)
-            self:SetBackdropBorderColor(brR, brG, brB, brA)
-        end
+        paintBackdrop(self, bgR, bgG, bgB, bgA, brR, brG, brB, brA)
         self.label:SetTextColor(txR, txG, txB, txA)
     end
     function b:SetSelected(sel)
@@ -195,11 +213,7 @@ local function makeCloseGlyphBtn(parent, size, onClick, tip)
             brR, brG, brB, brA = 0.95, 0.36, 0.32, 0.88
             fgR, fgG, fgB = 1, 0.94, 0.92
         end
-        if self.SetBackdrop then
-            self:SetBackdrop({ bgFile = c.dot, edgeFile = c.dot, edgeSize = 1 })
-            self:SetBackdropColor(bgR, bgG, bgB, bgA)
-            self:SetBackdropBorderColor(brR, brG, brB, brA)
-        end
+        paintBackdrop(self, bgR, bgG, bgB, bgA, brR, brG, brB, brA)
         if self.x1 then
             self.x1:SetColorTexture(fgR, fgG, fgB, 1)
             self.x2:SetColorTexture(fgR, fgG, fgB, 1)
@@ -255,7 +269,10 @@ local function runExpired(run)
     return run.leftAt ~= nil and (time() - run.leftAt) > RESET_AFTER
 end
 
+local checkedDead = {}   -- corpse GUIDs already looked at in this run
+
 local function resetRun(id, zoneUID)
+    wipe(checkedDead)
     local s = S()
     s.easyTankRun = { map = id, zone = zoneUID, killed = {}, stepOverride = nil, leftAt = nil }
 end
@@ -657,8 +674,10 @@ local function getProjectedPlayerPos(instID, floorIdx)
     if isSecret(a) or isSecret(b) then return nil, nil, nil, "position hidden by the game" end
     a, b = safeNum(a), safeNum(b)
     if not (a and b) then return nil, nil, nil, "UnitPosition returns nothing here" end
-    for _, pair in ipairs({ { a, b }, { b, a } }) do
-        local u, v, flipY = projectPointOnBounds(bndsTbl, floorIdx, pair[1], pair[2])
+    for swap = 0, 1 do
+        local px, py = a, b
+        if swap == 1 then px, py = b, a end
+        local u, v, flipY = projectPointOnBounds(bndsTbl, floorIdx, px, py)
         if u and v then
             local f = facing
             if flipY and f then f = math.pi - f end
@@ -667,10 +686,8 @@ local function getProjectedPlayerPos(instID, floorIdx)
     end
     for fl in pairs(bndsTbl) do
         if type(fl) == "number" and fl ~= floorIdx then
-            for _, pair in ipairs({ { a, b }, { b, a } }) do
-                if projectPointOnBounds(bndsTbl, fl, pair[1], pair[2]) then
-                    return nil, nil, nil, ("you are on floor %d"):format(fl)
-                end
+            if projectPointOnBounds(bndsTbl, fl, a, b) or projectPointOnBounds(bndsTbl, fl, b, a) then
+                return nil, nil, nil, ("you are on floor %d"):format(fl)
             end
         end
     end
@@ -844,9 +861,19 @@ local function getOrMakePin(pool, idx, onPinClick)
     return p
 end
 
+-- Quest state of a route's branches as drawn last time ("" when it has none): redraw only when it changes.
+local function branchSignature(route)
+    local sig
+    for _, br in ipairs(route and route.branches or {}) do
+        sig = (sig or "") .. (isBranchQuestActive(br) and "1" or "0")
+    end
+    return sig
+end
+
 local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
     if not (pool and pw and ph and pw > 0 and ph > 0 and route) then
         if pool then
+            pool.route, pool.branchSig = nil, nil
             for _, l in ipairs(pool.lines) do l:Hide() end
             for _, a in ipairs(pool.arrows) do a:Hide() end
             for _, p in ipairs(pool.pins) do p:Hide() end
@@ -900,8 +927,12 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
         end
     end
 
+    pool.route = route
+    pool.instID = instID
+    pool.branchSig = nil
     for _, br in ipairs(route.branches or {}) do
         local qActive = isBranchQuestActive(br)
+        pool.branchSig = (pool.branchSig or "") .. (qActive and "1" or "0")
         local killed = isBossKilled(instID, br)
         if br.floor == shownFloor and not killed then
             local anchor = steps[br.after or 1]
@@ -1600,7 +1631,11 @@ local function renderGPSContent()
     gpsView.floor = fl
 
     gpsView.mode = artMode or "none"
-    if artMode == "single" and floors[fl] and floors[fl].singleTexture then
+    -- Map art only changes with dungeon, floor or art source: do not reload up to 12 textures on every refresh.
+    local artKey = tostring(hereID) .. ":" .. fl .. ":" .. tostring(artMode) .. ":" .. tostring(floors and floors[fl])
+    if artKey == gpsView.artKey then
+        -- unchanged
+    elseif artMode == "single" and floors[fl] and floors[fl].singleTexture then
         gpsFrame.singleTex:SetTexture(floors[fl].singleTexture)
         gpsFrame.singleTex:SetTexCoord(0, floors[fl].texRight or 1, 0, floors[fl].texBottom or 1)
         gpsFrame.singleTex:Show()
@@ -1619,6 +1654,7 @@ local function renderGPSContent()
         for _, tex in ipairs(gpsView.tiles) do tex:Hide() end
         gpsFrame.noArtText:Show()
     end
+    gpsView.artKey = artKey
 
     gpsFrame.titleText:SetText("Dungeon Map  |cffffd100" .. (route.name or hereName or "") .. "|r")
     local wingBtns = gpsFrame.wingBtns
@@ -1627,21 +1663,25 @@ local function renderGPSContent()
         for i, w in ipairs(route.wings) do
             local b = wingBtns[i]
             if not b then
-                b = makeFlatBtn(gpsFrame.wingBar, 40, 18, w.id:upper(), nil, 10)
+                b = makeFlatBtn(gpsFrame.wingBar, 40, 18, w.id:upper(), function(self)
+                    activeWingId = self.wingId
+                    manualFloor = self.wingFloor
+                    getRun().stepOverride = nil
+                    ET.RefreshAll()
+                end, 10)
                 wingBtns[i] = b
             end
-            b:SetText(w.id:upper())
-            b:SetWidth(math.max(38, ((b.label and b.label:GetStringWidth()) or 24) + 16))
+            b.wingId, b.wingFloor = w.id, w.floor
+            if b.layoutKey ~= w.id then
+                b:SetText(w.id:upper())
+                b:SetWidth(math.max(38, ((b.label and b.label:GetStringWidth()) or 24) + 16))
+                b.layoutKey = w.id
+            end
             b:ClearAllPoints()
             b:SetPoint("LEFT", gpsFrame.wingBar, "LEFT", xOff, 0)
             xOff = xOff + b:GetWidth() + 4
-            b:SetSelected(route.wing and route.wing.id == w.id)
-            b:SetScript("OnClick", function()
-                activeWingId = w.id
-                manualFloor = w.floor
-                getRun().stepOverride = nil
-                ET.RefreshAll()
-            end)
+            local sel = (route.wing and route.wing.id == w.id) and true or false
+            if b.selected ~= sel then b:SetSelected(sel) end
             b:Show()
         end
         for i = #route.wings + 1, #wingBtns do wingBtns[i]:Hide() end
@@ -1944,6 +1984,19 @@ local function buildGPSFrame()
         end
     end)
     port:SetScript("OnMouseUp", function() dragStart = nil end)
+    -- Footer note under the map: only touch the font string when the text really changes.
+    local function setPosText(txt)
+        if txt then
+            if f.posTextValue ~= txt then
+                f.posText:SetText(txt)
+                f.posTextValue = txt
+            end
+            f.posText:Show()
+        else
+            f.posText:Hide()
+        end
+    end
+
     port:SetScript("OnUpdate", function(_, dt)
         if dragStart then
             if not IsMouseButtonDown("LeftButton") then
@@ -1965,10 +2018,17 @@ local function buildGPSFrame()
             if hereID and pw > 0 and ph > 0 then
                 local u, v, heading, why = getProjectedPlayerPos(hereID, gpsView.floor)
                 if u and v then
-                    arrow:ClearAllPoints()
-                    arrow:SetPoint("CENTER", page, "TOPLEFT", u * pw, -v * ph)
-                    halo:ClearAllPoints()
-                    halo:SetPoint("CENTER", arrow, "CENTER")
+                    local ax, ay = u * pw, -v * ph
+                    if f.arrowX ~= ax or f.arrowY ~= ay then
+                        arrow:ClearAllPoints()
+                        arrow:SetPoint("CENTER", page, "TOPLEFT", ax, ay)
+                        f.arrowX, f.arrowY = ax, ay
+                    end
+                    if not f.haloAnchored then
+                        halo:ClearAllPoints()
+                        halo:SetPoint("CENTER", arrow, "CENTER")
+                        f.haloAnchored = true
+                    end
                     halo:Show()
                     -- The arrowhead points where you are moving: the direction from the last reference point on the map
                     -- (kept until you have moved a few pixels). Standing still keeps the last direction; before any
@@ -1987,10 +2047,13 @@ local function buildGPSFrame()
                         f.trkU, f.trkV = u, v
                     end
                     local rot = f.moveRot or heading
-                    if rot and arrow.SetRotation then arrow:SetRotation(rot) end
+                    if rot and rot ~= f.arrowRot and arrow.SetRotation then
+                        arrow:SetRotation(rot)
+                        f.arrowRot = rot
+                    end
                     arrow:Show()
                     if f.nativeArrow then f.nativeArrow:Hide() end
-                    f.posText:Hide()
+                    setPosText(nil)
                 else
                     arrow:Hide()
                     halo:Hide()
@@ -2019,28 +2082,25 @@ local function buildGPSFrame()
                             end
                             if okA then
                                 native:Show()
-                                f.posText:Hide()
+                                setPosText(nil)
                             else
                                 native:Hide()
-                                f.posText:SetText("|cffffb040native arrow failed|r")
-                                f.posText:Show()
+                                setPosText("|cffffb040native arrow failed|r")
                             end
                         else
                             native:Hide()
-                            f.posText:SetText("|cffffb040" .. (L.ET_ON_FLOOR:format(pf)) .. "|r")
-                            f.posText:Show()
+                            setPosText("|cffffb040" .. (L.ET_ON_FLOOR:format(pf)) .. "|r")
                         end
                     else
                         if native then native:Hide() end
-                        f.posText:SetText("|cffffb040" .. (why or "?") .. "|r")
-                        f.posText:Show()
+                        setPosText("|cffffb040" .. (why or "?") .. "|r")
                     end
                 end
             else
                 arrow:Hide()
                 halo:Hide()
                 if f.nativeArrow then f.nativeArrow:Hide() end
-                f.posText:Hide()
+                setPosText(nil)
             end
         end
     end)
@@ -2222,6 +2282,9 @@ local function inspectUnit(unit)
     end
     local dead = UnitIsDead(unit)
     if not isSecret(dead) and dead then
+        -- Corpses get moused over, targeted and re-reported by health events again and again: check each once.
+        if checkedDead[guid] then return end
+        checkedDead[guid] = true
         local uname = safeStr(UnitName(unit))
         markKilled(npcID, uname)
     end
@@ -2287,17 +2350,21 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, _, _, arg5, arg6)
     end
     if event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" then
         if hereID then
+            local changed = false
             local dw = detectWingFromEnvironment(hereID)
             if dw and dw ~= activeWingId then
                 activeWingId = dw
                 manualFloor = nil
+                changed = true
             end
             local df = detectFloorFromSubZone(hereID)
             if df and df ~= currentFloor then
                 currentFloor = df
                 manualFloor = nil
+                changed = true
             end
-            ET.RefreshAll(false)
+            -- Subzone text changes often while walking: redraw only when the wing or floor really changed.
+            if changed then ET.RefreshAll(false) end
         end
         return
     end
@@ -2309,8 +2376,16 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, _, _, arg5, arg6)
         C_Timer.After(0.2, function()
             questRedrawPending = false
             if not isEnabled() then return end
-            if gpsFrame and gpsFrame:IsShown() then renderGPSContent() end
-            openMapRedraw()
+            -- Only party-quest branches depend on the quest log: skip the redraw unless one of them changed.
+            local layer = gpsFrame and gpsFrame.routeLayer
+            if gpsFrame and gpsFrame:IsShown() and layer and layer.route
+                and branchSignature(layer.route) ~= layer.branchSig then
+                renderGPSContent()
+            end
+            if omPool and omPool:IsShown() and omPool.route
+                and branchSignature(omPool.route) ~= omPool.branchSig then
+                openMapRedraw()
+            end
         end)
         return
     end

@@ -2406,7 +2406,7 @@ do
     function checkNow()
         local s = settings()
         local changed = false
-        if #wants == 0 or C.onTaxi() or UnitIsDeadOrGhost("player") or not (s.itemAlert or s.itemButton) then
+        if #wants == 0 or C.demo or C.onTaxi() or UnitIsDeadOrGhost("player") or not (s.itemAlert or s.itemButton) then
             if next(nowState) then
                 wipe(nowState)
                 changed = true
@@ -8317,6 +8317,115 @@ end
 
 end -- party badges
 
+-- /qtp test: a showcase of every kind of line with made-up quests (for screenshots), instead of the real log.
+-- The lines carry no quest IDs: hovering and clicking them does nothing (section headers still fold).
+local function renderDemo(s)
+    head.text:SetText("Tanaris")
+    head.count:ClearAllPoints()
+    head.count:SetPoint("LEFT", PAD, 0)
+    head.count:SetText("17/40")
+    head.updateCountColor(17)
+    head.text:ClearAllPoints()
+    head.text:SetPoint("LEFT", PAD + 40, 0)
+    head.text:SetPoint("RIGHT", -(PAD + 40), 0)
+    if s.collapsed then
+        scroll:Hide()
+        updateScrollBar()
+        frame:SetHeight(HEADER_H)
+        syncItems()
+        return
+    end
+    scroll:Show()
+    local y, closed, l = 0, nil, nil
+    local function section(key, label, count)
+        if y > 0 then y = y + 4 end
+        y, closed = addSection(y, "demo:" .. key, label, count)
+        return not closed
+    end
+    local function quest(title, level, o, color)
+        o = o or {}
+        o.chip, o.chipColor, o.abandon = tostring(level), { difficultyRGB(level) }, true
+        local top = y
+        y, l = addLine(y, o.item and (ITEM_SIZE + 3) or 0, title, FONT_TITLE, color or C.questTitle, o)
+        if o.item then
+            wants[#wants + 1] = { questID = -1, item = o.item, line = l }
+            y = math.max(y, top + ITEM_SIZE + LINE_GAP)
+        end
+    end
+    local function sub(text, color, o)
+        y = addLine(y, OBJ_INDENT, text, FONT_TEXT, color, o)
+    end
+    local function obj(text, frac)
+        sub(text, C.text, { icon = C.dot, iconSize = 5, iconColor = C.accent, bar = frac })
+    end
+
+    if section("turnin", L.QT_TURNIN, 2) then
+        y = addLine(y, 0, "Yeh'kinya\n|cffedede6Screecher Spirits  +  The Prophecy of Mosh'aru|r", FONT_TITLE, C.done,
+            { npc = 8579, right = "45 yd", rightColor = C.done })
+        sub("Opens 2 new quests nearby", C.info, { icon = C.dot, iconSize = 4, iconColor = C.info })
+        sub(L.QT_TURNIN_NEXT:format("The Ancient Egg, Ancient Sinew Wrapped Lamina"), C.purple,
+            { icon = C.arrow, iconSize = 9, iconColor = C.purple })
+    end
+    if section("combo", L.QT_COMBO, 1) then
+        y = addLine(y, 0, "Wastewander Bandit", FONT_TEXT, C.purple,
+            { icon = C.dot, iconSize = 6, iconColor = C.purple, right = "x2", rightColor = C.purple })
+        y = addLine(y, C.markW, "Wastewander Justice  +  Water Pouch Bounty", FONT_TEXT, C.dim)
+    end
+    if section("log", L.QT_IN_LOG, 4) then
+        quest("Screecher Spirits", 45, { item = { itemID = 10699, tex = "Interface\\Icons\\INV_Misc_Herb_07" },
+            right = L.QT_USE_NOW, rightColor = C.done })
+        obj("Screecher spirits collected: 1/3", 1 / 3)
+        sub("Starving Blisterpaw  |cff8f949e(Use the bramble on a dead one)|r", C.info,
+            { icon = C.arrow, iconSize = 9, iconColor = C.info })
+        y = y + 4
+        quest("Wastewander Justice", 44, { right = "120 yd" })
+        sub("Wastewander Bandit slain: 10/10", C.dim, { icon = C.check })
+        obj("Wastewander Thief slain: 6/10", 0.6)
+        obj("Wastewander Assassin slain: 2/6", 2 / 6)
+        y = y + 4
+        quest("Water Pouch Bounty", 43, { right = "210 yd" })
+        obj("Wastewander Water Pouch: 3/5  |cff8f949e32%|r", 0.6)
+        sub("Buy: Refreshing Spring Water - Innkeeper Fizzgrimble", C.shop, { icon = C.coin, iconSize = 11 })
+        y = y + 4
+        quest("The Thirsty Goblin", 47, nil, C.done)
+        sub(L.QT_COMPLETE .. "  |cff8f949eMarin Noggenfogger|r", C.done, { icon = C.check })
+    end
+    if section("dungeon", "Zul'Farrak  44-54", 3) then
+        quest("Divino-matic Rod", 47, { right = "|T" .. C.partyIcon .. ":12:12|t|cff6be0803/3|r" })
+        obj("Divino-matic Rod: 0/1", nil)
+        sub("Sergeant Bly |cff6be080done|r  Kaelia 0/1", C.dim, { icon = C.partyIcon, iconSize = 11 })
+        y = y + 4
+        y = addLine(y, 0, "Gahz'rilla", FONT_TEXT, { difficultyRGB(50) }, { icon = C.avail, iconSize = 13, right = "50" })
+        y = addLine(y, C.markW, L.QT_LEADS_TO:format("Gahz'rilla"), FONT_TEXT, C.dim,
+            { icon = C.arrow, iconSize = 9, iconColor = C.dim })
+        y = addLine(y, 0, "Troll Temper", FONT_TEXT, { difficultyRGB(46) }, { icon = C.portal, iconSize = 13, right = "46" })
+    end
+    if section("shop", L.QT_SHOP, 1) then
+        quest("Ice Cold in Stranglethorn", 40)
+        sub(L.QT_QUEST_IN:format("Stranglethorn Vale"), C.dim)
+        sub("Buy: Ice Cold Milk - Innkeeper Fizzgrimble", C.shop, { icon = C.coin, iconSize = 11 })
+    end
+
+    if y > LINE_GAP then y = y - LINE_GAP end
+    content:SetHeight(math.max(y, 1))
+    local chrome = C.chromeH()
+    local h = frame.sizing and math.max(1, frame:GetHeight() - chrome) or math.min(y, MAX_HEIGHT)
+    scroll:SetHeight(math.max(h, 1))
+    local maxScroll = math.max(0, y - h)
+    if scroll:GetVerticalScroll() > maxScroll then scroll:SetVerticalScroll(maxScroll) end
+    if not frame.sizing then frame:SetHeight(chrome + h) end
+    updateScrollBar()
+    C_Timer.After(0, syncItems)
+end
+
+-- /qtp test: on - the showcase above and sample notifications; again - back to the real quests.
+function C.toggleDemo()
+    C.demo = not C.demo
+    ns.say(L.QT_TITLE .. " - " .. (C.demo and L.QT_DEMO_ON or L.QT_DEMO_OFF))
+    if C.demo and C.testNotifications then C.testNotifications() end
+    queueRender(true)
+end
+
 local function render()
     if not frame then return end
     local s = settings()
@@ -8346,6 +8455,10 @@ local function render()
         frame:SetWidth(WIDTH)
         scroll:SetWidth(WIDTH - 2 * PAD)
         content:SetWidth(WIDTH - 2 * PAD)
+    end
+    if C.demo then
+        C.clearTimerLines()
+        return renderDemo(s)
     end
 
     if indexState == nil then buildIndex() end
@@ -8626,8 +8739,18 @@ local function render()
         end
         return keep
     end
-    local hereList = pullDungeon(mine)
+    local hereList = here.dungeon and mine or pullDungeon(mine)
     tracked = pullDungeon(tracked)
+    -- Inside a dungeon only what can be done here: quests of the open world and of other dungeons are left out
+    -- (a timed quest stays, so its clock is still seen). Quests of this dungeon are in hereList already.
+    if here.dungeon then
+        local keep = {}
+        for _, e in ipairs(tracked) do
+            if e.timed then keep[#keep + 1] = e end
+        end
+        tracked = keep
+        wipe(groups)
+    end
 
     -- The quest items of quests not drawn (a folded or hidden section): still offered on the big button.
     local function offerItems(list)
@@ -11238,8 +11361,8 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
         if ns.Conflicts.Any() then ns.Conflicts.Open() end
     elseif word == "setup" or word == "welcome" then
         if ns.ShowSetup then ns.ShowSetup() end
-    elseif word == "test" then
-        if not dbError and C.testNotifications then C.testNotifications() end
+    elseif word == "test" or word == "demo" then
+        if not dbError then C.toggleDemo() end
     else
         if ns.OpenWindow then ns.OpenWindow() end
     end
@@ -11252,7 +11375,7 @@ SlashCmdList.MONRAQUESTTRACKER = function(msg)
         if not dbError then openCleanup() end
         return
     end
-    -- /mqt test: sample notifications.
+    -- /mqt test: sample notifications only (/qtp test: the tracker showcase too).
     if (msg or ""):lower():match("^%s*test") then
         if not dbError and C.testNotifications then C.testNotifications() end
         return

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.49
+
+- **Dungeon Map performance**: the position locator stops cycling map pins while you stand still and cycles slower in combat; the map redraws only when a party-quest branch, wing or floor really changes; fewer texture reloads and button repaints.
+- **Quests inside dungeons**: only quests you can do in the current dungeon are shown; open-world and other dungeons' quests are hidden until you leave (timed quests stay visible).
+- **Showcase mode**: `/qtp test` toggles a tracker showcase with sample quests (for screenshots); `/mqt test` still shows only the sample notifications.
+
 ## 1.0.0.48
 
 - **Compact tracker layout**: tightened left, right, top and bottom padding, header height, objective indent and line gaps to cut dead space.
