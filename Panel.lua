@@ -22,7 +22,7 @@ local DEFAULTS = {
     autoAccept = false, autoTurnIn = false, autoShareDungeon = true,
     partyProgress = true, partyMap = true, partyMapMinimap = true, announceProgress = false, questTooltips = true, questLinks = true,
     wwtIntegration = true, plater = true,
-    easyTank = false, easyTankGPS = true, easyTankOpenMap = true, easyTankHideMinimap = true,
+    easyTank = true, easyTankGPS = true, easyTankOpenMap = true,
 }
 
 -- A toggle changed in the panel: what depends on it follows (conflicts with Questie, the tracker, the maps). The
@@ -382,13 +382,7 @@ function ns.RegisterPanel()
         -- ===== EasyTank =====
         local et = Page(L.OPT_PAGE_EASYTANK)
         local etOn = AddBool(et, "easyTank", L.OPT_ET_ENABLE, L.OPT_ET_ENABLE_TIP)
-        local etGps = AddSub(et, etOn, "easyTank", "easyTankGPS", L.OPT_ET_GPS, L.OPT_ET_GPS_TIP)
-        local etMini = AddBool(et, "easyTankHideMinimap", L.OPT_ET_HIDEMINI, L.OPT_ET_HIDEMINI_TIP)
-        if etMini and etMini.SetParentInitializer and etGps then
-            etMini:SetParentInitializer(etGps, function()
-                return S().easyTank and S().easyTankGPS ~= false and true or false
-            end)
-        end
+        AddSub(et, etOn, "easyTank", "easyTankGPS", L.OPT_ET_GPS, L.OPT_ET_GPS_TIP)
         AddSub(et, etOn, "easyTank", "easyTankOpenMap", L.OPT_ET_OPENMAP, L.OPT_ET_OPENMAP_TIP)
         AddButton(et, L.OPT_ET_TOGGLE, L.OPT_ET_TOGGLE_BTN, function()
             if ns.EasyTank and ns.EasyTank.ToggleGPS then ns.EasyTank.ToggleGPS() end

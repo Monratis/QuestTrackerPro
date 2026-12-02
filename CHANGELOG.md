@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.44
+
+- **EasyTank on by default**: the dungeon GPS is switched on for everyone (once); the minimap-hiding option was removed.
+- **Player locator**: new in-instance position finder (`/et pos` shows its status) drives the player arrow on the GPS - experimental.
+- **Dungeon routes**: reworked route lines and bend points for several instances.
+- **Quest counter**: the tracker header shows your quest log count (e.g. 12/40), turning orange near the limit and red when full.
+
 ## 1.0.0.43
 
 - **Smoother dragging**: moving, resizing or scrolling the tracker no longer re-reads bags and cooldowns for every item button each frame.
