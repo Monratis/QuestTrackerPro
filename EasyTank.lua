@@ -1,11 +1,11 @@
 -- Quest Tracker Pro: EasyTank - dummy-proof dungeon tank routes on OpenMap and in a live GPS window.
--- Enabled by default (QuestTrackerProDB.quests.easyTank = true; /et off or Options > EasyTank turns it off).
+-- Enabled by default (QuestTrackerProDB.quests.easyTank = true; /dm off or Options > EasyTank turns it off).
 -- Features:
 --   * Corridor-following routes, numbered boss order, floor transitions, and optional party quest branches
 --   * Automatic kill & instance-copy tracking (ENCOUNTER_END w/ units, BOSS_KILL, target/mouseover/nameplates)
 --   * Compact themed EasyTank GPS window inside dungeons (with a live player arrow from EasyTankLocator)
 --   * Overlay directly onto OpenMapDungeonView (and Blizzard dungeon maps)
---   * Built-in click-to-edit route editor (/et edit) with instant Save and Lua Export
+--   * Built-in click-to-edit route editor (/dm edit) with instant Save and Lua Export
 local _, ns = ...
 local L = ns.L
 
@@ -2328,11 +2328,11 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, _, _, arg5, arg6)
 end)
 
 ---------------------------------------------------------------------------
--- Slash Commands: /easytank, /et
+-- Slash Commands: /dungeonmap, /dm
 ---------------------------------------------------------------------------
 
-SLASH_EASYTANK1 = "/easytank"
-SLASH_EASYTANK2 = "/et"
+SLASH_EASYTANK1 = "/dungeonmap"
+SLASH_EASYTANK2 = "/dm"
 SlashCmdList.EASYTANK = function(msg)
     local cmd = (msg or ""):lower():match("^%s*(%S*)") or ""
     if cmd == "edit" then

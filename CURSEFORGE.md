@@ -30,7 +30,7 @@ Right-click the tracker header, click the minimap button, open **Options > AddOn
 - **Key chains:** quests of the Onyxia attunement and the Tier 0.5 set get a small icon, and the tooltip shows the step (needs ForeverDungeonJournal for exact steps).
 - **World map areas:** right-click a quest to open the world map where its next step is and see its areas as red circles and NPC patrol routes as red lines.
 - **Dungeons:** quests that are easy to miss (picked up inside, items dropped by bosses), with guide notes from ForeverDungeonJournal when installed.
-- **Dungeon Map GPS:** numbered boss order, tank routes, floor transitions and a compact GPS window with your position inside dungeons (`/et`), plus a route overlay on the dungeon map. Experimental player locator.
+- **Dungeon Map GPS:** numbered boss order, tank routes, floor transitions and a compact GPS window with your position inside dungeons (`/dm`), plus a route overlay on the dungeon map. Experimental player locator.
 - **Bags and bank:** a warning when a quest item sits in your bank, items to buy from a vendor in this zone, and a clean-up list of quest items no quest needs any more.
 - **Notifications:** small toasts when you loot something for a quest or a quest is ready to turn in (with the face of the NPC to turn it in to). They replace Blizzard's yellow quest progress text.
 - **Waypoints:** Alt-click a quest, or click a place name in an objective, for a waypoint to the nearest objective, turn-in or quest giver (TomTom when installed, otherwise the game's map pin).

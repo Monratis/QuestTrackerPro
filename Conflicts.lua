@@ -1,5 +1,6 @@
--- Quest Tracker Pro: features another addon (Questie) does too. Per character the player picks who does each one,
--- and the other side is turned off, so nothing is done twice.
+-- Quest Tracker Pro: features another addon (Questie, EllesmereUI Quest Tracker) does too. Per character the player
+-- picks who does each one, and the other side is turned off, so nothing is done twice. A new addon is one more block
+-- in LIST (its settings table, how to read and write the feature).
 --
 -- Our side is our own setting (per character). Their side is a setting in Questie's profile, which is shared by
 -- all characters by default: so on every login we set it for this character's choice. When we turn a Questie
@@ -25,24 +26,63 @@ local function questieProfile()
     return ok and type(p) == "table" and p or nil
 end
 
+-- EllesmereUI Quest Tracker: its quest tracker settings of the current profile.
+local function euiProfile()
+    local db = _G._EQT_DB
+    local ok, p = pcall(function() return db.profile.questTracker end)
+    return ok and type(p) == "table" and p or nil
+end
+
+local function euiStyle(p)
+    return (p.useClassicStyle and "classic") or (p.useBlizzardStyle and "blizzard") or "eui"
+end
+
+-- Its own rule for "does it draw its tracker": a pick the player made, else on with the EllesmereUI style.
+local function euiTracker(p)
+    local eui = _G.EllesmereUI
+    if not (eui and eui.IS_FOREVER == true) then return false end
+    local pick = p.customTrackerPick
+    if pick == nil and p.customTracker == false then pick = false end
+    if pick ~= nil then return pick and true or false end
+    return euiStyle(p) == "eui"
+end
+
+local function euiSetTracker(p, v)
+    p.customTracker = nil
+    if (v and true or false) == (euiStyle(p) == "eui") then
+        p.customTrackerPick = nil
+    else
+        p.customTrackerPick = v and true or false
+    end
+end
+
+-- Its auto accept / turn in listens to the dialogs only while one of them is on.
+local function euiSync()
+    local q = _G.EllesmereUIQuestTracker
+    if type(q) == "table" and type(q.SyncAutoQuests) == "function" then q.SyncAutoQuests() end
+end
+
+-- addon:   the other addon's folder (loaded check); name: how the window calls it;
+-- profile: its settings table (default: Questie's); feature: what our code asks Yields about (default: key);
 -- ours:    our setting (db.quests) for the feature;
 -- active:  does the other addon do it now;
 -- get/set: the other addon's raw setting (what we turn off and give back);
 -- reload:  a change of their setting needs /reload;
+-- refresh: called after we changed their setting (so it takes effect without a reload);
 -- undecided: what we do before the player picked: "yield" (leave it to them when they do it) or "both".
 local LIST = {
     {
-        key = "tracker", addon = "Questie", label = "CF_TRACKER", ours = "enabled", reload = true, undecided = "both",
+        key = "tracker", addon = "Questie", name = "Questie", label = "CF_TRACKER", ours = "enabled", reload = true, undecided = "both",
         get = function(p) return p.trackerEnabled end,
         set = function(p, v) p.trackerEnabled = v end,
     },
     {
-        key = "tooltips", addon = "Questie", label = "CF_TOOLTIPS", ours = "questTooltips", undecided = "yield",
+        key = "tooltips", addon = "Questie", name = "Questie", label = "CF_TOOLTIPS", ours = "questTooltips", undecided = "yield",
         get = function(p) return p.enableTooltips end,
         set = function(p, v) p.enableTooltips = v end,
     },
     {
-        key = "announce", addon = "Questie", label = "CF_ANNOUNCE", ours = "announceProgress", undecided = "yield",
+        key = "announce", addon = "Questie", name = "Questie", label = "CF_ANNOUNCE", ours = "announceProgress", undecided = "yield",
         -- Questie only says it with a channel picked.
         active = function(p)
             return p.questAnnounceObjectives and p.questAnnounceChannel ~= nil and p.questAnnounceChannel ~= "disabled"
@@ -51,22 +91,22 @@ local LIST = {
         set = function(p, v) p.questAnnounceObjectives = v end,
     },
     {
-        key = "autoAccept", addon = "Questie", label = "CF_AUTO_ACCEPT", ours = "autoAccept", undecided = "yield",
+        key = "autoAccept", addon = "Questie", name = "Questie", label = "CF_AUTO_ACCEPT", ours = "autoAccept", undecided = "yield",
         get = function(p) return type(p.autoAccept) == "table" and p.autoAccept.enabled end,
         set = function(p, v) if type(p.autoAccept) == "table" then p.autoAccept.enabled = v end end,
     },
     {
-        key = "autoTurnIn", addon = "Questie", label = "CF_AUTO_TURNIN", ours = "autoTurnIn", undecided = "yield",
+        key = "autoTurnIn", addon = "Questie", name = "Questie", label = "CF_AUTO_TURNIN", ours = "autoTurnIn", undecided = "yield",
         get = function(p) return p.autocomplete end,
         set = function(p, v) p.autocomplete = v end,
     },
     {
-        key = "givers", addon = "Questie", label = "CF_GIVERS", ours = "questGivers", reload = true, undecided = "yield",
+        key = "givers", addon = "Questie", name = "Questie", label = "CF_GIVERS", ours = "questGivers", reload = true, undecided = "yield",
         get = function(p) return p.enableAvailable end,
         set = function(p, v) p.enableAvailable = v end,
     },
     {
-        key = "partyMap", addon = "Questie", label = "CF_PARTY_MAP", ours = "partyMap", undecided = "yield",
+        key = "partyMap", addon = "Questie", name = "Questie", label = "CF_PARTY_MAP", ours = "partyMap", undecided = "yield",
         get = function(p) return p.showPartyQuestObjectives end,
         set = function(p, v)
             p.showPartyQuestObjectives = v
@@ -76,13 +116,30 @@ local LIST = {
             if ok and type(mod) == "table" and mod.Update then pcall(mod.Update, mod) end
         end,
     },
+    {
+        key = "tracker_eui", feature = "tracker", addon = "EllesmereUIQuestTracker", name = "EllesmereUI", profile = euiProfile,
+        label = "CF_TRACKER", ours = "enabled", reload = true, undecided = "both",
+        get = euiTracker, set = euiSetTracker,
+    },
+    {
+        key = "autoAccept_eui", feature = "autoAccept", addon = "EllesmereUIQuestTracker", name = "EllesmereUI", profile = euiProfile,
+        label = "CF_AUTO_ACCEPT", ours = "autoAccept", undecided = "yield", refresh = euiSync,
+        get = function(p) return p.autoAccept end,
+        set = function(p, v) p.autoAccept = v and true or false end,
+    },
+    {
+        key = "autoTurnIn_eui", feature = "autoTurnIn", addon = "EllesmereUIQuestTracker", name = "EllesmereUI", profile = euiProfile,
+        label = "CF_AUTO_TURNIN", ours = "autoTurnIn", undecided = "yield", refresh = euiSync,
+        get = function(p) return p.autoTurnIn end,
+        set = function(p, v) p.autoTurnIn = v and true or false end,
+    },
 }
 local byKey = {}
 for _, e in ipairs(LIST) do byKey[e.key] = e end
 
 local function profileOf(e)
     if not loaded(e.addon) then return nil end
-    return questieProfile()
+    return (e.profile or questieProfile)()
 end
 
 local function theirsActive(e, p)
@@ -116,7 +173,9 @@ local function applyOne(e, p)
     end
     p[MARKS] = next(marks) and marks or nil
     local _, after = pcall(e.get, p)
-    return (before and true or false) ~= (after and true or false)
+    local changed = (before and true or false) ~= (after and true or false)
+    if changed and e.refresh then pcall(e.refresh) end
+    return changed
 end
 
 -- Every feature, for this character. Before Questie builds its tracker, so no /reload is needed at login.
@@ -128,13 +187,21 @@ function C.Apply()
 end
 
 -- Should our side of the feature stay quiet? (Called by the features themselves.)
-function C.Yields(key)
-    local e = byKey[key]
-    local p = e and profileOf(e)
-    if not p then return false end
-    local choice = choices()[key]
-    if choice then return choice ~= "monra" end
-    return e.undecided == "yield" and theirsActive(e, p)
+function C.Yields(feature)
+    for _, e in ipairs(LIST) do
+        if (e.feature or e.key) == feature then
+            local p = profileOf(e)
+            if p then
+                local choice = choices()[e.key]
+                if choice then
+                    if choice ~= "monra" then return true end
+                elseif e.undecided == "yield" and theirsActive(e, p) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
 end
 
 -- who: "monra" or the other addon ("other"). Returns true when a /reload is needed.
@@ -143,7 +210,12 @@ function C.Choose(key, who, quiet)
     local p = e and profileOf(e)
     if not p then return false end
     choices()[key] = who
-    settings()[e.ours] = who == "monra"
+    -- Ours is on only when every addon sharing this feature was left to us.
+    local ours = true
+    for _, o in ipairs(LIST) do
+        if o.ours == e.ours and profileOf(o) and choices()[o.key] == "other" then ours = false end
+    end
+    settings()[e.ours] = ours
     local changed = applyOne(e, p)
     -- Left to them while their side is off: turn it on.
     if who ~= "monra" and not theirsActive(e, p) then
@@ -159,12 +231,14 @@ end
 
 -- Our checkbox was ticked: the player wants our side, so it is ours now.
 function C.OurSettingOn(settingKey)
+    local reload = false
     for _, e in ipairs(LIST) do
         if e.ours == settingKey and choices()[e.key] == "other" and profileOf(e) then
-            if C.Choose(e.key, "monra") then needReload() end
-            return
+            if C.Choose(e.key, "monra", true) then reload = true end
         end
     end
+    if ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
+    if reload then needReload() end
 end
 
 -- Features another loaded addon does too. undecidedOnly: only those not picked yet where both sides are on.
@@ -182,6 +256,11 @@ end
 
 function C.Any()
     return #open(false) > 0
+end
+
+-- How many shared features are on in both addons and not picked yet on this character.
+function C.Undecided()
+    return #open(true)
 end
 
 ---------------------------------------------------------------------------
@@ -235,7 +314,14 @@ local function show(list)
         win = f
     end
     local f = win
-    f.text:SetText(L.CF_TEXT:format(list[1].addon))
+    local names, seen = {}, {}
+    for _, e in ipairs(list) do
+        if not seen[e.name or e.addon] then
+            seen[e.name or e.addon] = true
+            names[#names + 1] = e.name or e.addon
+        end
+    end
+    f.text:SetText(L.CF_TEXT:format(table.concat(names, ", ")))
     f:SetSize(480, 100 + #list * ROW + 40)
     local picked = {}
     for _, row in ipairs(f.rows) do row:Hide() end
@@ -253,7 +339,7 @@ local function show(list)
             f.rows[i] = row
         end
         row:SetPoint("TOPLEFT", 16, -84 - (i - 1) * ROW)
-        row.label:SetText(L[e.label])
+        row.label:SetText(#names > 1 and (L[e.label] .. " (" .. (e.name or e.addon) .. ")") or L[e.label])
         -- The picked side: lit and green; the other: grey.
         local function paint(button, text, on)
             button:SetText((on and "|cff40ff40" or "|cff909090") .. text .. "|r")
@@ -261,7 +347,7 @@ local function show(list)
         end
         local function mark()
             paint(row.monra, L.CF_MONRA, picked[e.key] == "monra")
-            paint(row.other, e.addon, picked[e.key] == "other")
+            paint(row.other, e.name or e.addon, picked[e.key] == "other")
         end
         -- Default: what the player has now (the other addon, unless this character already picked us).
         picked[e.key] = choices()[e.key] or "other"
@@ -287,6 +373,33 @@ function C.Open()
     show(open(false))
 end
 
+-- The first-time setup guide is open (or about to open): do not stack a second window on it.
+local function setupBusy()
+    local db = ns.InitDB()
+    local guide = _G.QuestTrackerProSetup
+    return (guide and guide:IsShown()) or (db and db.setupDone == false) or false
+end
+
+local warned = false
+
+-- Ask about every shared feature not picked yet. Waits for the setup guide and for combat to end.
+function C.AskUndecided()
+    if not (loaded("Questie") or loaded("EllesmereUIQuestTracker")) then return end
+    if loaded("Questie") and not questieProfile() then
+        -- Questie is here but its settings cannot be read: say so once, so the player is not left with doubles unexplained.
+        if not warned and not setupBusy() then
+            warned = true
+            ns.say(L.CF_NO_PROFILE)
+        end
+        return
+    end
+    if setupBusy() or InCombatLockdown() then
+        C_Timer.After(3, C.AskUndecided)
+        return
+    end
+    show(open(true))
+end
+
 ---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
@@ -294,15 +407,17 @@ end
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" then
         -- Questie (an optional dependency) is loaded and initialised before us.
         if arg1 == ns.ADDON then C.Apply() end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        -- Another addon's settings (EllesmereUI profile) may be ready only now, or swapped with a profile change.
+        C.Apply()
     elseif event == "PLAYER_LOGIN" then
         C.Apply()
         -- Ask once the loading screen and the login spam are over.
-        C_Timer.After(6, function()
-            if not InCombatLockdown() then show(open(true)) end
-        end)
+        C_Timer.After(6, C.AskUndecided)
     end
 end)

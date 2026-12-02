@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.46
+
+- **Setup guide**: new "Dungeon Map" step (switches, where the floor maps come from, a hint to install OpenMap), OpenMap and Dungeon Maps Navigation added to the Addons step, `/dm` and `/qtp setup` on the last page.
+- **Shared features with other addons**: besides Questie, EllesmereUI Quest Tracker is detected too (its tracker and its auto accept / turn in). Pick per character who does each one; the other side is switched off and given back when you change your mind.
+- **No stacked windows**: the "who does what" window waits until the setup guide is closed, and until combat ends. If Questie is loaded but its settings cannot be read, you get a chat note instead of silent doubles.
+- **Dungeon Map commands**: `/dm` and `/dungeonmap` (replacing `/et` and `/easytank`).
+
 ## 1.0.0.45
 
 - **Renamed EasyTank to Dungeon Map**: new name in Options, the GPS window, the route editor and chat messages (the `/et` command and your settings stay the same).

@@ -1059,9 +1059,9 @@ do
     ns.ShowSetup()
     local setup = _G["QuestTrackerProSetup"]
     check(setup ~= nil and setup:IsShown(), "ShowSetup opens Setup guide")
-    setup:Go(6)
-    local lookPage = setup.pages[6]
-    check(lookPage:IsShown(), "Setup step 6 (Look) is shown")
+    setup:Go(7)
+    local lookPage = setup.pages[7]
+    check(lookPage:IsShown(), "Setup step 7 (Look) is shown")
     local slateTile, elvTile
     for _, f in ipairs(createdFrames) do
         if f._kind == "Button" and f.label and f.Paint then
@@ -1079,13 +1079,13 @@ do
         checkColor(slateTile.fill._color, 1.0, 0.78, 0.28, 0.45, "Setup active tile uses current theme accent")
     end
 
-    -- Setup.lua: all 8 visual pages navigate and paint cleanly
-    checkEq(#setup.pages, 8, "Setup guide builds all 8 pages")
+    -- Setup.lua: all 9 visual pages navigate and paint cleanly
+    checkEq(#setup.pages, 9, "Setup guide builds all 9 pages")
     for i = 1, 8 do
         setup:Go(i)
         check(setup.pages[i]:IsShown(), ("Setup step %d shows cleanly"):format(i))
     end
-    setup:Go(6)
+    setup:Go(7)
 
     -- QuestTrackerProAPI GetTheme & OnThemeChanged
     local apiNotified = 0
