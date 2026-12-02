@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.37
+
+- **"What to look for" in Quest Details**: for quests that name a mob (or an item only a few mobs drop), the details window now shows a card with the mob's 3D model, level, rank (Rare / Elite / Boss), which quest item it drops with the drop chance, and a warning for rare mobs or mobs with very few spawn points.
+- **Clickable spawn coordinates**: every place the mob spawns is a button; click it to put a waypoint (TomTom or the game's map pin) there and run from one spot to the next.
+- **Rare quest mob alerts**: when a rare (or hard-to-find) mob you need for a quest in your log shows up in your target, under the mouse or on a nameplate, an alert, a chat line and a sound tell you. Option "Rare quest mob alerts" (on by default).
+
 ## 1.0.0.36
 
 - **Full theme styling for Quest Details**: cards, section borders, Dungeon Journal callouts, reward rows, scroll track, scroll-edge fade gradients, and action/close buttons now derive directly from your active theme palette and honor translucent themes (*Glass*, *Minimal*).
