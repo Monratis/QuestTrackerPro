@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.40
+
+- **Place names in objectives are clickable**: a place named in an objective (such as "Splintertree Post") turns blue in the quest details; click it for a waypoint.
+- **Waypoints use the game's own quest marker** when it has one, and open the world map on the right zone (also with TomTom).
+- **Friendly NPCs are no longer shown as mobs to kill**: a quest item a friendly NPC hands over says "talk to them" instead of "kill it" / "dropped by", with no drop rate.
+- **Item trades**: Warsong Saw Blades now say to bring a Deadly Blunderbuss to Pixel.
+
 ## 1.0.0.39
 
 - **Escort quest alert** shows the face of the NPC to look for instead of an exclamation mark.
