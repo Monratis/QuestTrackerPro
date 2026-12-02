@@ -856,6 +856,30 @@ function done(o)
     return o.fin or (o.req > 0 and o.ful >= o.req)
 end
 
+local function stripColors(s)
+    return (s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+
+local function hasQuestLine(tip, title)
+    if not title or title == "" then return false end
+    local n = tip.NumLines and tip:NumLines() or 0
+    if n < 2 then return false end
+    local name = tip.GetName and tip:GetName()
+    for i = 2, n do
+        local fs = (tip.GetLeftLine and tip:GetLeftLine(i)) or (name and _G[name .. "TextLeft" .. i])
+        if fs and (not fs.IsShown or fs:IsShown()) then
+            local t = fs:GetText()
+            if type(t) == "string" and not secret(t) then
+                local plain = stripColors(t):gsub("^%s+", ""):gsub("%s+$", "")
+                if plain == title or plain:gsub("^%[%d+%]%s*", "") == title then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
 -- Adds the quest lines for these references; true when something was added. npcID: the mob under the cursor,
 -- whose chance to drop each item is shown.
 local function addQuestLines(tip, refs, npcID)
@@ -894,16 +918,18 @@ local function addQuestLines(tip, refs, npcID)
         if #lines > 0 then
             local title = C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID)
                 or dbField("Quest", questID, "name") or ("#" .. questID)
-            tip:AddLine(title, 1, 0.82, 0)
-            for _, l in ipairs(lines) do
-                if l[2] then
-                    tip:AddLine("   " .. l[1], 0.42, 0.88, 0.5)
-                else
-                    tip:AddLine("   " .. l[1], 1, 1, 1)
+            if not hasQuestLine(tip, title) then
+                tip:AddLine(title, 1, 0.82, 0)
+                for _, l in ipairs(lines) do
+                    if l[2] then
+                        tip:AddLine("   " .. l[1], 0.42, 0.88, 0.5)
+                    else
+                        tip:AddLine("   " .. l[1], 1, 1, 1)
+                    end
+                    if #l[3] > 0 then tip:AddLine("      " .. table.concat(l[3], "  "), 0.55, 0.76, 1) end
                 end
-                if #l[3] > 0 then tip:AddLine("      " .. table.concat(l[3], "  "), 0.55, 0.76, 1) end
+                added = true
             end
-            added = true
         end
     end
     return added
@@ -927,9 +953,11 @@ end
 local function decorate(tip, map, key)
     if shown[tip] or not tooltipsOn() or key == nil or secret(key) then return end
     if not index then buildIndex() end
+    shown[tip] = true
     if addQuestLines(tip, index[map][key], map == "npc" and key or nil) then
-        shown[tip] = true
         tip:Show()
+    else
+        shown[tip] = nil
     end
 end
 

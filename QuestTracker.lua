@@ -12,7 +12,7 @@ local L = ns.L
 
 local CONTRACT = 5          -- the QuestieDB contract this file was written against (Questie 12.16 uses 5 too)
 local WIDTH, MAX_HEIGHT = 300, 460 -- defaults; resized values are saved in settings().width / maxHeight
-local HEADER_H, PAD, LINE_GAP, OBJ_INDENT = 26, 8, 2, 14
+local HEADER_H, PAD, LINE_GAP, OBJ_INDENT = 22, 4, 1, 12
 local ITEM_SOURCES = 40     -- drop sources read per item objective
 local ITEM_SIZE, BIG_SIZE = 20, 44
 local NEAR = 0.15           -- map percent: fallback "use it here" distance when world positions are unavailable
@@ -52,7 +52,8 @@ local C = {
     done = { 0.42, 0.88, 0.5 }, warn = { 1, 0.55, 0.25 }, info = { 0.55, 0.76, 1 }, shop = { 1, 0.76, 0.3 },
     purple = { 0.72, 0.6, 1 }, hover = { 1, 1, 1, 0.06 }, barBg = { 1, 1, 1, 0.09 }, rule = { 1, 0.78, 0.28, 0.22 },
     itemBorder = { 0, 0, 0, 1 }, headerLineAlpha = 0.45,
-    chipW = 24, markW = 15,
+    chipW = 20, markW = 12,
+    topGap = 2, botPad = 3,
     arrow = "Interface\\ChatFrame\\ChatFrameExpandArrow", check = "Interface\\RaidFrame\\ReadyCheck-Ready",
     fail = "Interface\\RaidFrame\\ReadyCheck-NotReady", dot = "Interface\\Buttons\\WHITE8X8",
     coin = "Interface\\MoneyFrame\\UI-GoldIcon", none = {},
@@ -67,10 +68,18 @@ C.nfont = { title = "QTPToastTitleFont", text = "QTPToastTextFont", count = "QTP
     alert = "QTPAlertFont" }
 C.dfont = { title = "QTPDetailTitleFont", body = "QTPDetailBodyFont", small = "QTPDetailSmallFont" }
 
+function C.chromeH()
+    return HEADER_H + (C.topGap or 2) + (C.botPad or 3)
+end
+
 function C.applySize()
     local s = settings()
     local size = math.max(FONT_MIN, math.min(FONT_MAX, s.fontSize or 13))
-    PAD = (C.backdrop and C.backdrop.pad) or 8
+    local hi = (C.backdrop and C.backdrop.headerInset) or 1
+    PAD = (C.backdrop and C.backdrop.pad) or 4
+    HEADER_H = math.max(22, size + 8)
+    C.topGap = 2
+    C.botPad = math.max(2, hi + 1)
     if type(s.width) == "number" then
         WIDTH = math.max(220, math.min(700, math.floor(s.width + 0.5)))
     else
@@ -108,9 +117,9 @@ local function applyFonts()
             f:SetShadowOffset(0, 0)
         end
     end
-    make(FONT_TEXT, GameFontHighlightSmall, size)
-    make(FONT_TITLE, GameFontHighlight, size + 1)
-    make(FONT_HEAD, GameFontNormal, size + 2)
+    make(FONT_TEXT, GameFontHighlightSmall, math.max(9, size - 2))
+    make(FONT_TITLE, GameFontHighlight, size)
+    make(FONT_HEAD, GameFontNormal, size + 1)
     -- Notifications keep one size whatever the tracker's text size: their cards are laid out around it.
     make(C.nfont.title, GameFontHighlight, 13)
     make(C.nfont.text, GameFontHighlightSmall, 11)
@@ -5820,8 +5829,8 @@ function C.setupDetails()
 
     local function metrics()
         local hi = (C.backdrop and C.backdrop.headerInset) or 1
-        local pad = math.max(12, (C.backdrop and C.backdrop.pad or 8) + 4)
-        local cw = DW - 2 * pad - 12
+        local pad = math.max(9, (C.backdrop and C.backdrop.pad or 4) + 5)
+        local cw = DW - 2 * pad - 8
         return hi, pad, cw
     end
 
@@ -6260,8 +6269,8 @@ function C.setupDetails()
         win.band:SetHeight(bandH)
 
         sf:ClearAllPoints()
-        sf:SetPoint("TOPLEFT", win, "TOPLEFT", pad, -(hi + bandH + 8))
-        sf:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -(pad + 12), 56)
+        sf:SetPoint("TOPLEFT", win, "TOPLEFT", pad, -(hi + bandH + 6))
+        sf:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -(pad + 8), 52)
         child:SetWidth(cw)
 
         if win.topFade then
@@ -6279,12 +6288,12 @@ function C.setupDetails()
         end
 
         scrollBar:ClearAllPoints()
-        scrollBar:SetPoint("TOPRIGHT", win, "TOPRIGHT", -(pad - 2), -(hi + bandH + 8))
-        scrollBar:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -(pad - 2), 56)
+        scrollBar:SetPoint("TOPRIGHT", win, "TOPRIGHT", -(pad - 2), -(hi + bandH + 6))
+        scrollBar:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -(pad - 2), 52)
 
         win.foot:ClearAllPoints()
-        win.foot:SetPoint("BOTTOMLEFT", hi, 48)
-        win.foot:SetPoint("BOTTOMRIGHT", -hi, 48)
+        win.foot:SetPoint("BOTTOMLEFT", hi, 44)
+        win.foot:SetPoint("BOTTOMRIGHT", -hi, 44)
 
         local innerW = DW - 2 * pad
         local goW = math.max(106, math.floor(innerW * 0.28))
@@ -6292,7 +6301,7 @@ function C.setupDetails()
         local abW = math.max(90, math.floor(innerW * 0.23))
         win.go:SetWidth(goW)
         win.go:ClearAllPoints()
-        win.go:SetPoint("BOTTOMLEFT", win, "BOTTOMLEFT", pad, 11)
+        win.go:SetPoint("BOTTOMLEFT", win, "BOTTOMLEFT", pad, 10)
         win.map:SetWidth(secW)
         win.map:ClearAllPoints()
         win.map:SetPoint("LEFT", win.go, "RIGHT", 8, 0)
@@ -6301,7 +6310,7 @@ function C.setupDetails()
         win.link:SetPoint("LEFT", win.map, "RIGHT", 8, 0)
         win.abandon:SetWidth(abW)
         win.abandon:ClearAllPoints()
-        win.abandon:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -pad, 11)
+        win.abandon:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -pad, 10)
     end
 
     local function makeDetailButton(parent, label, width, kind)
@@ -7802,7 +7811,7 @@ local function acquire()
         l = CreateFrame("Button", nil, content)
         l:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         l.hl = l:CreateTexture(nil, "HIGHLIGHT")
-        l.hl:SetPoint("TOPLEFT", -4, 2)
+        l.hl:SetPoint("TOPLEFT", -2, 1)
         l.hl:SetPoint("BOTTOMRIGHT", 2, -1)
         l.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
         l.chipBg = l:CreateTexture(nil, "BACKGROUND")
@@ -7901,7 +7910,7 @@ local function addLine(y, x, text, font, color, o)
         l.chipBg:SetColorTexture(c[1], c[2], c[3], 0.16)
         l.chip:Show()
         l.chipBg:Show()
-        tx = C.chipW + 6
+        tx = C.chipW + 4
     elseif o.icon then
         local s = o.iconSize or math.floor(size * 0.95)
         local c = o.iconColor or { 1, 1, 1 }
@@ -7910,14 +7919,14 @@ local function addLine(y, x, text, font, color, o)
         l.mark:SetVertexColor(c[1], c[2], c[3])
         if l.mark.SetRotation then l.mark:SetRotation(o.rotate or 0) end
         l.mark:ClearAllPoints()
-        l.mark:SetPoint("CENTER", l, "TOPLEFT", C.markW / 2 - 2, -math.floor(size / 2) - 1)
+        l.mark:SetPoint("CENTER", l, "TOPLEFT", C.markW / 2 - 1, -math.floor(size / 2) - 1)
         l.mark:Show()
         tx = C.markW
     end
     local rw = 0
     if o.abandon then
         l.abandon:Show()
-        rw = C.abandonW + 4
+        rw = C.abandonW + 3
     end
     l.right:ClearAllPoints()
     l.right:SetPoint("TOPRIGHT", -rw, 0)
@@ -7927,7 +7936,7 @@ local function addLine(y, x, text, font, color, o)
         l.right:SetText(o.right)
         l.right:SetTextColor(c[1], c[2], c[3])
         l.right:Show()
-        rw = rw + math.ceil(l.right:GetStringWidth()) + 8
+        rw = rw + math.ceil(l.right:GetStringWidth()) + 5
     end
     local c = color or C.text
     l.text:SetFontObject(font)
@@ -7968,7 +7977,7 @@ local function addLine(y, x, text, font, color, o)
         l.rule:SetPoint("BOTTOMLEFT", 0, 0)
         l.rule:SetPoint("BOTTOMRIGHT", 0, 0)
         l.rule:Show()
-        h = h + 5
+        h = h + 4
     end
     l.hl:SetShown(not o.flat)
     l:ClearAllPoints()
@@ -7982,11 +7991,11 @@ local function addSection(y, key, label, count)
     local closed = settings().closed[key]
     local name = (label:gsub("%s*%(%%d%)", "")):upper()
     local l
-    y, l = addLine(y + 6, 0, name, FONT_TEXT, C.accent, {
+    y, l = addLine(y, 0, name, FONT_TEXT, C.accent, {
         icon = C.arrow, iconSize = 12, iconColor = C.accent, rotate = closed and 0 or -math.pi / 2,
         right = tostring(count), rule = true, center = true })
     l.section = key
-    return y + 2, closed
+    return y + 1, closed
 end
 
 -- The dungeon (its area ID) a quest is done in, or the one its chain leads to (a pre-quest of a dungeon quest);
@@ -8111,14 +8120,14 @@ local function addLogQuest(y, e)
     local title = info.title or ("#" .. id)
     local fc = C.chainGroup(id)
     if fc and fc.icon then title = ("|T%s:14:14:0:0|t %s"):format(fc.icon, title) end
-    y, l = addLine(y, item and (ITEM_SIZE + 4) or 0, title, FONT_TITLE,
+    y, l = addLine(y, item and (ITEM_SIZE + 3) or 0, title, FONT_TITLE,
         e.complete and C.done or ((failed and C.warn) or (e.later and C.dim) or C.questTitle), o)
     l.kind, l.questID, l.title = "quest", id, info.title
     if item then
         wants[#wants + 1] = { questID = id, item = item, line = l }
         y = math.max(y, top + ITEM_SIZE + LINE_GAP)
     end
-    local ind = C.chipW + 6 -- sub lines start under the title's text
+    local ind = OBJ_INDENT -- sub lines start indented beneath the quest header
     local function sub(text, color, opts)
         local sl
         y, sl = addLine(y, ind, text, FONT_TEXT, color, opts)
@@ -8365,8 +8374,8 @@ local function render()
 
         -- The zone name in the middle of the bar, kept clear of the quest counter on the left and fold arrow on the right.
         local countW = math.ceil(head.count:GetStringWidth() or 0)
-        local leftInset = PAD + countW + 6
-        local rightInset = PAD + 12 + 6
+        local leftInset = PAD + countW + 4
+        local rightInset = PAD + 12 + 4
         local symInset = math.max(leftInset, rightInset)
         local barW = frame:GetWidth() or WIDTH
         local titleW = math.ceil((head.text.GetUnboundedStringWidth and head.text:GetUnboundedStringWidth())
@@ -8630,7 +8639,7 @@ local function render()
     local function questSection(key, label, list)
         y, closed = addSection(y, key, label, #list)
         if not closed then
-            for i, e in ipairs(list) do y = addLogQuest(y, e) + (i < #list and 7 or 0) end
+            for i, e in ipairs(list) do y = addLogQuest(y, e) + (i < #list and 4 or 0) end
         else
             offerItems(list)
         end
@@ -8676,7 +8685,7 @@ local function render()
             offerItems(hereList)
         else
             for i, e in ipairs(hereList) do
-                y = addLogQuest(y, e) + ((i < #hereList or #takeHere > 0) and 7 or 0)
+                y = addLogQuest(y, e) + ((i < #hereList or #takeHere > 0) and 4 or 0)
             end
             for _, r in ipairs(takeHere) do drawTake(r) end
         end
@@ -8687,12 +8696,12 @@ local function render()
     R.dungeons = function()
         if #groups == 0 then return false end
         for i, g in ipairs(groups) do
-            if i > 1 then y = y + 4 end
+            if i > 1 then y = y + 3 end
             y, closed = addSection(y, g.key, g.label, #g.list + #g.avail)
             if closed then
                 offerItems(g.list)
             else
-                for j, e in ipairs(g.list) do y = addLogQuest(y, e) + ((j < #g.list or #g.avail > 0) and 7 or 0) end
+                for j, e in ipairs(g.list) do y = addLogQuest(y, e) + ((j < #g.list or #g.avail > 0) and 4 or 0) end
                 for _, r in ipairs(g.avail) do drawTake(r) end
             end
         end
@@ -8708,13 +8717,13 @@ local function render()
         if #others == 0 then return false end
         y, closed = addSection(y, "shop", L.QT_SHOP, #others)
         if not closed then
-            for _, e in ipairs(others) do
+            for i, e in ipairs(others) do
                 local level = e.info.level or e.info.difficultyLevel
                 local l
                 y, l = addLine(y, 0, e.info.title or ("#" .. e.id), FONT_TITLE, C.questTitle,
                     { chip = tostring(level or "?"), chipColor = { difficultyRGB(level) }, abandon = true })
                 l.kind, l.questID, l.title = "quest", e.id, e.info.title
-                local ind = C.chipW + 6
+                local ind = OBJ_INDENT
                 local z = questZone(e.id)
                 if z then
                     y, l = addLine(y, ind, L.QT_QUEST_IN:format(areaName(z)), FONT_TEXT, C.dim, { flat = true })
@@ -8723,7 +8732,7 @@ local function render()
                     y, l = addLine(y, ind, buyText(b), FONT_TEXT, C.shop, { icon = C.coin, iconSize = 11 })
                     l.kind, l.questID, l.title, l.buy = "buy", e.id, e.info.title, b
                 end
-                y = y + 6
+                if i < #others then y = y + 4 end
             end
         end
         return true
@@ -8747,14 +8756,15 @@ local function render()
         end
     end
 
-    y = y + 2
+    if y > LINE_GAP then y = y - LINE_GAP end
     content:SetHeight(math.max(y, 1))
-    local h = frame.sizing and math.max(1, frame:GetHeight() - (HEADER_H + 6 + PAD)) or math.min(y, MAX_HEIGHT)
+    local chrome = C.chromeH()
+    local h = frame.sizing and math.max(1, frame:GetHeight() - chrome) or math.min(y, MAX_HEIGHT)
     scroll:SetHeight(math.max(h, 1))
     local maxScroll = math.max(0, y - h)
     if scroll:GetVerticalScroll() > maxScroll then scroll:SetVerticalScroll(maxScroll) end
     if not frame.sizing then
-        frame:SetHeight(HEADER_H + 6 + h + PAD)
+        frame:SetHeight(chrome + h)
     end
     updateScrollBar()
     -- Next frame, once the new lines have their positions.
@@ -8811,7 +8821,8 @@ local function createFrame()
     end
     local function defaultBounds()
         local maxScreenH = math.max(400, math.floor((UIParent:GetHeight() or 1000) - 40))
-        return 220, HEADER_H + 6 + 80 + PAD, 700, math.min(HEADER_H + 6 + 1000 + PAD, maxScreenH)
+        local chrome = C.chromeH()
+        return 220, chrome + 80, 700, math.min(chrome + 1000, maxScreenH)
     end
     setResizeBounds(defaultBounds())
     local function savePos(pinRight)
@@ -8957,7 +8968,7 @@ local function createFrame()
     head:SetScript("OnLeave", ns.HideTooltip)
 
     scroll = CreateFrame("ScrollFrame", nil, frame)
-    scroll:SetPoint("TOPLEFT", PAD, -(HEADER_H + 6))
+    scroll:SetPoint("TOPLEFT", PAD, -(HEADER_H + (C.topGap or 2)))
     scroll:SetWidth(WIDTH - 2 * PAD)
     scroll:SetHeight(1)
     content = CreateFrame("Frame", nil, scroll)
@@ -8972,7 +8983,7 @@ local function createFrame()
     -- Overlay scroll bar in the right padding, as in modern UIs: a thin pill without a track that fades in while the
     -- mouse is over the tracker or it scrolls, and fades out after. Drag the thumb, or click above/below it to page.
     scrollBar = CreateFrame("Frame", nil, frame)
-    scrollBar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -(HEADER_H + 8))
+    scrollBar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -(HEADER_H + (C.topGap or 2) + 1))
     scrollBar:SetWidth(8) -- the hit area; the pill drawn inside is thinner
     scrollBar:EnableMouse(true)
     scrollBar:EnableMouseWheel(true)
@@ -9135,7 +9146,7 @@ local function createFrame()
             end
             if not lockH then
                 local finalH = math.floor(frame:GetHeight() + 0.5)
-                local chrome = HEADER_H + 6 + PAD
+                local chrome = C.chromeH()
                 local newMaxH = math.max(80, math.min(1000, finalH - chrome))
                 if edge == "BOTTOM" or wasClipped or math.abs(finalH - startH) >= 12 then
                     s.maxHeight = newMaxH
@@ -9179,7 +9190,7 @@ local function createFrame()
                 local w = math.floor(frame:GetWidth() + 0.5)
                 local fh = math.floor(frame:GetHeight() + 0.5)
                 local cw = math.max(40, w - 2 * PAD)
-                local sh = math.max(1, fh - (HEADER_H + 6 + PAD))
+                local sh = math.max(1, fh - C.chromeH())
                 WIDTH = w
                 scroll:SetWidth(cw)
                 content:SetWidth(cw)
@@ -9236,7 +9247,7 @@ local function createFrame()
         if not frame then return end
         if not frame:IsMouseOver() then frame:SetAlpha(C.windowAlpha or 1) end
         local hi = (C.backdrop and C.backdrop.headerInset) or 1
-        PAD = (C.backdrop and C.backdrop.pad) or 8
+        C.applySize()
         C.setBackdrop(frame)
         head:ClearAllPoints()
         head:SetPoint("TOPLEFT", hi, -hi)
@@ -9254,15 +9265,34 @@ local function createFrame()
         end
         head.text:SetTextColor(C.title[1], C.title[2], C.title[3])
         scroll:ClearAllPoints()
-        scroll:SetPoint("TOPLEFT", PAD, -(HEADER_H + 6))
+        scroll:SetPoint("TOPLEFT", PAD, -(HEADER_H + (C.topGap or 2)))
         scroll:SetWidth(WIDTH - 2 * PAD)
         content:SetWidth(WIDTH - 2 * PAD)
         scrollBar:ClearAllPoints()
-        scrollBar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -math.max(1, hi), -(HEADER_H + 8))
+        scrollBar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -math.max(1, hi), -(HEADER_H + (C.topGap or 2) + 1))
         if scrollBar.tint then
             scrollBar.tint(scrollBar.thumb and (scrollBar.thumb:IsMouseOver() or scrollBar.thumb.dragging))
         end
         for _, rh in ipairs(frame.resizeHandles or {}) do
+            if rh.edge == "RIGHT" then
+                rh:ClearAllPoints()
+                rh:SetPoint("TOPLEFT", frame, "TOPRIGHT", -2, -HEADER_H)
+                rh:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 4, 16)
+                if rh.hl and rh.hl[1] then
+                    rh.hl[1]:ClearAllPoints()
+                    rh.hl[1]:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -HEADER_H)
+                    rh.hl[1]:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 16)
+                end
+            elseif rh.edge == "LEFT" then
+                rh:ClearAllPoints()
+                rh:SetPoint("TOPLEFT", frame, "TOPLEFT", -4, -HEADER_H)
+                rh:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", 2, 12)
+                if rh.hl and rh.hl[1] then
+                    rh.hl[1]:ClearAllPoints()
+                    rh.hl[1]:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -HEADER_H)
+                    rh.hl[1]:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 12)
+                end
+            end
             if rh.hl then
                 for _, t in ipairs(rh.hl) do
                     t:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.65)

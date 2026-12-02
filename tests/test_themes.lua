@@ -643,7 +643,7 @@ do
     q.theme = "blizzard"
     t = ns.Theme.Resolve()
     checkEq(t.backdrop.edgeFile, "Interface\\Tooltips\\UI-Tooltip-Border", "Blizzard theme uses UI-Tooltip-Border")
-    checkEq(t.backdrop.pad, 10, "Blizzard theme uses pad=10 inside border")
+    checkEq(t.backdrop.pad, 7, "Blizzard theme uses pad=7 inside border")
     checkColor(t.title, 1.0, 0.82, 0.0, nil, "Blizzard theme uses gold header title")
     checkColor(t.questTitle, 1.0, 0.82, 0.0, nil, "Blizzard theme uses gold quest titles")
 
@@ -778,12 +778,15 @@ do
 
     -- Verify created fonts match EllesmereUI initially
     local textFont = _G["QTPTextFont"]
+    local titleFont = _G["QTPTitleFont"]
     local headFont = _G["QTPHeadFont"]
-    check(textFont ~= nil and headFont ~= nil, "QTP font objects created on login")
+    check(textFont ~= nil and titleFont ~= nil and headFont ~= nil, "QTP font objects created on login")
     local fp, fs, ff = textFont:GetFont()
+    local _, tfs = titleFont:GetFont()
     checkEq(fp, "Fonts\\EUI_Highway.TTF", "Tracker font matches EllesmereUI on login")
     checkEq(ff, "OUTLINE", "Tracker font outline matches EllesmereUI on login")
-    checkEq(fs, 13, "Tracker default font size is 13")
+    checkEq(tfs, 13, "Tracker default quest title font size is 13")
+    checkEq(fs, 11, "Quest objective font size is 2pt smaller than quest title")
 
     -- Verify tracker frame and alert/toast frames got EllesmereUI theme
     local qtf = _G["QuestTrackerProFrame"]
@@ -1095,6 +1098,78 @@ do
     panelThemeSetting:SetValue("blizzard")
     check(apiNotified >= 1, "Panel theme change notifies QuestTrackerProAPI.OnThemeChanged")
     checkEq(_G.QuestTrackerProAPI.GetTheme().id, "blizzard", "QuestTrackerProAPI.GetTheme reflects Blizzard switch")
+end
+
+-- 7. Item tooltip deduplication: never add the same quest twice to an item tooltip
+do
+    resetEnvironment()
+    local tipLines = { "Wolf Pelt" }
+    local tip = _G.GameTooltip
+    local function syncLines()
+        for i = 1, 10 do
+            local fs = _G["GameTooltipTextLeft" .. i]
+            if tipLines[i] then
+                if not fs then
+                    fs = makeRegion("FontString")
+                    _G["GameTooltipTextLeft" .. i] = fs
+                end
+                fs:SetText(tipLines[i])
+                fs:Show()
+            elseif fs then
+                fs:SetText("")
+                fs:Hide()
+            end
+        end
+    end
+    syncLines()
+    function tip:NumLines() return #tipLines end
+    function tip:GetLeftLine(i) return _G["GameTooltipTextLeft" .. i] end
+    function tip:AddLine(txt)
+        tipLines[#tipLines + 1] = tostring(txt)
+        syncLines()
+    end
+    function tip:GetItem() return "Wolf Pelt", "|Hitem:1234::::::::60:::::|h[Wolf Pelt]|h" end
+    function tip:GetUnit() return nil end
+
+    _G.LibQuestieDB = {
+        RequireContract = function() return true end,
+        Enum = { raceMaskById = {}, classMaskById = {} },
+        Quest = {
+            Get = function(id, key)
+                if id == 101 and key == "name" then return "Wolf Hunt" end
+                if id == 101 and key == "objectives" then return { nil, nil, { { 1234, 5 } } } end
+                return nil
+            end,
+        },
+        Npc = { Get = function() return nil end },
+        Object = { Get = function() return nil end },
+        Item = { Get = function() return nil end },
+        Support = { Get = function() return {} end },
+    }
+    _G.C_QuestLog.GetNumQuestLogEntries = function() return 1 end
+    _G.C_QuestLog.GetInfo = function(idx)
+        return idx == 1 and { questID = 101, title = "Wolf Hunt", level = 60, isHeader = false } or nil
+    end
+    _G.C_QuestLog.GetTitleForQuestID = function(id) return id == 101 and "Wolf Hunt" or nil end
+    _G.C_QuestLog.GetQuestObjectives = function(id)
+        return id == 101 and { { text = "Wolf Pelt: 2/5", type = "item", finished = false, numFulfilled = 2, numRequired = 5 } } or {}
+    end
+
+    loadAddon({ "Locales.lua", "Core.lua", "Theme.lua", "Conflicts.lua", "QuestProgress.lua" })
+    fireEvent("ADDON_LOADED", "QuestTrackerPro")
+    fireEvent("PLAYER_LOGIN")
+
+    tip:FireScript("OnTooltipSetItem")
+    tip:FireScript("OnTooltipSetItem")
+    -- Even if OnTooltipCleared fires without wiping lines, existing line guard prevents duplicates
+    tip:FireScript("OnTooltipCleared")
+    tip:FireScript("OnTooltipSetItem")
+
+    local titleCount = 0
+    for _, line in ipairs(tipLines) do
+        if line == "Wolf Hunt" then titleCount = titleCount + 1 end
+    end
+    checkEq(titleCount, 1, "Item tooltip shows quest title exactly once across rapid/repeated calls")
 end
 
 print(("Tests finished: %d passed, %d failed"):format(passed, failed))
