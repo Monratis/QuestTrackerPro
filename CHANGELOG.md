@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.52
+
+- **Auto accept and auto turn-in are now on by default** (as auto repair and junk selling already were), unless you turned them off. With Questie, NDui or EllesmereUI automating quests too, the shared-features choice still decides who does it. Hold Shift to handle an NPC yourself.
+
 ## 1.0.0.51
 
 - **Dungeon Map arrow**: steadier and more accurate while walking. The locator accounts for your movement between readings, trusts fresh readings more, skips odd jumps and carries your position forward between fixes; the arrow glides instead of stepping and turns smoothly.

@@ -40,6 +40,8 @@ function ns.InitDB()
     if q.shopAutoBuy == nil then q.shopAutoBuy = false end
     if q.autoRepair == nil then q.autoRepair = true end
     if q.autoSellJunk == nil then q.autoSellJunk = true end
+    if q.autoAccept == nil then q.autoAccept = true end
+    if q.autoTurnIn == nil then q.autoTurnIn = true end
     if q.turnInAdvice == nil then q.turnInAdvice = true end
     if q.hideBlizzMsgs == nil then q.hideBlizzMsgs = true end
     if q.partyProgress == nil then q.partyProgress = true end

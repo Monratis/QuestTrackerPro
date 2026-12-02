@@ -9445,7 +9445,7 @@ local function createFrame()
 end
 
 ---------------------------------------------------------------------------
--- Auto quests (both off by default): clicks through the NPC dialogs.
+-- Auto quests (both on by default): clicks through the NPC dialogs.
 --   * turn in: pick the finished quest, "Continue", "Complete Quest";
 --   * accept: pick the offered quest, "Accept" (turn-ins first).
 -- Never inside instances, never while Shift is held, never for repeatable quests. Turn in: never for quests that
