@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.58
+
+- **Quest tooltips of mobs rebuilt**: for a quest in your log the game's own quest block (the quest, each group member, their progress) is replaced by ours: your progress with the drop chance, and your party's progress below it with names in class colours. Quests you do not have keep the game's block. Your own progress is always shown, also when another tooltip lists only the quest or only your party.
+
 ## 1.0.0.57
 
 - **Drop chances and party progress in every quest tooltip**: when the game or Questie already lists the quest in a mob's tooltip, the drop chance is added to its objective line and your party's progress (names in class colours) below it. Before, nothing was added then.
