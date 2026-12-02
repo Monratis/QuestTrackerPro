@@ -2651,7 +2651,7 @@ function C.lookTargets(questID)
             local npcs = field(QDB.Item, e[1], "npcDrops")
             if iname and type(npcs) == "table" and #npcs > 0 and #npcs <= 3 then
                 for _, npc in ipairs(npcs) do
-                    local r = ns.DropRate and dropRatesOn() and ns.DropRate(e[1], npc)
+                    local r = ns.DropRate and dropRatesOn() and not C.friendlyOnly(npc) and ns.DropRate(e[1], npc)
                     add("npc", QDB.Npc, npc, iname, true, r and ("%s (%s)"):format(iname, ns.FormatDropRate(r)) or iname)
                 end
             end
@@ -2668,6 +2668,87 @@ function C.lookTargets(questID)
     end
     lookCache[questID] = list
     return list
+end
+
+-- Where the game itself marks a quest on the map (its own objective / turn-in marker): { map, x, y (percent) } or
+-- nil. Preferred over anything guessed from the database, which is wrong for some quests (an NPC an item is handed
+-- to, not killed). Tries the quest's next waypoint, then its marker on the player's map and the maps above it.
+function C.blizzPoint(questID)
+    if not (questID and C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(questID)) then
+        return nil
+    end
+    if C_QuestLog.GetNextWaypoint then
+        local ok, map, x, y = pcall(C_QuestLog.GetNextWaypoint, questID)
+        if ok and type(map) == "number" and type(x) == "number" and type(y) == "number" then
+            return { map = map, x = x * 100, y = y * 100 }
+        end
+    end
+    if C_QuestLog.GetQuestsOnMap and C_Map and C_Map.GetBestMapForUnit then
+        local map = C_Map.GetBestMapForUnit("player")
+        for _ = 1, 4 do
+            if not map or map == 0 then break end
+            local ok, list = pcall(C_QuestLog.GetQuestsOnMap, map)
+            for _, q in ipairs(ok and type(list) == "table" and list or C.none) do
+                if q.questID == questID and type(q.x) == "number" and type(q.y) == "number" then
+                    return { map = map, x = q.x * 100, y = q.y * 100 }
+                end
+            end
+            local info = C_Map.GetMapInfo and C_Map.GetMapInfo(map)
+            map = info and info.parentMapID
+        end
+    end
+    return nil
+end
+
+-- A place the objective text names ("... for Pixel in Splintertree Post"): a sub-zone has no coordinates of its own,
+-- so the spot is where the quest's turn-in (or giver) stands inside that zone, preferring the NPC the text names.
+-- Returns the text with the place in blue and { name, map, x, y (percent) }, or the text unchanged.
+local PLACE_BLUE = "|cff4db8ff"
+local placeCache = {}
+function C.placeLink(questID, s)
+    if type(s) ~= "string" or s == "" or not (C_Map and C_Map.GetAreaInfo) then return s end
+    local key = questID .. ":" .. s
+    local hit = placeCache[key]
+    if hit == nil then
+        hit = false
+        loadZones()
+        local words = {}
+        for w in s:gmatch("%S+") do words[#words + 1] = w end
+        local lower = s:lower()
+        for n = math.min(4, #words), 1, -1 do
+            for i = 1, #words - n + 1 do
+                local name = table.concat(words, " ", i, i + n - 1):gsub("[%.,;:!%?%)%(\"]+$", ""):gsub("^[%(\"]+", "")
+                if name:match("^%u") then
+                    local area = areaByName(name)
+                    local zoneArea = area and canon(area)
+                    if area and zoneArea ~= area then
+                        local best
+                        for _, mode in ipairs({ "turnin", "giver" }) do
+                            for _, g in ipairs(C.questGroups and C.questGroups(questID, mode) or C.none) do
+                                for _, p in ipairs(g.pts) do
+                                    if p.map and canon(p.area) == zoneArea then
+                                        local named = g.label and lower:find(g.label:lower(), 1, true) and true or false
+                                        if not best or (named and not best.named) then
+                                            best = { name = name, map = p.map, x = p.x, y = p.y, named = named }
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                        if best then hit = best break end
+                    end
+                end
+            end
+            if hit then break end
+        end
+        placeCache[key] = hit
+    end
+    if not hit then return s end
+    local a, b = s:find(hit.name, 1, true)
+    if not a then return s end
+    local game = C.blizzPoint(questID)
+    if game then hit.map, hit.x, hit.y = game.map, game.x, game.y end
+    return s:sub(1, a - 1) .. PLACE_BLUE .. hit.name .. "|r" .. s:sub(b + 1), hit
 end
 
 -- Whether a target is still worth looking for: false once every objective it serves is finished (an objective
@@ -2691,6 +2772,19 @@ end
 -- { key = lowercased item name, text } for the item objectives whose only source is a notable (rare) mob, so the
 -- tracker can say who drops it even outside dungeons.
 local hintCache = {}
+
+-- Quest items a friendly NPC does not just hand over but trades for another item (the database has no such link).
+-- Keyed by the lowercased item name: what the player must bring, and where to get it.
+C.TRADES = {
+    ["warsong saw blades"] = { bring = "Deadly Blunderbuss", how = "made by an engineer" },
+}
+
+function C.tradeText(itemName, npcName)
+    local t = itemName and C.TRADES[itemName:lower()]
+    if not t then return nil end
+    return L.QT_HINT_TRADE:format(t.bring, t.how, npcName or "?")
+end
+
 function C.rareHints(questID)
     local cached = hintCache[questID]
     if cached then return cached end
@@ -2699,7 +2793,11 @@ function C.rareHints(questID)
         if t.kind == "npc" and #t.items > 0 and C.isNotable(t.id) then
             local rank = field(QDB.Npc, t.id, "rank")
             local fmt = (rank == 2 or rank == 4) and L.QT_HINT_DROPPED_RARE or L.QT_HINT_DROPPED
-            for _, item in ipairs(t.items) do list[#list + 1] = { key = item:lower(), text = fmt:format(t.name) } end
+            if C.friendlyOnly(t.id) then fmt = L.QT_HINT_GIVEN end
+            for _, item in ipairs(t.items) do
+                local text = C.friendlyOnly(t.id) and C.tradeText(item, t.name) or fmt:format(t.name)
+                list[#list + 1] = { key = item:lower(), text = text }
+            end
         end
     end
     hintCache[questID] = list
@@ -3322,11 +3420,14 @@ function C.waypoint(mapID, x, y, title)
     local tom = _G.TomTom
     if tom and tom.AddWaypoint then
         tom:AddWaypoint(mapID, x / 100, y / 100, { title = title, from = L.QT_TITLE, crazy = true })
+        -- Also the world map, on that zone, so the player sees where it is.
+        if C_Map.OpenWorldMap and not InCombatLockdown() then pcall(C_Map.OpenWorldMap, mapID) end
         return
     end
     if C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates
         and (not C_Map.CanSetUserWaypointOnMap or C_Map.CanSetUserWaypointOnMap(mapID)) then
         C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(mapID, x / 100, y / 100))
+        if C_Map.OpenWorldMap and not InCombatLockdown() then pcall(C_Map.OpenWorldMap, mapID) end
         if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
         return
     end
@@ -5262,6 +5363,14 @@ do
 
     -- mode: "objective", "turnin" or "giver". Says where it points to.
     function goThere(questID, mode, title)
+        if mode == "objective" then
+            local game = C.blizzPoint(questID)
+            if game then
+                C.waypoint(game.map, game.x, game.y, title)
+                ns.say(L.QT_GO_POINT:format(title or "?"))
+                return
+            end
+        end
         local p, label = nearest(questID, mode, playerPos())
         if not p then
             ns.say(L.QT_GO_NONE)
@@ -5741,9 +5850,27 @@ function C.setupDetails()
         box.fs:ClearAllPoints()
         box.fs:SetPoint("TOPLEFT", box, "TOPLEFT", leftPad, -padY)
         box.fs:SetWidth(math.max(40, cw - leftPad - padX))
-        box.fs:SetText(s or "")
+        local shown, place = s or "", nil
+        if opts.questID and not opts.done then shown, place = C.placeLink(opts.questID, shown) end
+        box.fs:SetText(shown)
         local c = opts.color or C.text
         box.fs:SetTextColor(c[1], c[2], c[3])
+        box.place = place
+        if not box.placeInit then
+            box.placeInit = true
+            box:SetScript("OnMouseUp", function(self, button)
+                local pl = self.place
+                if pl and button == "LeftButton" then C.waypoint(pl.map, pl.x, pl.y, pl.name) end
+            end)
+            box:SetScript("OnEnter", function(self)
+                if not self.place then return end
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText(L.QT_CLICK_PLACE:format(self.place.name), 0.3, 0.72, 1)
+                GameTooltip:Show()
+            end)
+            box:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        end
+        box:EnableMouse(place ~= nil)
 
         local th = math.max(hasIcon and (opts.iconSize or 12) or 12, math.ceil(box.fs:GetStringHeight() or 12))
         local h = th + padY * 2
@@ -6403,6 +6530,7 @@ function C.setupDetails()
                             color = C.text,
                             padY = 7,
                             gap = 5,
+                            questID = id,
                         })
                     end
                 end
@@ -6422,6 +6550,7 @@ function C.setupDetails()
                     spacing = 3,
                     padY = 7,
                     gap = 5,
+                    questID = id,
                 })
             else
                 y = cardText(y, objectivesText, {
@@ -6433,6 +6562,7 @@ function C.setupDetails()
                     spacing = 3,
                     padY = 8,
                     gap = 5,
+                    questID = id,
                 })
             end
         end
@@ -6528,7 +6658,10 @@ function C.setupDetails()
                 end)
                 local rare = rank == 2 or rank == 4
                 local head = {}
-                if npc then
+                local friendly = npc and C.friendlyOnly(npc)
+                if friendly then
+                    head[#head + 1] = L.QT_D_TALK
+                elseif npc then
                     local tag = rare and L.QT_D_RARE or (rank == 3 and L.QT_BOSS_HINT) or (rank == 1 and L.QT_D_ELITE) or nil
                     local lvl = (lo and lo > 0) and (hi and hi > lo and (lo .. "-" .. hi) or tostring(lo)) or "??"
                     head[#head + 1] = L.QT_D_LEVEL:format(lvl) .. (tag and ("  ·  " .. tag) or "")
@@ -6538,8 +6671,14 @@ function C.setupDetails()
                     head[#head + 1] = L.QT_D_SPOT_HINT
                 end
                 if #t.drops > 0 then
-                    local verb = npc and L.QT_D_DROPS or L.QT_D_FOUND
+                    local verb = friendly and L.QT_D_GIVES or npc and L.QT_D_DROPS or L.QT_D_FOUND
                     head[#head + 1] = "|cff8fd0ff" .. verb:format(table.concat(t.drops, ", ")) .. "|r"
+                    if friendly then
+                        for _, item in ipairs(t.items) do
+                            local trade = C.tradeText(item, t.name)
+                            if trade then head[#head + 1] = "|cffffd100" .. trade .. "|r" end
+                        end
+                    end
                 end
                 usedMob = usedMob + 1
                 if usedMob == 1 then y = section(y, L.QT_D_LOOK) end
