@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.34
+
+- **Abandon quest**: fixed the confirmation dialog showing an empty quest name (`Abandon " "?`) by syncing both quest log selection APIs and falling back to the quest title; the tracker and details abandon tooltips now also show the quest name.
+- **Quest details window**: restyled to match your active theme across all built-in and UI-addon themes — themed action buttons and close button, a sleek scrollbar with scroll-edge fades, dynamic header with status pill, Dungeon Journal callout boxes, reward item cards, and improved spacing and readability.
+
 ## 1.0.0.33
 
 - EasyTank: the "Hide minimap when GPS is active" option is back.
