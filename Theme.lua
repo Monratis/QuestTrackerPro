@@ -279,7 +279,7 @@ local function baseTheme(bg, band, border, accent, title, questTitle)
             edgeFile = "Interface\\Buttons\\WHITE8X8",
             edgeSize = 1,
             insets = { left = 0, right = 0, top = 0, bottom = 0 },
-            pad = 8,
+            pad = 4,
             headerInset = 1,
         },
         font = {
@@ -406,7 +406,7 @@ local function buildPreset(id)
             edgeFile = nil,
             edgeSize = 0,
             insets = { left = 0, right = 0, top = 0, bottom = 0 },
-            pad = 8,
+            pad = 3,
             headerInset = 0,
         }
         t.font = { path = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", flags = "OUTLINE", shadow = false }
@@ -446,7 +446,7 @@ local function buildPreset(id)
             edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
             edgeSize = 12,
             insets = { left = 3, right = 3, top = 3, bottom = 3 },
-            pad = 10,
+            pad = 7,
             headerInset = 4,
         }
         return t
@@ -474,7 +474,7 @@ local function buildPreset(id)
             edgeFile = nil,
             edgeSize = 0,
             insets = { left = 0, right = 0, top = 0, bottom = 0 },
-            pad = 8,
+            pad = 3,
             headerInset = 0,
         }
         return t
@@ -814,7 +814,7 @@ function T.Resolve(overrideId, pure)
         t.backdrop.edgeFile = "Interface\\Buttons\\WHITE8X8"
         t.backdrop.edgeSize = 1
         t.backdrop.insets = { left = 0, right = 0, top = 0, bottom = 0 }
-        t.backdrop.pad = 8
+        t.backdrop.pad = 4
         t.backdrop.headerInset = 1
         if (t.border[4] or 0) <= 0.05 then
             t.border = { t.accent[1], t.accent[2], t.accent[3], 0.35 }
@@ -824,7 +824,7 @@ function T.Resolve(overrideId, pure)
         t.backdrop.edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border"
         t.backdrop.edgeSize = 12
         t.backdrop.insets = { left = 3, right = 3, top = 3, bottom = 3 }
-        t.backdrop.pad = 10
+        t.backdrop.pad = 7
         t.backdrop.headerInset = 4
         if (t.border[4] or 0) <= 0.05 then
             t.border = { 0.82, 0.72, 0.48, 0.92 }
@@ -834,7 +834,7 @@ function T.Resolve(overrideId, pure)
         t.backdrop.edgeFile = nil
         t.backdrop.edgeSize = 0
         t.backdrop.insets = { left = 0, right = 0, top = 0, bottom = 0 }
-        t.backdrop.pad = 8
+        t.backdrop.pad = 3
         t.backdrop.headerInset = 0
         t.border[4] = 0
     end
@@ -1888,10 +1888,10 @@ do
             setPvFont(previewBox.sec, f.path, 10, f.flags, f.shadow)
             setPvFont(previewBox.chip1, f.path, 10, f.flags, f.shadow)
             setPvFont(previewBox.q1, f.path, 11, f.flags, f.shadow)
-            setPvFont(previewBox.obj1, f.path, 10, f.flags, f.shadow)
+            setPvFont(previewBox.obj1, f.path, 9, f.flags, f.shadow)
             setPvFont(previewBox.chip2, f.path, 10, f.flags, f.shadow)
             setPvFont(previewBox.q2, f.path, 11, f.flags, f.shadow)
-            setPvFont(previewBox.doneText, f.path, 10, f.flags, f.shadow)
+            setPvFont(previewBox.doneText, f.path, 9, f.flags, f.shadow)
         end
 
         local pureCache = {}

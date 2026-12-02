@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.48
+
+- **Compact tracker layout**: tightened left, right, top and bottom padding, header height, objective indent and line gaps to cut dead space.
+- **Clearer font hierarchy**: quest objectives now use a noticeably smaller font size (2 pt below quest titles) for better readability.
+- **Item tooltips**: fixed a race where quickly hovering an item could show the same quest twice on its tooltip.
+
 ## 1.0.0.47
 
 - **NDui**: its "Auto Quest" switch is now part of the shared-features choice (who accepts and turns in quests: NDui or Quest Tracker Pro).
