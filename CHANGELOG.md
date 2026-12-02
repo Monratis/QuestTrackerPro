@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.50
+
+- **M opens the normal world map again**, also inside dungeons and in combat. In a dungeon with a known route it also opens the Dungeon Map window next to it if it was closed (`/dm` still toggles it).
+
 ## 1.0.0.49
 
 - **Dungeon Map performance**: the position locator stops cycling map pins while you stand still and cycles slower in combat; the map redraws only when a party-quest branch, wing or floor really changes; fewer texture reloads and button repaints.
