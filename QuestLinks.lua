@@ -8,8 +8,8 @@
 -- game's link when there is one, else Questie's text format, so Questie users get a link either way.
 -- With Questie loaded, chat and link tooltips are Questie's: we only send links then.
 --
--- Announce: like Questie, each finished objective (not every kill) is told to the party chat, marked with our short
--- prefix: "{rt1} QTP: Kobold Vermin slain: 8/8 for [Quest]!". In chat that prefix shows as our logo.
+-- Announce: each finished objective (not every kill) is told to the party chat, the quest first:
+-- "[QTP] [Kobold Camp Cleanup] Kobold Vermin slain: 8/8".
 local ADDON, ns = ...
 local L = ns.L
 
@@ -92,16 +92,12 @@ local function rewrite(msg)
     return msg
 end
 
--- The star in front of our announcements ({rt1}); ruRU clients only know the localized name, as Questie also does.
-local MARKER = GetLocale() == "ruRU" and "{звезда}" or "{rt1}"
-local LOGO = "|TInterface\\AddOns\\QuestTrackerPro\\Logo:0|t"
-
 local function filter(_, _, msg, ...)
     if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return false end
     local out = msg
-    -- Our progress announcements (ours or a party member's): the star and "QTP:" become the addon's logo.
+    -- Announcements of older versions started with a raid star: shown without it, as the current ones are sent.
     if out:find(" QTP:", 1, true) then
-        out = out:gsub("^{rt1} QTP:", LOGO):gsub("^{звезда} QTP:", LOGO)
+        out = out:gsub("^{rt1} QTP:", "QTP:"):gsub("^{звезда} QTP:", "QTP:")
     end
     if not (questieLoaded() or settings().questLinks == false)
         and (out:find("|Hquest:", 1, true) or out:find("%(%d+%)%]")) then
@@ -230,12 +226,11 @@ end
 local said = {}
 
 -- Called by QuestProgress.lua for each objective that got finished (text: the game's objective text, count: how
--- many are needed). Said like Questie says it: "<objective> for [Quest]!", once per objective.
+-- many are needed). Said once per objective, the quest first: "[QTP] [Quest] <objective>".
 function ns.AnnounceProgress(questID, text, count)
     if not settings().announceProgress or not IsInGroup() or IsInRaid() or ns.Conflicts.Yields("announce") then return end
     if UnitInBattleground and UnitInBattleground("player") then return end
-    local body = L.QT_ANNOUNCE_MSG:format(grammar(text or "", count or 0), ns.QuestChatLink(questID))
-    local msg = MARKER .. " QTP: " .. body
+    local msg = ("[QTP] %s %s"):format(ns.QuestChatLink(questID), grammar(text or "", count or 0))
     local qSaid = said[questID]
     if qSaid and qSaid[msg] then return end
     qSaid = qSaid or {}
