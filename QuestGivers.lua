@@ -780,16 +780,22 @@ local function setupWorldMap(layer)
     end
 
     -- The part of the canvas the map's window shows (0..1 of the canvas), a little past its edges.
-    local function inView(canvas, w, h)
+    -- When in doubt the whole canvas: a mark too many is drawn off-screen, never one too few on it.
+    local function inView(canvas, w, h, api)
         local sc = map.ScrollContainer
+        -- Blizzard's map zoomed out shows the whole canvas (its window's place may not be laid out yet).
+        if not api and sc and sc.IsZoomedOut and sc:IsZoomedOut() then return -0.05, -0.05, 1.05, 1.05 end
         local cl, ct = canvas:GetLeft(), canvas:GetTop()
         local l, r, t, b
         if sc then l, r, t, b = sc:GetLeft(), sc:GetRight(), sc:GetTop(), sc:GetBottom() end
-        if not (cl and ct and l and r and t and b) then return -0.05, -0.05, 1.05, 1.05 end
+        if not (cl and ct and l and r and t and b) or r - l < 1 or t - b < 1 then return -0.05, -0.05, 1.05, 1.05 end
         local cs, ss = canvas:GetEffectiveScale(), sc:GetEffectiveScale()
         local mx, my = 0.02, 0.02
-        return (l * ss / cs - cl) / w - mx, (ct - t * ss / cs) / h - my,
-            (r * ss / cs - cl) / w + mx, (ct - b * ss / cs) / h + my
+        local x0, y0 = (l * ss / cs - cl) / w - mx, (ct - t * ss / cs) / h - my
+        local x1, y1 = (r * ss / cs - cl) / w + mx, (ct - b * ss / cs) / h + my
+        -- (a view that cannot be: a layout not done yet)
+        if not (x1 - x0 > 0.01 and y1 - y0 > 0.01) then return -0.05, -0.05, 1.05, 1.05 end
+        return x0, y0, x1, y1
     end
 
     local function mark()
@@ -802,6 +808,9 @@ local function setupWorldMap(layer)
         return f
     end
 
+    local queue
+    local retries = 0
+
     local function draw()
         pending = nil
         for i = 1, used do pool[i]:Hide() end
@@ -811,7 +820,15 @@ local function setupWorldMap(layer)
         local mapID = map:GetMapID()
         local canvas = map:GetCanvas()
         local w, h = canvas:GetWidth(), canvas:GetHeight()
-        if not mapID or w <= 0 or h <= 0 then return end
+        if not mapID or w <= 0 or h <= 0 then
+            -- The map is not laid out yet (just opened): again on the next frames, never given up on at once.
+            if retries < 40 then
+                retries = retries + 1
+                queue(0)
+            end
+            return
+        end
+        retries = 0
         local api = stitched()
         local ui = UIParent:GetEffectiveScale() / canvas:GetEffectiveScale() -- canvas units of one UI unit
         local size = PIN * ui
@@ -821,7 +838,7 @@ local function setupWorldMap(layer)
             if ok and type(top) == "number" then level = math.max(level, top + 1) end
         end
         level = level + (layer.above or 4) -- over the red quest areas
-        local x0, y0, x1, y1 = inView(canvas, w, h)
+        local x0, y0, x1, y1 = inView(canvas, w, h, api)
         local function put(p, x, y)
             if used >= MAX_MAP or x < x0 or x > x1 or y < y0 or y > y1 then return end
             local f = mark()
@@ -844,8 +861,11 @@ local function setupWorldMap(layer)
                 if z == nil then
                     local ax, ay = toShown(api, from, mapID, 0, 0)
                     local bx, by = toShown(api, from, mapID, 1, 1)
-                    z = (ax and bx) and { ax, ay, bx, by } or false
-                    corners.zones[from] = z
+                    -- (only a found place is kept: OpenMap not ready yet is asked again on the next draw)
+                    if ax and bx then
+                        z = { ax, ay, bx, by }
+                        corners.zones[from] = z
+                    end
                 end
                 -- The zone's corners on the view: out of sight, or too small to read, it has none.
                 if z and math.abs(z[3] - z[1]) * w / ui >= MIN_ZONE
@@ -853,8 +873,8 @@ local function setupWorldMap(layer)
                     and math.max(z[2], z[4]) >= y0 and math.min(z[2], z[4]) <= y1 then
                     for _, p in ipairs(list) do
                         if p.shownOn ~= corners then
-                            p.shownOn = corners
                             p.sx, p.sy = toShown(api, from, mapID, p.x / 100, p.y / 100)
+                            p.shownOn = p.sx and corners or nil
                         end
                         if p.sx then put(p, p.sx, p.sy) end
                     end
@@ -865,14 +885,46 @@ local function setupWorldMap(layer)
         end
     end
 
-    local function queue()
+    -- Drawn inside Blizzard's map calls (OnShow, OnMapChanged): an error of ours is reported but never stops
+    -- the map's own code, nor the next draws.
+    local function safeDraw()
+        local ok, err = pcall(draw)
+        if not ok then
+            pending = nil
+            local handler = geterrorhandler and geterrorhandler()
+            if handler then handler(err) end
+        end
+    end
+    queue = function(delay)
         if pending then return end
         pending = true
-        C_Timer.After(0.05, draw)
+        C_Timer.After(delay or 0.05, safeDraw)
     end
-    if map.OnMapChanged then hooksecurefunc(map, "OnMapChanged", queue) end
-    if map.OnCanvasScaleChanged then hooksecurefunc(map, "OnCanvasScaleChanged", queue) end
-    map:HookScript("OnShow", queue)
+    -- The map opened or shows another map: drawn at once (not a frame without marks), and again a moment later
+    -- (twice), when its layout (size, zoom, OpenMap's view) has settled. These follow-ups do not wait on queue's
+    -- flag, so a retry or a drag in between never swallows them.
+    local settleToken = 0
+    local function settle(token)
+        if token == settleToken and map:IsShown() then safeDraw() end
+    end
+    local function now()
+        retries = 0
+        safeDraw()
+        settleToken = settleToken + 1
+        local token = settleToken
+        C_Timer.After(0.15, function() settle(token) end)
+        C_Timer.After(0.6, function() settle(token) end)
+    end
+    if map.OnMapChanged then hooksecurefunc(map, "OnMapChanged", now) end
+    if map.OnCanvasScaleChanged then hooksecurefunc(map, "OnCanvasScaleChanged", function() queue() end) end
+    if map.OnCanvasPanChanged then hooksecurefunc(map, "OnCanvasPanChanged", function() queue() end) end
+    map:HookScript("OnShow", now)
+    -- Marks drawn in combat keep the map's default level (maybe under OpenMap's art): set right once it ends.
+    local regen = CreateFrame("Frame")
+    regen:RegisterEvent("PLAYER_REGEN_ENABLED")
+    regen:SetScript("OnEvent", function()
+        if map:IsShown() then queue() end
+    end)
     local api = _G.OpenMapAPI
     if api and api.RegisterCallback then
         local owner = {}
