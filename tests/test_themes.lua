@@ -277,8 +277,6 @@ local function resetEnvironment()
     hookCalls = {}
 
     _G.QuestTrackerProDB = nil
-    _G.BetterQuestTrackerDB = nil
-    _G.MonraUtilitiesDB = nil
     _G.EllesmereUI = nil
     _G.EllesmereUIDB = nil
     _G.ElvUI = nil

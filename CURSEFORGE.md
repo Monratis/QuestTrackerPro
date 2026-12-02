@@ -6,7 +6,7 @@ editor with the Markdown format selected.
 
 # Summary
 
-Quest tracker for WoW Forever that tells you what to do next to level faster, with turn-in advice, party progress, quest tooltips, chat links, upgrade tags and dungeon reminders.
+Quest tracker for WoW Forever that tells you what to do next to level faster, with turn-in advice, quest givers and party progress on the map, quest tooltips, chat links, upgrade tags, dungeon reminders and a dungeon GPS.
 
 # Description
 
@@ -25,12 +25,18 @@ Right-click the tracker header, click the minimap button, open **Options > AddOn
 - **Combos:** mobs that count for several of your quests at once.
 - **Quest items:** a button next to each quest with a usable item, plus one big button (with a key binding) that lights up when the item should be used right here.
 - **Rewards:** upgrade tags on quests whose rewards are upgrades for you, using Pawn and GearQuestForever when installed, including upgrades further along a quest chain.
+- **Quest givers on the map:** a "!" over NPCs and objects with a quest you can take now, on the world map and the minimap.
+- **Rare mobs and drops:** a "what to look for" card in the quest details (3D model, level, rank, drop chance), alerts when a rare mob you need shows up, and hints on who drops items only a rare mob carries.
+- **Key chains:** quests of the Onyxia attunement and the Tier 0.5 set get a small icon, and the tooltip shows the step (needs ForeverDungeonJournal for exact steps).
 - **World map areas:** right-click a quest to open the world map where its next step is and see its areas as red circles and NPC patrol routes as red lines.
 - **Dungeons:** quests that are easy to miss (picked up inside, items dropped by bosses), with guide notes from ForeverDungeonJournal when installed.
+- **Dungeon Map GPS:** numbered boss order, tank routes, floor transitions and a compact GPS window with your position inside dungeons (`/et`), plus a route overlay on the dungeon map. Experimental player locator.
 - **Bags and bank:** a warning when a quest item sits in your bank, items to buy from a vendor in this zone, and a clean-up list of quest items no quest needs any more.
 - **Notifications:** small toasts when you loot something for a quest or a quest is ready to turn in (with the face of the NPC to turn it in to). They replace Blizzard's yellow quest progress text.
-- **Waypoints:** Alt-click a quest for a waypoint to the nearest objective, turn-in or quest giver (TomTom when installed, otherwise the game's map pin).
-- **Party progress:** works with party members who use Questie (or this addon): you see their progress under each objective, they see yours.
+- **Waypoints:** Alt-click a quest, or click a place name in an objective, for a waypoint to the nearest objective, turn-in or quest giver (TomTom when installed, otherwise the game's map pin).
+- **Party progress:** works with party members who use Questie (or this addon): you see their progress under each objective, they see yours, and their objectives show on the world map and minimap in their class colour.
+- **Quest counter:** the tracker header shows your quest log count (e.g. 12/40), orange near the limit and red when full.
+- **Themes:** the tracker and every window follow your chosen theme.
 - **Tooltips:** mobs, items and objects your quests need show the objective with your and your party's progress.
 - **Quest links:** quest links in chat show the level, a click shows the quest's details. Shift-click a quest in the tracker to link it.
 - **Auto quests (off by default):** turns in finished quests and accepts new ones by itself, never in dungeons. Hold Shift to skip.

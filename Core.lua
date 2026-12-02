@@ -1,5 +1,4 @@
--- Quest Tracker Pro: shared pieces - saved settings (with one-time migration from BetterQuestTrackerDB or
--- MonraUtilitiesDB), money text, UI helpers and the options window.
+-- Quest Tracker Pro: shared pieces - saved settings, money text, UI helpers and the options window.
 local ADDON, ns = ...
 local L = ns.L
 
@@ -17,34 +16,16 @@ function ns.say(msg)
     print("|cff66ccffQTP:|r " .. msg)
 end
 
-local function copyTable(src)
-    if type(src) ~= "table" then return src end
-    local out = {}
-    for k, v in pairs(src) do
-        out[k] = type(v) == "table" and copyTable(v) or v
-    end
-    return out
-end
-
 -- Safe to call more than once; every module that needs the settings calls it on ADDON_LOADED.
 function ns.InitDB()
     if ns.db then return ns.db end
     local fresh = _G.QuestTrackerProDB == nil
     QuestTrackerProDB = QuestTrackerProDB or {}
     local db = QuestTrackerProDB
-    -- One-time migration from BetterQuestTrackerDB or the old combined MonraUtilitiesDB when upgrading.
-    local old = fresh and (_G.BetterQuestTrackerDB or _G.MonraUtilitiesDB)
-    if type(old) == "table" then
-        if db.quests == nil and type(old.quests) == "table" then db.quests = copyTable(old.quests) end
-        if db.bank == nil and type(old.bank) == "table" then db.bank = copyTable(old.bank) end
-        if db.conflicts == nil and type(old.conflicts) == "table" then db.conflicts = copyTable(old.conflicts) end
-        if db.windowPos == nil and type(old.windowPos) == "table" then db.windowPos = copyTable(old.windowPos) end
-    end
-    -- The setup guide (Setup.lua) is for new players: a character that already had settings (or brought them over
-    -- from the old addons) set things up already and can open it with /qtp setup. Stays false until the guide was
+    -- The setup guide (Setup.lua) is for new players: a character that already had settings set things up already and can open it with /qtp setup. Stays false until the guide was
     -- really shown and closed.
     if type(db.setupDone) ~= "boolean" then
-        db.setupDone = not (fresh and type(old) ~= "table")
+        db.setupDone = not fresh
     end
     db.minimapAngle = db.minimapAngle or 235
     local q = db.quests or {}
