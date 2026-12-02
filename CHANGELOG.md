@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.36
+
+- **Full theme styling for Quest Details**: cards, section borders, Dungeon Journal callouts, reward rows, scroll track, scroll-edge fade gradients, and action/close buttons now derive directly from your active theme palette and honor translucent themes (*Glass*, *Minimal*).
+- **Themed dialog windows**: Options (`/qtp`), Quest Item Clean-up (`/mqt clean`), Section Picker, Conflicts, Setup Wizard, and EasyTank Export now theme cleanly to match every built-in and UI theme (reverting cleanly to native Blizzard chrome when *Blizzard* is selected).
+
 ## 1.0.0.35
 
 - **Quest details readability**: widened the details window, added dedicated detail fonts with higher-contrast text and line spacing, moved Rewards ahead of Quest Chain and Description, and grouped live objectives, turn-in/starter NPC info, XP/money rewards, and lore description into structured cards.

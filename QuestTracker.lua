@@ -5419,9 +5419,44 @@ function C.setupDetails()
     local function hairlineBorder()
         local b = C.border
         if not b or (b[4] or 0) < 0.12 or (b[1] + b[2] + b[3]) < 0.25 then
-            return { 1, 1, 1, 0.16 }
+            return { C.accent[1] * 0.4 + 0.55, C.accent[2] * 0.4 + 0.55, C.accent[3] * 0.4 + 0.55, 0.22 }
         end
         return { b[1], b[2], b[3], math.max(0.32, b[4] or 0.45) }
+    end
+
+    local function surfaceBg(tint, ratio, alpha)
+        local r = C.band[1] * 0.65 + C.bg[1] * 0.35
+        local g = C.band[2] * 0.65 + C.bg[2] * 0.35
+        local b = C.band[3] * 0.65 + C.bg[3] * 0.35
+        if tint and ratio and ratio > 0 then
+            r = r * (1 - ratio) + tint[1] * ratio
+            g = g * (1 - ratio) + tint[2] * ratio
+            b = b * (1 - ratio) + tint[3] * ratio
+        end
+        return { r, g, b, alpha or 0.72 }
+    end
+
+    local function sunkenBg()
+        return { C.bg[1] * 0.65, C.bg[2] * 0.65, C.bg[3] * 0.65, 0.78 }
+    end
+
+    local function cardBorder(tint, alpha)
+        if tint then return { tint[1], tint[2], tint[3], alpha or 0.42 } end
+        local hb = hairlineBorder()
+        local rl = C.rule or hb
+        return {
+            hb[1] * 0.62 + rl[1] * 0.38,
+            hb[2] * 0.62 + rl[2] * 0.38,
+            hb[3] * 0.62 + rl[3] * 0.38,
+            math.max(0.22, math.min(0.46, (hb[4] or 0.32) * 0.75)),
+        }
+    end
+
+    local function contrastOn(col)
+        if (0.299 * col[1] + 0.587 * col[2] + 0.114 * col[3]) > 0.62 then
+            return 0.08, 0.08, 0.08
+        end
+        return 1, 0.98, 0.94
     end
 
     local function titleColor(level)
@@ -5495,16 +5530,16 @@ function C.setupDetails()
         box:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
         box:SetSize(cw, h)
 
-        local bg = opts.bg or { 1, 1, 1, 0.035 }
-        local br = opts.border or { 1, 1, 1, 0.08 }
+        local bg = opts.bg or surfaceBg(nil, 0, 0.72)
+        local br = opts.border or cardBorder(nil)
         if box.SetBackdrop then
             box.bg:Hide()
             box:SetBackdrop({ bgFile = C.dot, edgeFile = C.dot, edgeSize = 1 })
-            box:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 0.04)
-            box:SetBackdropBorderColor(br[1], br[2], br[3], br[4] or 0.08)
+            box:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 0.72)
+            box:SetBackdropBorderColor(br[1], br[2], br[3], br[4] or 0.30)
         else
             box.bg:Show()
-            box.bg:SetColorTexture(bg[1], bg[2], bg[3], bg[4] or 0.04)
+            box.bg:SetColorTexture(bg[1], bg[2], bg[3], bg[4] or 0.72)
         end
         if opts.bar then
             box.bar:SetWidth(opts.barW or 2)
@@ -5576,8 +5611,9 @@ function C.setupDetails()
         box.fs:SetText(s)
         local c = color or C.info
         box.fs:SetTextColor(c[1], c[2], c[3])
-        box.bg:SetColorTexture(c[1], c[2], c[3], 0.09)
-        box.bar:SetColorTexture(c[1], c[2], c[3], 0.85)
+        local cb = surfaceBg(c, 0.22, 0.76)
+        box.bg:SetColorTexture(cb[1], cb[2], cb[3], cb[4])
+        box.bar:SetColorTexture(c[1], c[2], c[3], 0.90)
         local h = math.ceil(box.fs:GetStringHeight()) + 14
         box:ClearAllPoints()
         box:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
@@ -5702,11 +5738,15 @@ function C.setupDetails()
         if b.SetBackdrop then
             b:SetBackdrop({ bgFile = C.dot, edgeFile = C.dot, edgeSize = 1 })
             if b.featured then
-                b:SetBackdropColor(b.featured[1], b.featured[2], b.featured[3], 0.09)
-                b:SetBackdropBorderColor(b.featured[1], b.featured[2], b.featured[3], 0.45)
+                local rbg = surfaceBg(b.featured, 0.18, 0.76)
+                local rbr = cardBorder(b.featured, 0.50)
+                b:SetBackdropColor(rbg[1], rbg[2], rbg[3], rbg[4])
+                b:SetBackdropBorderColor(rbr[1], rbr[2], rbr[3], rbr[4])
             else
-                b:SetBackdropColor(1, 1, 1, 0.04)
-                b:SetBackdropBorderColor(1, 1, 1, 0.09)
+                local rbg = surfaceBg(nil, 0, 0.68)
+                local rbr = cardBorder(nil)
+                b:SetBackdropColor(rbg[1], rbg[2], rbg[3], rbg[4])
+                b:SetBackdropBorderColor(rbr[1], rbr[2], rbr[3], rbr[4])
             end
         end
         b.tag:SetFontObject(C.dfont.small)
@@ -5847,27 +5887,28 @@ function C.setupDetails()
             local brR, brG, brB, brA
             local txR, txG, txB, txA = C.text[1], C.text[2], C.text[3], 1
             if not enabled then
-                bgR, bgG, bgB, bgA = 1, 1, 1, 0.02
+                local dbg = surfaceBg(nil, 0, 0.28)
+                bgR, bgG, bgB, bgA = dbg[1], dbg[2], dbg[3], dbg[4]
                 brR, brG, brB, brA = hb[1], hb[2], hb[3], hb[4] * 0.45
-                txR, txG, txB, txA = C.dim[1], C.dim[2], C.dim[3], 0.45
+                txR, txG, txB, txA = C.dim[1], C.dim[2], C.dim[3], 0.48
             elseif self.kind == "primary" then
                 bgR, bgG, bgB = C.accent[1], C.accent[2], C.accent[3]
-                bgA = self.pressed and 0.34 or (self.hot and 0.25 or 0.16)
+                bgA = self.pressed and 0.36 or (self.hot and 0.28 or 0.18)
                 brR, brG, brB = C.accent[1], C.accent[2], C.accent[3]
                 brA = self.hot and 0.92 or 0.60
-                txR, txG, txB = 1, 0.98, 0.94
+                txR, txG, txB = contrastOn(C.accent)
             elseif self.kind == "danger" then
                 bgR, bgG, bgB = 0.85, 0.20, 0.18
-                bgA = self.pressed and 0.36 or (self.hot and 0.26 or 0.13)
+                bgA = self.pressed and 0.36 or (self.hot and 0.26 or 0.14)
                 brR, brG, brB = 0.90, 0.28, 0.25
-                brA = self.hot and 0.90 or 0.48
+                brA = self.hot and 0.90 or 0.50
                 if self.hot then txR, txG, txB = 1, 0.80, 0.76 else txR, txG, txB = 0.96, 0.58, 0.54 end
             else
-                bgR, bgG, bgB = 1, 1, 1
-                bgA = self.pressed and 0.16 or (self.hot and 0.11 or 0.05)
+                local sbg = surfaceBg(self.hot and C.accent or nil, self.hot and 0.10 or 0, self.pressed and 0.96 or (self.hot and 0.88 or 0.68))
+                bgR, bgG, bgB, bgA = sbg[1], sbg[2], sbg[3], sbg[4]
                 if self.hot then
-                    brR, brG, brB, brA = C.accent[1], C.accent[2], C.accent[3], 0.70
-                    txR, txG, txB = 1, 1, 1
+                    brR, brG, brB, brA = C.accent[1], C.accent[2], C.accent[3], 0.72
+                    txR, txG, txB = C.title[1], C.title[2], C.title[3]
                 else
                     brR, brG, brB, brA = hb[1], hb[2], hb[3], hb[4]
                 end
@@ -5927,12 +5968,13 @@ function C.setupDetails()
         end
         function b:Paint()
             local hb = hairlineBorder()
-            local bgA = self.pressed and 0.38 or (self.hot and 0.24 or 0.04)
-            local bgR, bgG, bgB = 1, 1, 1
+            local sbg = surfaceBg(nil, 0, 0.55)
+            local bgR, bgG, bgB, bgA = sbg[1], sbg[2], sbg[3], sbg[4]
             local brR, brG, brB, brA = hb[1], hb[2], hb[3], hb[4] * 0.85
             local fgR, fgG, fgB = proseColor()[1], proseColor()[2], proseColor()[3]
             if self.hot or self.pressed then
                 bgR, bgG, bgB = 0.88, 0.24, 0.22
+                bgA = self.pressed and 0.42 or 0.28
                 brR, brG, brB, brA = 0.95, 0.36, 0.32, 0.85
                 fgR, fgG, fgB = 1, 0.92, 0.90
             end
@@ -6048,8 +6090,8 @@ function C.setupDetails()
             y = section(y, L.QT_D_WORTH)
             for _, w in ipairs(worth) do
                 y = cardText(y, w[1], {
-                    bg = { w[2][1], w[2][2], w[2][3], 0.07 },
-                    border = { w[2][1], w[2][2], w[2][3], 0.25 },
+                    bg = surfaceBg(w[2], 0.16, 0.72),
+                    border = cardBorder(w[2], 0.36),
                     bar = w[2],
                     barA = 0.85,
                     icon = C.dot,
@@ -6075,8 +6117,8 @@ function C.setupDetails()
                     hadLiveObj = true
                     if o.finished then
                         y = cardText(y, o.text, {
-                            bg = { C.done[1], C.done[2], C.done[3], 0.06 },
-                            border = { C.done[1], C.done[2], C.done[3], 0.24 },
+                            bg = surfaceBg(C.done, 0.15, 0.68),
+                            border = cardBorder(C.done, 0.34),
                             bar = C.done,
                             barA = 0.75,
                             icon = C.check,
@@ -6087,8 +6129,8 @@ function C.setupDetails()
                         })
                     else
                         y = cardText(y, o.text, {
-                            bg = { 1, 1, 1, 0.045 },
-                            border = { 1, 1, 1, 0.10 },
+                            bg = surfaceBg(nil, 0, 0.74),
+                            border = cardBorder(nil),
                             bar = C.accent,
                             barA = 0.85,
                             icon = C.dot,
@@ -6109,8 +6151,8 @@ function C.setupDetails()
         if objectivesText and objectivesText ~= "" then
             if hadLiveObj then
                 y = cardText(y + 1, objectivesText, {
-                    bg = { 0, 0, 0, 0.16 },
-                    border = { 1, 1, 1, 0.06 },
+                    bg = sunkenBg(),
+                    border = cardBorder(nil),
                     font = C.dfont.small,
                     color = pc,
                     spacing = 3,
@@ -6119,8 +6161,8 @@ function C.setupDetails()
                 })
             else
                 y = cardText(y, objectivesText, {
-                    bg = { 1, 1, 1, 0.04 },
-                    border = { 1, 1, 1, 0.09 },
+                    bg = surfaceBg(nil, 0, 0.74),
+                    border = cardBorder(nil),
                     bar = C.accent,
                     barA = 0.65,
                     color = C.text,
@@ -6161,8 +6203,8 @@ function C.setupDetails()
         if #whereLines > 0 then
             y = section(y, L.QT_D_WHERE)
             y = cardText(y, table.concat(whereLines, "\n"), {
-                bg = { 1, 1, 1, 0.035 },
-                border = { 1, 1, 1, 0.08 },
+                bg = surfaceBg(C.info, 0.08, 0.72),
+                border = cardBorder(nil),
                 bar = C.info,
                 barA = 0.65,
                 color = pc,
@@ -6207,8 +6249,8 @@ function C.setupDetails()
             if money > 0 then line[#line + 1] = ns.FormatMoney(money) end
             if #line > 0 then
                 y = cardText(y, table.concat(line, "   ·   "), {
-                    bg = { 1, 0.82, 0.25, 0.06 },
-                    border = { 1, 0.82, 0.25, 0.24 },
+                    bg = surfaceBg(C.shop, 0.14, 0.72),
+                    border = cardBorder(C.shop, 0.36),
                     color = C.text,
                     padY = 7,
                     gap = #rewards > 0 and 6 or 4,
@@ -6321,8 +6363,8 @@ function C.setupDetails()
         if description and description ~= "" then
             y = section(y, L.QT_D_DESCRIPTION)
             y = cardText(y, description, {
-                bg = { 0, 0, 0, 0.24 },
-                border = { 1, 1, 1, 0.08 },
+                bg = sunkenBg(),
+                border = cardBorder(nil),
                 padX = 12,
                 padY = 10,
                 spacing = 4,
@@ -6490,7 +6532,8 @@ function C.setupDetails()
         thumb.tex:SetPoint("BOTTOM", 0, 0)
         thumb.tex:SetWidth(4)
         function scrollBar:Tint(hot)
-            self.track:SetColorTexture(1, 1, 1, 0.05)
+            local tb = C.barBg
+            self.track:SetColorTexture(tb[1], tb[2], tb[3], math.max(0.20, (tb[4] or 0.4) * 0.45))
             if hot then
                 thumb.tex:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.88)
                 thumb.tex:SetWidth(5)
@@ -6630,7 +6673,8 @@ function C.setupDetails()
         function C.skinDetails()
             if not win then return end
             local hb = hairlineBorder()
-            C.setBackdrop(win, math.max(0.94, C.bg[4] or 0.96))
+            local airy = (C.themeId == "glass" or C.themeId == "minimal")
+            C.setBackdrop(win, math.max(airy and 0.45 or 0.84, C.bg[4] or 0.94))
             if win.edgeFrame then
                 if not (C.backdrop and C.backdrop.edgeFile) and win.edgeFrame.SetBackdrop then
                     win.edgeFrame:SetBackdrop({ edgeFile = C.dot, edgeSize = 1 })
@@ -6642,11 +6686,32 @@ function C.setupDetails()
                     win.edgeFrame:Hide()
                 end
             end
-            win.band:SetColorTexture(C.band[1], C.band[2], C.band[3], math.max(0.86, C.band[4] or 0.94))
+            win.band:SetColorTexture(C.band[1], C.band[2], C.band[3], math.max(airy and 0.62 or 0.86, C.band[4] or 0.94))
             win.line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], math.max(0.50, C.headerLineAlpha or 0.50))
             win.foot:SetColorTexture(hb[1], hb[2], hb[3], hb[4] * 0.75)
+            if win.topFade and CreateColor then
+                win.topFade:SetColorTexture(1, 1, 1, 1)
+                if win.topFade.SetGradient then
+                    win.topFade:SetGradient("VERTICAL", CreateColor(C.bg[1], C.bg[2], C.bg[3], 0), CreateColor(C.bg[1], C.bg[2], C.bg[3], 0.82))
+                else
+                    win.topFade:SetColorTexture(C.bg[1], C.bg[2], C.bg[3], 0.25)
+                end
+            end
+            if win.botFade and CreateColor then
+                win.botFade:SetColorTexture(1, 1, 1, 1)
+                if win.botFade.SetGradient then
+                    win.botFade:SetGradient("VERTICAL", CreateColor(C.bg[1], C.bg[2], C.bg[3], 0.84), CreateColor(C.bg[1], C.bg[2], C.bg[3], 0))
+                else
+                    win.botFade:SetColorTexture(C.bg[1], C.bg[2], C.bg[3], 0.28)
+                end
+            end
+            win.title:SetFontObject(C.dfont.title)
             local pc = proseColor()
+            win.meta:SetFontObject(C.dfont.small)
             win.meta:SetTextColor(pc[1], pc[2], pc[3])
+            if win.statusPill and win.statusPill.label then
+                win.statusPill.label:SetFontObject(C.dfont.small)
+            end
             win.close:Paint()
             scrollBar:Tint(scrollBar.thumb and (scrollBar.thumb:IsMouseOver() or scrollBar.thumb.dragging))
             win.go:Paint()

@@ -132,6 +132,7 @@ local wwtHooked = false
 local resolvingWWT = false
 local notifying = false
 local dialogRegistry = setmetatable({}, { __mode = "k" })
+local buttonRegistry = setmetatable({}, { __mode = "k" })
 
 local UI_NAMES = {
     ellesmere = "EllesmereUI",
@@ -905,10 +906,344 @@ local function shouldSkinDialogsWith(uiId)
     return eff == uiId
 end
 
+local function dialogHairline(cur)
+    local b = cur and cur.border
+    if not b or (b[4] or 0) < 0.12 or (b[1] + b[2] + b[3]) < 0.25 then
+        local a = cur and cur.accent or { 1, 0.82, 0 }
+        return { a[1] * 0.4 + 0.55, a[2] * 0.4 + 0.55, a[3] * 0.4 + 0.55, 0.28 }
+    end
+    return { b[1], b[2], b[3], math.max(0.36, b[4] or 0.55) }
+end
+
+local function dialogRectEdges(target, sublevel, thickness)
+    local e = {}
+    local t = thickness or 1
+    local function mk()
+        local tex = target:CreateTexture(nil, "BORDER", nil, sublevel or -3)
+        return tex
+    end
+    e.top = mk()
+    e.top:SetPoint("TOPLEFT", 0, 0)
+    e.top:SetPoint("TOPRIGHT", 0, 0)
+    e.top:SetHeight(t)
+    e.bot = mk()
+    e.bot:SetPoint("BOTTOMLEFT", 0, 0)
+    e.bot:SetPoint("BOTTOMRIGHT", 0, 0)
+    e.bot:SetHeight(t)
+    e.left = mk()
+    e.left:SetPoint("TOPLEFT", 0, -t)
+    e.left:SetPoint("BOTTOMLEFT", 0, t)
+    e.left:SetWidth(t)
+    e.right = mk()
+    e.right:SetPoint("TOPRIGHT", 0, -t)
+    e.right:SetPoint("BOTTOMRIGHT", 0, t)
+    e.right:SetWidth(t)
+    return e
+end
+
+local function setEdgesColor(e, r, g, b, a, shown)
+    for _, k in ipairs({ "top", "bot", "left", "right" }) do
+        local tex = e[k]
+        if tex then
+            if shown then
+                tex:SetColorTexture(r, g, b, a)
+                tex:Show()
+            else
+                tex:Hide()
+            end
+        end
+    end
+end
+
+local function saveBlizzButtonTextures(btn)
+    if not btn then return end
+    if btn._qtpOrigAlpha then
+        for reg in pairs(btn._qtpOrigAlpha) do
+            if reg and reg.SetAlpha then reg:SetAlpha(0) end
+        end
+        return
+    end
+    local orig = {}
+    local function hideTex(reg)
+        if reg and reg.GetAlpha and reg.SetAlpha and not reg._qtpOwned then
+            orig[reg] = reg:GetAlpha() or 1
+            reg:SetAlpha(0)
+        end
+    end
+    for _, fnName in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetDisabledTexture", "GetHighlightTexture" }) do
+        if btn[fnName] then hideTex(btn[fnName](btn)) end
+    end
+    for _, key in ipairs({ "Left", "Middle", "Right", "NormalTexture", "PushedTexture", "DisabledTexture" }) do
+        hideTex(btn[key])
+    end
+    if btn.GetRegions then
+        for _, reg in ipairs({ btn:GetRegions() }) do
+            if reg and reg.GetObjectType and reg:GetObjectType() == "Texture" then
+                hideTex(reg)
+            end
+        end
+    end
+    btn._qtpOrigAlpha = orig
+end
+
+local function restoreBlizzButtonTextures(btn)
+    if not (btn and btn._qtpOrigAlpha) then return end
+    for reg, alpha in pairs(btn._qtpOrigAlpha) do
+        if reg and reg.SetAlpha then reg:SetAlpha(alpha) end
+    end
+end
+
+local function paintQtpButton(btn, cur)
+    if not btn then return end
+    local ui = btn._qtpBtn
+    if not ui then
+        ui = {}
+        ui.bg = btn:CreateTexture(nil, "BACKGROUND", nil, -2)
+        ui.bg._qtpOwned = true
+        ui.bg:SetAllPoints()
+        ui.edges = dialogRectEdges(btn, -1, 1)
+        for _, k in ipairs({ "top", "bot", "left", "right" }) do
+            ui.edges[k]._qtpOwned = true
+        end
+        btn._qtpBtn = ui
+        if btn.HookScript then
+            btn:HookScript("OnEnter", function(self) self._qtpHot = true; paintQtpButton(self) end)
+            btn:HookScript("OnLeave", function(self) self._qtpHot = false; self._qtpPressed = false; paintQtpButton(self) end)
+            btn:HookScript("OnMouseDown", function(self) if self.IsEnabled and not self:IsEnabled() then return end; self._qtpPressed = true; paintQtpButton(self) end)
+            btn:HookScript("OnMouseUp", function(self) self._qtpPressed = false; paintQtpButton(self) end)
+            btn:HookScript("OnEnable", function(self) paintQtpButton(self) end)
+            btn:HookScript("OnDisable", function(self) paintQtpButton(self) end)
+        end
+    end
+    local eff = T.EffectiveId()
+    if eff == "blizzard" then
+        ui.bg:Hide()
+        setEdgesColor(ui.edges, 0, 0, 0, 0, false)
+        restoreBlizzButtonTextures(btn)
+        return
+    end
+    cur = cur or T.Resolve()
+    saveBlizzButtonTextures(btn)
+    local brd = dialogHairline(cur)
+    local band = cur.band or cur.bg
+    local enabled = not btn.IsEnabled or btn:IsEnabled()
+    local acc = cur.accent or { 1, 0.82, 0 }
+    local bgR, bgG, bgB, bgA
+    local brR, brG, brB, brA
+    local txR, txG, txB, txA
+    if not enabled then
+        bgR, bgG, bgB, bgA = band[1] * 0.6, band[2] * 0.6, band[3] * 0.6, 0.35
+        brR, brG, brB, brA = brd[1], brd[2], brd[3], brd[4] * 0.45
+        local dim = cur.dim or { 0.55, 0.55, 0.55 }
+        txR, txG, txB, txA = dim[1], dim[2], dim[3], 0.55
+    elseif btn._qtpHot or btn._qtpPressed then
+        bgR = band[1] * 0.8 + acc[1] * 0.2
+        bgG = band[2] * 0.8 + acc[2] * 0.2
+        bgB = band[3] * 0.8 + acc[3] * 0.2
+        bgA = btn._qtpPressed and 0.96 or 0.88
+        brR, brG, brB, brA = acc[1], acc[2], acc[3], 0.78
+        local tt = cur.title or { 1, 1, 1 }
+        txR, txG, txB, txA = tt[1], tt[2], tt[3], 1
+    else
+        bgR, bgG, bgB, bgA = band[1] * 0.85, band[2] * 0.85, band[3] * 0.85, 0.78
+        brR, brG, brB, brA = brd[1], brd[2], brd[3], brd[4]
+        local txt = cur.text or { 0.92, 0.92, 0.90 }
+        txR, txG, txB, txA = txt[1], txt[2], txt[3], 1
+    end
+    ui.bg:SetColorTexture(bgR, bgG, bgB, bgA)
+    ui.bg:Show()
+    setEdgesColor(ui.edges, brR, brG, brB, brA, true)
+    local fs = btn.GetFontString and btn:GetFontString()
+    if fs and fs.SetTextColor then fs:SetTextColor(txR, txG, txB, txA) end
+end
+
+local function paintQtpClose(btn, cur)
+    if not btn then return end
+    local ui = btn._qtpClose
+    if not ui then
+        ui = {}
+        ui.bg = btn:CreateTexture(nil, "BACKGROUND", nil, -2)
+        ui.bg._qtpOwned = true
+        ui.bg:SetPoint("TOPLEFT", 3, -3)
+        ui.bg:SetPoint("BOTTOMRIGHT", -3, 3)
+        ui.edges = dialogRectEdges(btn, -1, 1)
+        for _, k in ipairs({ "top", "bot", "left", "right" }) do
+            ui.edges[k]._qtpOwned = true
+        end
+        ui.edges.top:ClearAllPoints(); ui.edges.top:SetPoint("TOPLEFT", ui.bg, "TOPLEFT"); ui.edges.top:SetPoint("TOPRIGHT", ui.bg, "TOPRIGHT")
+        ui.edges.bot:ClearAllPoints(); ui.edges.bot:SetPoint("BOTTOMLEFT", ui.bg, "BOTTOMLEFT"); ui.edges.bot:SetPoint("BOTTOMRIGHT", ui.bg, "BOTTOMRIGHT")
+        ui.edges.left:ClearAllPoints(); ui.edges.left:SetPoint("TOPLEFT", ui.bg, "TOPLEFT", 0, -1); ui.edges.left:SetPoint("BOTTOMLEFT", ui.bg, "BOTTOMLEFT", 0, 1)
+        ui.edges.right:ClearAllPoints(); ui.edges.right:SetPoint("TOPRIGHT", ui.bg, "TOPRIGHT", 0, -1); ui.edges.right:SetPoint("BOTTOMRIGHT", ui.bg, "BOTTOMRIGHT", 0, 1)
+        if btn.CreateLine then
+            local function diag(x1, y1, x2, y2)
+                local ln = btn:CreateLine(nil, "OVERLAY")
+                ln._qtpOwned = true
+                ln:SetThickness(1.5)
+                ln:SetStartPoint("CENTER", x1, y1)
+                ln:SetEndPoint("CENTER", x2, y2)
+                return ln
+            end
+            ui.x1 = diag(-4.5, 4.5, 4.5, -4.5)
+            ui.x2 = diag(-4.5, -4.5, 4.5, 4.5)
+        else
+            ui.glyph = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            ui.glyph:SetPoint("CENTER", 0, 1)
+            ui.glyph:SetText("x")
+        end
+        btn._qtpClose = ui
+        if btn.HookScript then
+            btn:HookScript("OnEnter", function(self) self._qtpHot = true; paintQtpClose(self) end)
+            btn:HookScript("OnLeave", function(self) self._qtpHot = false; self._qtpPressed = false; paintQtpClose(self) end)
+            btn:HookScript("OnMouseDown", function(self) self._qtpPressed = true; paintQtpClose(self) end)
+            btn:HookScript("OnMouseUp", function(self) self._qtpPressed = false; paintQtpClose(self) end)
+        end
+    end
+    local eff = T.EffectiveId()
+    if eff == "blizzard" then
+        ui.bg:Hide()
+        setEdgesColor(ui.edges, 0, 0, 0, 0, false)
+        if ui.x1 then ui.x1:Hide(); ui.x2:Hide() end
+        if ui.glyph then ui.glyph:Hide() end
+        restoreBlizzButtonTextures(btn)
+        return
+    end
+    cur = cur or T.Resolve()
+    saveBlizzButtonTextures(btn)
+    local brd = dialogHairline(cur)
+    local band = cur.band or cur.bg
+    local fg = cur.text or { 0.9, 0.9, 0.9 }
+    local bgR, bgG, bgB, bgA = band[1] * 0.85, band[2] * 0.85, band[3] * 0.85, 0.65
+    local brR, brG, brB, brA = brd[1], brd[2], brd[3], brd[4] * 0.85
+    local fgR, fgG, fgB = fg[1], fg[2], fg[3]
+    if btn._qtpHot or btn._qtpPressed then
+        bgR, bgG, bgB = 0.88, 0.24, 0.22
+        bgA = btn._qtpPressed and 0.45 or 0.30
+        brR, brG, brB, brA = 0.95, 0.36, 0.32, 0.88
+        fgR, fgG, fgB = 1, 0.92, 0.90
+    end
+    ui.bg:SetColorTexture(bgR, bgG, bgB, bgA)
+    ui.bg:Show()
+    setEdgesColor(ui.edges, brR, brG, brB, brA, true)
+    if ui.x1 then
+        ui.x1:SetColorTexture(fgR, fgG, fgB, 1); ui.x1:Show()
+        ui.x2:SetColorTexture(fgR, fgG, fgB, 1); ui.x2:Show()
+    elseif ui.glyph then
+        ui.glyph:SetTextColor(fgR, fgG, fgB); ui.glyph:Show()
+    end
+end
+
+local function setBlizzChromeShown(frame, parts, show)
+    local keys = { "NineSlice", "Bg", "TitleBg", "TopTileStreaks",
+        "TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner",
+        "TopBorder", "BottomBorder", "LeftBorder", "RightBorder" }
+    local function toggle(container, keyList)
+        for _, key in ipairs(keyList) do
+            local reg = container[key]
+            if reg and reg.SetShown then
+                frame._qtpHidden = frame._qtpHidden or {}
+                if not show and frame._qtpHidden[reg] == nil then
+                    frame._qtpHidden[reg] = reg.IsShown and reg:IsShown() and true or false
+                end
+                if show then
+                    if frame._qtpHidden[reg] then reg:Show() end
+                else
+                    reg:Hide()
+                end
+            end
+        end
+    end
+    toggle(frame, keys)
+    if parts and parts.inset then
+        toggle(parts.inset, { "NineSlice", "Bg", "InsetBorderTop", "InsetBorderBottom",
+            "InsetBorderLeft", "InsetBorderRight", "InsetBorderTopLeft", "InsetBorderTopRight",
+            "InsetBorderBottomLeft", "InsetBorderBottomRight" })
+    end
+end
+
+local function applyQtpDialogSkin(frame, parts)
+    local eff = T.EffectiveId()
+    local blizz = (eff == "blizzard")
+    if not (parts and parts.noShell) then
+        setBlizzChromeShown(frame, parts, blizz)
+    end
+    if blizz then
+        if frame._qtpDialog then
+            local d = frame._qtpDialog
+            d.bg:Hide(); d.band:Hide(); d.line:Hide()
+            setEdgesColor(d.edges, 0, 0, 0, 0, false)
+        end
+        if parts and parts.inset and parts.inset._qtpInset then
+            local ins = parts.inset._qtpInset
+            ins.bg:Hide()
+            setEdgesColor(ins.edges, 0, 0, 0, 0, false)
+        end
+        if parts and parts.close then paintQtpClose(parts.close) end
+        for _, b in ipairs(parts and parts.buttons or {}) do paintQtpButton(b) end
+        return
+    end
+
+    local cur = T.Resolve()
+    local brd = dialogHairline(cur)
+    if not (parts and parts.noShell) then
+        local d = frame._qtpDialog
+        if not d then
+            d = {}
+            d.bg = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
+            d.bg:SetAllPoints()
+            d.band = frame:CreateTexture(nil, "BACKGROUND", nil, -5)
+            d.band:SetPoint("TOPLEFT", 1, -1)
+            d.band:SetPoint("TOPRIGHT", -1, -1)
+            d.band:SetHeight(24)
+            d.line = frame:CreateTexture(nil, "BORDER", nil, -4)
+            d.line:SetPoint("TOPLEFT", d.band, "BOTTOMLEFT")
+            d.line:SetPoint("TOPRIGHT", d.band, "BOTTOMRIGHT")
+            d.line:SetHeight(1)
+            d.edges = dialogRectEdges(frame, -3, 1)
+            frame._qtpDialog = d
+        end
+        local airy = (eff == "glass" or eff == "minimal")
+        d.bg:SetColorTexture(cur.bg[1], cur.bg[2], cur.bg[3], math.max(airy and 0.65 or 0.90, cur.bg[4] or 0.94))
+        d.bg:Show()
+        d.band:SetColorTexture(cur.band[1], cur.band[2], cur.band[3], math.max(airy and 0.72 or 0.92, cur.band[4] or 0.95))
+        d.band:Show()
+        d.line:SetColorTexture(cur.accent[1], cur.accent[2], cur.accent[3], math.max(0.55, cur.headerLineAlpha or 0.55))
+        d.line:Show()
+        setEdgesColor(d.edges, brd[1], brd[2], brd[3], brd[4], true)
+    end
+
+    if parts and parts.inset then
+        local insFrame = parts.inset
+        local ins = insFrame._qtpInset
+        if not ins then
+            ins = {}
+            ins.bg = insFrame:CreateTexture(nil, "BACKGROUND", nil, -4)
+            ins.bg:SetAllPoints()
+            ins.edges = dialogRectEdges(insFrame, -3, 1)
+            insFrame._qtpInset = ins
+        end
+        ins.bg:SetColorTexture(
+            cur.band[1] * 0.35 + cur.bg[1] * 0.65,
+            cur.band[2] * 0.35 + cur.bg[2] * 0.65,
+            cur.band[3] * 0.35 + cur.bg[3] * 0.65,
+            0.48
+        )
+        ins.bg:Show()
+        setEdgesColor(ins.edges, brd[1], brd[2], brd[3], brd[4] * 0.55, true)
+    end
+
+    if frame.TitleText and frame.TitleText.SetTextColor then
+        local tt = cur.title or { 0.96, 0.96, 0.96 }
+        frame.TitleText:SetTextColor(tt[1], tt[2], tt[3])
+    end
+    if parts and parts.close then paintQtpClose(parts.close, cur) end
+    for _, b in ipairs(parts and parts.buttons or {}) do paintQtpButton(b, cur) end
+end
+
 local function applyDialog(frame, parts)
     if not frame then return end
     parts = parts or {}
-    local skinned = dialogRegistry[frame] and dialogRegistry[frame].skinnedBy
+    local entry = dialogRegistry[frame]
+    local skinned = entry and entry.skinnedBy
 
     if euiSkin and not skinned and shouldSkinDialogsWith("ellesmere") then
         local ok = pcall(function()
@@ -946,9 +1281,13 @@ local function applyDialog(frame, parts)
             end)
             if ok then
                 dialogRegistry[frame].skinnedBy = "elvui"
+                return
             end
         end
     end
+
+    if skinned == "ellesmere" or skinned == "elvui" then return end
+    applyQtpDialogSkin(frame, parts)
 end
 
 function T.RegisterDialog(frame, parts)
@@ -959,13 +1298,22 @@ end
 
 function T.SkinButton(b)
     if not b then return end
+    buttonRegistry[b] = true
     if euiSkin and shouldSkinDialogsWith("ellesmere") then
+        b._qtpSkinnedBy = "ellesmere"
         pcall(euiSkin.Button, b)
+        return
     elseif shouldSkinDialogsWith("elvui") and type(_G.ElvUI) == "table" and type(_G.ElvUI[1]) == "table" then
         local E = _G.ElvUI[1]
         local ES = E.GetModule and E:GetModule("Skins", true)
-        if ES and ES.HandleButton then pcall(ES.HandleButton, ES, b) end
+        if ES and ES.HandleButton then
+            b._qtpSkinnedBy = "elvui"
+            pcall(ES.HandleButton, ES, b)
+            return
+        end
     end
+    if b._qtpSkinnedBy then return end
+    paintQtpButton(b)
 end
 
 function T.SkinCheck(cb)
@@ -1004,6 +1352,12 @@ end
 function T.ApplyRegisteredDialogs()
     for frame, info in pairs(dialogRegistry) do
         applyDialog(frame, info.parts)
+    end
+    local cur = T.Resolve()
+    for b in pairs(buttonRegistry) do
+        if not b._qtpSkinnedBy then
+            paintQtpButton(b, cur)
+        end
     end
 end
 
