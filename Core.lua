@@ -74,6 +74,7 @@ function ns.InitDB()
     if q.questGiversProf == nil then q.questGiversProf = true end
     if q.questGiversHigh == nil then q.questGiversHigh = false end
     if q.escortAlert == nil then q.escortAlert = true end
+    if q.rareAlert == nil then q.rareAlert = true end
     if q.autoShareDungeon == nil then q.autoShareDungeon = true end
     if q.wwtIntegration == nil then q.wwtIntegration = true end
     if q.plater == nil then q.plater = true end

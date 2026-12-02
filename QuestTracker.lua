@@ -2543,6 +2543,76 @@ function objectiveRates(questID)
     rateEmptyAt[key] = #list == 0 and GetTime() or nil
     return list
 end
+
+-- A mob's 3D model. The client may not know the creature yet (it is asked for from the server), so the model is
+-- asked for again a few times; when it never comes, a question mark stands in its place.
+function C.loadMobModel(row, npc)
+    local m = row.model
+    row.modelToken = (row.modelToken or 0) + 1
+    local token = row.modelToken
+    row.noModel:Hide()
+    local function loaded()
+        local get = m.GetModelFileID or m.GetModelPath or m.GetModel
+        if not get then return true end
+        local ok, v = pcall(get, m)
+        return ok and v ~= nil and v ~= 0 and v ~= ""
+    end
+    local function try(n)
+        if token ~= row.modelToken or not row:IsShown() then return end
+        m:ClearModel()
+        pcall(m.SetCreature, m, npc)
+        if m.SetCamera then pcall(m.SetCamera, m, 0) end
+        if m.SetPortraitZoom then pcall(m.SetPortraitZoom, m, 0) end
+        C_Timer.After(0.4, function()
+            if token ~= row.modelToken then return end
+            if loaded() then
+                row.noModel:Hide()
+            elseif n < 8 then
+                try(n + 1)
+            else
+                row.noModel:Show()
+            end
+        end)
+    end
+    try(1)
+end
+
+-- The mobs worth showing on the details window: the quest's monster objectives, then the sole droppers of its
+-- item objectives (at most 3 sources per item, so a common drop does not list half a zone). At most 3 in all.
+local lookCache = {}
+function C.lookTargets(questID)
+    local cached = lookCache[questID]
+    if cached then return cached end
+    local list, seen = {}, {}
+    list.drops = {} -- npc -> { "Item name (34%)", ... }: the objective items this mob drops
+    local function add(npc)
+        if npc and not seen[npc] and #list < 3 and field(QDB.Npc, npc, "name") then
+            seen[npc] = true
+            list[#list + 1] = npc
+        end
+        return npc and seen[npc]
+    end
+    local o = field(QDB.Quest, questID, "objectives")
+    if type(o) == "table" then
+        for _, e in ipairs(o[1] or {}) do add(e[1]) end
+        for _, e in ipairs(o[3] or {}) do
+            local npcs = field(QDB.Item, e[1], "npcDrops")
+            if type(npcs) == "table" and #npcs > 0 and #npcs <= 3 then
+                local iname = field(QDB.Item, e[1], "name")
+                for _, npc in ipairs(npcs) do
+                    if add(npc) and iname then
+                        local r = ns.DropRate and dropRatesOn() and ns.DropRate(e[1], npc)
+                        local d = list.drops[npc] or {}
+                        d[#d + 1] = r and ("%s (%s)"):format(iname, ns.FormatDropRate(r)) or iname
+                        list.drops[npc] = d
+                    end
+                end
+            end
+        end
+    end
+    lookCache[questID] = list
+    return list
+end
 end -- objective sources
 
 ---------------------------------------------------------------------------
@@ -6186,6 +6256,192 @@ function C.setupDetails()
             end
         end
 
+        -- Where to look: the mobs the objectives name (and the few that drop a quest item), each with its model, rank,
+        -- level and the places it spawns at. Every place is a button: it puts a waypoint there, so the player can
+        -- run from one to the next. Meant for targets that are hard to tell apart or find (rare mobs).
+        win.mobRows = win.mobRows or {}
+        local usedMob = 0
+        local function placeClick(self)
+            if self.area then pointTo(self.area, self.px, self.py, self.title) end
+        end
+        if not complete then
+            local targets = C.lookTargets(id)
+            for _, npc in ipairs(targets) do
+                local rank = field(QDB.Npc, npc, "rank")
+                local lo, hi = field(QDB.Npc, npc, "minLevel"), field(QDB.Npc, npc, "maxLevel")
+                local spawns = field(QDB.Npc, npc, "spawns")
+                local zones, total = {}, 0
+                if type(spawns) == "table" then
+                    for area, coords in pairs(spawns) do
+                        local n = type(coords) == "table" and #coords or 0
+                        if n > 0 then
+                            total = total + n
+                            -- Spots closer than one grid cell (8% of the map) count as one place.
+                            local cells = {}
+                            for _, c in ipairs(coords) do
+                                if type(c) == "table" and c[1] and c[2] and c[1] >= 0 then
+                                    local k = math.floor(c[1] / 8) * 100 + math.floor(c[2] / 8)
+                                    local cell = cells[k] or { x = 0, y = 0, n = 0 }
+                                    cell.x, cell.y, cell.n = cell.x + c[1], cell.y + c[2], cell.n + 1
+                                    cells[k] = cell
+                                end
+                            end
+                            local places = {}
+                            for _, cell in pairs(cells) do
+                                places[#places + 1] = { x = cell.x / cell.n, y = cell.y / cell.n, n = cell.n }
+                            end
+                            table.sort(places, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.x < b.x end)
+                            zones[#zones + 1] = { area = area, name = areaName(canon(area)), n = n, places = places }
+                        end
+                    end
+                end
+                table.sort(zones, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.name < b.name end)
+                local rare = rank == 2 or rank == 4
+                local head = {}
+                local tag = rare and L.QT_D_RARE or (rank == 3 and L.QT_BOSS_HINT) or (rank == 1 and L.QT_D_ELITE) or nil
+                local lvl = (lo and lo > 0) and (hi and hi > lo and (lo .. "-" .. hi) or tostring(lo)) or "??"
+                head[#head + 1] = L.QT_D_LEVEL:format(lvl) .. (tag and ("  ·  " .. tag) or "")
+                if targets.drops[npc] then
+                    head[#head + 1] = "|cff8fd0ff" .. L.QT_D_DROPS:format(table.concat(targets.drops[npc], ", ")) .. "|r"
+                end
+                usedMob = usedMob + 1
+                if usedMob == 1 then y = section(y, L.QT_D_LOOK) end
+                local row = win.mobRows[usedMob]
+                if not row then
+                    row = CreateFrame("Frame", nil, child, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row.model = CreateFrame("PlayerModel", nil, row)
+                    row.model:SetPoint("TOPLEFT", 6, -6)
+                    row.model:SetSize(70, 84)
+                    row.noModel = row:CreateTexture(nil, "ARTWORK")
+                    row.noModel:SetTexture("Interface/Icons/INV_Misc_QuestionMark")
+                    row.noModel:SetSize(40, 40)
+                    row.noModel:SetPoint("CENTER", row.model, "CENTER")
+                    row.noModel:SetDesaturated(true)
+                    row.noModel:SetAlpha(0.6)
+                    row.noModel:Hide()
+                    row.name = row:CreateFontString(nil, "OVERLAY")
+                    row.name:SetJustifyH("LEFT")
+                    row.name:SetWordWrap(false)
+                    row.info = row:CreateFontString(nil, "OVERLAY")
+                    row.info:SetJustifyH("LEFT")
+                    row.info:SetJustifyV("TOP")
+                    row.info:SetWordWrap(true)
+                    row.note = row:CreateFontString(nil, "OVERLAY")
+                    row.note:SetJustifyH("LEFT")
+                    row.note:SetJustifyV("TOP")
+                    row.note:SetWordWrap(true)
+                    row.zoneLbl, row.places = {}, {}
+                    win.mobRows[usedMob] = row
+                end
+                local col = rare and C.purple or ((rank == 1 or rank == 3) and C.warn or C.text)
+                local left, tw = 84, math.max(40, cw - 94)
+                row.name:SetFontObject(C.dfont.body)
+                row.name:ClearAllPoints()
+                row.name:SetPoint("TOPLEFT", row, "TOPLEFT", left, -8)
+                row.name:SetWidth(tw)
+                row.name:SetText(field(QDB.Npc, npc, "name") or ("#" .. npc))
+                row.name:SetTextColor(col[1], col[2], col[3])
+                row.info:SetFontObject(C.dfont.small)
+                if row.info.SetSpacing then row.info:SetSpacing(3) end
+                row.info:ClearAllPoints()
+                row.info:SetPoint("TOPLEFT", row, "TOPLEFT", left, -26)
+                row.info:SetWidth(tw)
+                row.info:SetText(table.concat(head, "\n"))
+                row.info:SetTextColor(pc[1], pc[2], pc[3])
+                local cy = 26 + math.ceil(row.info:GetStringHeight() or 12) + 6
+                local usedZ, usedP = 0, 0
+                local title = field(QDB.Quest, id, "name")
+                for zi = 1, math.min(#zones, 3) do
+                    local z = zones[zi]
+                    usedZ = usedZ + 1
+                    local lbl = row.zoneLbl[usedZ]
+                    if not lbl then
+                        lbl = row:CreateFontString(nil, "OVERLAY")
+                        lbl:SetJustifyH("LEFT")
+                        row.zoneLbl[usedZ] = lbl
+                    end
+                    lbl:SetFontObject(C.dfont.small)
+                    lbl:ClearAllPoints()
+                    lbl:SetPoint("TOPLEFT", row, "TOPLEFT", left, -cy)
+                    lbl:SetText(L.QT_D_ZONE_PLACES:format(z.name))
+                    lbl:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+                    lbl:Show()
+                    cy = cy + 16
+                    local px = left
+                    for pi = 1, math.min(#z.places, 8) do
+                        usedP = usedP + 1
+                        local b = row.places[usedP]
+                        if not b then
+                            b = CreateFrame("Button", nil, row)
+                            b.bg = b:CreateTexture(nil, "BACKGROUND")
+                            b.bg:SetAllPoints()
+                            b.fs = b:CreateFontString(nil, "OVERLAY")
+                            b.fs:SetPoint("CENTER")
+                            b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+                            b.hl:SetAllPoints()
+                            b:RegisterForClicks("LeftButtonUp")
+                            b:SetScript("OnClick", placeClick)
+                            b:SetScript("OnEnter", function(self)
+                                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                                GameTooltip:AddLine(L.QT_D_PLACE_TIP, 0.4, 1, 0.4)
+                                GameTooltip:Show()
+                            end)
+                            b:SetScript("OnLeave", C.hideTips)
+                            row.places[usedP] = b
+                        end
+                        b.bg:SetColorTexture(C.info[1], C.info[2], C.info[3], 0.16)
+                        b.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
+                        b.fs:SetFontObject(C.dfont.small)
+                        b.fs:SetText(("%d, %d"):format(z.places[pi].x + 0.5, z.places[pi].y + 0.5))
+                        b.fs:SetTextColor(C.info[1], C.info[2], C.info[3])
+                        local bw = 62
+                        if px + bw > left + tw and px > left then
+                            px = left
+                            cy = cy + 22
+                        end
+                        b:SetSize(bw, 19)
+                        b:ClearAllPoints()
+                        b:SetPoint("TOPLEFT", row, "TOPLEFT", px, -cy)
+                        b.area, b.px, b.py, b.title = z.area, z.places[pi].x, z.places[pi].y, (field(QDB.Npc, npc, "name") or "?") .. (title and (" - " .. title) or "")
+                        b:Show()
+                        px = px + bw + 4
+                    end
+                    cy = cy + 25
+                end
+                for i = usedZ + 1, #row.zoneLbl do row.zoneLbl[i]:Hide() end
+                for i = usedP + 1, #row.places do row.places[i]:Hide() end
+                local noteText
+                if rare then
+                    noteText = "|cffb899ff" .. L.QT_D_RARE_NOTE .. "|r"
+                elseif total > 0 and total <= 3 then
+                    noteText = "|cffffa040" .. L.QT_D_FEW_SPAWNS .. "|r"
+                end
+                row.note:SetFontObject(C.dfont.small)
+                row.note:ClearAllPoints()
+                row.note:SetPoint("TOPLEFT", row, "TOPLEFT", left, -cy)
+                row.note:SetWidth(tw)
+                row.note:SetText(noteText or "")
+                if noteText then
+                    cy = cy + math.ceil(row.note:GetStringHeight() or 12) + 6
+                end
+                local h = math.max(96, cy + 6)
+                local bg = surfaceBg(rare and C.purple or nil, rare and 0.14 or 0, 0.74)
+                local br = cardBorder(rare and C.purple or nil, rare and 0.36 or nil)
+                if row.SetBackdrop then
+                    row:SetBackdrop({ bgFile = C.dot, edgeFile = C.dot, edgeSize = 1 })
+                    row:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 0.72)
+                    row:SetBackdropBorderColor(br[1], br[2], br[3], br[4] or 0.3)
+                end
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
+                row:SetSize(cw, h)
+                row:Show()
+                C.loadMobModel(row, npc)
+                y = y + h + 5
+            end
+        end
+        for i = usedMob + 1, #win.mobRows do win.mobRows[i]:Hide() end
+
         local whereLines = {}
         local by = field(QDB.Quest, id, inLog and "finishedBy" or "startedBy")
         if type(by) == "table" then
@@ -9456,6 +9712,7 @@ local function build(p, width)
     check("questGiversRepeat", L.QT_GIVERS_REPEAT)
     check("questGiversProf", L.QT_GIVERS_PROF)
     check("escortAlert", L.QT_ESCORT_OPT)
+    check("rareAlert", L.QT_RARE_OPT)
     check("easyTank", L.OPT_ET_ENABLE)
     check("easyTankGPS", L.OPT_ET_GPS)
     check("easyTankHideMinimap", L.OPT_ET_HIDEMINI)
@@ -9517,6 +9774,80 @@ local function build(p, width)
 end
 
 ns.AddPage({ key = "quests", label = L.TAB_QUESTS, build = build, refresh = refreshPage })
+
+---------------------------------------------------------------------------
+-- Rare spotter: a mob the player needs for a quest in the log - a rare, or one with only a few spawn points -
+-- shows up in the target, mouseover, focus or on a nameplate: an alert says so (once per mob, so it can be
+-- targeted before it is lost). Seen the same way the escort alert sees its NPC: with enemy nameplates off the
+-- mob is only noticed when it is targeted or under the mouse.
+---------------------------------------------------------------------------
+function C.rareSpotter()
+    local SPOT_TICK = 1       -- seconds between checks
+    local WANTED_TTL = 5      -- seconds the list of wanted mobs is kept
+    local SPOT_ICON = "Interface/Icons/INV_Misc_Map_01"
+    local wanted, wantedAt = {}, -100 -- npc ID -> { quest names }
+    local alerted = {}        -- GUID -> time
+    local buf = {}
+
+    local function notable(npc)
+        local rank = field(QDB.Npc, npc, "rank")
+        if rank == 2 or rank == 4 then return true end
+        local spawns = field(QDB.Npc, npc, "spawns")
+        local n = 0
+        if type(spawns) == "table" then
+            for _, coords in pairs(spawns) do
+                n = n + (type(coords) == "table" and #coords or 0)
+            end
+        end
+        return n > 0 and n <= 3
+    end
+
+    local function rebuild()
+        wanted, wantedAt = {}, GetTime()
+        for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+            local info = C_QuestLog.GetInfo(i)
+            local id = info and not info.isHeader and info.questID
+            if id and not info.isHidden and not C_QuestLog.IsComplete(id) then
+                for _, npc in ipairs(C.lookTargets(id)) do
+                    if notable(npc) then
+                        local list = wanted[npc] or {}
+                        list[#list + 1] = field(QDB.Quest, id, "name") or ("#" .. id)
+                        wanted[npc] = list
+                    end
+                end
+            end
+        end
+    end
+
+    local function spotTick()
+        if settings().rareAlert == false or not next(QDB) or C.onTaxi() then return end
+        if GetTime() - wantedAt > WANTED_TTL then rebuild() end
+        if not next(wanted) then return end
+        for _, n in ipairs(nearbyNpcs(buf)) do
+            local quests = wanted[n.id]
+            if quests and not UnitIsDead(n.unit) then
+                local guid = UnitGUID(n.unit)
+                local now = GetTime()
+                if guid and (not alerted[guid] or now - alerted[guid] > 300) then
+                    alerted[guid] = now
+                    local msg = L.QT_RARE_FOUND:format(n.name)
+                    local sub = L.QT_RARE_FOUND_SUB:format(table.concat(quests, ", "))
+                    showAlert(msg, SPOT_ICON, false, sub)
+                    DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99Quest Tracker Pro|r: " .. msg .. " " .. sub)
+                    if PlaySound then pcall(PlaySound, 8959) end
+                end
+            end
+        end
+    end
+
+    local starter = CreateFrame("Frame")
+    starter:RegisterEvent("PLAYER_LOGIN")
+    starter:SetScript("OnEvent", function(self)
+        self:UnregisterAllEvents()
+        C_Timer.NewTicker(SPOT_TICK, spotTick)
+    end)
+end
+C.rareSpotter()
 
 -- Other files (party progress) ask the tracker to redraw.
 ns.QT_Refresh = function() queueRender() end
