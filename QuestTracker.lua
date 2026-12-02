@@ -2577,40 +2577,108 @@ function C.loadMobModel(row, npc)
     try(1)
 end
 
--- The mobs worth showing on the details window: the quest's monster objectives, then the sole droppers of its
--- item objectives (at most 3 sources per item, so a common drop does not list half a zone). At most 3 in all.
+-- A mob worth an alert and a hint: a rare, or one with only a few spawn points (easy to miss).
+function C.isNotable(npc)
+    local rank = field(QDB.Npc, npc, "rank")
+    if rank == 2 or rank == 4 then return true end
+    local spawns = field(QDB.Npc, npc, "spawns")
+    local n = 0
+    if type(spawns) == "table" then
+        for _, coords in pairs(spawns) do n = n + (type(coords) == "table" and #coords or 0) end
+    end
+    return n > 0 and n <= 3
+end
+
+-- What the details window shows under "What to look for": the quest's monster and object objectives, the sole
+-- sources (at most 3) of its item objectives, and the places of "go to" objectives (trigger / extra objectives).
+-- { kind = "npc" / "obj" / "spot", ent, id, name, spawns (spots), keys (objective names), items, drops }. At most 4.
 local lookCache = {}
 function C.lookTargets(questID)
     local cached = lookCache[questID]
     if cached then return cached end
-    local list, seen = {}, {}
-    list.drops = {} -- npc -> { "Item name (34%)", ... }: the objective items this mob drops
-    local function add(npc)
-        if npc and not seen[npc] and #list < 3 and field(QDB.Npc, npc, "name") then
-            seen[npc] = true
-            list[#list + 1] = npc
+    local list, byKey = {}, {}
+    local function add(kind, ent, id, key, isItem, drop)
+        if not id then return end
+        local k = kind .. id
+        local t = byKey[k]
+        if not t then
+            if #list >= 4 then return end
+            local name = field(ent, id, "name")
+            if not name then return end
+            t = { kind = kind, ent = ent, id = id, name = name, keys = {}, items = {}, drops = {} }
+            byKey[k] = t
+            list[#list + 1] = t
         end
-        return npc and seen[npc]
+        if key then t.keys[#t.keys + 1] = key end
+        if isItem and key then t.items[#t.items + 1] = key end
+        if drop then t.drops[#t.drops + 1] = drop end
+    end
+    local function spot(name, spawns)
+        if type(spawns) ~= "table" or not next(spawns) or #list >= 4 then return end
+        list[#list + 1] = { kind = "spot", name = type(name) == "string" and name ~= "" and name or L.QT_D_SPOT_NAME,
+            spawns = spawns, keys = {}, items = {}, drops = {} }
     end
     local o = field(QDB.Quest, questID, "objectives")
     if type(o) == "table" then
-        for _, e in ipairs(o[1] or {}) do add(e[1]) end
+        for _, e in ipairs(o[1] or {}) do add("npc", QDB.Npc, e[1], field(QDB.Npc, e[1], "name")) end
+        for _, e in ipairs(o[2] or {}) do add("obj", QDB.Object, e[1], field(QDB.Object, e[1], "name")) end
         for _, e in ipairs(o[3] or {}) do
+            local iname = field(QDB.Item, e[1], "name")
             local npcs = field(QDB.Item, e[1], "npcDrops")
-            if type(npcs) == "table" and #npcs > 0 and #npcs <= 3 then
-                local iname = field(QDB.Item, e[1], "name")
+            if iname and type(npcs) == "table" and #npcs > 0 and #npcs <= 3 then
                 for _, npc in ipairs(npcs) do
-                    if add(npc) and iname then
-                        local r = ns.DropRate and dropRatesOn() and ns.DropRate(e[1], npc)
-                        local d = list.drops[npc] or {}
-                        d[#d + 1] = r and ("%s (%s)"):format(iname, ns.FormatDropRate(r)) or iname
-                        list.drops[npc] = d
-                    end
+                    local r = ns.DropRate and dropRatesOn() and ns.DropRate(e[1], npc)
+                    add("npc", QDB.Npc, npc, iname, true, r and ("%s (%s)"):format(iname, ns.FormatDropRate(r)) or iname)
                 end
+            end
+            local objects = field(QDB.Item, e[1], "objectDrops")
+            if iname and type(objects) == "table" and #objects > 0 and #objects <= 3 then
+                for _, ob in ipairs(objects) do add("obj", QDB.Object, ob, iname, true, iname) end
             end
         end
     end
+    local trigger = field(QDB.Quest, questID, "triggerEnd")
+    if type(trigger) == "table" then spot(trigger[1], trigger[2]) end
+    for _, e in ipairs(field(QDB.Quest, questID, "extraObjectives") or {}) do
+        if type(e) == "table" then spot(e[3], e[1]) end
+    end
     lookCache[questID] = list
+    return list
+end
+
+-- Whether a target is still worth looking for: false once every objective it serves is finished (an objective
+-- the log does not show - not taken yet, or a "go to" place - counts as open).
+function C.lookOpen(questID, t)
+    if #t.keys == 0 then return true end
+    local objectives = C_QuestLog.GetQuestObjectives(questID) or {}
+    for _, key in ipairs(t.keys) do
+        local lower, found = key:lower(), false
+        for _, obj in ipairs(objectives) do
+            if obj.text and obj.text:lower():find(lower, 1, true) then
+                found = true
+                if not obj.finished then return true end
+            end
+        end
+        if not found then return true end
+    end
+    return false
+end
+
+-- { key = lowercased item name, text } for the item objectives whose only source is a notable (rare) mob, so the
+-- tracker can say who drops it even outside dungeons.
+local hintCache = {}
+function C.rareHints(questID)
+    local cached = hintCache[questID]
+    if cached then return cached end
+    local list = {}
+    for _, t in ipairs(C.lookTargets(questID)) do
+        if t.kind == "npc" and #t.items > 0 and C.isNotable(t.id) then
+            local rank = field(QDB.Npc, t.id, "rank")
+            local fmt = (rank == 2 or rank == 4) and L.QT_HINT_DROPPED_RARE or L.QT_HINT_DROPPED
+            for _, item in ipairs(t.items) do list[#list + 1] = { key = item:lower(), text = fmt:format(t.name) } end
+        end
+    end
+    hintCache[questID] = list
     return list
 end
 end -- objective sources
@@ -3222,7 +3290,11 @@ function C.waypoint(mapID, x, y, title)
         and (not C_Map.CanSetUserWaypointOnMap or C_Map.CanSetUserWaypointOnMap(mapID)) then
         C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(mapID, x / 100, y / 100))
         if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
+        return
     end
+    -- Neither TomTom nor the game's pin: open the map there and say the coordinates.
+    if C_Map.OpenWorldMap and not InCombatLockdown() then pcall(C_Map.OpenWorldMap, mapID) end
+    ns.say(L.QT_PIN_FALLBACK:format(title or "?", x, y))
 end
 
 function buyText(b)
@@ -4618,6 +4690,44 @@ do
         return list
     end
 
+    -- A long chain (attunements, gear chains: CHAIN_GROUP_MIN steps or more): { key = its first quest, label = the
+    -- name of its last quest, total } - the tracker keeps the steps in the log together under it. nil for any other
+    -- quest. The chain is walked from its first step down the first branch, so every step names the same one.
+    local CHAIN_GROUP_MIN = 8
+    local chainGroupCache = {}
+    function C.chainGroup(id)
+        if not zone.unlocks and indexState == nil then buildIndex() end
+        local cached = chainGroupCache[id]
+        if cached ~= nil then return cached or nil end
+        local seen, root, cur = { [id] = true }, id, id
+        for _ = 1, 40 do
+            local pre = field(QDB.Quest, cur, "preQuestSingle")
+            local p = type(pre) == "table" and pre[1]
+            if not p then
+                local group = field(QDB.Quest, cur, "preQuestGroup")
+                p = type(group) == "table" and group[1]
+            end
+            if not p or seen[p] then break end
+            seen[p] = true
+            root, cur = p, p
+        end
+        local total, last, walked = 1, root, { [root] = true }
+        for _ = 1, 60 do
+            local n = nextOf(last)[1]
+            if not n or walked[n] then break end
+            walked[n] = true
+            total, last = total + 1, n
+        end
+        local result = false
+        if total >= CHAIN_GROUP_MIN then
+            local name = field(QDB.Quest, last, "name")
+            if name then result = { key = root, label = name, total = total } end
+        end
+        -- Kept only once the index (and its reverse links) is complete.
+        if zone.unlocks then chainGroupCache[id] = result end
+        return result or nil
+    end
+
     -- The upgrade that matters most for a quest - its own reward, or a bigger one later in its chain:
     -- upgrade, reward, quest it comes from.
     function C.bestFor(id)
@@ -5058,9 +5168,12 @@ do
     end
 
     -- A waypoint to the nearest spawn of one mob.
-    function C.goNpc(npc, title)
+    function C.goNpc(npc, title) return C.goEntity(QDB.Npc, npc, title) end
+
+    -- The same for an NPC or an object (ent = QDB.Npc or QDB.Object): the nearest spawn.
+    function C.goEntity(ent, npc, title)
         local pts = {}
-        addSpawnList(pts, field(QDB.Npc, npc, "spawns"))
+        addSpawnList(pts, field(ent, npc, "spawns"))
         local pos = playerPos()
         local best, bestD
         for _, p in ipairs(pts) do
@@ -5076,7 +5189,7 @@ do
             ns.say(L.QT_GO_NONE)
             return
         end
-        local name = field(QDB.Npc, npc, "name") or "?"
+        local name = field(ent, npc, "name") or "?"
         pointTo(best.area, best.x, best.y, name .. (title and (" - " .. title) or ""))
         ns.say(L.QT_GO_SET:format(name, areaName(canon(best.area)), best.x, best.y))
     end
@@ -6175,13 +6288,56 @@ function C.setupDetails()
         end
 
         y = section(y, L.QT_D_OBJECTIVES)
+        -- A finished quest has nothing left to do here: its objectives fold into one line (click to open them).
+        C.objOpen = C.objOpen or {}
+        local showObj = not complete or C.objOpen[id] == true
+        local tg = win.objToggle
+        if complete then
+            if not tg then
+                tg = CreateFrame("Button", nil, child, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                tg.fs = tg:CreateFontString(nil, "OVERLAY")
+                tg.fs:SetPoint("LEFT", 12, 0)
+                tg.fs:SetPoint("RIGHT", -12, 0)
+                tg.fs:SetJustifyH("LEFT")
+                tg.fs:SetWordWrap(false)
+                tg.hl = tg:CreateTexture(nil, "HIGHLIGHT")
+                tg.hl:SetAllPoints()
+                tg:RegisterForClicks("LeftButtonUp")
+                tg:SetScript("OnClick", function(self)
+                    if self.questID then
+                        C.objOpen[self.questID] = not C.objOpen[self.questID]
+                        refresh()
+                    end
+                end)
+                win.objToggle = tg
+            end
+            tg.questID = id
+            local bg = surfaceBg(C.done, 0.15, 0.68)
+            local br = cardBorder(C.done, 0.34)
+            if tg.SetBackdrop then
+                tg:SetBackdrop({ bgFile = C.dot, edgeFile = C.dot, edgeSize = 1 })
+                tg:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 0.7)
+                tg:SetBackdropBorderColor(br[1], br[2], br[3], br[4] or 0.3)
+            end
+            tg.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
+            tg.fs:SetFontObject(C.dfont.body)
+            tg.fs:SetText((showObj and L.QT_D_OBJ_HIDE or L.QT_D_OBJ_DONE))
+            tg.fs:SetTextColor(C.done[1], C.done[2], C.done[3])
+            tg:ClearAllPoints()
+            tg:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
+            tg:SetSize(cw, 28)
+            tg:Show()
+            y = y + 32
+        elseif tg then
+            tg:Hide()
+        end
         local description, objectivesText
         if inLog and GetQuestLogQuestText then
             local ok, d, o = pcall(GetQuestLogQuestText, logIndex)
             if ok then description, objectivesText = d, o end
         end
         local hadLiveObj = false
-        if inLog then
+        if inLog and showObj then
             for _, o in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
                 if o.text and o.text ~= "" then
                     hadLiveObj = true
@@ -6218,7 +6374,7 @@ function C.setupDetails()
             local t = field(QDB.Quest, id, "objectivesText")
             if type(t) == "table" then objectivesText = table.concat(t, "\n") end
         end
-        if objectivesText and objectivesText ~= "" then
+        if showObj and objectivesText and objectivesText ~= "" then
             if hadLiveObj then
                 y = cardText(y + 1, objectivesText, {
                     bg = sunkenBg(),
@@ -6248,7 +6404,7 @@ function C.setupDetails()
         if entry then
             local firstNote = true
             for _, key in ipairs({ "objective", "note", "warning" }) do
-                local s = journalText(id, entry, key)
+                local s = (showObj or key ~= "objective") and journalText(id, entry, key)
                 if s then
                     if firstNote then y = y + 3; firstNote = false end
                     y = callout(y, s, key == "warning" and C.warn or C.info)
@@ -6256,53 +6412,96 @@ function C.setupDetails()
             end
         end
 
-        -- Where to look: the mobs the objectives name (and the few that drop a quest item), each with its model, rank,
-        -- level and the places it spawns at. Every place is a button: it puts a waypoint there, so the player can
-        -- run from one to the next. Meant for targets that are hard to tell apart or find (rare mobs).
+        -- Where to look: the mobs, objects and places the objectives name (and the few that drop a quest item), each
+        -- with its model, rank, level and the places it is at. Every place is a button: it puts a waypoint there, so
+        -- the player can run from one to the next. The player's own zone comes first, the nearest place first.
         win.mobRows = win.mobRows or {}
         local usedMob = 0
         local function placeClick(self)
             if self.area then pointTo(self.area, self.px, self.py, self.title) end
         end
         if not complete then
-            local targets = C.lookTargets(id)
-            for _, npc in ipairs(targets) do
-                local rank = field(QDB.Npc, npc, "rank")
-                local lo, hi = field(QDB.Npc, npc, "minLevel"), field(QDB.Npc, npc, "maxLevel")
-                local spawns = field(QDB.Npc, npc, "spawns")
-                local zones, total = {}, 0
-                if type(spawns) == "table" then
-                    for area, coords in pairs(spawns) do
-                        local n = type(coords) == "table" and #coords or 0
-                        if n > 0 then
-                            total = total + n
-                            -- Spots closer than one grid cell (8% of the map) count as one place.
-                            local cells = {}
-                            for _, c in ipairs(coords) do
-                                if type(c) == "table" and c[1] and c[2] and c[1] >= 0 then
-                                    local k = math.floor(c[1] / 8) * 100 + math.floor(c[2] / 8)
-                                    local cell = cells[k] or { x = 0, y = 0, n = 0 }
-                                    cell.x, cell.y, cell.n = cell.x + c[1], cell.y + c[2], cell.n + 1
-                                    cells[k] = cell
-                                end
-                            end
-                            local places = {}
-                            for _, cell in pairs(cells) do
-                                places[#places + 1] = { x = cell.x / cell.n, y = cell.y / cell.n, n = cell.n }
-                            end
-                            table.sort(places, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.x < b.x end)
-                            zones[#zones + 1] = { area = area, name = areaName(canon(area)), n = n, places = places }
+            loadZones()
+            local pos = playerPos()
+            for _, t in ipairs(C.lookTargets(id)) do
+              if C.lookOpen(id, t) then
+                local npc = t.kind == "npc" and t.id or nil
+                local rank = npc and field(QDB.Npc, npc, "rank")
+                local lo, hi = npc and field(QDB.Npc, npc, "minLevel"), npc and field(QDB.Npc, npc, "maxLevel")
+                local spawns = t.spawns or field(t.ent, t.id, "spawns")
+                local routes = npc and field(QDB.Npc, npc, "waypoints")
+                local acc, total = {}, 0
+                local function gather(area, coords, isSpawn)
+                    if type(coords) ~= "table" then return end
+                    for _, c in ipairs(coords) do
+                        if type(c) == "table" and c[1] and c[2] and c[1] >= 0 then
+                            local z = acc[area] or { area = area, pts = {} }
+                            z.pts[#z.pts + 1] = c
+                            acc[area] = z
+                            if isSpawn then total = total + 1 end
                         end
                     end
                 end
-                table.sort(zones, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.name < b.name end)
+                if type(spawns) == "table" then
+                    for area, coords in pairs(spawns) do gather(area, coords, true) end
+                end
+                local patrols = false
+                if type(routes) == "table" then
+                    for area, list in pairs(routes) do
+                        for _, route in ipairs(type(list) == "table" and list or {}) do
+                            if type(route) == "table" and #route >= 2 then
+                                patrols = true
+                                gather(area, route, false)
+                            end
+                        end
+                    end
+                end
+                local zones = {}
+                for area, z in pairs(acc) do
+                    -- Spots closer than one grid cell (8% of the map) count as one place.
+                    local cells = {}
+                    for _, c in ipairs(z.pts) do
+                        local k = math.floor(c[1] / 8) * 100 + math.floor(c[2] / 8)
+                        local cell = cells[k] or { x = 0, y = 0, n = 0 }
+                        cell.x, cell.y, cell.n = cell.x + c[1], cell.y + c[2], cell.n + 1
+                        cells[k] = cell
+                    end
+                    local places = {}
+                    for _, cell in pairs(cells) do
+                        places[#places + 1] = { x = cell.x / cell.n, y = cell.y / cell.n, n = cell.n }
+                    end
+                    local mine = pos and pos.map and pos.map == (zone.areaToMap[area] or zone.areaToMap[canon(area)])
+                    table.sort(places, function(a, b)
+                        if mine then
+                            local da = (a.x - pos.x) ^ 2 + (a.y - pos.y) ^ 2
+                            local db = (b.x - pos.x) ^ 2 + (b.y - pos.y) ^ 2
+                            if da ~= db then return da < db end
+                        end
+                        if a.n ~= b.n then return a.n > b.n end
+                        return a.x < b.x
+                    end)
+                    zones[#zones + 1] = { area = area, name = areaName(canon(area)), n = #z.pts, places = places,
+                        here = canon(area) == here.area }
+                end
+                table.sort(zones, function(a, b)
+                    if a.here ~= b.here then return a.here end
+                    if a.n ~= b.n then return a.n > b.n end
+                    return a.name < b.name
+                end)
                 local rare = rank == 2 or rank == 4
                 local head = {}
-                local tag = rare and L.QT_D_RARE or (rank == 3 and L.QT_BOSS_HINT) or (rank == 1 and L.QT_D_ELITE) or nil
-                local lvl = (lo and lo > 0) and (hi and hi > lo and (lo .. "-" .. hi) or tostring(lo)) or "??"
-                head[#head + 1] = L.QT_D_LEVEL:format(lvl) .. (tag and ("  ·  " .. tag) or "")
-                if targets.drops[npc] then
-                    head[#head + 1] = "|cff8fd0ff" .. L.QT_D_DROPS:format(table.concat(targets.drops[npc], ", ")) .. "|r"
+                if npc then
+                    local tag = rare and L.QT_D_RARE or (rank == 3 and L.QT_BOSS_HINT) or (rank == 1 and L.QT_D_ELITE) or nil
+                    local lvl = (lo and lo > 0) and (hi and hi > lo and (lo .. "-" .. hi) or tostring(lo)) or "??"
+                    head[#head + 1] = L.QT_D_LEVEL:format(lvl) .. (tag and ("  ·  " .. tag) or "")
+                elseif t.kind == "obj" then
+                    head[#head + 1] = L.QT_D_OBJECT
+                else
+                    head[#head + 1] = L.QT_D_SPOT_HINT
+                end
+                if #t.drops > 0 then
+                    local verb = npc and L.QT_D_DROPS or L.QT_D_FOUND
+                    head[#head + 1] = "|cff8fd0ff" .. verb:format(table.concat(t.drops, ", ")) .. "|r"
                 end
                 usedMob = usedMob + 1
                 if usedMob == 1 then y = section(y, L.QT_D_LOOK) end
@@ -6313,11 +6512,8 @@ function C.setupDetails()
                     row.model:SetPoint("TOPLEFT", 6, -6)
                     row.model:SetSize(70, 84)
                     row.noModel = row:CreateTexture(nil, "ARTWORK")
-                    row.noModel:SetTexture("Interface/Icons/INV_Misc_QuestionMark")
                     row.noModel:SetSize(40, 40)
                     row.noModel:SetPoint("CENTER", row.model, "CENTER")
-                    row.noModel:SetDesaturated(true)
-                    row.noModel:SetAlpha(0.6)
                     row.noModel:Hide()
                     row.name = row:CreateFontString(nil, "OVERLAY")
                     row.name:SetJustifyH("LEFT")
@@ -6339,7 +6535,7 @@ function C.setupDetails()
                 row.name:ClearAllPoints()
                 row.name:SetPoint("TOPLEFT", row, "TOPLEFT", left, -8)
                 row.name:SetWidth(tw)
-                row.name:SetText(field(QDB.Npc, npc, "name") or ("#" .. npc))
+                row.name:SetText(t.name)
                 row.name:SetTextColor(col[1], col[2], col[3])
                 row.info:SetFontObject(C.dfont.small)
                 if row.info.SetSpacing then row.info:SetSpacing(3) end
@@ -6402,7 +6598,7 @@ function C.setupDetails()
                         b:SetSize(bw, 19)
                         b:ClearAllPoints()
                         b:SetPoint("TOPLEFT", row, "TOPLEFT", px, -cy)
-                        b.area, b.px, b.py, b.title = z.area, z.places[pi].x, z.places[pi].y, (field(QDB.Npc, npc, "name") or "?") .. (title and (" - " .. title) or "")
+                        b.area, b.px, b.py, b.title = z.area, z.places[pi].x, z.places[pi].y, t.name .. (title and (" - " .. title) or "")
                         b:Show()
                         px = px + bw + 4
                     end
@@ -6410,13 +6606,15 @@ function C.setupDetails()
                 end
                 for i = usedZ + 1, #row.zoneLbl do row.zoneLbl[i]:Hide() end
                 for i = usedP + 1, #row.places do row.places[i]:Hide() end
-                local noteText
-                if rare then
-                    noteText = "|cffb899ff" .. L.QT_D_RARE_NOTE .. "|r"
-                elseif total > 0 and total <= 3 then
-                    noteText = "|cffffa040" .. L.QT_D_FEW_SPAWNS .. "|r"
+                local notes = {}
+                if rare then notes[#notes + 1] = "|cffb899ff" .. L.QT_D_RARE_NOTE .. "|r" end
+                if patrols then notes[#notes + 1] = "|cff8fd0ff" .. L.QT_D_PATROL .. "|r" end
+                if not rare and total > 0 and total <= 3 and t.kind ~= "spot" then
+                    notes[#notes + 1] = "|cffffa040" .. L.QT_D_FEW_SPAWNS .. "|r"
                 end
+                local noteText = #notes > 0 and table.concat(notes, "\n") or nil
                 row.note:SetFontObject(C.dfont.small)
+                if row.note.SetSpacing then row.note:SetSpacing(3) end
                 row.note:ClearAllPoints()
                 row.note:SetPoint("TOPLEFT", row, "TOPLEFT", left, -cy)
                 row.note:SetWidth(tw)
@@ -6436,19 +6634,46 @@ function C.setupDetails()
                 row:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
                 row:SetSize(cw, h)
                 row:Show()
-                C.loadMobModel(row, npc)
+                if npc then
+                    row.noModel:SetTexture("Interface/Icons/INV_Misc_QuestionMark")
+                    row.noModel:SetDesaturated(true)
+                    row.noModel:SetAlpha(0.6)
+                    row.model:Show()
+                    C.loadMobModel(row, npc)
+                else
+                    -- No model for an object or a place: an icon in its place.
+                    row.modelToken = (row.modelToken or 0) + 1
+                    row.model:Hide()
+                    row.noModel:SetTexture(t.kind == "obj" and "Interface/Icons/INV_Misc_Gear_01" or "Interface/Icons/INV_Misc_Map_01")
+                    row.noModel:SetDesaturated(false)
+                    row.noModel:SetAlpha(1)
+                    row.noModel:Show()
+                end
                 y = y + h + 5
+              end
             end
         end
         for i = usedMob + 1, #win.mobRows do win.mobRows[i]:Hide() end
 
         local whereLines = {}
+        local whereGo = {} -- { ent, id } the start / turn-in NPCs and objects, each a button that marks it on the map
         local by = field(QDB.Quest, id, inLog and "finishedBy" or "startedBy")
+        if type(by) == "table" then
+            local n = 0
+            for _, ent in ipairs({ { QDB.Npc, by[1] }, { QDB.Object, by[2] } }) do
+                for _, eid in ipairs(type(ent[2]) == "table" and ent[2] or {}) do
+                    if n < 3 and field(ent[1], eid, "name") and type(field(ent[1], eid, "spawns")) == "table" then
+                        n = n + 1
+                        whereGo[n] = { ent[1], eid }
+                    end
+                end
+            end
+        end
         if type(by) == "table" then
             local who = names(QDB.Npc, by[1])
             if who == "" then who = names(QDB.Object, by[2]) end
             if who == "" and not inLog then who = names(QDB.Item, by[3]) end
-            if who ~= "" then
+            if who ~= "" and #whereGo == 0 then
                 whereLines[#whereLines + 1] = (inLog and L.QT_ENDS or L.QT_STARTS):format("|cffffffff" .. who .. "|r")
             end
         end
@@ -6456,8 +6681,72 @@ function C.setupDetails()
         if not inLog and minLevel and minLevel > 0 then
             whereLines[#whereLines + 1] = L.QT_REQ_LEVEL:format(minLevel)
         end
-        if #whereLines > 0 then
+        win.whereLinks = win.whereLinks or {}
+        if #whereLines > 0 or #whereGo > 0 then
             y = section(y, L.QT_D_WHERE)
+        end
+        -- Each start / turn-in NPC (or object) is a line whose name is blue and underlined: a click marks it on the map.
+        for i, g in ipairs(whereGo) do
+            local b = win.whereLinks[i]
+            if not b then
+                b = CreateFrame("Button", nil, child, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                b.pre = b:CreateFontString(nil, "OVERLAY")
+                b.pre:SetJustifyH("LEFT")
+                b.nm = b:CreateFontString(nil, "OVERLAY")
+                b.nm:SetJustifyH("LEFT")
+                b.line = b:CreateTexture(nil, "ARTWORK")
+                b.line:SetHeight(1)
+                b:RegisterForClicks("LeftButtonUp")
+                b:SetScript("OnClick", function(self)
+                    if self.ent then C.goEntity(self.ent, self.eid, self.title) end
+                end)
+                b:SetScript("OnEnter", function(self)
+                    self.nm:SetTextColor(1, 1, 1)
+                    self.line:SetColorTexture(1, 1, 1, 1)
+                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                    GameTooltip:AddLine(L.QT_D_PLACE_TIP, 0.4, 1, 0.4)
+                    GameTooltip:Show()
+                end)
+                b:SetScript("OnLeave", function(self)
+                    self.nm:SetTextColor(C.info[1], C.info[2], C.info[3])
+                    self.line:SetColorTexture(C.info[1], C.info[2], C.info[3], 0.9)
+                    C.hideTips()
+                end)
+                win.whereLinks[i] = b
+            end
+            b.ent, b.eid, b.title = g[1], g[2], field(QDB.Quest, id, "name")
+            local fmt = inLog and L.QT_ENDS or L.QT_STARTS
+            local pfx = fmt:match("^(.-)%%s")
+            b.pre:SetFontObject(C.dfont.body)
+            b.pre:SetText(pfx or "")
+            b.pre:SetTextColor(pc[1], pc[2], pc[3])
+            b.nm:SetFontObject(C.dfont.body)
+            b.nm:SetText(field(g[1], g[2], "name") or "?")
+            b.nm:SetTextColor(C.info[1], C.info[2], C.info[3])
+            b.pre:ClearAllPoints()
+            b.pre:SetPoint("LEFT", b, "LEFT", 12, 0)
+            b.nm:ClearAllPoints()
+            b.nm:SetPoint("LEFT", b.pre, "RIGHT", 0, 0)
+            b.nm:SetWidth(math.max(20, math.min(b.nm:GetStringWidth() + 2, cw - 24 - b.pre:GetStringWidth())))
+            b.line:SetColorTexture(C.info[1], C.info[2], C.info[3], 0.9)
+            b.line:ClearAllPoints()
+            b.line:SetPoint("TOPLEFT", b.nm, "BOTTOMLEFT", 0, 0)
+            b.line:SetPoint("TOPRIGHT", b.nm, "BOTTOMRIGHT", 0, 0)
+            local bg = surfaceBg(C.info, 0.08, 0.72)
+            local br = cardBorder(nil)
+            if b.SetBackdrop then
+                b:SetBackdrop({ bgFile = C.dot, edgeFile = C.dot, edgeSize = 1 })
+                b:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 0.72)
+                b:SetBackdropBorderColor(br[1], br[2], br[3], br[4] or 0.3)
+            end
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
+            b:SetSize(cw, 30)
+            b:Show()
+            y = y + 33
+        end
+        for i = #whereGo + 1, #win.whereLinks do win.whereLinks[i]:Hide() end
+        if #whereLines > 0 then
             y = cardText(y, table.concat(whereLines, "\n"), {
                 bg = surfaceBg(C.info, 0.08, 0.72),
                 border = cardBorder(nil),
@@ -6466,7 +6755,7 @@ function C.setupDetails()
                 color = pc,
                 spacing = 4,
                 padY = 8,
-                gap = 5,
+                gap = 3,
             })
         end
 
@@ -7592,6 +7881,7 @@ local function addLogQuest(y, e)
         return C.addTimerLine(y, ind, id, info.title, addLine)
     end
     local sources = (here.dungeon or settings().hintsEverywhere) and objectiveSources(id)
+    if not sources or #sources == 0 then sources = C.rareHints(id) end
     local rates = objectiveRates(id)
     for i, obj in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
         if obj.text and obj.text ~= "" then
@@ -8018,6 +8308,13 @@ local function render()
                 local area = C.questDungeon(e.id)
                 if area and not (here.dungeon and here.area == area) and inRangeFallback(area, e.id) then
                     g = groupOf(area, areaName(area) or "?", "dungeon:" .. area)
+                end
+            end
+            -- Not a dungeon quest: a step of a long chain goes with the rest of it.
+            if not g and not here.dungeon then
+                local cg = C.chainGroup(e.id)
+                if cg then
+                    g = groupOf("chain:" .. cg.key, L.QT_CHAIN_GROUP:format(cg.label), "chain:" .. cg.key)
                 end
             end
             if g then g.list[#g.list + 1] = e else keep[#keep + 1] = e end
@@ -9789,30 +10086,17 @@ function C.rareSpotter()
     local alerted = {}        -- GUID -> time
     local buf = {}
 
-    local function notable(npc)
-        local rank = field(QDB.Npc, npc, "rank")
-        if rank == 2 or rank == 4 then return true end
-        local spawns = field(QDB.Npc, npc, "spawns")
-        local n = 0
-        if type(spawns) == "table" then
-            for _, coords in pairs(spawns) do
-                n = n + (type(coords) == "table" and #coords or 0)
-            end
-        end
-        return n > 0 and n <= 3
-    end
-
     local function rebuild()
         wanted, wantedAt = {}, GetTime()
         for i = 1, C_QuestLog.GetNumQuestLogEntries() do
             local info = C_QuestLog.GetInfo(i)
             local id = info and not info.isHeader and info.questID
             if id and not info.isHidden and not C_QuestLog.IsComplete(id) then
-                for _, npc in ipairs(C.lookTargets(id)) do
-                    if notable(npc) then
-                        local list = wanted[npc] or {}
+                for _, t in ipairs(C.lookTargets(id)) do
+                    if t.kind == "npc" and C.isNotable(t.id) and C.lookOpen(id, t) then
+                        local list = wanted[t.id] or {}
                         list[#list + 1] = field(QDB.Quest, id, "name") or ("#" .. id)
-                        wanted[npc] = list
+                        wanted[t.id] = list
                     end
                 end
             end
