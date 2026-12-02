@@ -52,6 +52,10 @@ Right-click the tracker header, click the minimap button, open **Options > AddOn
 - `/qtp` (or `/bqt`) opens the settings window (`/qtp toggle` turns the tracker on or off, `/qtp clean` opens the quest item clean-up).
 - `/mqt` turns the quest tracker on or off; `/mqt clean` opens the quest item clean-up.
 
+### Credits
+
+The drawn maps of the new Forever dungeons in EasyTank are the work of **Santiago Reyes** (Atlas de Azeroth: Forever, https://sreyesmaps.com), used with his permission. They are his reinterpretations, not official Blizzard art, and are not covered by the addon's MIT license.
+
 ### Feedback and source
 
 Bug reports and suggestions are welcome in the issue tracker on GitHub. The source code is on GitHub under the MIT license: https://github.com/Monratis/QuestTrackerPro

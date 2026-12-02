@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.59
+
+- **EasyTank has its own maps of the new Forever dungeons**: the drawn maps by Santiago Reyes (Atlas de Azeroth: Forever, https://sreyesmaps.com, used with his permission) now come with the addon, so the dungeon map, the route and your position work without OpenMap or ForeverDungeonJournal.
+
 ## 1.0.0.58
 
 - **Quest tooltips of mobs rebuilt**: for a quest in your log the game's own quest block (the quest, each group member, their progress) is replaced by ours: your progress with the drop chance, and your party's progress below it with names in class colours. Quests you do not have keep the game's block. Your own progress is always shown, also when another tooltip lists only the quest or only your party.
