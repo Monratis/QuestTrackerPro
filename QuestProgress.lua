@@ -871,8 +871,22 @@ local function hasQuestLine(tip, title)
     return false
 end
 
--- Adds the quest lines for these references; true when something was added. npcID: the mob under the cursor,
--- whose chance to drop each item is shown.
+-- The tooltip's own line of an objective (the game's or Questie's, "- Kobold Vermin slain: 3/8"), or nil.
+local function objectiveLine(tip, text)
+    local name = (text or ""):gsub(":%s*%d+%s*/%s*%d+%s*$", ""):gsub("^%s*%d+%s*/%s*%d+%s*", ""):lower()
+    if name == "" then return nil end
+    local n = tip.NumLines and tip:NumLines() or 0
+    local tname = tip.GetName and tip:GetName()
+    for i = 2, n do
+        local fs = (tip.GetLeftLine and tip:GetLeftLine(i)) or (tname and _G[tname .. "TextLeft" .. i])
+        if fs and (not fs.IsShown or fs:IsShown()) then
+            local t = fs:GetText()
+            if type(t) == "string" and not secret(t) and stripColors(t):lower():find(name, 1, true) then return fs end
+        end
+    end
+    return nil
+end
+
 -- A member's name (without the realm) in their class colour; full is "Name" or "Name-Realm" as the protocol has it.
 local function classColored(full)
     local name = full:match("^[^%-]+") or full
@@ -889,6 +903,9 @@ local function classColored(full)
     return ("|cff%02x%02x%02x%s|r"):format(c.r * 255, c.g * 255, c.b * 255, name)
 end
 
+-- Adds the quest lines for these references; true when something was added. npcID: the mob under the cursor,
+-- whose chance to drop each item is shown. When the tooltip already names the quest (the game's own quest lines,
+-- or Questie's), only what it lacks is added: the drop chance at the end of its objective line, and the party.
 local function addQuestLines(tip, refs, npcID)
     if not refs then return false end
     local byQuest, order = {}, {}
@@ -918,14 +935,29 @@ local function addQuestLines(tip, refs, npcID)
             if o and (mine or #others > 0) then
                 local text = o.text or ""
                 local rate = npcID and r[3] and settings().dropRates ~= false and ns.FormatDropRate(ns.DropRate(r[3], npcID))
-                if rate then text = text .. "  |cff9d9d9d[" .. rate .. "]|r" end
-                lines[#lines + 1] = { text, o.finished, others }
+                local tag = rate and ("  |cff9d9d9d[" .. rate .. "]|r") or nil
+                lines[#lines + 1] = { text .. (tag or ""), o.finished, others, o.text, tag }
             end
         end
         if #lines > 0 then
             local title = C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID)
                 or dbField("Quest", questID, "name") or ("#" .. questID)
-            if not hasQuestLine(tip, title) then
+            if hasQuestLine(tip, title) then
+                for _, l in ipairs(lines) do
+                    if l[5] then
+                        local fs = objectiveLine(tip, l[4])
+                        local t = fs and fs:GetText()
+                        if t and not t:find(l[5], 1, true) then
+                            fs:SetText(t .. l[5])
+                            added = true
+                        end
+                    end
+                    if #l[3] > 0 then
+                        tip:AddLine("      " .. table.concat(l[3], "  "), 0.55, 0.76, 1)
+                        added = true
+                    end
+                end
+            else
                 tip:AddLine(title, 1, 0.82, 0)
                 for _, l in ipairs(lines) do
                     if l[2] then

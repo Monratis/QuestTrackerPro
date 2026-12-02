@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.57
+
+- **Drop chances and party progress in every quest tooltip**: when the game or Questie already lists the quest in a mob's tooltip, the drop chance is added to its objective line and your party's progress (names in class colours) below it. Before, nothing was added then.
+- **Share button** in the top right corner of the quest window: shares the quest with your party (in a group, out of combat, for a quest in your log).
+- **Clicks on quest objective dots** (yours and your party's, map and minimap): Ctrl-click sets a waypoint, Shift-click opens the quest window; a plain click does nothing.
+
 ## 1.0.0.56
 
 - **Party names in class colours** in the tooltip of a quest mob, item or object (their progress next to them), and for members from another realm in the tooltip of your quest objective dots.
