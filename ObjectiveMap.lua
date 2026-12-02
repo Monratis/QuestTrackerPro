@@ -62,8 +62,17 @@ local function progressText(questID, label)
     return label
 end
 
-local function colored(name)
-    local _, class = UnitClass(name)
+-- full: the name as the party protocol has it ("Name-Realm" for another realm), for the class; shown without realm.
+local function colored(full)
+    local name = full:match("^[^%-]+") or full
+    local _, class = UnitClass(full)
+    if not class then _, class = UnitClass(name) end
+    if not class then
+        for i = 1, 4 do
+            local unit = "party" .. i
+            if UnitExists(unit) and UnitName(unit) == name then _, class = UnitClass(unit) end
+        end
+    end
     local c = class and ((CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[class]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]))
     if not c then return name end
     return ("|cff%02x%02x%02x%s|r"):format(c.r * 255, c.g * 255, c.b * 255, name)
@@ -82,7 +91,7 @@ local function addParty(questID, match)
                     if x.typ and x.id and (x.typ .. ":" .. x.id) == match then o = x end
                 end
             end
-            local name = colored((m.name:match("^[^%-]+")) or m.name)
+            local name = colored(m.name)
             if o and (o.fin or (o.req and o.req > 0 and o.ful and o.ful >= o.req)) then
                 GameTooltip:AddDoubleLine("    " .. name, L.QT_PARTY_DONE, 1, 1, 1, 0.42, 0.88, 0.5)
             elseif o and o.req and o.req > 0 then
