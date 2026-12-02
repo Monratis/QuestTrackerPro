@@ -940,24 +940,23 @@ local function setupWorldMap(layer)
     map:HookScript("OnShow", now)
     -- The marks keep one size on screen whatever the zoom: the canvas they sit on scales (zoom animations,
     -- OpenMap's own zoom) without always telling, so its scale is watched on every frame while the map shows
-    -- and the marks are sized again at once when it moved.
+    -- and the marks are sized again at once when it moved. (A child of the map: it runs only while the map
+    -- shows; a still map costs one scale read per frame. Only sizes change here: the full draw, which also
+    -- picks the marks in view, waits for the map's own zoom and pan calls.)
     local keeper = CreateFrame("Frame", nil, map)
     keeper:SetScript("OnUpdate", function()
         if used == 0 or not drawnUi then return end
-        local canvas = map:GetCanvas()
-        local cs = canvas and canvas:GetEffectiveScale()
-        if not cs or cs <= 0 then return end
+        local cs = map:GetCanvas():GetEffectiveScale()
+        if cs <= 0 then return end
         local ui = UIParent:GetEffectiveScale() / cs
         if math.abs(ui - drawnUi) <= drawnUi * 0.01 then return end
         drawnUi = ui
-        drawnKey = nil
         local size = PIN * ui
         for i = 1, used do
             local f = pool[i]
             f:SetSize(size, size)
             if f.pin then setMark(f, f.pin) end
         end
-        queue()
     end)
     -- Marks drawn in combat keep the map's default level (maybe under OpenMap's art): set right once it ends.
     local regen = CreateFrame("Frame")

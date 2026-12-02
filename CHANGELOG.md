@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.63
+
+- **Lighter map zoom**: keeping the map dots' size while zooming no longer redraws the whole map layer on every frame of the zoom.
+
 ## 1.0.0.62
 
 - **Map dots keep their size**: quest, party and quest giver marks on the world map no longer grow huge after zooming out; they stay the same size at any zoom.
