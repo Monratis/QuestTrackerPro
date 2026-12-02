@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.43
+
+- **Smoother dragging**: moving, resizing or scrolling the tracker no longer re-reads bags and cooldowns for every item button each frame.
+- **Less garbage**: the nearby-NPC scans (item alerts, rare spotter) reuse their tables.
+- **Dungeon GPS**: quest log bursts redraw the GPS and OpenMap overlay once instead of on every event.
+- The chain tag on quests is shorter ("3/11").
+
 ## 1.0.0.42
 
 - **Key chain tooltip**: hovering a quest of the Onyxia attunement or the Tier 0.5 set shows which one and the step, e.g. "Onyxia Attunement  3/11" (steps from the Dungeon Journal).

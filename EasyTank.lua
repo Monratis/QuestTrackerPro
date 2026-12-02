@@ -2192,6 +2192,7 @@ local resetPattern = _G.INSTANCE_RESET_SUCCESS
     and ("^" .. _G.INSTANCE_RESET_SUCCESS:gsub("[%(%)%.%+%-%*%?%[%]%^%$]", "%%%0"):gsub("%%s", ".+") .. "$")
     or nil
 
+local questRedrawPending = false
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -2245,8 +2246,15 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, _, _, arg5, arg6)
     end
     if event == "QUEST_LOG_UPDATE" then
         if not isEnabled() then return end
-        if gpsFrame and gpsFrame:IsShown() then renderGPSContent() end
-        openMapRedraw()
+        -- Bursts of this event: one redraw shortly after the last.
+        if questRedrawPending then return end
+        questRedrawPending = true
+        C_Timer.After(0.2, function()
+            questRedrawPending = false
+            if not isEnabled() then return end
+            if gpsFrame and gpsFrame:IsShown() then renderGPSContent() end
+            openMapRedraw()
+        end)
         return
     end
     if not isEnabled() then return end
