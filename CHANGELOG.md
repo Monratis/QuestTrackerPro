@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.0.0.46
+## 1.0.0.47
 
-- **Dungeon Map command**: `/dm` (or `/dungeonmap`) replaces `/et`.
+- **NDui**: its "Auto Quest" switch is now part of the shared-features choice (who accepts and turns in quests: NDui or Quest Tracker Pro).
 - **M opens the Dungeon Map**: inside a dungeon with a known route the map key toggles the Dungeon Map GPS instead of the world map (Shift+M or combat opens the normal map).
 
 ## 1.0.0.46
