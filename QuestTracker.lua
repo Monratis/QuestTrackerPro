@@ -4829,12 +4829,62 @@ do
         return list
     end
 
-    -- A long chain (attunements, gear chains: CHAIN_GROUP_MIN steps or more): { key = its first quest, label = the
-    -- name of its last quest, total } - the tracker keeps the steps in the log together under it. nil for any other
-    -- quest. The chain is walked from its first step down the first branch, so every step names the same one.
-    local CHAIN_GROUP_MIN = 8
+    -- The few chains worth setting apart (attunements, gear chains). The Dungeon Journal says which they are when it
+    -- is installed (below); without it, by the English names of their first and last quests:
+    -- { label, names = { [lowercased quest name] = true } }. Any other chain stays among the rest.
+    C.ICON_ONYXIA = "Interface/Icons/INV_Misc_Head_Dragon_01"
+    C.ICON_TIER05 = "Interface/Icons/INV_Chest_Plate03"
+    local function nameSet(...)
+        local set = {}
+        for _, n in ipairs({ ... }) do set[n:lower()] = true end
+        return set
+    end
+    local FEATURED_CHAINS = {
+        -- Onyxia's Lair attunement: Alliance (Dragonkin Menace ... Drakefire Amulet), Horde (Warlord's Command ... Blood of
+        -- the Black Dragon Champion).
+        { label = "Onyxia attunement", icon = C.ICON_ONYXIA, names = nameSet("Dragonkin Menace", "Drakefire Amulet", "Warlord's Command",
+            "Blood of the Black Dragon Champion") },
+        -- Tier 0.5 (the dungeon set upgrade): one chain for every class, from An Earnest Proposition to its last quest.
+        { label = "Tier 0.5 set", icon = C.ICON_TIER05, names = nameSet("An Earnest Proposition", "Saving the Best for Last",
+            "Back to the Beginning") },
+    }
+
+    -- A featured chain: { key, label, icon } - the tracker marks the quest with the icon. nil for any other quest.
     local chainGroupCache = {}
+
+    -- The Dungeon Journal knows both: its "Onyxia Attunement" and "Tier 0.5" pages list the last quests, and
+    -- QUEST_PREREQ_CHAINS the steps leading to each. questID -> { key = page, label = the page's name }.
+    local featuredIndex
+    local function featuredOf(id)
+        local fdj = journal()
+        if not fdj then return nil end
+        if not featuredIndex then
+            local index = {}
+            local chains = type(fdj.QUEST_PREREQ_CHAINS) == "table" and fdj.QUEST_PREREQ_CHAINS or {}
+            for _, page in ipairs({ fdj.ONYXIA_PAGE or false, fdj.TIER05_PAGE or false }) do
+                local d = page and fdj.DB and fdj.DB[page]
+                if type(d) == "table" and type(d.quests) == "table" then
+                    local entry = { key = page, label = fdj.LocalizeDungeonName and fdj.LocalizeDungeonName(page) or page,
+                        icon = page == fdj.ONYXIA_PAGE and C.ICON_ONYXIA or C.ICON_TIER05 }
+                    for _, q in ipairs(d.quests) do
+                        if type(q) == "table" and q.id then
+                            index[q.id] = index[q.id] or entry
+                            for _, step in ipairs(type(chains[q.id]) == "table" and chains[q.id] or {}) do
+                                if type(step) == "table" and step.id then index[step.id] = index[step.id] or entry end
+                            end
+                        end
+                    end
+                end
+            end
+            -- (kept only once the journal's data was there)
+            if next(index) then featuredIndex = index else return nil end
+        end
+        return featuredIndex[id]
+    end
+
     function C.chainGroup(id)
+        local f = featuredOf(id)
+        if f then return f end
         if not zone.unlocks and indexState == nil then buildIndex() end
         local cached = chainGroupCache[id]
         if cached ~= nil then return cached or nil end
@@ -4858,9 +4908,12 @@ do
             total, last = total + 1, n
         end
         local result = false
-        if total >= CHAIN_GROUP_MIN then
-            local name = field(QDB.Quest, last, "name")
-            if name then result = { key = root, label = name, total = total } end
+        local first, finish = field(QDB.Quest, root, "name"), field(QDB.Quest, last, "name")
+        for _, f in ipairs(FEATURED_CHAINS) do
+            if (first and f.names[first:lower()]) or (finish and f.names[finish:lower()]) then
+                result = { key = root, label = f.label, icon = f.icon, total = total }
+                break
+            end
         end
         -- Kept only once the index (and its reverse links) is complete.
         if zone.unlocks then chainGroupCache[id] = result end
@@ -8007,7 +8060,10 @@ local function addLogQuest(y, e)
     if badge then o.right = o.right and (badge .. "  " .. o.right) or badge end
     local top = y
     local l
-    y, l = addLine(y, item and (ITEM_SIZE + 4) or 0, info.title or ("#" .. id), FONT_TITLE,
+    local title = info.title or ("#" .. id)
+    local fc = C.chainGroup(id)
+    if fc and fc.icon then title = ("|T%s:14:14:0:0|t %s"):format(fc.icon, title) end
+    y, l = addLine(y, item and (ITEM_SIZE + 4) or 0, title, FONT_TITLE,
         e.complete and C.done or ((failed and C.warn) or (e.later and C.dim) or C.questTitle), o)
     l.kind, l.questID, l.title = "quest", id, info.title
     if item then
@@ -8485,13 +8541,6 @@ local function render()
                 local area = C.questDungeon(e.id)
                 if area and not (here.dungeon and here.area == area) and inRangeFallback(area, e.id) then
                     g = groupOf(area, areaName(area) or "?", "dungeon:" .. area)
-                end
-            end
-            -- Not a dungeon quest: a step of a long chain goes with the rest of it.
-            if not g and not here.dungeon then
-                local cg = C.chainGroup(e.id)
-                if cg then
-                    g = groupOf("chain:" .. cg.key, L.QT_CHAIN_GROUP:format(cg.label), "chain:" .. cg.key)
                 end
             end
             if g then g.list[#g.list + 1] = e else keep[#keep + 1] = e end
