@@ -99,6 +99,7 @@ local function buildSectionsWindow()
     end
 
     f.rows = {}
+    local checks = {}
     for i = 1, n do
         local row = CreateFrame("Frame", nil, f)
         row:SetSize(292, SEC_ROW)
@@ -108,6 +109,7 @@ local function buildSectionsWindow()
             hidden[row.key] = not self:GetChecked() or nil
             sectionsChanged()
         end)
+        checks[#checks + 1] = row.check
         local function arrow(rot, delta, x)
             local b = CreateFrame("Button", nil, row)
             b:SetSize(20, 20)
@@ -117,7 +119,11 @@ local function buildSectionsWindow()
             t:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
             if t.SetRotation then t:SetRotation(rot) end
             b.tex = t
-            b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+            local hl = b:CreateTexture(nil, "HIGHLIGHT")
+            hl:SetAllPoints()
+            hl:SetTexture("Interface\\Buttons\\UI-Common-MouseHilight")
+            hl:SetBlendMode("ADD")
+            b.hl = hl
             b:SetScript("OnClick", function() move(row.key, delta) end)
             return b
         end
@@ -134,6 +140,7 @@ local function buildSectionsWindow()
         S().groupDungeons = self:GetChecked() and true or false
         sectionsChanged()
     end)
+    checks[#checks + 1] = f.group
     f.group:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(L.SEC_GROUP, 1, 1, 1)
@@ -164,13 +171,18 @@ local function buildSectionsWindow()
                 row.check.label:SetText(api.label(key))
                 row.up:SetEnabled(i > 1)
                 row.up.tex:SetAlpha(i > 1 and 1 or 0.25)
+                if row.up.hl then row.up.hl:SetAlpha(i > 1 and 1 or 0) end
                 row.down:SetEnabled(i < #order)
                 row.down.tex:SetAlpha(i < #order and 1 or 0.25)
+                if row.down.hl then row.down.hl:SetAlpha(i < #order and 1 or 0) end
             end
         end
         self.group:SetChecked(s.groupDungeons ~= false)
     end
     f:SetScript("OnShow", f.Refresh)
+    if ns.Theme and ns.Theme.RegisterDialog then
+        ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset, buttons = { reset }, checks = checks })
+    end
     f:Hide()
     return f
 end

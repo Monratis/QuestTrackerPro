@@ -14,7 +14,7 @@ function ns.AddPage(spec)
 end
 
 function ns.say(msg)
-    print("|cff66ccff" .. L.TITLE .. ":|r " .. msg)
+    print("|cff66ccffQTP:|r " .. msg)
 end
 
 local function copyTable(src)

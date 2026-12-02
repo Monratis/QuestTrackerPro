@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.35
+
+- **Quest details readability**: widened the details window, added dedicated detail fonts with higher-contrast text and line spacing, moved Rewards ahead of Quest Chain and Description, and grouped live objectives, turn-in/starter NPC info, XP/money rewards, and lore description into structured cards.
+- **Toast, alert & theme polish**: inset toast and alert stripes inside tooltip borders, added visible hairline borders on dark UI themes (ElvUI/NDui), themed the Quest Section Picker window and Integrations button, enlarged the theme preview box, and added hover highlight/tooltip to the custom accent swatch.
+- **Clean-up & EasyTank UI**: increased row height with framed item icons and clean-up reason tooltips in `/mqt clean`, and replaced unstyled Blizzard controls across EasyTank's editor toolbar, OpenMap button, and GPS window with theme-aware controls that highlight active modes, wings, and lock state.
+- **Chat prefix**: shortened chat and party progress announcements to `QTP:`.
+
 ## 1.0.0.34
 
 - **Abandon quest**: fixed the confirmation dialog showing an empty quest name (`Abandon " "?`) by syncing both quest log selection APIs and falling back to the quest title; the tracker and details abandon tooltips now also show the quest name.

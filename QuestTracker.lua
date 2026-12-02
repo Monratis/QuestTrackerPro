@@ -65,6 +65,7 @@ local FONT_MIN, FONT_MAX = 10, 18
 -- The notifications' fonts (kept in C: this file is at Lua's limit of 200 locals).
 C.nfont = { title = "QTPToastTitleFont", text = "QTPToastTextFont", count = "QTPToastCountFont",
     alert = "QTPAlertFont" }
+C.dfont = { title = "QTPDetailTitleFont", body = "QTPDetailBodyFont", small = "QTPDetailSmallFont" }
 
 function C.applySize()
     local s = settings()
@@ -115,6 +116,9 @@ local function applyFonts()
     make(C.nfont.text, GameFontHighlightSmall, 11)
     make(C.nfont.count, GameFontNormal, 14)
     make(C.nfont.alert, GameFontNormal, 15)
+    make(C.dfont.title, GameFontNormal, math.max(16, size + 4))
+    make(C.dfont.body, GameFontHighlight, math.max(13, size + 1))
+    make(C.dfont.small, GameFontHighlightSmall, math.max(12, size))
     C.applySize()
 end
 
@@ -1483,7 +1487,11 @@ local function makeAlert()
         alertFrame.stripe:SetPoint("TOPLEFT", hi, -hi)
         alertFrame.stripe:SetPoint("BOTTOMLEFT", hi, hi)
         alertFrame.stripe:SetColorTexture(c[1], c[2], c[3], 0.95)
+        alertFrame.iconFrame:ClearAllPoints()
+        alertFrame.iconFrame:SetPoint("LEFT", 10 + hi, 0)
         alertFrame.iconFrame:SetColorTexture(c[1], c[2], c[3], 0.85)
+        alertFrame.badgeBg:ClearAllPoints()
+        alertFrame.badgeBg:SetPoint("TOPRIGHT", -(9 + hi), -(8 + hi))
         alertFrame.badgeBg:SetColorTexture(C.done[1], C.done[2], C.done[3], 0.16)
         alertFrame.badge:SetTextColor(C.done[1], C.done[2], C.done[3])
         alertFrame.text:SetTextColor(c[1], c[2], c[3])
@@ -1498,6 +1506,7 @@ end
 local function showAlert(msg, icon, pinned, sub, questID, dist)
     if not alertFrame or (not pinned and C.onTaxi()) then return end
     local f = alertFrame
+    local hi = (C.backdrop and C.backdrop.headerInset) or 1
     local w = f:GetWidth() or 420
     local c = questID and C.done or C.accent
     if f.SetBackdropBorderColor then f:SetBackdropBorderColor(c[1], c[2], c[3], 0.55) end
@@ -1516,9 +1525,9 @@ local function showAlert(msg, icon, pinned, sub, questID, dist)
         badgeW = f.badgeBg:GetWidth() + 8
     end
 
-    local leftX = icon and 62 or 14
-    local textW = math.max(120, w - leftX - 12 - badgeW)
-    local subW = math.max(120, w - leftX - 12)
+    local leftX = icon and (61 + hi) or (13 + hi)
+    local textW = math.max(120, w - leftX - (11 + hi) - badgeW)
+    local subW = math.max(120, w - leftX - (11 + hi))
     f.text:SetTextColor(c[1], c[2], c[3])
     f.text:SetWidth(textW)
     f.text:SetText(msg or "")
@@ -1619,8 +1628,10 @@ local function layoutRow(row, e)
     row.stripe:SetColorTexture(c[1], c[2], c[3], 0.95)
     row.bar:SetColorTexture(c[1], c[2], c[3], 0.95)
 
-    local left = pic and (12 + TOAST_PIC + 2 + 10) or 14
-    local textW = TOAST_W - left - 12
+    local hi = (C.backdrop and C.backdrop.headerInset) or 1
+    local left = pic and (11 + hi + TOAST_PIC + 2 + 10) or (13 + hi)
+    local rightPad = 11 + hi
+    local textW = TOAST_W - left - rightPad
 
     -- The right column: count, check, and room for the rising "+N" left of the count.
     local right = e.right or ""
@@ -1641,6 +1652,7 @@ local function layoutRow(row, e)
     local bh = e.frac and (TOAST_BAR_GAP + TOAST_BAR_H) or 0
     local textH = th + sh + bh
     local h = math.max(pic and (TOAST_PIC + 2 + 2 * TOAST_PAD) or 0, textH + 2 * TOAST_PAD)
+    row._h = h
     row:SetHeight(h)
     row.sheen:SetHeight(math.floor(h / 2))
     local top = math.floor((h - textH) / 2)
@@ -1652,10 +1664,10 @@ local function layoutRow(row, e)
     -- Count and check sit on the title's line, at the right edge.
     local mid = -(top + math.floor(th / 2))
     row.check:ClearAllPoints()
-    row.check:SetPoint("RIGHT", row, "TOPRIGHT", -10, mid)
+    row.check:SetPoint("RIGHT", row, "TOPRIGHT", -(9 + hi), mid)
     row.check:SetShown(e.done and true or false)
     row.right:ClearAllPoints()
-    row.right:SetPoint("RIGHT", row, "TOPRIGHT", e.done and -29 or -10, mid)
+    row.right:SetPoint("RIGHT", row, "TOPRIGHT", -(e.done and (28 + hi) or (9 + hi)), mid)
 
     row.barBg:ClearAllPoints()
     row.barBg:SetShown(e.frac ~= nil)
@@ -1742,7 +1754,7 @@ local function layoutToasts()
             row:Hide()
         elseif e then
             paintRow(row, e, t)
-            local h = row:GetHeight()
+            local h = row._h or row:GetHeight()
             if room and y + h > room then
                 full = true
                 e.waiting = true
@@ -1871,11 +1883,19 @@ function makeToasts()
         if not toastFrame then return end
         local hi = (C.backdrop and C.backdrop.headerInset) or 1
         local bAlpha = math.max(0.35, C.border[4] or 0.35)
+        local lum = (C.border[1] or 0) + (C.border[2] or 0) + (C.border[3] or 0)
+        local brd = (lum < 0.25 or (C.border[4] or 0) < 0.12) and { 1, 1, 1, 0.16 }
+            or { C.border[1], C.border[2], C.border[3], bAlpha }
         for _, r in ipairs(toastFrame.rows) do
-            C.setBackdrop(r, math.max(0.88, C.bg[4] or 0.93), { C.border[1], C.border[2], C.border[3], bAlpha })
+            C.setBackdrop(r, math.max(0.88, C.bg[4] or 0.93), brd)
             r.sheen:ClearAllPoints()
             r.sheen:SetPoint("TOPLEFT", hi, -hi)
             r.sheen:SetPoint("TOPRIGHT", -hi, -hi)
+            r.stripe:ClearAllPoints()
+            r.stripe:SetPoint("TOPLEFT", hi, -hi)
+            r.stripe:SetPoint("BOTTOMLEFT", hi, hi)
+            r.frame:ClearAllPoints()
+            r.frame:SetPoint("LEFT", 11 + hi, 0)
             r.title:SetTextColor(C.text[1], C.text[2], C.text[3])
             r.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
             r.barBg:SetColorTexture(C.barBg[1], C.barBg[2], C.barBg[3], C.barBg[4])
@@ -3761,17 +3781,21 @@ local function deleteNext()
     C_Timer.After(0.5, function() refreshCleanup() end)
 end
 
-local CLEAN_ROW_H = 26
+local CLEAN_ROW_H = 34
 
 local function cleanRow(i)
     local r = cleanRows[i]
     if r then return r end
     r = CreateFrame("Button", nil, cleanFrame.content)
-    r:SetSize(320, CLEAN_ROW_H)
+    r:SetSize(330, CLEAN_ROW_H)
     r:SetPoint("TOPLEFT", 0, -(i - 1) * CLEAN_ROW_H)
+    r:RegisterForClicks("LeftButtonUp")
+    r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+    r.hl:SetAllPoints()
+    r.hl:SetColorTexture(1, 1, 1, 0.06)
     r.check = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
     r.check:SetSize(22, 22)
-    r.check:SetPoint("LEFT", 0, 0)
+    r.check:SetPoint("LEFT", 2, 0)
     if ns.Theme and ns.Theme.SkinCheck then ns.Theme.SkinCheck(r.check) end
     r.check:SetScript("OnClick", function(self)
         if r.entry then
@@ -3782,23 +3806,46 @@ local function cleanRow(i)
     end)
     r.next = r:CreateTexture(nil, "BACKGROUND")
     r.next:SetAllPoints()
-    r.next:SetColorTexture(1, 0.25, 0.2, 0.18)
+    r.next:SetColorTexture(1, 0.25, 0.2, 0.16)
     r.next:Hide()
+    r.nextBar = r:CreateTexture(nil, "BORDER")
+    r.nextBar:SetPoint("TOPLEFT", 0, 0)
+    r.nextBar:SetPoint("BOTTOMLEFT", 0, 0)
+    r.nextBar:SetWidth(2)
+    r.nextBar:SetColorTexture(1, 0.35, 0.30, 0.90)
+    r.nextBar:Hide()
+    r.iconBrd = r:CreateTexture(nil, "BORDER")
+    r.iconBrd:SetSize(26, 26)
+    r.iconBrd:SetPoint("LEFT", r.check, "RIGHT", 4, 0)
+    r.iconBrd:SetColorTexture(0, 0, 0, 0.75)
     r.icon = r:CreateTexture(nil, "ARTWORK")
-    r.icon:SetSize(20, 20)
-    r.icon:SetPoint("LEFT", r.check, "RIGHT", 2, 0)
+    r.icon:SetSize(24, 24)
+    r.icon:SetPoint("CENTER", r.iconBrd, "CENTER")
+    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 6, 1)
-    r.name:SetPoint("RIGHT", -4, 0)
+    r.name:SetPoint("TOPLEFT", r.iconBrd, "TOPRIGHT", 7, 1)
+    r.name:SetPoint("RIGHT", -6, 0)
     r.name:SetJustifyH("LEFT")
+    r.name:SetWordWrap(false)
     r.reason = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    r.reason:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -1)
-    r.reason:SetPoint("RIGHT", -4, 0)
+    r.reason:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -2)
+    r.reason:SetPoint("RIGHT", -6, 0)
     r.reason:SetJustifyH("LEFT")
+    r.reason:SetWordWrap(false)
+    r:SetScript("OnClick", function(self)
+        if not self.check then return end
+        self.check:SetChecked(not self.check:GetChecked())
+        local fn = self.check:GetScript("OnClick")
+        if fn then fn(self.check) end
+    end)
     r:SetScript("OnEnter", function(self)
         if not self.entry then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetBagItem(self.entry.bag, self.entry.slot)
+        if self.entry.reason and self.entry.reason ~= "" then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(self.entry.reason, 0.85, 0.75, 0.45, true)
+        end
         GameTooltip:Show()
     end)
     r:SetScript("OnLeave", ns.HideTooltip)
@@ -3823,7 +3870,9 @@ function refreshCleanup(keep)
         r.icon:SetTexture(e.icon or (getIcon and getIcon(e.id)) or 134400)
         r.name:SetText((e.link or e.name) .. (e.count > 1 and (" x" .. e.count) or ""))
         r.reason:SetText(e.reason or "")
-        r.next:SetShown(e == nextEntry)
+        local isNext = (e == nextEntry)
+        r.next:SetShown(isNext)
+        r.nextBar:SetShown(isNext)
         r:Show()
     end
     for i = #cleanList + 1, #cleanRows do
@@ -3859,15 +3908,15 @@ function openCleanup()
         title:SetPoint("TOP", 0, -5)
         title:SetText(L.QC_TITLE)
         local hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        hint:SetPoint("TOPLEFT", 14, -32)
+        hint:SetPoint("TOPLEFT", 14, -34)
         hint:SetPoint("RIGHT", -14, 0)
         hint:SetJustifyH("LEFT")
         hint:SetText(L.QC_HINT)
         local scrollFrame = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-        scrollFrame:SetPoint("TOPLEFT", 12, -88)
-        scrollFrame:SetPoint("BOTTOMRIGHT", -32, 44)
+        scrollFrame:SetPoint("TOPLEFT", hint, "BOTTOMLEFT", -2, -10)
+        scrollFrame:SetPoint("BOTTOMRIGHT", -32, 46)
         f.content = CreateFrame("Frame", nil, scrollFrame)
-        f.content:SetSize(320, 1)
+        f.content:SetSize(330, 1)
         scrollFrame:SetScrollChild(f.content)
         f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
         f.empty:SetPoint("CENTER", scrollFrame, "CENTER")
@@ -5338,10 +5387,10 @@ end
 
 local showDetails
 function C.setupDetails()
-    local DW, DH = 412, 530
+    local DW, DH = 440, 560
     local win, sf, child, scrollBar
-    local texts, rows, marks, callouts = {}, {}, {}, {}
-    local usedT, usedR, usedM, usedCal = 0, 0, 0, 0
+    local texts, rows, marks, callouts, cards = {}, {}, {}, {}, {}
+    local usedT, usedR, usedM, usedCal, usedCard = 0, 0, 0, 0, 0
     local current
 
     local function metrics()
@@ -5353,9 +5402,17 @@ function C.setupDetails()
 
     local function proseColor()
         return {
-            C.text[1] * 0.78 + C.dim[1] * 0.22,
-            C.text[2] * 0.78 + C.dim[2] * 0.22,
-            C.text[3] * 0.78 + C.dim[3] * 0.22,
+            C.text[1] * 0.88 + C.dim[1] * 0.12,
+            C.text[2] * 0.88 + C.dim[2] * 0.12,
+            C.text[3] * 0.88 + C.dim[3] * 0.12,
+        }
+    end
+
+    local function readingColor()
+        return {
+            math.min(1, C.text[1] * 0.94 + 0.04),
+            math.min(1, C.text[2] * 0.93 + 0.03),
+            math.min(1, C.text[3] * 0.90 + 0.02),
         }
     end
 
@@ -5370,7 +5427,7 @@ function C.setupDetails()
     local function titleColor(level)
         local r, g, b = difficultyRGB(level)
         if r < 0.58 and math.abs(r - g) < 0.05 and math.abs(g - b) < 0.05 then
-            return 0.68, 0.68, 0.68
+            return 0.72, 0.72, 0.72
         end
         return r, g, b
     end
@@ -5385,7 +5442,7 @@ function C.setupDetails()
             texts[usedT] = fs
         end
         local _, _, cw = metrics()
-        fs:SetFontObject(font or FONT_TEXT)
+        fs:SetFontObject(font or C.dfont.body)
         if fs.SetSpacing then fs:SetSpacing(spacing or 0) end
         fs:ClearAllPoints()
         fs:SetPoint("TOPLEFT", x, -y)
@@ -5397,7 +5454,85 @@ function C.setupDetails()
         return y + math.ceil(fs:GetStringHeight()) + 4
     end
 
-    local function mark(y, tex, color, size)
+    local function cardText(y, s, opts)
+        opts = opts or C.none
+        local _, _, cw = metrics()
+        usedCard = usedCard + 1
+        local box = cards[usedCard]
+        if not box then
+            box = CreateFrame("Frame", nil, child, BackdropTemplateMixin and "BackdropTemplate" or nil)
+            box.bg = box:CreateTexture(nil, "BACKGROUND")
+            box.bg:SetAllPoints()
+            box.bar = box:CreateTexture(nil, "BORDER")
+            box.bar:SetPoint("TOPLEFT", 1, -1)
+            box.bar:SetPoint("BOTTOMLEFT", 1, 1)
+            box.bar:SetWidth(2)
+            box.ico = box:CreateTexture(nil, "ARTWORK")
+            box.fs = box:CreateFontString(nil, "OVERLAY")
+            box.fs:SetJustifyH("LEFT")
+            box.fs:SetJustifyV("TOP")
+            box.fs:SetWordWrap(true)
+            cards[usedCard] = box
+        end
+        local padX = opts.padX or 10
+        local padY = opts.padY or 7
+        local hasIcon = opts.icon ~= nil
+        local iconGap = hasIcon and 20 or 0
+        local leftPad = (opts.bar and (padX + 2) or padX) + iconGap
+        local font = opts.font or C.dfont.body
+        box.fs:SetFontObject(font)
+        if box.fs.SetSpacing then box.fs:SetSpacing(opts.spacing or 2) end
+        box.fs:ClearAllPoints()
+        box.fs:SetPoint("TOPLEFT", box, "TOPLEFT", leftPad, -padY)
+        box.fs:SetWidth(math.max(40, cw - leftPad - padX))
+        box.fs:SetText(s or "")
+        local c = opts.color or C.text
+        box.fs:SetTextColor(c[1], c[2], c[3])
+
+        local th = math.max(hasIcon and (opts.iconSize or 12) or 12, math.ceil(box.fs:GetStringHeight() or 12))
+        local h = th + padY * 2
+        box:ClearAllPoints()
+        box:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
+        box:SetSize(cw, h)
+
+        local bg = opts.bg or { 1, 1, 1, 0.035 }
+        local br = opts.border or { 1, 1, 1, 0.08 }
+        if box.SetBackdrop then
+            box.bg:Hide()
+            box:SetBackdrop({ bgFile = C.dot, edgeFile = C.dot, edgeSize = 1 })
+            box:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 0.04)
+            box:SetBackdropBorderColor(br[1], br[2], br[3], br[4] or 0.08)
+        else
+            box.bg:Show()
+            box.bg:SetColorTexture(bg[1], bg[2], bg[3], bg[4] or 0.04)
+        end
+        if opts.bar then
+            box.bar:SetWidth(opts.barW or 2)
+            box.bar:SetColorTexture(opts.bar[1], opts.bar[2], opts.bar[3], opts.barA or 0.85)
+            box.bar:Show()
+        else
+            box.bar:Hide()
+        end
+        if hasIcon then
+            local sz = opts.iconSize or 12
+            local fo = _G[font]
+            local fh = fo and select(2, fo:GetFont()) or 14
+            local cy = padY + math.floor(fh * 0.54 + 0.5)
+            box.ico:SetTexture(opts.icon)
+            box.ico:SetSize(sz, sz)
+            box.ico:ClearAllPoints()
+            box.ico:SetPoint("CENTER", box, "TOPLEFT", (opts.bar and 16 or 14), -cy)
+            local ic = opts.iconColor or { 1, 1, 1 }
+            box.ico:SetVertexColor(ic[1], ic[2], ic[3])
+            box.ico:Show()
+        else
+            box.ico:Hide()
+        end
+        box:Show()
+        return y + h + (opts.gap or 5)
+    end
+
+    local function mark(y, tex, color, size, font)
         usedM = usedM + 1
         local t = marks[usedM]
         if not t then
@@ -5405,8 +5540,8 @@ function C.setupDetails()
             marks[usedM] = t
         end
         size = size or 12
-        local fo = _G[FONT_TEXT]
-        local fh = fo and select(2, fo:GetFont()) or 13
+        local fo = _G[font or C.dfont.body]
+        local fh = fo and select(2, fo:GetFont()) or 14
         local cy = math.floor(fh * 0.54 + 0.5)
         t:SetTexture(tex)
         t:SetSize(size, size)
@@ -5432,29 +5567,29 @@ function C.setupDetails()
             box.fs = box:CreateFontString(nil, "OVERLAY")
             box.fs:SetJustifyH("LEFT")
             box.fs:SetJustifyV("TOP")
-            box.fs:SetPoint("TOPLEFT", 9, -5)
+            box.fs:SetPoint("TOPLEFT", 11, -7)
             callouts[usedCal] = box
         end
-        box.fs:SetFontObject(FONT_TEXT)
-        if box.fs.SetSpacing then box.fs:SetSpacing(2) end
-        box.fs:SetWidth(math.max(40, cw - 16))
+        box.fs:SetFontObject(C.dfont.body)
+        if box.fs.SetSpacing then box.fs:SetSpacing(3) end
+        box.fs:SetWidth(math.max(40, cw - 20))
         box.fs:SetText(s)
         local c = color or C.info
         box.fs:SetTextColor(c[1], c[2], c[3])
-        box.bg:SetColorTexture(c[1], c[2], c[3], 0.08)
+        box.bg:SetColorTexture(c[1], c[2], c[3], 0.09)
         box.bar:SetColorTexture(c[1], c[2], c[3], 0.85)
-        local h = math.ceil(box.fs:GetStringHeight()) + 10
+        local h = math.ceil(box.fs:GetStringHeight()) + 14
         box:ClearAllPoints()
         box:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
         box:SetSize(cw, h)
         box:Show()
-        return y + h + 4
+        return y + h + 6
     end
 
     local function section(y, label)
-        if y > 4 then y = y + 12 end
+        if y > 4 then y = y + 14 end
         local _, _, cw = metrics()
-        local ny = text(y, 0, label:upper(), FONT_TEXT, C.accent)
+        local ny = text(y, 0, label:upper(), C.dfont.small, C.accent)
         usedM = usedM + 1
         local t = marks[usedM]
         if not t then
@@ -5467,7 +5602,7 @@ function C.setupDetails()
         t:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -(ny - 1))
         t:SetSize(cw, 1)
         t:Show()
-        return ny + 7
+        return ny + 8
     end
 
     local function rowEnter(self)
@@ -5504,18 +5639,18 @@ function C.setupDetails()
         if not b then
             b = CreateFrame("Button", nil, child, BackdropTemplateMixin and "BackdropTemplate" or nil)
             b.iconBrd = b:CreateTexture(nil, "BORDER")
-            b.iconBrd:SetSize(30, 30)
-            b.iconBrd:SetPoint("LEFT", 4, 0)
+            b.iconBrd:SetSize(34, 34)
+            b.iconBrd:SetPoint("LEFT", 5, 0)
             b.icon = b:CreateTexture(nil, "ARTWORK")
-            b.icon:SetSize(28, 28)
+            b.icon:SetSize(32, 32)
             b.icon:SetPoint("CENTER", b.iconBrd, "CENTER")
             b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-            b.name = b:CreateFontString(nil, "OVERLAY", FONT_TEXT)
-            b.name:SetPoint("LEFT", b.iconBrd, "RIGHT", 8, 0)
+            b.name = b:CreateFontString(nil, "OVERLAY", C.dfont.body)
+            b.name:SetPoint("LEFT", b.iconBrd, "RIGHT", 9, 0)
             b.name:SetJustifyH("LEFT")
             b.name:SetWordWrap(false)
-            b.tag = b:CreateFontString(nil, "OVERLAY", FONT_TEXT)
-            b.tag:SetPoint("RIGHT", -7, 0)
+            b.tag = b:CreateFontString(nil, "OVERLAY", C.dfont.small)
+            b.tag:SetPoint("RIGHT", -8, 0)
             b.tag:SetJustifyH("RIGHT")
             b.hl = b:CreateTexture(nil, "HIGHLIGHT")
             b.hl:SetAllPoints()
@@ -5543,10 +5678,11 @@ function C.setupDetails()
         b.itemID, b.reward = r.itemID, r
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
-        b:SetSize(cw, 36)
+        b:SetSize(cw, 42)
         b.icon:SetTexture(r.tex or (getIcon and getIcon(r.itemID)) or 134400)
         local q = r.quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[r.quality]
         local name = (r.name or itemName(r.itemID)) .. ((r.count or 1) > 1 and (" x" .. r.count) or "")
+        b.name:SetFontObject(C.dfont.body)
         b.name:SetText(name)
         if q then b.name:SetTextColor(q.r, q.g, q.b) else b.name:SetTextColor(C.text[1], C.text[2], C.text[3]) end
         local u = C.upgrade(r.itemID)
@@ -5566,27 +5702,28 @@ function C.setupDetails()
         if b.SetBackdrop then
             b:SetBackdrop({ bgFile = C.dot, edgeFile = C.dot, edgeSize = 1 })
             if b.featured then
-                b:SetBackdropColor(b.featured[1], b.featured[2], b.featured[3], 0.08)
-                b:SetBackdropBorderColor(b.featured[1], b.featured[2], b.featured[3], 0.42)
+                b:SetBackdropColor(b.featured[1], b.featured[2], b.featured[3], 0.09)
+                b:SetBackdropBorderColor(b.featured[1], b.featured[2], b.featured[3], 0.45)
             else
-                b:SetBackdropColor(1, 1, 1, 0.035)
-                b:SetBackdropBorderColor(1, 1, 1, 0.08)
+                b:SetBackdropColor(1, 1, 1, 0.04)
+                b:SetBackdropBorderColor(1, 1, 1, 0.09)
             end
         end
+        b.tag:SetFontObject(C.dfont.small)
         b.tag:SetText(tagText)
         b.tag:SetTextColor(tc[1], tc[2], tc[3])
         b.name:ClearAllPoints()
-        b.name:SetPoint("LEFT", b.iconBrd, "RIGHT", 8, 0)
-        b.name:SetPoint("RIGHT", b.tag, "LEFT", -6, 0)
+        b.name:SetPoint("LEFT", b.iconBrd, "RIGHT", 9, 0)
+        b.name:SetPoint("RIGHT", b.tag, "LEFT", -8, 0)
         b:Show()
-        return y + 40
+        return y + 46
     end
 
     local function updateScrollBar()
         if not (sf and scrollBar) then return end
         local sfH = sf:GetHeight()
         if not sfH or sfH < 10 then
-            sfH = DH - (win.hi or 1) - (win.bandH or 58) - 8 - 54
+            sfH = DH - (win.hi or 1) - (win.bandH or 62) - 8 - 56
         end
         local childH = math.max(1, child:GetHeight() or 1)
         local maxScroll = math.max(0, childH - sfH)
@@ -5619,29 +5756,29 @@ function C.setupDetails()
         win.band:SetPoint("TOPLEFT", hi, -hi)
         win.band:SetPoint("TOPRIGHT", -hi, -hi)
         win.close:ClearAllPoints()
-        win.close:SetPoint("TOPRIGHT", win.band, "TOPRIGHT", -(pad - hi - 2), -8)
+        win.close:SetPoint("TOPRIGHT", win.band, "TOPRIGHT", -(pad - hi - 2), -10)
         win.title:ClearAllPoints()
-        win.title:SetPoint("TOPLEFT", win.band, "TOPLEFT", pad - hi, -10)
+        win.title:SetPoint("TOPLEFT", win.band, "TOPLEFT", pad - hi, -12)
         win.title:SetPoint("RIGHT", win.close, "LEFT", -10, 0)
         win.meta:ClearAllPoints()
-        win.meta:SetPoint("TOPLEFT", win.title, "BOTTOMLEFT", 0, -4)
+        win.meta:SetPoint("TOPLEFT", win.title, "BOTTOMLEFT", 0, -5)
         win.meta:SetPoint("RIGHT", win.band, "RIGHT", -(pad - hi), 0)
 
-        local titleH = math.max(15, math.ceil(win.title:GetStringHeight() or 16))
-        local metaH = math.max(12, math.ceil(win.meta:GetStringHeight() or 13))
+        local titleH = math.max(17, math.ceil(win.title:GetStringHeight() or 18))
+        local metaH = math.max(13, math.ceil(win.meta:GetStringHeight() or 14))
         local pillH = 0
         if win.statusPill and win.statusPill:IsShown() then
             win.statusPill:ClearAllPoints()
-            win.statusPill:SetPoint("TOPLEFT", win.meta, "BOTTOMLEFT", 0, -6)
-            pillH = win.statusPill:GetHeight() + 6
+            win.statusPill:SetPoint("TOPLEFT", win.meta, "BOTTOMLEFT", 0, -7)
+            pillH = win.statusPill:GetHeight() + 7
         end
-        local bandH = math.max(58, 10 + titleH + 4 + metaH + pillH + 10)
+        local bandH = math.max(62, 12 + titleH + 5 + metaH + pillH + 12)
         win.hi, win.bandH = hi, bandH
         win.band:SetHeight(bandH)
 
         sf:ClearAllPoints()
         sf:SetPoint("TOPLEFT", win, "TOPLEFT", pad, -(hi + bandH + 8))
-        sf:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -(pad + 12), 54)
+        sf:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -(pad + 12), 56)
         child:SetWidth(cw)
 
         if win.topFade then
@@ -5660,19 +5797,19 @@ function C.setupDetails()
 
         scrollBar:ClearAllPoints()
         scrollBar:SetPoint("TOPRIGHT", win, "TOPRIGHT", -(pad - 2), -(hi + bandH + 8))
-        scrollBar:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -(pad - 2), 54)
+        scrollBar:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -(pad - 2), 56)
 
         win.foot:ClearAllPoints()
-        win.foot:SetPoint("BOTTOMLEFT", hi, 46)
-        win.foot:SetPoint("BOTTOMRIGHT", -hi, 46)
+        win.foot:SetPoint("BOTTOMLEFT", hi, 48)
+        win.foot:SetPoint("BOTTOMRIGHT", -hi, 48)
 
         local innerW = DW - 2 * pad
-        local goW = math.max(96, math.floor(innerW * 0.27))
-        local secW = math.max(66, math.floor(innerW * 0.19))
-        local abW = math.max(84, math.floor(innerW * 0.23))
+        local goW = math.max(106, math.floor(innerW * 0.28))
+        local secW = math.max(72, math.floor(innerW * 0.19))
+        local abW = math.max(90, math.floor(innerW * 0.23))
         win.go:SetWidth(goW)
         win.go:ClearAllPoints()
-        win.go:SetPoint("BOTTOMLEFT", win, "BOTTOMLEFT", pad, 10)
+        win.go:SetPoint("BOTTOMLEFT", win, "BOTTOMLEFT", pad, 11)
         win.map:SetWidth(secW)
         win.map:ClearAllPoints()
         win.map:SetPoint("LEFT", win.go, "RIGHT", 8, 0)
@@ -5681,16 +5818,16 @@ function C.setupDetails()
         win.link:SetPoint("LEFT", win.map, "RIGHT", 8, 0)
         win.abandon:SetWidth(abW)
         win.abandon:ClearAllPoints()
-        win.abandon:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -pad, 10)
+        win.abandon:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -pad, 11)
     end
 
     local function makeDetailButton(parent, label, width, kind)
         local b = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        b:SetSize(width, 26)
+        b:SetSize(width, 28)
         b:RegisterForClicks("LeftButtonUp")
         if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
         b.kind = kind or "secondary"
-        local fs = b:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        local fs = b:CreateFontString(nil, "OVERLAY", C.dfont.small)
         fs:SetPoint("LEFT", 6, 0)
         fs:SetPoint("RIGHT", -6, 0)
         fs:SetJustifyH("CENTER")
@@ -5740,7 +5877,7 @@ function C.setupDetails()
                 self:SetBackdropColor(bgR, bgG, bgB, bgA)
                 self:SetBackdropBorderColor(brR, brG, brB, brA)
             end
-            self.label:SetFontObject(FONT_TEXT)
+            self.label:SetFontObject(C.dfont.small)
             self.label:SetTextColor(txR, txG, txB, txA)
         end
         b:SetScript("OnEnter", function(self)
@@ -5771,7 +5908,7 @@ function C.setupDetails()
 
     local function makeCloseButton(parent)
         local b = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        b:SetSize(22, 22)
+        b:SetSize(24, 24)
         b:RegisterForClicks("LeftButtonUp")
         if b.CreateLine then
             local function diag(x1, y1, x2, y2)
@@ -5781,10 +5918,10 @@ function C.setupDetails()
                 ln:SetEndPoint("CENTER", x2, y2)
                 return ln
             end
-            b.x1 = diag(-4.5, 4.5, 4.5, -4.5)
-            b.x2 = diag(-4.5, -4.5, 4.5, 4.5)
+            b.x1 = diag(-5, 5, 5, -5)
+            b.x2 = diag(-5, -5, 5, 5)
         else
-            b.glyph = b:CreateFontString(nil, "OVERLAY", FONT_HEAD)
+            b.glyph = b:CreateFontString(nil, "OVERLAY", C.dfont.title)
             b.glyph:SetPoint("CENTER", 0, 1)
             b.glyph:SetText("x")
         end
@@ -5844,22 +5981,22 @@ function C.setupDetails()
             p:Hide()
             return
         end
-        p.label:SetFontObject(FONT_TEXT)
+        p.label:SetFontObject(C.dfont.small)
         p.label:SetText(label)
         p.label:SetTextColor(col[1], col[2], col[3])
-        local tw = math.max(30, math.ceil(p.label:GetStringWidth() or 40))
-        p:SetSize(tw + 14, 18)
+        local tw = math.max(34, math.ceil(p.label:GetStringWidth() or 40))
+        p:SetSize(tw + 16, 20)
         if p.SetBackdrop then
             p:SetBackdrop({ bgFile = C.dot, edgeFile = C.dot, edgeSize = 1 })
             p:SetBackdropColor(col[1], col[2], col[3], 0.14)
-            p:SetBackdropBorderColor(col[1], col[2], col[3], 0.42)
+            p:SetBackdropBorderColor(col[1], col[2], col[3], 0.45)
         end
         p:Show()
     end
 
     local function refresh()
         if not (win and win:IsShown() and current) then return end
-        usedT, usedR, usedM, usedCal = 0, 0, 0, 0
+        usedT, usedR, usedM, usedCal, usedCard = 0, 0, 0, 0, 0
         local id = current
         local logIndex = C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(id)
         local inLog = logIndex and logIndex > 0 and onQuest(id)
@@ -5875,6 +6012,7 @@ function C.setupDetails()
         end
         local title = (inLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id))
             or field(QDB.Quest, id, "name") or ("#" .. id)
+        win.title:SetFontObject(C.dfont.title)
         win.title:SetText(title)
         win.title:SetTextColor(titleColor(level))
         local meta = {}
@@ -5887,6 +6025,7 @@ function C.setupDetails()
             local col = C.timerColor(left, total)
             meta[#meta + 1] = ("|cff%02x%02x%02x%s|r"):format(math.floor(col[1] * 255), math.floor(col[2] * 255), math.floor(col[3] * 255), C.timerText(left))
         end
+        win.meta:SetFontObject(C.dfont.small)
         win.meta:SetText(table.concat(meta, "  ·  "))
         local pc = proseColor()
         win.meta:SetTextColor(pc[1], pc[2], pc[3])
@@ -5908,8 +6047,18 @@ function C.setupDetails()
         if #worth > 0 then
             y = section(y, L.QT_D_WORTH)
             for _, w in ipairs(worth) do
-                mark(y, C.dot, w[2], 5)
-                y = text(y, C.markW, w[1], FONT_TEXT, w[2])
+                y = cardText(y, w[1], {
+                    bg = { w[2][1], w[2][2], w[2][3], 0.07 },
+                    border = { w[2][1], w[2][2], w[2][3], 0.25 },
+                    bar = w[2],
+                    barA = 0.85,
+                    icon = C.dot,
+                    iconSize = 5,
+                    iconColor = w[2],
+                    color = w[2],
+                    padY = 6,
+                    gap = 4,
+                })
             end
         end
 
@@ -5925,11 +6074,30 @@ function C.setupDetails()
                 if o.text and o.text ~= "" then
                     hadLiveObj = true
                     if o.finished then
-                        mark(y, C.check, nil, 13)
-                        y = text(y, C.markW, o.text, FONT_TEXT, C.dim)
+                        y = cardText(y, o.text, {
+                            bg = { C.done[1], C.done[2], C.done[3], 0.06 },
+                            border = { C.done[1], C.done[2], C.done[3], 0.24 },
+                            bar = C.done,
+                            barA = 0.75,
+                            icon = C.check,
+                            iconSize = 14,
+                            color = { C.done[1] * 0.55 + C.dim[1] * 0.45, C.done[2] * 0.55 + C.dim[2] * 0.45, C.done[3] * 0.55 + C.dim[3] * 0.45 },
+                            padY = 7,
+                            gap = 5,
+                        })
                     else
-                        mark(y, C.dot, C.accent, 5)
-                        y = text(y, C.markW, o.text, FONT_TEXT, C.text)
+                        y = cardText(y, o.text, {
+                            bg = { 1, 1, 1, 0.045 },
+                            border = { 1, 1, 1, 0.10 },
+                            bar = C.accent,
+                            barA = 0.85,
+                            icon = C.dot,
+                            iconSize = 6,
+                            iconColor = C.accent,
+                            color = C.text,
+                            padY = 7,
+                            gap = 5,
+                        })
                     end
                 end
             end
@@ -5939,8 +6107,28 @@ function C.setupDetails()
             if type(t) == "table" then objectivesText = table.concat(t, "\n") end
         end
         if objectivesText and objectivesText ~= "" then
-            if hadLiveObj then y = y + 4 end
-            y = text(y, 0, objectivesText, FONT_TEXT, proseColor(), 2)
+            if hadLiveObj then
+                y = cardText(y + 1, objectivesText, {
+                    bg = { 0, 0, 0, 0.16 },
+                    border = { 1, 1, 1, 0.06 },
+                    font = C.dfont.small,
+                    color = pc,
+                    spacing = 3,
+                    padY = 7,
+                    gap = 5,
+                })
+            else
+                y = cardText(y, objectivesText, {
+                    bg = { 1, 1, 1, 0.04 },
+                    border = { 1, 1, 1, 0.09 },
+                    bar = C.accent,
+                    barA = 0.65,
+                    color = C.text,
+                    spacing = 3,
+                    padY = 8,
+                    gap = 5,
+                })
+            end
         end
 
         -- The Dungeon Journal's guide, when it has this quest.
@@ -5950,121 +6138,38 @@ function C.setupDetails()
             for _, key in ipairs({ "objective", "note", "warning" }) do
                 local s = journalText(id, entry, key)
                 if s then
-                    if firstNote then y = y + 4; firstNote = false end
+                    if firstNote then y = y + 3; firstNote = false end
                     y = callout(y, s, key == "warning" and C.warn or C.info)
                 end
             end
         end
 
-        y = section(y, L.QT_D_WHERE)
+        local whereLines = {}
         local by = field(QDB.Quest, id, inLog and "finishedBy" or "startedBy")
         if type(by) == "table" then
             local who = names(QDB.Npc, by[1])
             if who == "" then who = names(QDB.Object, by[2]) end
             if who == "" and not inLog then who = names(QDB.Item, by[3]) end
             if who ~= "" then
-                y = text(y, 0, (inLog and L.QT_ENDS or L.QT_STARTS):format("|cffffffff" .. who .. "|r"), FONT_TEXT, proseColor())
+                whereLines[#whereLines + 1] = (inLog and L.QT_ENDS or L.QT_STARTS):format("|cffffffff" .. who .. "|r")
             end
         end
         local minLevel = field(QDB.Quest, id, "requiredLevel")
-        if not inLog and minLevel and minLevel > 0 then y = text(y, 0, L.QT_REQ_LEVEL:format(minLevel), FONT_TEXT, C.dim) end
-
-        -- The quest chain as a tree: done steps ticked, this one marked, the ones in the log blue, the rest by
-        -- level colour; branches stepped in. A click opens that step here.
-        win.chainRows = win.chainRows or {}
-        local usedC = 0
-        local tree = C.chainTree(id)
-        if tree then
-            local pos = 1
-            for i, n in ipairs(tree) do
-                if n.current then pos = i end
-            end
-            y = section(y, L.QT_D_CHAIN:format(pos, #tree))
-            for _, n in ipairs(tree) do
-                usedC = usedC + 1
-                local b = win.chainRows[usedC]
-                if not b then
-                    b = CreateFrame("Button", nil, child)
-                    b.curBg = b:CreateTexture(nil, "BACKGROUND")
-                    b.curBg:SetAllPoints()
-                    b.curBg:Hide()
-                    b.curBar = b:CreateTexture(nil, "BORDER")
-                    b.curBar:SetPoint("TOPLEFT", 0, 0)
-                    b.curBar:SetPoint("BOTTOMLEFT", 0, 0)
-                    b.curBar:SetWidth(2)
-                    b.curBar:Hide()
-                    b.icon = b:CreateTexture(nil, "ARTWORK")
-                    b.icon:SetPoint("LEFT", 0, 0)
-                    b.label = b:CreateFontString(nil, "OVERLAY")
-                    b.label:SetPoint("LEFT", b.icon, "RIGHT", 5, 0)
-                    b.label:SetPoint("RIGHT", -4, 0)
-                    b.label:SetJustifyH("LEFT")
-                    b.label:SetWordWrap(false)
-                    b.hl = b:CreateTexture(nil, "HIGHLIGHT")
-                    b.hl:SetAllPoints()
-                    b:RegisterForClicks("LeftButtonUp")
-                    b:SetScript("OnClick", function(self)
-                        if self.questID and self.questID ~= current then showDetails(self.questID) end
-                    end)
-                    b:SetScript("OnEnter", function(self)
-                        if self.questID == current then return end
-                        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                        GameTooltip:AddLine(self.label:GetText() or "", 1, 1, 1)
-                        GameTooltip:AddLine(L.QT_CLICK_DETAILS, 0.4, 1, 0.4)
-                        GameTooltip:Show()
-                    end)
-                    b:SetScript("OnLeave", C.hideTips)
-                    win.chainRows[usedC] = b
-                end
-                b.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
-                local q = n.id
-                local lvl = field(QDB.Quest, q, "questLevel")
-                local name = field(QDB.Quest, q, "name") or ("#" .. q)
-                local x = math.min(n.depth, 5) * 14
-                b.questID = q
-                b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", child, "TOPLEFT", x, -y)
-                b:SetSize(cw - x, 19)
-                b.label:SetFontObject(FONT_TEXT)
-                b.label:SetText(("[%s] %s"):format(lvl and lvl > 0 and lvl or "?", name))
-                local col, tex, size, tint
-                if n.current then
-                    col, tex, size, tint = C.accent, C.arrow, 12, C.accent
-                    b.curBg:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.12)
-                    b.curBg:Show()
-                    b.curBar:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.85)
-                    b.curBar:Show()
-                else
-                    b.curBg:Hide()
-                    b.curBar:Hide()
-                    if done(q) then
-                        col, tex, size, tint = C.dim, C.check, 12, nil
-                    elseif onQuest(q) then
-                        col, tex, size, tint = C.info, C.dot, 5, C.info
-                    else
-                        local r, g, bl = difficultyRGB(lvl)
-                        col, tex, size, tint = { r, g, bl }, C.dot, 5, C.dim
-                    end
-                end
-                b.icon:SetTexture(tex)
-                b.icon:SetSize(size, size)
-                b.icon:ClearAllPoints()
-                b.icon:SetPoint("LEFT", (12 - size) / 2 + 4, 0)
-                b.label:ClearAllPoints()
-                b.label:SetPoint("LEFT", 20, 0)
-                b.label:SetPoint("RIGHT", -4, 0)
-                local t = tint or { 1, 1, 1 }
-                b.icon:SetVertexColor(t[1], t[2], t[3])
-                b.label:SetTextColor(col[1], col[2], col[3])
-                b:Show()
-                y = y + 20
-            end
+        if not inLog and minLevel and minLevel > 0 then
+            whereLines[#whereLines + 1] = L.QT_REQ_LEVEL:format(minLevel)
         end
-        for i = usedC + 1, #win.chainRows do win.chainRows[i]:Hide() end
-
-        if description and description ~= "" then
-            y = section(y, L.QT_D_DESCRIPTION)
-            y = text(y, 0, description, FONT_TEXT, C.text, 2)
+        if #whereLines > 0 then
+            y = section(y, L.QT_D_WHERE)
+            y = cardText(y, table.concat(whereLines, "\n"), {
+                bg = { 1, 1, 1, 0.035 },
+                border = { 1, 1, 1, 0.08 },
+                bar = C.info,
+                barA = 0.65,
+                color = pc,
+                spacing = 4,
+                padY = 8,
+                gap = 5,
+            })
         end
 
         local rewards = C.rewards(id)
@@ -6101,28 +6206,140 @@ function C.setupDetails()
             if xp > 0 then line[#line + 1] = L.QT_D_XP:format(xp) end
             if money > 0 then line[#line + 1] = ns.FormatMoney(money) end
             if #line > 0 then
-                y = text(y, 0, table.concat(line, "   "), FONT_TEXT, C.text)
-                if #rewards > 0 then y = y + 2 end
+                y = cardText(y, table.concat(line, "   ·   "), {
+                    bg = { 1, 0.82, 0.25, 0.06 },
+                    border = { 1, 0.82, 0.25, 0.24 },
+                    color = C.text,
+                    padY = 7,
+                    gap = #rewards > 0 and 6 or 4,
+                })
             end
             local choiceShown = false
             for _, r in ipairs(rewards) do
                 if r.choice and not choiceShown then
                     choiceShown = true
-                    y = text(y + 2, 0, L.QT_D_CHOICE, FONT_TEXT, proseColor())
+                    y = text(y + 2, 0, L.QT_D_CHOICE, C.dfont.small, pc)
                 end
                 y = reward(y, r)
             end
-            if not inLog and #rewards > 0 then y = text(y, 0, L.QT_D_DB_REWARDS, FONT_TEXT, C.dim) end
+            if not inLog and #rewards > 0 then y = text(y, 0, L.QT_D_DB_REWARDS, C.dfont.small, C.dim) end
+        end
+
+        -- The quest chain as a tree: done steps ticked, this one marked, the ones in the log blue, the rest by
+        -- level colour; branches stepped in. A click opens that step here.
+        win.chainRows = win.chainRows or {}
+        local usedC = 0
+        local tree = C.chainTree(id)
+        if tree then
+            local pos = 1
+            for i, n in ipairs(tree) do
+                if n.current then pos = i end
+            end
+            y = section(y, L.QT_D_CHAIN:format(pos, #tree))
+            for _, n in ipairs(tree) do
+                usedC = usedC + 1
+                local b = win.chainRows[usedC]
+                if not b then
+                    b = CreateFrame("Button", nil, child)
+                    b.curBg = b:CreateTexture(nil, "BACKGROUND")
+                    b.curBg:SetAllPoints()
+                    b.curBg:Hide()
+                    b.curBar = b:CreateTexture(nil, "BORDER")
+                    b.curBar:SetPoint("TOPLEFT", 0, 0)
+                    b.curBar:SetPoint("BOTTOMLEFT", 0, 0)
+                    b.curBar:SetWidth(3)
+                    b.curBar:Hide()
+                    b.icon = b:CreateTexture(nil, "ARTWORK")
+                    b.icon:SetPoint("LEFT", 0, 0)
+                    b.label = b:CreateFontString(nil, "OVERLAY")
+                    b.label:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
+                    b.label:SetPoint("RIGHT", -6, 0)
+                    b.label:SetJustifyH("LEFT")
+                    b.label:SetWordWrap(false)
+                    b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+                    b.hl:SetAllPoints()
+                    b:RegisterForClicks("LeftButtonUp")
+                    b:SetScript("OnClick", function(self)
+                        if self.questID and self.questID ~= current then showDetails(self.questID) end
+                    end)
+                    b:SetScript("OnEnter", function(self)
+                        if self.questID == current then return end
+                        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                        GameTooltip:AddLine(self.label:GetText() or "", 1, 1, 1)
+                        GameTooltip:AddLine(L.QT_CLICK_DETAILS, 0.4, 1, 0.4)
+                        GameTooltip:Show()
+                    end)
+                    b:SetScript("OnLeave", C.hideTips)
+                    win.chainRows[usedC] = b
+                end
+                b.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
+                local q = n.id
+                local lvl = field(QDB.Quest, q, "questLevel")
+                local name = field(QDB.Quest, q, "name") or ("#" .. q)
+                local x = math.min(n.depth, 5) * 14
+                b.questID = q
+                b:ClearAllPoints()
+                b:SetPoint("TOPLEFT", child, "TOPLEFT", x, -y)
+                b:SetSize(cw - x, 24)
+                b.label:SetFontObject(C.dfont.body)
+                b.label:SetText(("[%s] %s"):format(lvl and lvl > 0 and lvl or "?", name))
+                local col, tex, size, tint
+                if n.current then
+                    col, tex, size, tint = C.accent, C.arrow, 13, C.accent
+                    b.curBg:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.14)
+                    b.curBg:Show()
+                    b.curBar:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.90)
+                    b.curBar:Show()
+                else
+                    b.curBg:Hide()
+                    b.curBar:Hide()
+                    if done(q) then
+                        col, tex, size, tint = C.dim, C.check, 13, nil
+                    elseif onQuest(q) then
+                        col, tex, size, tint = C.info, C.dot, 6, C.info
+                    else
+                        local r, g, bl = difficultyRGB(lvl)
+                        col, tex, size, tint = { r, g, bl }, C.dot, 6, C.dim
+                    end
+                end
+                b.icon:SetTexture(tex)
+                b.icon:SetSize(size, size)
+                b.icon:ClearAllPoints()
+                b.icon:SetPoint("LEFT", (14 - size) / 2 + 5, 0)
+                b.label:ClearAllPoints()
+                b.label:SetPoint("LEFT", 24, 0)
+                b.label:SetPoint("RIGHT", -6, 0)
+                local t = tint or { 1, 1, 1 }
+                b.icon:SetVertexColor(t[1], t[2], t[3])
+                b.label:SetTextColor(col[1], col[2], col[3])
+                b:Show()
+                y = y + 26
+            end
+        end
+        for i = usedC + 1, #win.chainRows do win.chainRows[i]:Hide() end
+
+        if description and description ~= "" then
+            y = section(y, L.QT_D_DESCRIPTION)
+            y = cardText(y, description, {
+                bg = { 0, 0, 0, 0.24 },
+                border = { 1, 1, 1, 0.08 },
+                padX = 12,
+                padY = 10,
+                spacing = 4,
+                color = readingColor(),
+                gap = 4,
+            })
         end
 
         for i = usedT + 1, #texts do texts[i]:Hide() end
         for i = usedR + 1, #rows do rows[i]:Hide() end
         for i = usedM + 1, #marks do marks[i]:Hide() end
         for i = usedCal + 1, #callouts do callouts[i]:Hide() end
+        for i = usedCard + 1, #cards do cards[i]:Hide() end
         child:SetHeight(math.max(1, y + 6))
         local sfH = sf:GetHeight()
         if not sfH or sfH < 10 then
-            sfH = DH - (win.hi or 1) - (win.bandH or 58) - 8 - 54
+            sfH = DH - (win.hi or 1) - (win.bandH or 62) - 8 - 56
         end
         local maxScroll = math.max(0, (y + 6) - sfH)
         if sf:GetVerticalScroll() > maxScroll then sf:SetVerticalScroll(maxScroll) end
@@ -6191,15 +6408,16 @@ function C.setupDetails()
         line:SetHeight(1)
         win.line = line
         win.close = makeCloseButton(win)
-        win.title = win:CreateFontString(nil, "OVERLAY", FONT_HEAD)
+        win.title = win:CreateFontString(nil, "OVERLAY", C.dfont.title)
         win.title:SetJustifyH("LEFT")
         win.title:SetWordWrap(true)
-        win.meta = win:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        if win.title.SetSpacing then win.title:SetSpacing(2) end
+        win.meta = win:CreateFontString(nil, "OVERLAY", C.dfont.small)
         win.meta:SetJustifyH("LEFT")
         win.meta:SetWordWrap(true)
 
         local pill = CreateFrame("Frame", nil, win, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        pill.label = pill:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        pill.label = pill:CreateFontString(nil, "OVERLAY", C.dfont.small)
         pill.label:SetPoint("CENTER", 0, 0)
         pill.label:SetWordWrap(false)
         pill:Hide()

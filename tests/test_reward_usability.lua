@@ -467,6 +467,26 @@ local function detailsScrollChild()
     return nil
 end
 
+local function detailsHasText(sc, pat1, pat2)
+    if not sc then return false end
+    local function scan(frame)
+        if frame ~= sc and frame.IsShown and not frame:IsShown() then return false end
+        for _, fs in ipairs(frame._fontStrings or {}) do
+            if not fs.IsShown or fs:IsShown() then
+                local t = fs:GetText() or ""
+                if t:find(pat1, 1, true) and (not pat2 or t:find(pat2, 1, true)) then
+                    return true
+                end
+            end
+        end
+        for _, ch in ipairs(frame._children or {}) do
+            if scan(ch) then return true end
+        end
+        return false
+    end
+    return scan(sc)
+end
+
 -- 1. Level 15 Hunter + 1H Sword (not trained yet, Alliance)
 setupEnv()
 state.choices = { 1001 }
@@ -480,14 +500,7 @@ _G.QuestTrackerProAPI.OpenQuestDetails(500)
 local detailsWin = _G.QuestTrackerProDetailsFrame
 local sc = detailsScrollChild()
 check(detailsWin and detailsWin:IsShown(), "Details window opened")
-local foundTrainWorth = false
-for _, ch in ipairs(sc and sc._fontStrings or {}) do
-    local t = ch:GetText() or ""
-    if t:find("Woo Ping", 1, true) and t:find("Stormwind City", 1, true) then
-        foundTrainWorth = true
-    end
-end
-check(foundTrainWorth, "Details Why-do-it mentions Woo Ping (Stormwind City)")
+check(detailsHasText(sc, "Woo Ping", "Stormwind City"), "Details Why-do-it mentions Woo Ping (Stormwind City)")
 
 -- Hover and click reward row
 local rewardBtn
@@ -610,11 +623,7 @@ loadAddon()
 q = getQuestInfo()
 checkEq(q.rewards[1].upgrade, true, "lvl 15 Rogue 1H Axe is trainable in Forever")
 _G.QuestTrackerProAPI.OpenQuestDetails(500)
-local foundIf = false
-for _, ch in ipairs(detailsScrollChild()._fontStrings or {}) do
-    if (ch:GetText() or ""):find("Buliwyf Stonehand", 1, true) then foundIf = true end
-end
-check(foundIf, "Alliance Rogue 1H Axe suggests Buliwyf Stonehand (Ironforge)")
+check(detailsHasText(detailsScrollChild(), "Buliwyf Stonehand"), "Alliance Rogue 1H Axe suggests Buliwyf Stonehand (Ironforge)")
 
 -- 10. Horde distance sorting: on Kalimdor, Hanashi (Orgrimmar) comes before Archibald (Undercity)
 setupEnv()
@@ -623,12 +632,7 @@ state.playerPos = { cont = 1, wx = 60, wy = 60 }
 state.choices = { 1001 }
 loadAddon()
 _G.QuestTrackerProAPI.OpenQuestDetails(500)
-local foundHordeKalimdor = false
-for _, ch in ipairs(detailsScrollChild()._fontStrings or {}) do
-    local t = ch:GetText() or ""
-    if t:find("Hanashi (Orgrimmar)", 1, true) then foundHordeKalimdor = true end
-end
-check(foundHordeKalimdor, "Horde on Kalimdor lists Hanashi (Orgrimmar)")
+check(detailsHasText(detailsScrollChild(), "Hanashi (Orgrimmar)"), "Horde on Kalimdor lists Hanashi (Orgrimmar)")
 
 -- 11. Level 15 Mage + Leather armor -> NEVER wearable
 setupEnv()
