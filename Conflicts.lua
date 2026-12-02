@@ -128,6 +128,18 @@ local LIST = {
         end,
     },
     {
+        -- Questie's "Objectives" icons (world map and minimap) against our objective spawn points (ObjectiveMap.lua).
+        key = "objectives", addon = "Questie", name = "Questie", label = "CF_OBJECTIVES", ours = "objectiveMap", undecided = "yield",
+        get = function(p) return p.enableObjectives end,
+        set = function(p, v)
+            p.enableObjectives = v
+            -- Questie shows (or hides) its objective icons at once, as its own option does.
+            local loader = _G.QuestieLoader
+            local ok, mod = pcall(function() return loader:ImportModule("QuestieQuest") end)
+            if ok and type(mod) == "table" and mod.ToggleNotes then pcall(mod.ToggleNotes, mod, v and true or false) end
+        end,
+    },
+    {
         -- Questie always opens its tooltip on a clicked quest link (no setting): the link handler in QuestLinks.lua
         -- asks Yields and hands the click to Questie or opens our quest window. Nothing to turn off on their side.
         key = "linkWindow", addon = "Questie", name = "Questie", label = "CF_LINK_WINDOW", ours = "linkWindow", undecided = "yield",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.55
+
+- **Quest objectives on the minimap and the world map**: the spawn points of the mobs you still have to kill, the objects to use and whatever drops the items you still need, as small, see-through dots in the quest's colour. On the minimap the ones around you show, so walking into a quest's area shows where its mobs are. Finished objectives and complete quests disappear. Hover: the quests and your progress; click: a waypoint. With Questie, the shared-features choice decides who draws them (Questie's "Objectives" icons). Options: Map and minimap > "Quest objectives on the map" and "On the minimap too".
+- **Party quest marks are discreet too**: your party's objectives (from members with Questie or Quest Tracker Pro) are now small see-through dots in the member's class colour instead of big icons. On a quest you have too there is no extra dot: hovering your own dot names the members on it and their progress.
+- **Who else has the quest**: under a quest in the tracker, the party members on it too, by name in class colours (a tick once they finished it). Hover the quest for their progress - now for every quest, not only dungeon ones.
+
 ## 1.0.0.54
 
 - **Clicking a quest link in chat opens the Quest Tracker Pro quest window**: the same window as clicking a quest in the tracker (level, zone, objectives, rewards, chain, Go / Link buttons), with less to show for quests you have not taken. Clicking the same link again closes it; Shift-click still puts the link into chat. With Questie, the shared-features choice decides whose window opens. Option: Party and chat > "Quest window for clicked links".

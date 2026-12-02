@@ -13,7 +13,7 @@ end
 -- The defaults of InitDB (Core.lua), for the panel's "Defaults" button.
 local DEFAULTS = {
     enabled = true, locked = false, fontSize = 13, theme = "auto",
-    turnInAdvice = true, reminders = true, mapAreas = true,
+    turnInAdvice = true, reminders = true, mapAreas = true, objectiveMap = true, objectiveMapMinimap = true,
     itemButton = true, itemAlert = true, lootToast = true, hideBlizzMsgs = true, dropRates = true,
     hintsEverywhere = false, shopHighlight = true, shopAutoBuy = false,
     autoRepair = true, autoSellJunk = true,
@@ -351,6 +351,8 @@ function ns.RegisterPanel()
 
         -- ===== Map and minimap: quests to take =====
         local map = Page(L.OPT_PAGE_MAP)
+        local objectives = AddBool(map, "objectiveMap", L.OPT_OBJ_MAP, L.QT_OBJ_MAP)
+        AddSub(map, objectives, "objectiveMap", "objectiveMapMinimap", L.OPT_GIVERS_MINIMAP, L.QT_GIVERS_MINIMAP)
         local givers = AddBool(map, "questGivers", L.OPT_GIVERS, L.QT_GIVERS .. "\n\n" .. L.OPT_GIVERS_LEGEND)
         AddSub(map, givers, "questGivers", "questGiversMinimap", L.OPT_GIVERS_MINIMAP, L.QT_GIVERS_MINIMAP)
         AddSub(map, givers, "questGivers", "questGiversRepeat", L.OPT_GIVERS_REPEAT, L.QT_GIVERS_REPEAT)
