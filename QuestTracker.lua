@@ -10475,6 +10475,7 @@ local function build(p, width)
     check("plater", L.QT_PLATER_OPT)
     check("questTooltips", L.QT_TOOLTIPS_OPT)
     check("questLinks", L.QT_LINKS_OPT)
+    check("linkWindow", L.QT_LINK_WINDOW)
     check("announceProgress", L.QT_ANNOUNCE_OPT)
     check("mapAreas", L.QT_MAP_AREAS)
     check("questGivers", L.QT_GIVERS)
@@ -10634,6 +10635,12 @@ ns.QT_Sections = {
 }
 ns.QT_MoveAlert = function() C.moveAlert() end
 ns.QT_OpenCleanup = function() C.openCleanup() end
+-- QuestLinks.lua: a clicked quest link opens the quest window (the same quest again closes it).
+ns.QT_ShowDetails = function(questID)
+    if dbError or type(questID) ~= "number" then return false end
+    showDetails(questID)
+    return true
+end
 -- Conflicts.lua changed our settings.
 ns.QT_SettingsChanged = function()
     if ns.QG_Refresh then ns.QG_Refresh() end

@@ -128,6 +128,12 @@ local LIST = {
         end,
     },
     {
+        -- Questie always opens its tooltip on a clicked quest link (no setting): the link handler in QuestLinks.lua
+        -- asks Yields and hands the click to Questie or opens our quest window. Nothing to turn off on their side.
+        key = "linkWindow", addon = "Questie", name = "Questie", label = "CF_LINK_WINDOW", ours = "linkWindow", undecided = "yield",
+        get = function() return true end,
+    },
+    {
         -- One switch (Misc > Auto Quest) for both accepting and turning in.
         key = "autoQuest_ndui", feature = { "autoAccept", "autoTurnIn" }, addon = "NDui", name = "NDui", profile = nduiProfile,
         label = "CF_AUTO_QUESTS", ours = { "autoAccept", "autoTurnIn" }, undecided = "yield",
@@ -190,6 +196,7 @@ end
 
 -- Their setting for this character's choice. Returns true when it changed.
 local function applyOne(e, p)
+    if not e.set then return false end -- their side has no switch: the choice is read by our code only
     local marks = type(p[MARKS]) == "table" and p[MARKS] or {}
     local ok, before = pcall(e.get, p)
     if not ok then return false end
@@ -251,7 +258,7 @@ function C.Choose(key, who, quiet)
     end
     local changed = applyOne(e, p)
     -- Left to them while their side is off: turn it on.
-    if who ~= "monra" and not theirsActive(e, p) then
+    if who ~= "monra" and e.set and not theirsActive(e, p) then
         local ok, before = pcall(e.get, p)
         if ok and not before then
             pcall(e.set, p, true)

@@ -50,6 +50,7 @@ function ns.InitDB()
     if q.announceProgress == nil then q.announceProgress = true end
     if q.questTooltips == nil then q.questTooltips = true end
     if q.questLinks == nil then q.questLinks = true end
+    if q.linkWindow == nil then q.linkWindow = true end
     if q.mapAreas == nil then q.mapAreas = true end
     if q.questGivers == nil then q.questGivers = true end
     if q.questGiversMinimap == nil then q.questGiversMinimap = true end
