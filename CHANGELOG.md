@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.54
+
+- **Clicking a quest link in chat opens the Quest Tracker Pro quest window**: the same window as clicking a quest in the tracker (level, zone, objectives, rewards, chain, Go / Link buttons), with less to show for quests you have not taken. Clicking the same link again closes it; Shift-click still puts the link into chat. With Questie, the shared-features choice decides whose window opens. Option: Party and chat > "Quest window for clicked links".
+
 ## 1.0.0.53
 
 - **New party chat announcement style**: the quest comes first and there is no raid star any more: "[QTP] [Kobold Camp Cleanup] Kobold Vermin slain: 8/8". Announcements from older versions show without the star too.

@@ -21,7 +21,7 @@ local DEFAULTS = {
     questGiversProf = true, questGiversHigh = false, escortAlert = true, rareAlert = true,
     autoAccept = true, autoTurnIn = true, autoShareDungeon = true,
     partyProgress = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
-    wwtIntegration = true, plater = true,
+    linkWindow = true, wwtIntegration = true, plater = true,
     easyTank = true, easyTankGPS = true, easyTankOpenMap = true,
 }
 
@@ -378,6 +378,7 @@ function ns.RegisterPanel()
         AddBool(group, "announceProgress", L.OPT_ANNOUNCE, L.QT_ANNOUNCE_OPT)
         AddBool(group, "questTooltips", L.OPT_TOOLTIPS, L.QT_TOOLTIPS_OPT)
         AddBool(group, "questLinks", L.OPT_LINKS, L.QT_LINKS_OPT)
+        AddBool(group, "linkWindow", L.OPT_LINK_WINDOW, L.QT_LINK_WINDOW)
 
         -- ===== EasyTank =====
         local et = Page(L.OPT_PAGE_EASYTANK)

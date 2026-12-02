@@ -7,6 +7,8 @@
 -- (level, status, our and the party's progress, who starts and ends it). Shift-click in the tracker sends the
 -- game's link when there is one, else Questie's text format, so Questie users get a link either way.
 -- With Questie loaded, chat and link tooltips are Questie's: we only send links then.
+-- A click on a quest link opens our quest window (the tracker's details window) unless the player left that to
+-- Questie (Conflicts "linkWindow").
 --
 -- Announce: each finished objective (not every kill) is told to the party chat, the quest first:
 -- "[QTP] [Kobold Camp Cleanup] Kobold Vermin slain: 8/8".
@@ -198,6 +200,67 @@ local function onSetHyperlink(tip, link)
 end
 
 ---------------------------------------------------------------------------
+-- A clicked quest link: our quest window (the tracker's details window), or Questie's tooltip when the player left
+-- it to Questie (Conflicts "linkWindow"). The game's link handler API (LinkUtil) keeps one handler per link type:
+-- ours stays the registered one (re-registered when another addon registers later) and hands the click on to the
+-- handler it replaced.
+---------------------------------------------------------------------------
+
+local LINK_TYPES = { "quest", "questie" }
+local mine, others = {}, {}
+local claiming = false
+
+local function linkQuestID(link)
+    return tonumber(link:match("^quest:(%d+)") or link:match("^questie:(%d+)"))
+end
+
+-- The handler we replaced; Questie's when it registered before us.
+local function previousHandler(linkType)
+    if others[linkType] then return others[linkType] end
+    if not questieLoaded() then return nil end
+    local loader = _G.QuestieLoader
+    local ok, mod = pcall(function() return loader:ImportModule("HandleSetHyperlink") end)
+    if ok and type(mod) == "table" and type(mod.ProcessLink) == "function" then return mod.ProcessLink end
+    return nil
+end
+
+local function ourWindow()
+    return settings().linkWindow ~= false and ns.QT_ShowDetails ~= nil and not ns.Conflicts.Yields("linkWindow")
+end
+
+local function linkHandler(linkType)
+    return function(link, ...)
+        -- Modified clicks (shift: into chat) go on to the game.
+        if type(link) == "string" and not IsModifiedClick() and ourWindow() then
+            local id = linkQuestID(link)
+            if id and known(id) and ns.QT_ShowDetails(id) then return LinkProcessorResponse.Handled end
+        end
+        local other = previousHandler(linkType)
+        if other then return other(link, ...) end
+        return LinkProcessorResponse.Unhandled
+    end
+end
+
+local function claim(linkType)
+    claiming = true
+    pcall(LinkUtil.RegisterLinkHandler, linkType, mine[linkType])
+    claiming = false
+end
+
+local function installLinkHandlers()
+    if not (LinkUtil and LinkUtil.RegisterLinkHandler and LinkProcessorResponse) then return end
+    for _, t in ipairs(LINK_TYPES) do
+        mine[t] = linkHandler(t)
+        claim(t)
+    end
+    hooksecurefunc(LinkUtil, "RegisterLinkHandler", function(linkType, fn)
+        if claiming or not mine[linkType] or fn == mine[linkType] then return end
+        others[linkType] = fn
+        claim(linkType)
+    end)
+end
+
+---------------------------------------------------------------------------
 -- Announce to the party (on by default)
 ---------------------------------------------------------------------------
 
@@ -263,4 +326,5 @@ events:SetScript("OnEvent", function(_, event, arg1)
         for _, e in ipairs(CHAT_EVENTS) do add(e, filter) end
     end
     if ItemRefTooltip then hooksecurefunc(ItemRefTooltip, "SetHyperlink", onSetHyperlink) end
+    installLinkHandlers()
 end)
