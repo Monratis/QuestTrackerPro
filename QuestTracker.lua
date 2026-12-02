@@ -1088,18 +1088,25 @@ end
 -- (the unit tokens once: this runs four times a second)
 local NEAR_UNITS = { "target", "focus", "mouseover" }
 for i = 1, 40 do NEAR_UNITS[#NEAR_UNITS + 1] = "nameplate" .. i end
+-- With a buffer `out` the entry tables are reused between calls (valid until the next call with that buffer).
 local function nearbyNpcs(out)
-    if out then
-        for i = 1, #out do out[i] = nil end
-    else
-        out = {}
-    end
+    out = out or {}
+    local n = 0
     for _, unit in ipairs(NEAR_UNITS) do
         if UnitExists(unit) and not UnitIsPlayer(unit) then
             local id = npcIdOf(unit)
-            if id then out[#out + 1] = { id = id, name = unitName(unit) or "?", unit = unit } end
+            if id then
+                n = n + 1
+                local e = out[n]
+                if not e then
+                    e = {}
+                    out[n] = e
+                end
+                e.id, e.name, e.unit = id, unitName(unit) or "?", unit
+            end
         end
     end
+    for i = #out, n + 1, -1 do out[i] = nil end
     return out
 end
 
@@ -2226,6 +2233,7 @@ local function armItem(b, w)
         b:SetAttribute("item", "item:" .. w.item.itemID)
         b.itemID = w.item.itemID
     end
+    b.armedW = w
     b.questID, b.logIndex, b.special = w.questID, w.item.logIndex, w.item.special
     b.icon:SetTexture(w.item.tex or (getIcon and getIcon(w.item.itemID)) or 134400)
     local n = getCount(w.item.itemID) or 0
@@ -2310,7 +2318,10 @@ end
 
 -- Places the small buttons beside their quest titles and picks the big button's item. Out of combat only;
 -- in combat it waits for PLAYER_REGEN_ENABLED.
-local function syncItems()
+-- moveOnly (per-frame callers: dragging, resizing, scrolling): only follows the lines; buttons already armed for
+-- the same wanted item keep their icon, count and cooldown, and the big button and glows are left alone.
+local function syncItems(moveOnly)
+    if moveOnly ~= true then moveOnly = false end
     if InCombatLockdown() then
         syncPending = true
         return
@@ -2331,16 +2342,27 @@ local function syncItems()
                     itemButtons[n] = b
                 end
                 local s = l:GetEffectiveScale() / b:GetEffectiveScale()
-                b:SetFrameLevel(frame:GetFrameLevel() + 20)
-                b:ClearAllPoints()
-                -- The line's coordinates are in its own scale; the button's size and gaps in the button's.
-                b:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", ll * s - ITEM_SIZE - 4, lt * s + 2)
-                armItem(b, w)
-                b:Show()
+                local px, py = ll * s - ITEM_SIZE - 4, lt * s + 2
+                if b.px ~= px or b.py ~= py then
+                    b.px, b.py = px, py
+                    b:ClearAllPoints()
+                    -- The line's coordinates are in its own scale; the button's size and gaps in the button's.
+                    b:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", px, py)
+                end
+                if not (moveOnly and b.armedW == w and b:IsShown()) then
+                    b:SetFrameLevel(frame:GetFrameLevel() + 20)
+                    armItem(b, w)
+                    b:Show()
+                end
             end
         end
     end
-    for i = n + 1, #itemButtons do itemButtons[i]:Hide() end
+    for i = n + 1, #itemButtons do
+        local b = itemButtons[i]
+        if b:IsShown() then b:Hide() end
+        b.armedW = nil
+    end
+    if moveOnly then return end
 
     if big then
         -- Only where it is to be used (a mob for it in sight, the spot, the target in range).
@@ -8624,6 +8646,8 @@ local function render()
     end
 
     R.log = function()
+        -- Nothing here to show: no header with a zero.
+        if #hereList + #takeHere == 0 then return false end
         local label = here.dungeon and (C.currentJournalDungeon() or areaName(here.area)) or L.QT_IN_LOG
         y, closed = addSection(y, "log", label, #hereList + #takeHere)
         if closed then
@@ -8854,7 +8878,7 @@ local function createFrame()
                 syncPending = true
                 head:SetScript("OnUpdate", nil)
             else
-                syncItems()
+                syncItems(true)
             end
         end)
     end)
@@ -8963,7 +8987,7 @@ local function createFrame()
             if range <= 0 or maxScroll <= 0 then return end
             local moved = me.dragging.y - ny / me:GetEffectiveScale()
             scrollTo(me.dragging.start + moved * maxScroll / range)
-            syncItems()
+            syncItems(true)
         end)
     end)
     thumb:SetScript("OnMouseUp", function(self)
@@ -9130,7 +9154,7 @@ local function createFrame()
                     lastRenderAt = GetTime()
                     render()
                 elseif not InCombatLockdown() then
-                    syncItems()
+                    syncItems(true)
                 else
                     syncPending = true
                 end
