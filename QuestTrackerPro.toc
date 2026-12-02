@@ -2,7 +2,7 @@
 ## Title: Quest Tracker Pro
 ## Notes: Quest tracker for WoW Forever: quests of your zone or dungeon, turn-in advice, party progress, quest tooltips, chat links, objective hints, upgrade tags and dungeon reminders (from QuestieDB). /qtp, /mqt
 ## Author: Monratis
-## Version: 1.0.0.45
+## Version: 1.0.0.46
 ## X-License: MIT
 ## X-Curse-Project-ID: 1842465
 ## X-Website: https://github.com/Monratis/QuestTrackerPro
@@ -19,7 +19,7 @@
 ## Category-zhTW: 任務
 ## IconTexture: Interface\AddOns\QuestTrackerPro\Logo.tga
 ## Dependencies: QuestieDB
-## OptionalDeps: Questie, TomTom, Pawn, GearQuestForever, ForeverDungeonJournal, WhoWonThat, Plater, OpenMap, DungeonNav, EllesmereUI, ElvUI, Tukui, NDui, GW2_UI
+## OptionalDeps: Questie, EllesmereUIQuestTracker, TomTom, Pawn, GearQuestForever, ForeverDungeonJournal, WhoWonThat, Plater, OpenMap, DungeonNav, EllesmereUI, ElvUI, Tukui, NDui, GW2_UI
 ## SavedVariablesPerCharacter: QuestTrackerProDB
 Locales.lua
 Core.lua

@@ -791,6 +791,65 @@ function Pages.group(p)
     })
 end
 
+-- 5b. Dungeon Map: mock GPS window on the left, switches on the right, and where the floor maps come from.
+local function OpenMapPresent()
+    return type(_G.OpenMap) == "table" or AddonLoaded("OpenMap")
+end
+
+function Pages.dungeon(p)
+    local LW, RW = 250, INNER_W - 262
+    local startY = p.y
+
+    local gps = Card(p, PAD, startY, LW, 112, 0.92)
+    local banner = Pill(gps, L.SU_DM_MOCK_NEXT, GOLD_R, GOLD_G, GOLD_B)
+    banner:SetPoint("TOPLEFT", 10, -10)
+    local terrain = gps:CreateTexture(nil, "BACKGROUND", nil, 1)
+    terrain:SetPoint("TOPLEFT", 6, -34)
+    terrain:SetPoint("BOTTOMRIGHT", -6, 6)
+    terrain:SetColorTexture(0.10, 0.10, 0.14, 0.95)
+    local route = {}
+    local pts = { { 30, -78 }, { 80, -62 }, { 135, -70 }, { 190, -52 }, { 225, -70 } }
+    for i, pt in ipairs(pts) do
+        local dot = gps:CreateTexture(nil, "ARTWORK")
+        dot:SetSize(i % 2 == 1 and 14 or 8, i % 2 == 1 and 14 or 8)
+        dot:SetPoint("CENTER", gps, "TOPLEFT", pt[1], pt[2])
+        dot:SetColorTexture(1, 0.78, 0.28, 0.9)
+        route[#route + 1] = dot
+    end
+    local skull = IconTex(gps, TEX_SKULL, 16)
+    skull:SetPoint("CENTER", gps, "TOPLEFT", 225, -70)
+    local me = IconTex(gps, TEX_ARROW, 12)
+    me:SetPoint("CENTER", gps, "TOPLEFT", 80, -62)
+
+    local rx = PAD + LW + 10
+    CheckAt(p, "easyTank", L.SU_DM_OPT_ENABLE, L.OPT_ET_ENABLE_TIP, rx, startY, RW)
+    CheckAt(p, "easyTankGPS", L.SU_DM_OPT_GPS, L.OPT_ET_GPS_TIP, rx, startY - (ROW + 3), RW,
+        function() return settings().easyTank end)
+    CheckAt(p, "easyTankOpenMap", L.SU_DM_OPT_OPENMAP, L.OPT_ET_OPENMAP_TIP, rx, startY - 2 * (ROW + 3), RW,
+        function() return settings().easyTank and OpenMapPresent() end)
+    local needOM = Text(p, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+    needOM:SetPoint("TOPLEFT", rx + 26, startY - 3 * (ROW + 3) + 2)
+    needOM:SetText(L.SU_DM_OPENMAP_OFF)
+
+    p.y = startY - 122
+    local art = Para(p, "", "GameFontHighlightSmall", 1, 1, 1, 6)
+    art:SetHeight(30)
+    p.y = p.y - 24
+
+    p.paints[#p.paints + 1] = function()
+        local on = settings().easyTank and true or false
+        gps:SetState(on, GOLD_R, GOLD_G, GOLD_B)
+        needOM:SetShown(not OpenMapPresent())
+        if OpenMapPresent() then
+            art:SetText(L.SU_DM_ART_OPENMAP)
+        elseif type(_G.ForeverDungeonJournal_NS) == "table" then
+            art:SetText(L.SU_DM_ART_FDJ)
+        else
+            art:SetText(L.SU_DM_ART_NONE)
+        end
+    end
+end
+
 -- 6. Look: theme tiles (preserving Tile/CardLabel contract), live mini-tracker preview, and font size.
 function Pages.look(p)
     local T = ns.Theme
@@ -889,6 +948,8 @@ local ADDONS = {
     { folder = "ForeverDungeonJournal", name = "Forever Dungeon Journal", text = "SU_ADDON_FDJ", icon = TEX_SKULL },
     { folder = "WhoWonThat", name = "Who Won That", text = "SU_ADDON_WWT", icon = TEX_STAR, recommend = true },
     { folder = "Plater", name = "Plater", text = "SU_ADDON_PLATER", icon = "Interface\\Icons\\Ability_DualWield" },
+    { folder = "OpenMap", name = "OpenMap", text = "SU_ADDON_OPENMAP", icon = "Interface\\Icons\\INV_Misc_Map02", recommend = true },
+    { folder = "DungeonNav", name = "Dungeon Maps Navigation", text = "SU_ADDON_DUNGEONNAV", icon = "Interface\\Icons\\INV_Misc_Map_01" },
 }
 
 local function AddonCards(p, list)
@@ -944,6 +1005,9 @@ function Pages.addons(p)
         AddonCards(p, found)
     end
     if ns.Conflicts and ns.Conflicts.Any and ns.Conflicts.Any() then
+        if ns.Conflicts.Undecided and ns.Conflicts.Undecided() > 0 then
+            Para(p, L.SU_CONFLICT_NOTE, "GameFontNormal", ACCENT_R, ACCENT_G, ACCENT_B, 6)
+        end
         local shared = ns.MakeButton(p, L.CF_OPEN, INNER_W)
         shared:SetPoint("TOPLEFT", PAD, p.y)
         shared:SetScript("OnClick", function() ns.Conflicts.Open() end)
@@ -967,6 +1031,8 @@ function Pages.done(p)
         { icon = "Interface\\Icons\\INV_Misc_Gear_01", title = "/qtp", sub = L.SU_DONE_QTP_SUB },
         { icon = "Interface\\Icons\\INV_Misc_Map_01", title = "/mqt", sub = L.SU_DONE_MQT_SUB },
         { icon = "Interface\\Icons\\INV_Misc_Bag_08", title = "/mqt clean", sub = L.SU_DONE_CLEAN_SUB },
+        { icon = "Interface\\Icons\\INV_Misc_Map02", title = "/dm", sub = L.SU_DONE_DM_SUB },
+        { icon = "Interface\\Icons\\INV_Misc_Book_09", title = "/qtp setup", sub = L.SU_DONE_SETUP_SUB },
     }
     for i, s in ipairs(shortcuts) do
         local col = (i - 1) % 2
@@ -997,7 +1063,7 @@ function Pages.done(p)
         sub:SetJustifyH("LEFT")
         sub:SetText(s.sub)
     end
-    p.y = startY - 2 * CH - 24
+    p.y = startY - 3 * CH - 24
     Para(p, L.SU_TIP_AGAIN, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
 end
 
@@ -1008,6 +1074,7 @@ local STEPS = {
     { "items", "SU_ITEMS_TITLE", "SU_ITEMS_INTRO" },
     { "auto", "SU_AUTO_TITLE", "SU_AUTO_INTRO" },
     { "group", "SU_GROUP_TITLE", "SU_GROUP_INTRO" },
+    { "dungeon", "SU_DM_TITLE", "SU_DM_INTRO" },
     { "look", "SU_LOOK_TITLE", "SU_LOOK_INTRO" },
     { "addons", "SU_ADDONS_TITLE", "SU_ADDONS_INTRO" },
     { "done", "SU_DONE_TITLE", "SU_DONE_INTRO" },
@@ -1120,6 +1187,8 @@ local function Build()
     f:SetScript("OnHide", function()
         if leaving then return end
         ns.InitDB().setupDone = true
+        -- Shared features with Questie nobody picked yet: ask now that the guide is out of the way.
+        if ns.Conflicts and ns.Conflicts.AskUndecided then ns.Conflicts.AskUndecided() end
     end)
     if f.CloseButton then
         f.CloseButton:HookScript("OnClick", function()

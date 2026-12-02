@@ -14,7 +14,7 @@ A quest tracker for **WoW Forever**, built to make levelling faster. Open the se
 - **World map areas** – right-click a quest to open the world map and see its objective areas and NPC patrol routes.
 - **Quest givers on the map** – a "!" over NPCs and objects with a quest you can take now, on the world map and the minimap.
 - **Rare mobs & key chains** – a "what to look for" card in the quest details, rare mob alerts, and icons on the Onyxia attunement and Tier 0.5 quest chains.
-- **Dungeon Map GPS** – boss order, tank routes and a compact GPS window inside dungeons (`/et`).
+- **Dungeon Map GPS** – boss order, tank routes and a compact GPS window inside dungeons (`/dm`).
 - **Dungeon reminders & clean-up** – missable dungeon quests, bank reminders, vendor items to buy, and quest item clean-up (`/mqt clean`).
 
 Requires **QuestieDB**. Optional: Questie, TomTom, Pawn, GearQuestForever, ForeverDungeonJournal.
