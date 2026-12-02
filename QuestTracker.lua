@@ -242,9 +242,7 @@ local function readHere()
         if not area then
             local mapID = C_Map.GetBestMapForUnit("player")
             local mapped = mapID and zone.mapToArea[mapID]
-            local info = mapID and C_Map.GetMapInfo(mapID)
-            local dungeonType = Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4
-            if mapped and (zone.dungeons[canon(mapped)] or (info and info.mapType == dungeonType)) then
+            if mapped and zone.dungeons[canon(mapped)] then
                 area = mapped
             end
         end
@@ -257,7 +255,7 @@ local function readHere()
         area = area or (mapID and zone.mapToArea[mapID]) or areaByName(here.zoneText)
     end
     here.area = canon(area)
-    here.dungeon = (inInstance and not isPvP) or (not inInstance and here.area ~= nil and zone.dungeons[here.area] ~= nil)
+    here.dungeon = inInstance and not isPvP
 end
 
 ---------------------------------------------------------------------------
@@ -345,8 +343,13 @@ end
 
 local function logQuestHere(e)
     local header = e.header
-    if header and (header == here.zoneText or (here.instanceName and header == here.instanceName)) then
-        return true
+    if header and header ~= "" then
+        if here.inInstance then
+            local matchName = (here.instanceName and here.instanceName ~= "") and here.instanceName or here.zoneText
+            if matchName and matchName ~= "" and header == matchName then return true end
+        elseif header == here.zoneText then
+            return true
+        end
     end
     local a = here.area
     if a then
@@ -1512,9 +1515,22 @@ local function showAlert(msg, icon, pinned, sub, questID, dist)
     if f.SetBackdropBorderColor then f:SetBackdropBorderColor(c[1], c[2], c[3], 0.55) end
     f.stripe:SetColorTexture(c[1], c[2], c[3], 0.95)
     f.iconFrame:SetColorTexture(c[1], c[2], c[3], 0.85)
+    -- icon: a texture, or { npc = id } for the NPC's face in place of an icon.
+    local face = type(icon) == "table" and icon.npc or nil
     f.iconFrame:SetShown(icon ~= nil)
-    f.icon:SetShown(icon ~= nil)
-    if icon then f.icon:SetTexture(icon) end
+    f.icon:SetShown(icon ~= nil and not face)
+    if icon and not face then f.icon:SetTexture(icon) end
+    if face then
+        if not f.portrait then
+            f.portrait = makePortrait(f, 40)
+            f.portrait:SetPoint("CENTER", f.iconFrame, "CENTER")
+        end
+        f.portrait:Show()
+        setPortrait(f.portrait, face)
+        f.portrait.refresh(f.portrait, true)
+    elseif f.portrait then
+        f.portrait:Hide()
+    end
 
     local showDist = dist ~= nil
     f.badgeBg:SetShown(showDist)
@@ -2578,6 +2594,14 @@ function C.loadMobModel(row, npc)
 end
 
 -- A mob worth an alert and a hint: a rare, or one with only a few spawn points (easy to miss).
+-- An NPC friendly to the player's own faction (a quest giver, a guard): not something to kill. One friendly only
+-- to the other faction is a fair target.
+function C.friendlyOnly(npc)
+    local f = field(QDB.Npc, npc, "friendlyToFaction")
+    if f == "AH" then return true end
+    return f == (UnitFactionGroup("player") == "Alliance" and "A" or "H")
+end
+
 function C.isNotable(npc)
     local rank = field(QDB.Npc, npc, "rank")
     if rank == 2 or rank == 4 then return true end
@@ -3001,21 +3025,26 @@ end
 
 function dungeonReminders(checklist, mine)
     local on = settings().reminders
-    if here.dungeon and here.area then
-        local fresh = enteredArea ~= here.area
-        enteredArea = here.area
-        for _, r in ipairs(checklist.have) do
-            -- Just looted - not already there on arrival or after a reload.
-            if on and not fresh and not haveSeen[r.id] then
-                remindOnce("have:" .. r.id, L.QT_HAVE_ITEM:format(r.item[2] or "?", r.name), getIcon and getIcon(r.item[1]))
+    if here.inInstance and here.dungeon then
+        if here.area then
+            local fresh = enteredArea ~= here.area
+            enteredArea = here.area
+            for _, r in ipairs(checklist.have) do
+                -- Just looted - not already there on arrival or after a reload.
+                if on and not fresh and not haveSeen[r.id] then
+                    remindOnce("have:" .. r.id, L.QT_HAVE_ITEM:format(r.item[2] or "?", r.name), getIcon and getIcon(r.item[1]))
+                end
+                haveSeen[r.id] = true
             end
-            haveSeen[r.id] = true
         end
-        local open = {}
-        for _, e in ipairs(mine) do
-            if not e.complete then open[#open + 1] = e.info.title or ("#" .. e.id) end
+        local name = (here.area and areaName(here.area)) or here.instanceName
+        if name and name ~= "" then
+            local open = {}
+            for _, e in ipairs(mine) do
+                if not e.complete then open[#open + 1] = e.info.title or ("#" .. e.id) end
+            end
+            lastDungeon = { name = name, open = open }
         end
-        lastDungeon = { name = areaName(here.area), open = open }
     else
         enteredArea = nil
         wipe(haveSeen)
@@ -3200,6 +3229,14 @@ local buysHere, pointTo, buyText, shopReminders
 do
 local vendorCache, buyItems = {}, {}
 
+function C.fromContainer(itemID)
+    local c = field(QDB.Item, itemID, "itemDrops")
+    if type(c) == "table" and #c > 0 then return true end
+    -- Handed out by a quest (the reports of a quest chain): the database lists a vendor, but it is a reward.
+    local r = field(QDB.Item, itemID, "questRewards")
+    return type(r) == "table" and #r > 0
+end
+
 -- A vendor in the current area selling the item: { npc, name, area, x, y } or nil.
 local function vendorHere(itemID)
     if not here.area then return nil end
@@ -3207,7 +3244,8 @@ local function vendorHere(itemID)
     local v = vendorCache[key]
     if v ~= nil then return v or nil end
     v = false
-    local vendors = field(QDB.Item, itemID, "vendors")
+    -- An item that comes out of a container (a bundle) is opened, not bought: the vendor sells the bundle.
+    local vendors = not C.fromContainer(itemID) and field(QDB.Item, itemID, "vendors")
     if type(vendors) == "table" then
         for i = 1, math.min(#vendors, 60) do
             local npc = vendors[i]
@@ -3359,7 +3397,7 @@ function C.itemSpot(itemID)
             local spot, count = best(QDB.Object, objects, 6)
             if spot and count <= 5 then s = { spot = spot, pick = true } end
         else
-            local vendors = field(QDB.Item, itemID, "vendors")
+            local vendors = not C.fromContainer(itemID) and field(QDB.Item, itemID, "vendors")
             local spot = type(vendors) == "table" and best(QDB.Npc, vendors, 60, true)
             if spot then s = { spot = spot } end
         end
@@ -10093,7 +10131,7 @@ function C.rareSpotter()
             local id = info and not info.isHeader and info.questID
             if id and not info.isHidden and not C_QuestLog.IsComplete(id) then
                 for _, t in ipairs(C.lookTargets(id)) do
-                    if t.kind == "npc" and C.isNotable(t.id) and C.lookOpen(id, t) then
+                    if t.kind == "npc" and C.isNotable(t.id) and C.lookOpen(id, t) and not C.friendlyOnly(t.id) then
                         local list = wanted[t.id] or {}
                         list[#list + 1] = field(QDB.Quest, id, "name") or ("#" .. id)
                         wanted[t.id] = list
@@ -10109,7 +10147,8 @@ function C.rareSpotter()
         if not next(wanted) then return end
         for _, n in ipairs(nearbyNpcs(buf)) do
             local quests = wanted[n.id]
-            if quests and not UnitIsDead(n.unit) then
+            -- A friendly NPC (a quest giver the quest also lists as an objective) is not a mob to go for.
+            if quests and not UnitIsDead(n.unit) and not (UnitCanAttack and not UnitCanAttack("player", n.unit)) then
                 local guid = UnitGUID(n.unit)
                 local now = GetTime()
                 if guid and (not alerted[guid] or now - alerted[guid] > 300) then
