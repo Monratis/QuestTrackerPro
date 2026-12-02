@@ -9,7 +9,7 @@
 -- With Questie loaded, chat and link tooltips are Questie's: we only send links then.
 --
 -- Announce: milestones only (an objective finished, or the quest done), not every kill, are told to the party chat,
--- marked with our own name: "{rt1} Quest Tracker Pro: Kobold Vermin slain: 8/8 - [Quest]".
+-- marked with our short prefix: "{rt1} QTP: Kobold Vermin slain: 8/8 - [Quest]".
 local ADDON, ns = ...
 local L = ns.L
 
@@ -221,7 +221,7 @@ local said = {}
 function ns.AnnounceProgress(questID, text, count)
     if not settings().announceProgress or not IsInGroup() or IsInRaid() or ns.Conflicts.Yields("announce") then return end
     if UnitInBattleground and UnitInBattleground("player") then return end
-    local msg = ("{rt1} %s: %s - %s"):format(ns.AddonTitle(), grammar(text or "", count or 0), ns.QuestChatLink(questID))
+    local msg = ("{rt1} QTP: %s - %s"):format(grammar(text or "", count or 0), ns.QuestChatLink(questID))
     local qSaid = said[questID]
     if qSaid and qSaid[msg] then return end
     qSaid = qSaid or {}
@@ -233,17 +233,6 @@ end
 
 function ns.AnnounceDone(questID)
     ns.AnnounceProgress(questID, L.QT_COMPLETE, 0)
-end
-
--- Our name as the .toc gives it (colour codes stripped): it changes with the .toc.
-local cachedAddonTitle
-function ns.AddonTitle()
-    if not cachedAddonTitle then
-        local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
-        local t = get and get(ADDON, "Title") or ADDON
-        cachedAddonTitle = (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
-    end
-    return cachedAddonTitle
 end
 
 ---------------------------------------------------------------------------

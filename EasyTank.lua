@@ -69,6 +69,171 @@ local function safeSetFont(fs, path, size, flags)
     end
 end
 
+local function etTheme()
+    local t = ns.Theme and ns.Theme.Resolve and ns.Theme.Resolve()
+    local bd = t and t.border or { 0.28, 0.34, 0.44, 0.9 }
+    local hb
+    if not bd or (bd[4] or 0) < 0.12 or (bd[1] + bd[2] + bd[3]) < 0.25 then
+        hb = { 1, 1, 1, 0.20 }
+    else
+        hb = { bd[1], bd[2], bd[3], math.max(0.32, bd[4] or 0.45) }
+    end
+    return {
+        bg = t and t.bg or { 0.08, 0.09, 0.12, 0.94 },
+        bd = bd,
+        hb = hb,
+        acc = t and t.accent or { 0.15, 0.92, 1.0, 1 },
+        band = t and t.band or { 0.12, 0.14, 0.18, 0.95 },
+        text = t and t.text or { 0.94, 0.94, 0.96 },
+        dim = t and t.dim or { 0.60, 0.62, 0.66 },
+        dot = "Interface\\Buttons\\WHITE8X8",
+        fontPath = t and t.font and t.font.path,
+        fontFlags = (t and t.font and t.font.flags) or "",
+    }
+end
+
+local function makeFlatBtn(parent, w, h, label, onClick, fontSize)
+    local b = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    b:SetSize(w, h)
+    b:RegisterForClicks("LeftButtonUp")
+    if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
+    b.label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.label:SetPoint("LEFT", 4, 0)
+    b.label:SetPoint("RIGHT", -4, 0)
+    b.label:SetJustifyH("CENTER")
+    b.label:SetWordWrap(false)
+    b.fontSize = fontSize or 11
+    function b:SetText(txt) self.label:SetText(txt or "") end
+    function b:GetText() return self.label:GetText() end
+    function b:Paint()
+        local c = etTheme()
+        safeSetFont(self.label, c.fontPath, self.fontSize, c.fontFlags)
+        local bgR, bgG, bgB, bgA
+        local brR, brG, brB, brA
+        local txR, txG, txB, txA = c.text[1], c.text[2], c.text[3], 1
+        if not self:IsEnabled() then
+            bgR, bgG, bgB, bgA = 1, 1, 1, 0.02
+            brR, brG, brB, brA = c.hb[1], c.hb[2], c.hb[3], c.hb[4] * 0.45
+            txR, txG, txB, txA = c.dim[1], c.dim[2], c.dim[3], 0.50
+        elseif self.selected then
+            bgR, bgG, bgB = c.acc[1], c.acc[2], c.acc[3]
+            bgA = self.pressed and 0.36 or (self.hot and 0.28 or 0.20)
+            brR, brG, brB, brA = c.acc[1], c.acc[2], c.acc[3], 0.92
+            txR, txG, txB = 1, 0.98, 0.94
+        else
+            bgR, bgG, bgB = 1, 1, 1
+            bgA = self.pressed and 0.16 or (self.hot and 0.12 or 0.05)
+            if self.hot then
+                brR, brG, brB, brA = c.acc[1], c.acc[2], c.acc[3], 0.72
+                txR, txG, txB = 1, 1, 1
+            else
+                brR, brG, brB, brA = c.hb[1], c.hb[2], c.hb[3], c.hb[4] * 0.85
+            end
+        end
+        if self.SetBackdrop then
+            self:SetBackdrop({ bgFile = c.dot, edgeFile = c.dot, edgeSize = 1 })
+            self:SetBackdropColor(bgR, bgG, bgB, bgA)
+            self:SetBackdropBorderColor(brR, brG, brB, brA)
+        end
+        self.label:SetTextColor(txR, txG, txB, txA)
+    end
+    function b:SetSelected(sel)
+        self.selected = sel and true or false
+        self:Paint()
+    end
+    b:SetText(label)
+    b:SetScript("OnEnter", function(self)
+        self.hot = true
+        self:Paint()
+        if self.tipFn then self:tipFn() end
+    end)
+    b:SetScript("OnLeave", function(self)
+        self.hot = false
+        self.pressed = false
+        self:Paint()
+        ns.HideTooltip()
+    end)
+    b:SetScript("OnMouseDown", function(self)
+        if not self:IsEnabled() then return end
+        self.pressed = true
+        self:Paint()
+    end)
+    b:SetScript("OnMouseUp", function(self)
+        self.pressed = false
+        self:Paint()
+    end)
+    b:SetScript("OnEnable", b.Paint)
+    b:SetScript("OnDisable", b.Paint)
+    if onClick then b:SetScript("OnClick", onClick) end
+    b:Paint()
+    return b
+end
+
+local function makeCloseGlyphBtn(parent, size, onClick, tip)
+    local b = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    b:SetSize(size, size)
+    b:RegisterForClicks("LeftButtonUp")
+    local half = math.floor(size * 0.24 * 10 + 0.5) / 10
+    if b.CreateLine then
+        local function diag(x1, y1, x2, y2)
+            local ln = b:CreateLine(nil, "ARTWORK")
+            ln:SetThickness(1.5)
+            ln:SetStartPoint("CENTER", x1, y1)
+            ln:SetEndPoint("CENTER", x2, y2)
+            return ln
+        end
+        b.x1 = diag(-half, half, half, -half)
+        b.x2 = diag(-half, -half, half, half)
+    else
+        b.glyph = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.glyph:SetPoint("CENTER", 0, 1)
+        b.glyph:SetText("x")
+    end
+    function b:Paint()
+        local c = etTheme()
+        local bgR, bgG, bgB, bgA = 1, 1, 1, 0.04
+        local brR, brG, brB, brA = c.hb[1], c.hb[2], c.hb[3], c.hb[4] * 0.85
+        local fgR, fgG, fgB = c.text[1], c.text[2], c.text[3]
+        if self.hot or self.pressed then
+            bgR, bgG, bgB = 0.88, 0.24, 0.22
+            bgA = self.pressed and 0.42 or 0.28
+            brR, brG, brB, brA = 0.95, 0.36, 0.32, 0.88
+            fgR, fgG, fgB = 1, 0.94, 0.92
+        end
+        if self.SetBackdrop then
+            self:SetBackdrop({ bgFile = c.dot, edgeFile = c.dot, edgeSize = 1 })
+            self:SetBackdropColor(bgR, bgG, bgB, bgA)
+            self:SetBackdropBorderColor(brR, brG, brB, brA)
+        end
+        if self.x1 then
+            self.x1:SetColorTexture(fgR, fgG, fgB, 1)
+            self.x2:SetColorTexture(fgR, fgG, fgB, 1)
+        elseif self.glyph then
+            self.glyph:SetTextColor(fgR, fgG, fgB)
+        end
+    end
+    b:SetScript("OnEnter", function(self)
+        self.hot = true
+        self:Paint()
+        if tip then
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:SetText(tip)
+            GameTooltip:Show()
+        end
+    end)
+    b:SetScript("OnLeave", function(self)
+        self.hot = false
+        self.pressed = false
+        self:Paint()
+        ns.HideTooltip()
+    end)
+    b:SetScript("OnMouseDown", function(self) self.pressed = true; self:Paint() end)
+    b:SetScript("OnMouseUp", function(self) self.pressed = false; self:Paint() end)
+    if onClick then b:SetScript("OnClick", onClick) end
+    b:Paint()
+    return b
+end
+
 ---------------------------------------------------------------------------
 -- Run & Kill State (persisted per character in QuestTrackerProDB.quests.easyTankRun)
 ---------------------------------------------------------------------------
@@ -79,6 +244,7 @@ local activeWingId  -- selected wing id for multi-wing instances
 local currentFloor  -- auto-detected floor in GPS (1..N)
 local manualFloor   -- user-selected floor override in GPS
 local gpsFrame
+local omEditBtn
 local editorActive = false
 local editorState = { mode = "bend", instID = nil, wingID = nil, floor = 1, toDir = 1 }
 
@@ -991,12 +1157,34 @@ local function showExportDialog(text)
     exportBox.eb:SetFocus()
 end
 
+local function applyEditorTheme()
+    if not editorWin then return end
+    local c = etTheme()
+    editorWin:SetBackdropColor(c.bg[1], c.bg[2], c.bg[3], math.max(0.92, c.bg[4] or 0.94))
+    editorWin:SetBackdropBorderColor(c.hb[1], c.hb[2], c.hb[3], c.hb[4])
+    if editorWin.hdrBg then
+        editorWin.hdrBg:SetColorTexture(c.band[1], c.band[2], c.band[3], math.max(0.88, c.band[4] or 0.95))
+    end
+    if editorWin.hdrLine then
+        editorWin.hdrLine:SetColorTexture(c.acc[1], c.acc[2], c.acc[3], 0.65)
+    end
+    safeSetFont(editorWin.info, c.fontPath, 11, c.fontFlags)
+    editorWin.info:SetTextColor(c.text[1], c.text[2], c.text[3])
+    if editorWin.close and editorWin.close.Paint then editorWin.close:Paint() end
+    for _, b in ipairs(editorWin.allBtns or {}) do
+        if b.Paint then b:Paint() end
+    end
+end
+
 local function refreshEditorToolbar()
+    if omEditBtn and omEditBtn.SetSelected then
+        omEditBtn:SetSelected(editorActive and isEnabled())
+    end
     if not editorWin then return end
     editorWin:SetShown(editorActive and isEnabled())
     if not editorWin:IsShown() then return end
     for k, btn in pairs(editorWin.modeBtns) do
-        btn:SetEnabled(editorState.mode ~= k)
+        btn:SetSelected(editorState.mode == k)
     end
     local dirLbl = editorState.toDir > 0 and "^" or "v"
     editorWin.modeBtns.stairs:SetText("+ Stairs " .. dirLbl)
@@ -1007,7 +1195,7 @@ end
 local function buildEditorToolbar()
     if editorWin then return editorWin end
     local f = CreateFrame("Frame", "QuestTrackerProEasyTankEditor", UIParent, "BackdropTemplate")
-    f:SetSize(450, 68)
+    f:SetSize(458, 70)
     f:SetPoint("TOP", UIParent, "TOP", 0, -40)
     f:SetFrameStrata("FULLSCREEN_DIALOG")
     f:SetMovable(true)
@@ -1021,34 +1209,41 @@ local function buildEditorToolbar()
         edgeSize = 1,
         insets = { left = 1, right = 1, top = 1, bottom = 1 },
     })
-    f:SetBackdropColor(0.08, 0.08, 0.1, 0.94)
-    f:SetBackdropBorderColor(0.2, 0.75, 0.9, 0.9)
 
-    f.info = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    f.info:SetPoint("TOPLEFT", 10, -8)
+    f.hdrBg = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+    f.hdrBg:SetPoint("TOPLEFT", 1, -1)
+    f.hdrBg:SetPoint("TOPRIGHT", -1, -1)
+    f.hdrBg:SetHeight(26)
+    f.hdrLine = f:CreateTexture(nil, "BORDER")
+    f.hdrLine:SetPoint("TOPLEFT", f.hdrBg, "BOTTOMLEFT")
+    f.hdrLine:SetPoint("TOPRIGHT", f.hdrBg, "BOTTOMRIGHT")
+    f.hdrLine:SetHeight(1)
 
-    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-    close:SetSize(20, 20)
-    close:SetPoint("TOPRIGHT", -4, -4)
-    close:SetScript("OnClick", function()
+    f.info = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.info:SetPoint("LEFT", f.hdrBg, "LEFT", 10, 0)
+    f.info:SetPoint("RIGHT", f.hdrBg, "RIGHT", -28, 0)
+    f.info:SetJustifyH("LEFT")
+    f.info:SetWordWrap(false)
+
+    f.close = makeCloseGlyphBtn(f, 18, function()
         editorActive = false
         refreshEditorToolbar()
-    end)
+    end, CLOSE or "Close")
+    f.close:SetPoint("RIGHT", f.hdrBg, "RIGHT", -5, 0)
 
     f.modeBtns = {}
+    f.allBtns = {}
     local function btn(label, x, w, onClick, modeKey)
-        local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        b:SetSize(w, 22)
-        b:SetPoint("BOTTOMLEFT", x, 8)
-        b:SetText(label)
-        b:SetScript("OnClick", onClick)
+        local b = makeFlatBtn(f, w, 24, label, onClick, 11)
+        b:SetPoint("BOTTOMLEFT", x, 9)
         if modeKey then f.modeBtns[modeKey] = b end
+        f.allBtns[#f.allBtns + 1] = b
         return b
     end
 
-    btn("+ Bend", 8, 62, function() editorState.mode = "bend"; refreshEditorToolbar() end, "bend")
-    btn("+ Boss", 74, 62, function() editorState.mode = "boss"; refreshEditorToolbar() end, "boss")
-    local sb = btn("+ Stairs ^", 140, 82, function()
+    btn("+ Bend", 10, 62, function() editorState.mode = "bend"; refreshEditorToolbar() end, "bend")
+    btn("+ Boss", 76, 62, function() editorState.mode = "boss"; refreshEditorToolbar() end, "boss")
+    local sb = btn("+ Stairs ^", 142, 86, function()
         if editorState.mode == "stairs" then
             editorState.toDir = -editorState.toDir
         else
@@ -1056,14 +1251,13 @@ local function buildEditorToolbar()
         end
         refreshEditorToolbar()
     end, "stairs")
-    sb:SetScript("OnEnter", function(self)
+    sb.tipFn = function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
         GameTooltip:SetText("Click again while selected to toggle Up (^) / Down (v)")
         GameTooltip:Show()
-    end)
-    sb:SetScript("OnLeave", ns.HideTooltip)
+    end
 
-    btn("Undo", 226, 52, function()
+    btn("Undo", 236, 52, function()
         if not editorState.instID then return end
         local custom = ensureCustomEditable()
         local steps = custom.steps
@@ -1081,7 +1275,7 @@ local function buildEditorToolbar()
         end
         ET.RefreshAll()
     end)
-    btn("Reset", 282, 56, function()
+    btn("Reset", 292, 56, function()
         if not editorState.instID then return end
         local s = S()
         if s.easyTankCustomRoutes then
@@ -1089,7 +1283,7 @@ local function buildEditorToolbar()
         end
         ET.RefreshAll()
     end)
-    btn("Export", 342, 98, function()
+    btn("Export", 352, 96, function()
         if not editorState.instID then return end
         local route = getActiveRoute(editorState.instID, editorState.wingID, editorState.floor)
         showExportDialog(serializeRouteLua(editorState.instID, editorState.wingID, route))
@@ -1097,6 +1291,7 @@ local function buildEditorToolbar()
 
     f:Hide()
     editorWin = f
+    applyEditorTheme()
     return f
 end
 
@@ -1137,7 +1332,7 @@ end
 -- OpenMap Dungeon Overlay (hooks OpenMapDungeonView.page without modifying OpenMap)
 ---------------------------------------------------------------------------
 
-local omPool, omHooked, omEditBtn
+local omPool, omHooked
 local omLastInst, omLastFloor
 local setupOpenMapHooks
 
@@ -1259,16 +1454,7 @@ setupOpenMapHooks = function()
     end)
 
     -- Small EasyTank Edit button placed cleanly next to OpenMap's dungeon title (`view.where`)
-    local b = CreateFrame("Button", nil, view, "UIPanelButtonTemplate")
-    b:SetSize(94, 22)
-    if view.where then
-        b:SetPoint("LEFT", view.where, "RIGHT", 14, 0)
-    else
-        b:SetPoint("TOPLEFT", view, "TOPLEFT", 180, -9)
-    end
-    b:SetFrameLevel((view:GetFrameLevel() or 1) + 25)
-    b:SetText("EasyTank Edit")
-    b:SetScript("OnClick", function()
+    local b = makeFlatBtn(view, 96, 22, "EasyTank Edit", function()
         local id, fl, hint = resolveOpenMapViewInfo(view)
         if not id then return end
         local route = getActiveRoute(id, nil, fl, hint)
@@ -1278,14 +1464,20 @@ setupOpenMapHooks = function()
         editorActive = not editorActive
         buildEditorToolbar()
         refreshEditorToolbar()
-    end)
-    b:SetScript("OnEnter", function(self)
+    end, 11)
+    if view.where then
+        b:SetPoint("LEFT", view.where, "RIGHT", 14, 0)
+    else
+        b:SetPoint("TOPLEFT", view, "TOPLEFT", 180, -9)
+    end
+    b:SetFrameLevel((view:GetFrameLevel() or 1) + 25)
+    b:SetSelected(editorActive and isEnabled())
+    b.tipFn = function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
         GameTooltip:SetText("EasyTank Route Editor")
         GameTooltip:AddLine(L.ET_EDIT_OM_TIP, 1, 1, 1, true)
         GameTooltip:Show()
-    end)
-    b:SetScript("OnLeave", ns.HideTooltip)
+    end
     omEditBtn = b
     openMapRedraw()
 end
@@ -1355,24 +1547,33 @@ local gpsView = { zoom = 1, ox = 0, oy = 0, tiles = {} }
 
 local function applyGPSTheme()
     if not gpsFrame then return end
-    local t = ns.Theme and ns.Theme.Resolve and ns.Theme.Resolve()
-    local bg = t and t.bg or { 0.08, 0.09, 0.12, 0.92 }
-    local bd = t and t.border or { 0.28, 0.34, 0.44, 0.9 }
-    local acc = t and t.accent or { 0.15, 0.92, 1.0, 1 }
-    local band = t and t.band or { 0.12, 0.14, 0.18, 0.95 }
-    local fontPath = t and t.font and t.font.path
-    local fontFlags = (t and t.font and t.font.flags) or ""
+    local c = etTheme()
 
-    gpsFrame:SetBackdropColor(bg[1], bg[2], bg[3], math.max(0.86, bg[4] or 0.92))
-    gpsFrame:SetBackdropBorderColor(bd[1], bd[2], bd[3], bd[4] or 0.9)
-    gpsFrame.headerBg:SetColorTexture(band[1], band[2], band[3], band[4] or 0.95)
-    gpsFrame.bannerBg:SetColorTexture(acc[1] * 0.16, acc[2] * 0.16, acc[3] * 0.16, 0.9)
-    gpsFrame.bannerLine:SetColorTexture(acc[1], acc[2], acc[3], 0.85)
-    safeSetFont(gpsFrame.titleText, fontPath, 12, fontFlags)
-    safeSetFont(gpsFrame.nextTitle, fontPath, 13, "OUTLINE")
-    safeSetFont(gpsFrame.nextSub, fontPath, 11, fontFlags)
-    safeSetFont(gpsFrame.floorText, fontPath, 11, fontFlags)
-    safeSetFont(gpsFrame.progText, fontPath, 11, fontFlags)
+    gpsFrame:SetBackdropColor(c.bg[1], c.bg[2], c.bg[3], math.max(0.88, c.bg[4] or 0.92))
+    gpsFrame:SetBackdropBorderColor(c.hb[1], c.hb[2], c.hb[3], c.hb[4])
+    gpsFrame.headerBg:SetColorTexture(c.band[1], c.band[2], c.band[3], math.max(0.88, c.band[4] or 0.95))
+    gpsFrame.bannerBg:SetColorTexture(c.acc[1] * 0.16, c.acc[2] * 0.16, c.acc[3] * 0.16, 0.92)
+    gpsFrame.bannerLine:SetColorTexture(c.acc[1], c.acc[2], c.acc[3], 0.85)
+    safeSetFont(gpsFrame.titleText, c.fontPath, 12, c.fontFlags)
+    gpsFrame.titleText:SetTextColor(c.text[1], c.text[2], c.text[3])
+    safeSetFont(gpsFrame.nextTitle, c.fontPath, 13, "OUTLINE")
+    safeSetFont(gpsFrame.nextSub, c.fontPath, 11, c.fontFlags)
+    gpsFrame.nextSub:SetTextColor(c.text[1] * 0.88, c.text[2] * 0.88, c.text[3] * 0.88)
+    safeSetFont(gpsFrame.floorText, c.fontPath, 11, c.fontFlags)
+    gpsFrame.floorText:SetTextColor(c.text[1] * 0.90, c.text[2] * 0.90, c.text[3] * 0.90)
+    safeSetFont(gpsFrame.progText, c.fontPath, 11, c.fontFlags)
+    gpsFrame.progText:SetTextColor(c.acc[1], c.acc[2], c.acc[3])
+
+    if gpsFrame.closeBtn then gpsFrame.closeBtn:Paint() end
+    if gpsFrame.resetBtn then gpsFrame.resetBtn:Paint() end
+    if gpsFrame.lockBtn then gpsFrame.lockBtn:SetSelected(S().easyTankLocked == true) end
+    if gpsFrame.stepPrev then gpsFrame.stepPrev:Paint() end
+    if gpsFrame.stepNext then gpsFrame.stepNext:Paint() end
+    if gpsFrame.floorPrev then gpsFrame.floorPrev:Paint() end
+    if gpsFrame.floorNext then gpsFrame.floorNext:Paint() end
+    for _, b in ipairs(gpsFrame.wingBtns or {}) do
+        if b.Paint then b:Paint() end
+    end
 end
 
 local function layoutGPSMap()
@@ -1469,21 +1670,19 @@ local function renderGPSContent()
     gpsFrame.titleText:SetText("EasyTank  |cffffd100" .. (route.name or hereName or "") .. "|r")
     local wingBtns = gpsFrame.wingBtns
     if route.wings and #route.wings > 1 then
-        local xOff = 8
+        local xOff = 6
         for i, w in ipairs(route.wings) do
             local b = wingBtns[i]
             if not b then
-                b = CreateFrame("Button", nil, gpsFrame.wingBar, "UIPanelButtonTemplate")
-                b:SetHeight(18)
+                b = makeFlatBtn(gpsFrame.wingBar, 40, 18, w.id:upper(), nil, 10)
                 wingBtns[i] = b
             end
             b:SetText(w.id:upper())
-            local fs = b:GetFontString()
-            b:SetWidth(math.max(36, ((fs and fs:GetStringWidth()) or 24) + 14))
+            b:SetWidth(math.max(38, ((b.label and b.label:GetStringWidth()) or 24) + 16))
             b:ClearAllPoints()
             b:SetPoint("LEFT", gpsFrame.wingBar, "LEFT", xOff, 0)
             xOff = xOff + b:GetWidth() + 4
-            b:SetEnabled(not (route.wing and route.wing.id == w.id))
+            b:SetSelected(route.wing and route.wing.id == w.id)
             b:SetScript("OnClick", function()
                 activeWingId = w.id
                 manualFloor = w.floor
@@ -1529,6 +1728,9 @@ local function renderGPSContent()
     gpsFrame.floorText:SetText(numFloors > 1 and ("%s (%d/%d)"):format(flName, fl, numFloors) or flName)
     gpsFrame.floorPrev:SetShown(numFloors > 1)
     gpsFrame.floorNext:SetShown(numFloors > 1)
+    gpsFrame.floorText:ClearAllPoints()
+    gpsFrame.floorText:SetPoint("LEFT", numFloors > 1 and 44 or 4, 0)
+    gpsFrame.floorText:SetPoint("RIGHT", -46, 0)
     gpsFrame.progText:SetText(("%d/%d"):format(eval.killedBosses, eval.totalBosses))
 
     layoutGPSMap()
@@ -1584,44 +1786,43 @@ local function buildGPSFrame()
 
     f.titleText = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     f.titleText:SetPoint("LEFT", 6, 0)
-    f.titleText:SetPoint("RIGHT", -72, 0)
+    f.titleText:SetPoint("RIGHT", -68, 0)
     f.titleText:SetJustifyH("LEFT")
     f.titleText:SetWordWrap(false)
 
-    local function hdrBtn(lbl, xOff, tip, onClick)
-        local b = CreateFrame("Button", nil, hdr)
-        b:SetSize(18, 18)
-        b:SetPoint("RIGHT", xOff, 0)
-        b.txt = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        b.txt:SetAllPoints()
-        b.txt:SetText(lbl)
-        b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-        b:SetScript("OnClick", onClick)
-        b:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-            GameTooltip:SetText(tip)
-            GameTooltip:Show()
-        end)
-        b:SetScript("OnLeave", ns.HideTooltip)
-        return b
-    end
-
-    hdrBtn("x", -2, L.ET_CLOSE_TIP, function()
+    f.closeBtn = makeCloseGlyphBtn(hdr, 18, function()
         f:Hide()
         refreshMinimapSuppression()
         updateLocatorState()
-    end)
-    hdrBtn("R", -22, L.ET_RESET_RUN_TIP, function()
+    end, L.ET_CLOSE_TIP)
+    f.closeBtn:SetPoint("RIGHT", -3, 0)
+
+    f.resetBtn = makeFlatBtn(hdr, 18, 18, "R", function()
         if hereID then
             resetRun(hereID, getRun().zone)
             manualFloor = nil
             ET.RefreshAll()
         end
-    end)
-    hdrBtn("L", -42, L.ET_LOCK_TIP, function()
-        S().easyTankLocked = not S().easyTankLocked
-        ns.say("EasyTank GPS: " .. (S().easyTankLocked and L.ET_LOCKED or L.ET_UNLOCKED))
-    end)
+    end, 10)
+    f.resetBtn:SetPoint("RIGHT", -24, 0)
+    f.resetBtn.tipFn = function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:SetText(L.ET_RESET_RUN_TIP)
+        GameTooltip:Show()
+    end
+
+    f.lockBtn = makeFlatBtn(hdr, 18, 18, "L", function(self)
+        local locked = not S().easyTankLocked
+        S().easyTankLocked = locked
+        self:SetSelected(locked)
+        ns.say("EasyTank GPS: " .. (locked and L.ET_LOCKED or L.ET_UNLOCKED))
+    end, 10)
+    f.lockBtn:SetPoint("RIGHT", -45, 0)
+    f.lockBtn.tipFn = function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:SetText(L.ET_LOCK_TIP)
+        GameTooltip:Show()
+    end
 
     f.wingBar = CreateFrame("Frame", nil, f)
     f.wingBar:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", 0, -2)
@@ -1643,14 +1844,7 @@ local function buildGPSFrame()
     f.bannerLine:SetHeight(1)
 
     local function stepBtn(lbl, pt, x, delta)
-        local b = CreateFrame("Button", nil, ban)
-        b:SetSize(18, 32)
-        b:SetPoint(pt, x, 0)
-        b.txt = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        b.txt:SetAllPoints()
-        b.txt:SetText(lbl)
-        b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-        b:SetScript("OnClick", function()
+        local b = makeFlatBtn(ban, 18, 28, lbl, function()
             if not (hereID and gpsView.route) then return end
             local eval = evaluateRoute(hereID, gpsView.route, gpsView.floor)
             local steps = eval.steps
@@ -1664,21 +1858,22 @@ local function buildGPSFrame()
             getRun().stepOverride = nxt
             manualFloor = steps[nxt].floor
             ET.RefreshAll()
-        end)
+        end, 12)
+        b:SetPoint(pt, x, 0)
         return b
     end
-    stepBtn("<", "LEFT", 2, -1)
-    stepBtn(">", "RIGHT", -2, 1)
+    f.stepPrev = stepBtn("<", "LEFT", 3, -1)
+    f.stepNext = stepBtn(">", "RIGHT", -3, 1)
 
     f.nextTitle = ban:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    f.nextTitle:SetPoint("TOPLEFT", 22, -4)
-    f.nextTitle:SetPoint("TOPRIGHT", -22, -4)
+    f.nextTitle:SetPoint("TOPLEFT", 24, -4)
+    f.nextTitle:SetPoint("TOPRIGHT", -24, -4)
     f.nextTitle:SetJustifyH("CENTER")
     f.nextTitle:SetWordWrap(false)
 
     f.nextSub = ban:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.nextSub:SetPoint("BOTTOMLEFT", 22, 4)
-    f.nextSub:SetPoint("BOTTOMRIGHT", -22, 4)
+    f.nextSub:SetPoint("BOTTOMLEFT", 24, 4)
+    f.nextSub:SetPoint("BOTTOMRIGHT", -24, 4)
     f.nextSub:SetJustifyH("CENTER")
     f.nextSub:SetWordWrap(false)
 
@@ -1688,27 +1883,21 @@ local function buildGPSFrame()
     foot:SetHeight(20)
 
     local function flBtn(lbl, pt, x, dir)
-        local b = CreateFrame("Button", nil, foot)
-        b:SetSize(16, 16)
-        b:SetPoint(pt, x, 0)
-        b.txt = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        b.txt:SetAllPoints()
-        b.txt:SetText(lbl)
-        b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-        b:SetScript("OnClick", function()
+        local b = makeFlatBtn(foot, 18, 18, lbl, function()
             if not hereID then return end
             local floors = getDungeonFloors(hereID)
             local n = floors and #floors or 1
             manualFloor = ((gpsView.floor - 1 + dir) % n) + 1
             ET.RefreshAll()
-        end)
+        end, 11)
+        b:SetPoint(pt, x, 0)
         return b
     end
     f.floorPrev = flBtn("<", "LEFT", 2, -1)
-    f.floorNext = flBtn(">", "LEFT", 18, 1)
+    f.floorNext = flBtn(">", "LEFT", 22, 1)
 
     f.floorText = foot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.floorText:SetPoint("LEFT", 38, 0)
+    f.floorText:SetPoint("LEFT", 44, 0)
     f.floorText:SetPoint("RIGHT", -46, 0)
     f.floorText:SetJustifyH("LEFT")
     f.floorText:SetWordWrap(false)
@@ -2136,4 +2325,12 @@ SlashCmdList.EASYTANK = function(msg)
     else
         ET.ToggleGPS()
     end
+end
+
+if ns.Theme and ns.Theme.OnChange then
+    ns.Theme.OnChange(function()
+        if applyGPSTheme then applyGPSTheme() end
+        if applyEditorTheme then applyEditorTheme() end
+        if omEditBtn and omEditBtn.Paint then omEditBtn:Paint() end
+    end)
 end

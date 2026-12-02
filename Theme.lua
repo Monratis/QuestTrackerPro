@@ -1069,7 +1069,8 @@ do
             menu:SetBackdropColor(cur.bg[1], cur.bg[2], cur.bg[3], 0.96)
             if menu.SetBackdropBorderColor then
                 local ba = cur.border[4] or 0
-                if ba <= 0.05 then
+                local lum = (cur.border[1] or 0) + (cur.border[2] or 0) + (cur.border[3] or 0)
+                if ba <= 0.05 or lum < 0.25 then
                     menu:SetBackdropBorderColor(0.45, 0.45, 0.45, 0.85)
                 else
                     menu:SetBackdropBorderColor(cur.border[1], cur.border[2], cur.border[3], math.max(0.5, ba))
@@ -1357,7 +1358,7 @@ do
         pvCaption:SetTextColor(0.72, 0.74, 0.80)
         y = y - 16
 
-        local pvW, pvH = gridW, 108
+        local pvW, pvH = gridW, 116
         previewBox = CreateFrame("Frame", nil, pg, BackdropTemplateMixin and "BackdropTemplate" or nil)
         previewBox:SetSize(pvW, pvH)
         previewBox:SetPoint("TOPLEFT", 12, y)
@@ -1610,10 +1611,20 @@ do
         swatch:SetPoint("LEFT", accBtn, "RIGHT", 6, 0)
         swatch.brd = swatch:CreateTexture(nil, "BACKGROUND")
         swatch.brd:SetAllPoints()
-        swatch.brd:SetColorTexture(0, 0, 0, 1)
+        swatch.brd:SetColorTexture(0.35, 0.35, 0.40, 0.9)
         swatch.tex = swatch:CreateTexture(nil, "ARTWORK")
         swatch.tex:SetPoint("TOPLEFT", 2, -2)
         swatch.tex:SetPoint("BOTTOMRIGHT", -2, 2)
+        swatch:SetScript("OnEnter", function(self)
+            self.brd:SetColorTexture(1, 0.82, 0, 1)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L.THEME_ACCENT_CUSTOM or "Custom color", 1, 1, 1)
+            GameTooltip:Show()
+        end)
+        swatch:SetScript("OnLeave", function(self)
+            self.brd:SetColorTexture(0.35, 0.35, 0.40, 0.9)
+            ns.HideTooltip()
+        end)
         swatch:SetScript("OnClick", function()
             local s = settings()
             local prevMode = s.themeAccentMode
