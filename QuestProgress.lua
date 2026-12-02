@@ -851,37 +851,42 @@ local function stripColors(s)
     return (s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
 end
 
-local function hasQuestLine(tip, title)
-    if not title or title == "" then return false end
-    local n = tip.NumLines and tip:NumLines() or 0
-    if n < 2 then return false end
-    local name = tip.GetName and tip:GetName()
-    for i = 2, n do
-        local fs = (tip.GetLeftLine and tip:GetLeftLine(i)) or (name and _G[name .. "TextLeft" .. i])
-        if fs and (not fs.IsShown or fs:IsShown()) then
-            local t = fs:GetText()
-            if type(t) == "string" and not secret(t) then
-                local plain = stripColors(t):gsub("^%s+", ""):gsub("%s+$", "")
-                if plain == title or plain:gsub("^%[%d+%]%s*", "") == title then
-                    return true
-                end
-            end
-        end
-    end
-    return false
+-- A tooltip's left line i (shown, readable): the font string and its text without colours or outer spaces.
+local function tipLine(tip, i)
+    local tname = tip.GetName and tip:GetName()
+    local fs = (tip.GetLeftLine and tip:GetLeftLine(i)) or (tname and _G[tname .. "TextLeft" .. i])
+    if not fs or (fs.IsShown and not fs:IsShown()) then return nil end
+    local t = fs:GetText()
+    if type(t) ~= "string" or secret(t) then return nil end
+    return fs, (stripColors(t):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
--- The tooltip's own line of an objective (the game's or Questie's, "- Kobold Vermin slain: 3/8"), or nil.
-local function objectiveLine(tip, text)
-    local name = (text or ""):gsub(":%s*%d+%s*/%s*%d+%s*$", ""):gsub("^%s*%d+%s*/%s*%d+%s*", ""):lower()
-    if name == "" then return nil end
+-- The line naming the quest (the game's own quest lines, or Questie's): its index, or nil.
+local function questLineIndex(tip, title)
+    if not title or title == "" then return nil end
     local n = tip.NumLines and tip:NumLines() or 0
-    local tname = tip.GetName and tip:GetName()
     for i = 2, n do
-        local fs = (tip.GetLeftLine and tip:GetLeftLine(i)) or (tname and _G[tname .. "TextLeft" .. i])
-        if fs and (not fs.IsShown or fs:IsShown()) then
-            local t = fs:GetText()
-            if type(t) == "string" and not secret(t) and stripColors(t):lower():find(name, 1, true) then return fs end
+        local _, plain = tipLine(tip, i)
+        if plain and (plain == title or plain:gsub("^%[%d+%]%s*", "") == title) then return i end
+    end
+    return nil
+end
+
+-- An objective's name without its count ("Satyr Horns: 1/16" / "1/16 Satyr Horns" -> "satyr horns").
+local function objectiveKey(text)
+    return ((text or ""):gsub(":%s*%d+%s*/%s*%d+%s*$", ""):gsub("^%s*%d+%s*/%s*%d+%s*", ""):gsub("^%-%s*", "")
+        :lower())
+end
+
+-- The player or a party member by the name the tooltip shows: the full name to colour, or nil.
+local function groupMember(name)
+    if not (UnitName and UnitExists) then return nil end
+    if name == UnitName("player") then return name end
+    for i = 1, 4 do
+        local unit = "party" .. i
+        if UnitExists(unit) then
+            local n, realm = UnitName(unit)
+            if n == name then return (realm and realm ~= "") and (n .. "-" .. realm) or n end
         end
     end
     return nil
@@ -890,7 +895,10 @@ end
 -- A member's name (without the realm) in their class colour; full is "Name" or "Name-Realm" as the protocol has it.
 local function classColored(full)
     local name = full:match("^[^%-]+") or full
-    local _, class = UnitClass(full)
+    if not (UnitClass and UnitName and UnitExists) then return name end
+    local _, class
+    if name == UnitName("player") then _, class = UnitClass("player") end
+    if not class then _, class = UnitClass(full) end
     if not class then _, class = UnitClass(name) end
     if not class then
         for i = 1, 4 do
@@ -942,17 +950,56 @@ local function addQuestLines(tip, refs, npcID)
         if #lines > 0 then
             local title = C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID)
                 or dbField("Quest", questID, "name") or ("#" .. questID)
-            if hasQuestLine(tip, title) then
-                for _, l in ipairs(lines) do
-                    if l[5] then
-                        local fs = objectiveLine(tip, l[4])
-                        local t = fs and fs:GetText()
-                        if t and not t:find(l[5], 1, true) then
-                            fs:SetText(t .. l[5])
-                            added = true
+            local at = questLineIndex(tip, title)
+            if at then
+                -- The tooltip lists the quest already (the game shows each group member's name and progress under
+                -- it): its block is made better instead of repeated - names in class colours, the drop chance at
+                -- the end of the first line of each objective. The party only gets a line of ours when the block
+                -- names no one.
+                local named, rated = false, {}
+                local meSeen, objSeen = false, false -- the player's own progress is in the block
+                local me = UnitName and UnitName("player")
+                local n = tip.NumLines and tip:NumLines() or 0
+                for j = at + 1, n do
+                    local fs, plain = tipLine(tip, j)
+                    if not fs then break end
+                    local member = groupMember(plain)
+                    if member then
+                        fs:SetText(classColored(member))
+                        named = true
+                        if plain == me then meSeen = true end
+                    else
+                        local key, hit = plain:lower(), false
+                        for li, l in ipairs(lines) do
+                            local ok = objectiveKey(l[4])
+                            if ok ~= "" and key:find(ok, 1, true) then
+                                hit = true
+                                if l[5] and not rated[li] then
+                                    rated[li] = true
+                                    local t = fs:GetText()
+                                    if not t:find(l[5], 1, true) then fs:SetText(t .. l[5]) end
+                                end
+                            end
                         end
+                        -- Another progress line of the block (an objective already done, another member's).
+                        if not hit and (plain:find("^%-?%s*%d+%s*/%s*%d+") or plain:find(":%s*%d+%s*/%s*%d+$")) then
+                            hit = true
+                        end
+                        -- (past the quest's block)
+                        if not hit then break end
+                        if not named then objSeen = true end
                     end
-                    if #l[3] > 0 then
+                    added = true
+                end
+                -- The block lacks the player's own progress (it names only the others): ours, then the party when
+                -- the block names no one.
+                local mineShown = meSeen or (not named and objSeen)
+                for _, l in ipairs(lines) do
+                    if not mineShown then
+                        tip:AddLine("   " .. l[1], l[2] and 0.42 or 1, l[2] and 0.88 or 1, l[2] and 0.5 or 1)
+                        added = true
+                    end
+                    if not named and #l[3] > 0 then
                         tip:AddLine("      " .. table.concat(l[3], "  "), 0.55, 0.76, 1)
                         added = true
                     end
@@ -1064,6 +1111,35 @@ local function hookTooltips()
         end
     end
     local function own(tip) return tip == GameTooltip or tip == ItemRefTooltip end
+    -- The game's own quest block in a mob's tooltip (the quest's name, each group member, their progress): left
+    -- out for a quest of the player's log, so ours (the player's progress with the drop chance, the party in
+    -- class colours) stands there alone. A quest the player does not have keeps the game's block.
+    local LT = Enum and Enum.TooltipDataLineType
+    if TooltipDataProcessor and TooltipDataProcessor.AddLinePreCall and LT and LT.QuestTitle then
+        local skipping = setmetatable({}, { __mode = "k" }) -- tooltip -> skipping the block of a quest of ours
+        local function myQuest(title)
+            if type(title) ~= "string" or secret(title) then return false end
+            for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+                local info = C_QuestLog.GetInfo(i)
+                if info and not info.isHeader and info.title == title then return true end
+            end
+            return false
+        end
+        TooltipDataProcessor.AddLinePreCall(LT.QuestTitle, function(tip, line)
+            skipping[tip] = own(tip) and tooltipsOn() and myQuest(line and line.leftText) or nil
+            return skipping[tip] and true or nil
+        end)
+        for _, tip in ipairs({ GameTooltip, ItemRefTooltip }) do
+            if tip then tip:HookScript("OnTooltipCleared", function(self) skipping[self] = nil end) end
+        end
+        for _, kind in ipairs({ LT.QuestPlayer, LT.QuestObjective }) do
+            if kind then
+                TooltipDataProcessor.AddLinePreCall(kind, function(tip)
+                    return skipping[tip] and true or nil
+                end)
+            end
+        end
+    end
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum.TooltipDataType then
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tip)
             if own(tip) then onUnit(tip) end
