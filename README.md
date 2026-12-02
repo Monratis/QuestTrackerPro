@@ -6,7 +6,6 @@ A quest tracker for **WoW Forever**, built to make levelling faster. Open the se
 - **Turn in first** – tells you when handing in finished quests in this zone is faster than questing on (follow-up quests and your level taken into account).
 - **Your level counts** – too-hard quests move to the bottom, and a notification tells you when your level is right for them.
 - **Tracked** – quests tracked in the quest log show at the bottom wherever you are.
-- **Combos** – mobs that count for several of your quests at once.
 - **Quest items** – a button next to each quest with a usable item, plus one big button (with a key binding) where the item should be used right here.
 - **Rewards & upgrades** – upgrade tags using Pawn and GearQuestForever when installed, including upgrades further along a quest chain.
 - **Party progress & tooltips** – shares progress with Questie users and shows quest objectives in tooltips of mobs, items and objects.
