@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.62
+
+- **Map dots keep their size**: quest, party and quest giver marks on the world map no longer grow huge after zooming out; they stay the same size at any zoom.
+
 ## 1.0.0.61
 
 - **Cleaner map dots**: quest objective and party dots on the world map and minimap are more see-through, with smooth edges and a thin outline.

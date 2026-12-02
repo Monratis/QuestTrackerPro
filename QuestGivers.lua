@@ -814,6 +814,7 @@ local function setupWorldMap(layer)
     -- What the shown marks were drawn for: the same again (the settling redraws after the map opens, an event
     -- that changed nothing, the map opened again as it was) keeps them as they are.
     local drawnKey
+    local drawnUi -- canvas units of one UI unit when the marks were sized
 
     local function draw()
         pending = nil
@@ -842,6 +843,7 @@ local function setupWorldMap(layer)
         local api = stitched()
         local ui = UIParent:GetEffectiveScale() / canvas:GetEffectiveScale() -- canvas units of one UI unit
         local size = PIN * ui
+        drawnUi = ui
         local level = canvas:GetFrameLevel() + 2
         if api and api.ArtTopLevel then
             local ok, top = pcall(api.ArtTopLevel)
@@ -936,6 +938,27 @@ local function setupWorldMap(layer)
     if map.OnCanvasScaleChanged then hooksecurefunc(map, "OnCanvasScaleChanged", function() queue() end) end
     if map.OnCanvasPanChanged then hooksecurefunc(map, "OnCanvasPanChanged", function() queue() end) end
     map:HookScript("OnShow", now)
+    -- The marks keep one size on screen whatever the zoom: the canvas they sit on scales (zoom animations,
+    -- OpenMap's own zoom) without always telling, so its scale is watched on every frame while the map shows
+    -- and the marks are sized again at once when it moved.
+    local keeper = CreateFrame("Frame", nil, map)
+    keeper:SetScript("OnUpdate", function()
+        if used == 0 or not drawnUi then return end
+        local canvas = map:GetCanvas()
+        local cs = canvas and canvas:GetEffectiveScale()
+        if not cs or cs <= 0 then return end
+        local ui = UIParent:GetEffectiveScale() / cs
+        if math.abs(ui - drawnUi) <= drawnUi * 0.01 then return end
+        drawnUi = ui
+        drawnKey = nil
+        local size = PIN * ui
+        for i = 1, used do
+            local f = pool[i]
+            f:SetSize(size, size)
+            if f.pin then setMark(f, f.pin) end
+        end
+        queue()
+    end)
     -- Marks drawn in combat keep the map's default level (maybe under OpenMap's art): set right once it ends.
     local regen = CreateFrame("Frame")
     regen:RegisterEvent("PLAYER_REGEN_ENABLED")
