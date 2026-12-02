@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.41
+
+- **Key chains are marked, not grouped**: quests of the Onyxia attunement and the Tier 0.5 set chain get a small icon next to their name in the tracker (the Dungeon Journal tells which quests belong to them; without it, by quest name). Long quest chains are no longer put in sections of their own.
+- **Finished quests fold their objectives**: a quest ready to turn in shows one line, "All objectives done", instead of the objectives, the story text and the journal's objective note; click it to open them.
+
 ## 1.0.0.40
 
 - **Place names in objectives are clickable**: a place named in an objective (such as "Splintertree Post") turns blue in the quest details; click it for a waypoint.
