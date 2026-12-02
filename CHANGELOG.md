@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.38
+
+- **"What to look for" widened**: besides mobs, the quest details now cover objects to find, items dropped by objects, and "go to" areas (trigger and extra objectives), each with clickable places for a waypoint. Finished objectives fold into one line (click to show).
+- **Long quest chains grouped**: chains of 8 steps or more (attunements, gear chains) get a tracker section named after their last quest, with all their steps together. Option "Group dungeon quests and long quest chains".
+- **Rare drop hints** in the tracker: items only a rare mob drops say who drops them, even outside dungeons.
+- **Waypoint fallback**: with no TomTom and no game pin available, the map opens at the zone and the chat line gives the coordinates.
+
 ## 1.0.0.37
 
 - **"What to look for" in Quest Details**: for quests that name a mob (or an item only a few mobs drop), the details window now shows a card with the mob's 3D model, level, rank (Rare / Elite / Boss), which quest item it drops with the drop chance, and a warning for rare mobs or mobs with very few spawn points.
