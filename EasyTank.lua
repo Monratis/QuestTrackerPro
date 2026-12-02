@@ -2232,6 +2232,31 @@ local resetPattern = _G.INSTANCE_RESET_SUCCESS
     or nil
 
 local questRedrawPending = false
+-- Pressing M (world map key) inside a dungeon with a known route toggles the Dungeon Map GPS instead of the
+-- Blizzard world map. Hold Shift to open the normal map; in combat the normal map opens (it cannot be hidden safely).
+local mapKeyHooked = false
+local function hookMapKey()
+    if mapKeyHooked or not (_G.WorldMapFrame and _G.WorldMapFrame.HookScript) then return end
+    mapKeyHooked = true
+    _G.WorldMapFrame:HookScript("OnShow", function(self)
+        if InCombatLockdown() or IsShiftKeyDown() then return end
+        syncInstanceState()
+        if not (hereID and gpsEnabled() and getActiveRoute(hereID, activeWingId, manualFloor or currentFloor)) then return end
+        C_Timer.After(0, function()
+            if InCombatLockdown() or not self:IsShown() then return end
+            if HideUIPanel then HideUIPanel(self) else self:Hide() end
+            buildGPSFrame()
+            if gpsFrame:IsShown() then
+                gpsFrame:Hide()
+            else
+                gpsFrame:Show()
+                renderGPSContent()
+            end
+            updateLocatorState()
+        end)
+    end)
+end
+
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -2252,6 +2277,7 @@ end
 ev:SetScript("OnEvent", function(_, event, arg1, arg2, _, _, arg5, arg6)
     if event == "PLAYER_LOGIN" then
         initOpenMapBridge()
+        hookMapKey()
         ET.RefreshAll()
         return
     end
