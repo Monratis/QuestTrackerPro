@@ -250,6 +250,7 @@ local strings = {
         CF_ANNOUNCE = "Announce progress in party chat",
         CF_AUTO_ACCEPT = "Accept quests automatically",
         CF_AUTO_TURNIN = "Turn in quests automatically",
+        CF_AUTO_QUESTS = "Accept and turn in quests automatically",
         CF_GIVERS = "Quests you can take on the map and minimap",
         CF_PARTY_MAP = "Party quest objectives on the map",
         -- The game's settings panel (Panel.lua): short names, the full text in the tooltip.

@@ -56,6 +56,17 @@ local function euiSetTracker(p, v)
     end
 end
 
+-- NDui: the settings table of this character's profile (its own code reads the same table live).
+local function nduiProfile()
+    local adb = _G.NDuiADB
+    local ok, p = pcall(function()
+        local idx = adb.ProfileIndex[UnitName("player") .. "-" .. GetRealmName()] or 1
+        local t = idx == 1 and _G.NDuiDB or _G.NDuiPDB[idx - 1]
+        return t.Misc
+    end)
+    return ok and type(p) == "table" and p or nil
+end
+
 -- Its auto accept / turn in listens to the dialogs only while one of them is on.
 local function euiSync()
     local q = _G.EllesmereUIQuestTracker
@@ -117,6 +128,13 @@ local LIST = {
         end,
     },
     {
+        -- One switch (Misc > Auto Quest) for both accepting and turning in.
+        key = "autoQuest_ndui", feature = { "autoAccept", "autoTurnIn" }, addon = "NDui", name = "NDui", profile = nduiProfile,
+        label = "CF_AUTO_QUESTS", ours = { "autoAccept", "autoTurnIn" }, undecided = "yield",
+        get = function(p) return p.AutoQuest end,
+        set = function(p, v) p.AutoQuest = v and true or false end,
+    },
+    {
         key = "tracker_eui", feature = "tracker", addon = "EllesmereUIQuestTracker", name = "EllesmereUI", profile = euiProfile,
         label = "CF_TRACKER", ours = "enabled", reload = true, undecided = "both",
         get = euiTracker, set = euiSetTracker,
@@ -136,6 +154,19 @@ local LIST = {
 }
 local byKey = {}
 for _, e in ipairs(LIST) do byKey[e.key] = e end
+
+-- ours / feature may be one name or a list (one switch of the other addon covering several of ours).
+local function names(v)
+    if type(v) == "table" then return v end
+    return { v }
+end
+
+local function has(list, name)
+    for _, n in ipairs(names(list)) do
+        if n == name then return true end
+    end
+    return false
+end
 
 local function profileOf(e)
     if not loaded(e.addon) then return nil end
@@ -189,7 +220,7 @@ end
 -- Should our side of the feature stay quiet? (Called by the features themselves.)
 function C.Yields(feature)
     for _, e in ipairs(LIST) do
-        if (e.feature or e.key) == feature then
+        if has(e.feature or e.key, feature) then
             local p = profileOf(e)
             if p then
                 local choice = choices()[e.key]
@@ -211,11 +242,13 @@ function C.Choose(key, who, quiet)
     if not p then return false end
     choices()[key] = who
     -- Ours is on only when every addon sharing this feature was left to us.
-    local ours = true
-    for _, o in ipairs(LIST) do
-        if o.ours == e.ours and profileOf(o) and choices()[o.key] == "other" then ours = false end
+    for _, k in ipairs(names(e.ours)) do
+        local ours = true
+        for _, o in ipairs(LIST) do
+            if has(o.ours, k) and profileOf(o) and choices()[o.key] == "other" then ours = false end
+        end
+        settings()[k] = ours
     end
-    settings()[e.ours] = ours
     local changed = applyOne(e, p)
     -- Left to them while their side is off: turn it on.
     if who ~= "monra" and not theirsActive(e, p) then
@@ -233,7 +266,7 @@ end
 function C.OurSettingOn(settingKey)
     local reload = false
     for _, e in ipairs(LIST) do
-        if e.ours == settingKey and choices()[e.key] == "other" and profileOf(e) then
+        if has(e.ours, settingKey) and choices()[e.key] == "other" and profileOf(e) then
             if C.Choose(e.key, "monra", true) then reload = true end
         end
     end
@@ -247,7 +280,9 @@ local function open(undecidedOnly)
     for _, e in ipairs(LIST) do
         local p = profileOf(e)
         if p then
-            local both = settings()[e.ours] and theirsActive(e, p)
+            local mine = false
+            for _, k in ipairs(names(e.ours)) do mine = mine or settings()[k] end
+            local both = mine and theirsActive(e, p)
             if not undecidedOnly or (choices()[e.key] == nil and both) then list[#list + 1] = e end
         end
     end
