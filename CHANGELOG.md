@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.45
+
+- **Renamed EasyTank to Dungeon Map**: new name in Options, the GPS window, the route editor and chat messages (the `/et` command and your settings stay the same).
+
 ## 1.0.0.44
 
 - **EasyTank on by default**: the dungeon GPS is switched on for everyone (once); the minimap-hiding option was removed.
@@ -200,14 +204,13 @@
 
 ## 1.0.0.11
 
-- Renamed addon to **Quest Tracker Pro** (`QuestTrackerPro`, `/qtp`, `QuestTrackerProDB`; automatically migrates settings from `BetterQuestTrackerDB` / `MonraUtilitiesDB`).
+- Renamed addon to **Quest Tracker Pro** (`QuestTrackerPro`, `/qtp`, `QuestTrackerProDB`).
 - Added a minimap button using the new **Quest Tracker Pro** logo (left-click: settings, right-click: toggle tracker).
 - Updated addon logo to **Quest Tracker Pro**.
 
 ## 1.0.0.10
 
-- Split out into standalone **Better Quest Tracker** (`BetterQuestTrackerDB`, `/bqt` for settings, `/mqt` to toggle the tracker); existing quest tracker settings are migrated from `MonraUtilitiesDB` automatically on first load.
-- Mount trinkets, Disenchant and Comprehend remain in the separate **Monra Utilities** addon.
+- Standalone quest tracker (`/mqt` to toggle the tracker).
 
 ## 1.0.0.9
 
@@ -260,7 +263,4 @@
 ## 1.0.0.1
 
 - First CurseForge release.
-- Mount: wears mount speed trinkets while mounted (only where they work) and puts the normal ones back on foot.
-- Disenchant: lists gear worth more as materials than as an item (auction house prices); one click disenchants the next one.
-- Comprehend: one click comprehends the next scroll in the bags.
-- Monra Quest Tracker (`/mqt`): quests of the current zone or dungeon, quests still to pick up, objective hints, quest item button with a key binding, upgrade tags, dungeon reminders and quest item clean-up.
+- Quest tracker (`/mqt`): quests of the current zone or dungeon, quests still to pick up, objective hints, quest item button with a key binding, upgrade tags, dungeon reminders and quest item clean-up.

@@ -13,7 +13,6 @@ ns.Conflicts = C
 
 local needReload -- defined with the window below
 local MARKS = "QuestTrackerProOff" -- key in Questie's profile: { [feature key] = Questie's value before we changed it }
-local OLD_MARKS = { "BetterQuestTrackerOff", "MonraUtilitiesOff" }
 
 local function loaded(name)
     local isLoaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
@@ -103,15 +102,6 @@ end
 
 -- Their setting for this character's choice. Returns true when it changed.
 local function applyOne(e, p)
-    if p[MARKS] == nil then
-        for _, oldKey in ipairs(OLD_MARKS) do
-            if type(p[oldKey]) == "table" then
-                p[MARKS] = p[oldKey]
-                p[oldKey] = nil
-                break
-            end
-        end
-    end
     local marks = type(p[MARKS]) == "table" and p[MARKS] or {}
     local ok, before = pcall(e.get, p)
     if not ok then return false end

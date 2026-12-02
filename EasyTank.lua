@@ -1064,7 +1064,7 @@ local function serializeStepList(tblName, list)
 end
 
 local function serializeRouteLua(instID, wingID, route)
-    local head = ("-- EasyTank custom export for instance %d%s"):format(instID, wingID and (" (" .. wingID .. ")") or "")
+    local head = ("-- Dungeon Map custom export for instance %d%s"):format(instID, wingID and (" (" .. wingID .. ")") or "")
     local parts = { head, serializeStepList("steps", route and route.steps) }
     if route and route.branches and #route.branches > 0 then
         parts[#parts + 1] = serializeStepList("branches", route.branches)
@@ -1085,7 +1085,7 @@ local function showExportDialog(text)
         f:SetScript("OnDragStart", f.StartMoving)
         f:SetScript("OnDragStop", f.StopMovingOrSizing)
         tinsert(UISpecialFrames, "QuestTrackerProEasyTankExport")
-        if f.TitleText then f.TitleText:SetText("EasyTank Route Export (Lua)") end
+        if f.TitleText then f.TitleText:SetText("Dungeon Map Route Export (Lua)") end
 
         local sf = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
         sf:SetPoint("TOPLEFT", 14, -32)
@@ -1406,7 +1406,7 @@ setupOpenMapHooks = function()
     end)
 
     -- Small EasyTank Edit button placed cleanly next to OpenMap's dungeon title (`view.where`)
-    local b = makeFlatBtn(view, 96, 22, "EasyTank Edit", function()
+    local b = makeFlatBtn(view, 124, 22, "Dungeon Map Edit", function()
         local id, fl, hint = resolveOpenMapViewInfo(view)
         if not id then return end
         local route = getActiveRoute(id, nil, fl, hint)
@@ -1426,7 +1426,7 @@ setupOpenMapHooks = function()
     b:SetSelected(editorActive and isEnabled())
     b.tipFn = function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:SetText("EasyTank Route Editor")
+        GameTooltip:SetText("Dungeon Map Route Editor")
         GameTooltip:AddLine(L.ET_EDIT_OM_TIP, 1, 1, 1, true)
         GameTooltip:Show()
     end
@@ -1620,7 +1620,7 @@ local function renderGPSContent()
         gpsFrame.noArtText:Show()
     end
 
-    gpsFrame.titleText:SetText("EasyTank  |cffffd100" .. (route.name or hereName or "") .. "|r")
+    gpsFrame.titleText:SetText("Dungeon Map  |cffffd100" .. (route.name or hereName or "") .. "|r")
     local wingBtns = gpsFrame.wingBtns
     if route.wings and #route.wings > 1 then
         local xOff = 6
@@ -1767,7 +1767,7 @@ local function buildGPSFrame()
         local locked = not S().easyTankLocked
         S().easyTankLocked = locked
         self:SetSelected(locked)
-        ns.say("EasyTank GPS: " .. (locked and L.ET_LOCKED or L.ET_UNLOCKED))
+        ns.say("Dungeon Map GPS: " .. (locked and L.ET_LOCKED or L.ET_UNLOCKED))
     end, 10)
     f.lockBtn:SetPoint("RIGHT", -45, 0)
     f.lockBtn.tipFn = function(self)
@@ -2124,7 +2124,7 @@ function ET.ToggleGPS()
     local s = S()
     if not s.easyTank then
         s.easyTank = true
-        ns.say("EasyTank " .. L.MSG_ON)
+        ns.say("Dungeon Map " .. L.MSG_ON)
         ET.RefreshAll(true)
         if ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
         return
@@ -2139,7 +2139,7 @@ function ET.ToggleGPS()
         updateLocatorState()
     else
         s.easyTank = false
-        ns.say("EasyTank " .. L.MSG_OFF)
+        ns.say("Dungeon Map " .. L.MSG_OFF)
         ET.RefreshAll()
         if ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
     end
@@ -2352,7 +2352,7 @@ SlashCmdList.EASYTANK = function(msg)
         refreshEditorToolbar()
     elseif cmd == "pos" then
         local loc = _G.DungeonNavLocator
-        ns.say("EasyTank pos: instance " .. tostring(hereID) .. ", floor " .. tostring(gpsView.floor)
+        ns.say("Dungeon Map pos: instance " .. tostring(hereID) .. ", floor " .. tostring(gpsView.floor)
             .. ", DungeonNav " .. (type(loc) == "table" and "yes" or "no")
             .. ", bounds " .. ((hereID and ns.EasyTankBounds and ns.EasyTankBounds[hereID]) and "yes" or "NO"))
         local own = ns.EasyTankLocator
@@ -2379,12 +2379,12 @@ SlashCmdList.EASYTANK = function(msg)
         end
     elseif cmd == "on" then
         S().easyTank = true
-        ns.say("EasyTank " .. L.MSG_ON)
+        ns.say("Dungeon Map " .. L.MSG_ON)
         ET.RefreshAll(true)
         if ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
     elseif cmd == "off" then
         S().easyTank = false
-        ns.say("EasyTank " .. L.MSG_OFF)
+        ns.say("Dungeon Map " .. L.MSG_OFF)
         ET.RefreshAll()
         if ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
     else
