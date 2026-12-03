@@ -85,6 +85,11 @@ function ns.InitDB()
     if q.groupDungeons == nil then q.groupDungeons = true end
     if type(q.sectionHidden) ~= "table" then q.sectionHidden = {} end
     db.quests = q
+    -- Bank scanner v2: clear old caches that could include Warband/Account bank tabs or legacy containers.
+    if db.bankVer ~= 2 then
+        db.bank = nil
+        db.bankVer = 2
+    end
     ns.db = db
     return db
 end

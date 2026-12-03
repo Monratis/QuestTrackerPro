@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.83
+
+- **Bank reminders**: only your character bank is scanned (Warband/Account bank tabs are ignored), and reminders say how many to take out, with your progress (e.g. 3/8).
+- Bank reminders for several quests are merged into one alert that lists the quests.
+- The turn-in reminder now reads "Take from bank to turn in: <item>".
+
 ## 1.0.0.82
 
 - Updated the release build pipeline to current GitHub Actions versions; no changes to the addon itself.
