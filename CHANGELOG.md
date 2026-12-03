@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.82
+
+- Updated the release build pipeline to current GitHub Actions versions; no changes to the addon itself.
+
 ## 1.0.0.81
 
 - **Pure-Lua data table decoding**: replaced dynamic `loadstring` decoding for QuestieDB zone and drop tables with a direct Lua table parser.
