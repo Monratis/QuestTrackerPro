@@ -1202,6 +1202,7 @@ local activeExplicit, activeMob = {}, {}
 
 -- True when the quest's item should be used right now; then the mob to use it on, or the distance to the spot.
 function isNow(w, getNpcs, getPos)
+    if w.keepUsed then return false end
     local item = w.item
     if C_QuestLog.IsComplete and C_QuestLog.IsComplete(w.questID) then return false end
     if getCooldown then
@@ -1362,30 +1363,139 @@ local function framePortrait(m)
     if m.SetFacing then pcall(m.SetFacing, m, 0) end
 end
 
-local function makePortrait(parent, size)
-    local m = CreateFrame("PlayerModel", nil, parent)
-    m:SetSize(size, size)
-    local bg = m:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.06, 0.07, 0.1, 1)
-    -- force: a new NPC. Shown again: only after a real hide (the tracker hides and shows its lines on every
-    -- redraw within one frame; reloading the model then would cost and flicker), and only when it was dropped.
-    local function frame(self, force)
-        if not self.npc then return end
-        if force ~= true then
-            if self.hiddenAt and GetTime() - self.hiddenAt < 0.5 then return end
-            if self.GetModelFileID then
-                local ok, id = pcall(self.GetModelFileID, self)
-                if ok and id and id ~= 0 then return end
+-- Faces: a flat round portrait of the creature (as the Dungeon Journal shows its bosses), drawn from its display
+-- ID. The display ID: the Dungeon Journal's when it knows it, else asked once of a hidden model (the client may
+-- have to fetch the creature first) and kept across sessions. Without the portrait API: a 3D model of the head.
+C.facePortraits = type(SetPortraitTextureFromCreatureDisplayID) == "function"
+C.faceWaiting = {} -- npc -> { host = true }
+C.faceQueue = {}
+function C.faceDisplayID(npc)
+    local s = settings()
+    local mine = type(s.faceIDs) == "table" and s.faceIDs[npc]
+    if mine then return mine end
+    local fdj = _G.ForeverDungeonJournal_NS
+    local id = type(fdj) == "table" and type(fdj.STATIC_DISPLAY_IDS) == "table" and fdj.STATIC_DISPLAY_IDS[npc]
+    if type(id) == "number" and id > 0 then return id end
+    local fdb = _G.ForeverDungeonJournalDB
+    id = type(fdb) == "table" and type(fdb.displayIDs) == "table" and fdb.displayIDs[npc]
+    if type(id) == "number" and id > 0 then return id end
+    return nil
+end
+-- One creature at a time on a hidden model: its display ID once loaded (3 s at most; tried again later, 5 times).
+function C.faceResolveNext()
+    local r = C.faceResolver
+    if not r then
+        r = CreateFrame("PlayerModel", nil, UIParent)
+        r:SetSize(1, 1)
+        r:SetPoint("CENTER")
+        r:SetAlpha(0)
+        r:Hide()
+        C.faceResolver = r
+        C.faceTries = {}
+        r:SetScript("OnUpdate", function(self, elapsed)
+            local npc = self.npc
+            if not npc then
+                self:Hide()
+                return
             end
-        end
-        pcall(self.SetCreature, self, self.npc)
-        framePortrait(self)
+            self.elapsed = self.elapsed + elapsed
+            if self.elapsed < 0.1 then return end
+            local ok, id = pcall(self.GetDisplayInfo, self)
+            local found = ok and type(id) == "number" and id > 0 and id ~= self.before
+            if found or self.elapsed >= 3 then
+                self.npc = nil
+                if self.ClearModel then pcall(self.ClearModel, self) end
+                if found then
+                    local s = settings()
+                    if type(s.faceIDs) ~= "table" then s.faceIDs = {} end
+                    s.faceIDs[npc] = id
+                    for host in pairs(C.faceWaiting[npc] or C.none) do
+                        if host.npc == npc then host.refresh(host, true) end
+                    end
+                    C.faceWaiting[npc] = nil
+                else
+                    C.faceTries[npc] = (C.faceTries[npc] or 0) + 1
+                    if C.faceTries[npc] < 5 then
+                        C_Timer.After(2, function() C.faceQueue[#C.faceQueue + 1] = npc; C.faceResolveNext() end)
+                    end
+                end
+                C.faceResolveNext()
+            end
+        end)
     end
-    m:SetScript("OnShow", frame)
-    m:SetScript("OnHide", function(self) self.hiddenAt = GetTime() end)
-    -- The model arrives later when the client has not seen the creature yet.
-    pcall(m.SetScript, m, "OnModelLoaded", framePortrait)
+    if r.npc then return end
+    local npc = table.remove(C.faceQueue, 1)
+    while npc and C.faceDisplayID(npc) do npc = table.remove(C.faceQueue, 1) end
+    if not npc then return end
+    r.npc, r.elapsed = npc, 0
+    if r.ClearModel then pcall(r.ClearModel, r) end
+    local ok, before = pcall(r.GetDisplayInfo, r)
+    r.before = ok and before or nil
+    r:Show()
+    if not pcall(r.SetCreature, r, npc) then r.elapsed = 3 end
+end
+function C.faceWant(host, npc)
+    local w = C.faceWaiting[npc]
+    if not w then
+        w = setmetatable({}, { __mode = "k" })
+        C.faceWaiting[npc] = w
+        C.faceQueue[#C.faceQueue + 1] = npc
+    end
+    w[host] = true
+    C.faceResolveNext()
+end
+
+local function makePortrait(parent, size)
+    local m = CreateFrame("Frame", nil, parent)
+    m:SetSize(size, size)
+    m.tex = m:CreateTexture(nil, "ARTWORK")
+    m.tex:SetAllPoints()
+    -- No face yet (or none to be had): a dim question mark in a round frame.
+    m.none = m:CreateTexture(nil, "BORDER")
+    m.none:SetPoint("CENTER")
+    m.none:SetSize(size * 0.62, size * 0.62)
+    m.none:SetTexture("Interface/Icons/INV_Misc_QuestionMark")
+    if m.none.SetDesaturated then m.none:SetDesaturated(true) end
+    m.none:SetAlpha(0.5)
+    if m.none.SetMask then pcall(m.none.SetMask, m.none, "Interface/CharacterFrame/TempPortraitAlphaMask") end
+    -- force: a new NPC (or its display ID just found).
+    local function frame(self, force)
+        local npc = self.npc
+        if not npc then return end
+        local id = C.facePortraits and C.faceDisplayID(npc)
+        if id then
+            if self.model then self.model:Hide() end
+            if force == true or self.shownID ~= id then
+                self.shownID = id
+                local ok = pcall(SetPortraitTextureFromCreatureDisplayID, self.tex, id)
+                self.tex:SetShown(ok)
+                self.none:SetShown(not ok)
+            end
+            return
+        end
+        self.shownID = nil
+        self.tex:Hide()
+        if C.facePortraits then
+            self.none:Show()
+            C.faceWant(self, npc)
+            return
+        end
+        -- No portrait API: the model, framed on the head.
+        self.none:Hide()
+        local mod = self.model
+        if not mod then
+            mod = CreateFrame("PlayerModel", nil, self)
+            mod:SetAllPoints()
+            pcall(mod.SetScript, mod, "OnModelLoaded", framePortrait)
+            self.model = mod
+        end
+        mod:Show()
+        if force == true then
+            if mod.ClearModel then mod:ClearModel() end
+            pcall(mod.SetCreature, mod, npc)
+            framePortrait(mod)
+        end
+    end
     m.refresh = frame
     return m
 end
@@ -1393,7 +1503,6 @@ end
 local function setPortrait(m, npc)
     if m.npc == npc then return end
     m.npc = npc
-    if m.ClearModel then m:ClearModel() end
     m.refresh(m, true)
 end
 
@@ -2291,6 +2400,11 @@ local function bigLabel()
                 break
             end
         end
+        if not w and C.bigUse and C.bigUse.questID == big.questID then
+            big.label:SetText(L.QT_USE_ITEM:format(C.bigUse.name or itemName(C.bigUse.item.itemID) or "?"))
+            big.label:SetTextColor(1, 0.78, 0.28)
+            return
+        end
         big.label:SetText(w and itemName(w.item.itemID) or "")
         big.label:SetTextColor(0.8, 0.8, 0.8)
     end
@@ -2411,6 +2525,8 @@ local function syncItems(moveOnly)
                     break
                 end
             end
+            -- Nothing to use for a quest right now: an item whose buff is off (Elemental Attractor in a dungeon).
+            pick = pick or C.bigUse
         end
         if pick then
             armItem(big, pick)
@@ -2626,39 +2742,6 @@ function objectiveRates(questID)
     rateCache[key] = list
     rateEmptyAt[key] = #list == 0 and GetTime() or nil
     return list
-end
-
--- A mob's 3D model. The client may not know the creature yet (it is asked for from the server), so the model is
--- asked for again a few times; when it never comes, a question mark stands in its place.
-function C.loadMobModel(row, npc)
-    local m = row.model
-    row.modelToken = (row.modelToken or 0) + 1
-    local token = row.modelToken
-    row.noModel:Hide()
-    local function loaded()
-        local get = m.GetModelFileID or m.GetModelPath or m.GetModel
-        if not get then return true end
-        local ok, v = pcall(get, m)
-        return ok and v ~= nil and v ~= 0 and v ~= ""
-    end
-    local function try(n)
-        if token ~= row.modelToken or not row:IsShown() then return end
-        m:ClearModel()
-        pcall(m.SetCreature, m, npc)
-        if m.SetCamera then pcall(m.SetCamera, m, 0) end
-        if m.SetPortraitZoom then pcall(m.SetPortraitZoom, m, 0) end
-        C_Timer.After(0.4, function()
-            if token ~= row.modelToken then return end
-            if loaded() then
-                row.noModel:Hide()
-            elseif n < 8 then
-                try(n + 1)
-            else
-                row.noModel:Show()
-            end
-        end)
-    end
-    try(1)
 end
 
 -- A mob worth an alert and a hint: a rare, or one with only a few spawn points (easy to miss).
@@ -7336,12 +7419,12 @@ function C.setupDetails()
                 local row = win.mobRows[usedMob]
                 if not row then
                     row = CreateFrame("Frame", nil, child, BackdropTemplateMixin and "BackdropTemplate" or nil)
-                    row.model = CreateFrame("PlayerModel", nil, row)
-                    row.model:SetPoint("TOPLEFT", 6, -6)
-                    row.model:SetSize(70, 84)
+                    -- The face (a flat round portrait); an icon in its place for an object or a spot.
+                    row.face = makePortrait(row, 64)
+                    row.face:SetPoint("TOPLEFT", 10, -10)
                     row.noModel = row:CreateTexture(nil, "ARTWORK")
                     row.noModel:SetSize(40, 40)
-                    row.noModel:SetPoint("CENTER", row.model, "CENTER")
+                    row.noModel:SetPoint("CENTER", row.face, "CENTER")
                     row.noModel:Hide()
                     row.name = row:CreateFontString(nil, "OVERLAY")
                     row.name:SetJustifyH("LEFT")
@@ -7373,6 +7456,47 @@ function C.setupDetails()
                 row.info:SetText(table.concat(head, "\n"))
                 row.info:SetTextColor(pc[1], pc[2], pc[3])
                 local cy = 26 + math.ceil(row.info:GetStringHeight() or 12) + 6
+                -- A boss: its dungeon, a click shows the entrance on the map.
+                local dungeon = npc and not friendly and isBoss(npc) and C.bossDungeon(npc, t.name) or nil
+                if dungeon then
+                    local b = row.dungeonBtn
+                    if not b then
+                        b = CreateFrame("Button", nil, row)
+                        b.bg = b:CreateTexture(nil, "BACKGROUND")
+                        b.bg:SetAllPoints()
+                        b.icon = b:CreateTexture(nil, "ARTWORK")
+                        b.icon:SetSize(12, 12)
+                        b.icon:SetPoint("LEFT", 5, 0)
+                        b.icon:SetTexture(C.portal)
+                        b.fs = b:CreateFontString(nil, "OVERLAY")
+                        b.fs:SetPoint("LEFT", b.icon, "RIGHT", 4, 0)
+                        b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+                        b.hl:SetAllPoints()
+                        b:RegisterForClicks("LeftButtonUp")
+                        b:SetScript("OnClick", function(self) C.goDungeon(self.dungeon, self.boss) end)
+                        b:SetScript("OnEnter", function(self)
+                            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                            GameTooltip:SetText(self.dungeon or "?", 1, 0.82, 0)
+                            GameTooltip:AddLine(L.QT_D_DUNGEON_TIP, 0.4, 1, 0.4)
+                            GameTooltip:Show()
+                        end)
+                        b:SetScript("OnLeave", C.hideTips)
+                        row.dungeonBtn = b
+                    end
+                    b.dungeon, b.boss = dungeon, t.name
+                    b.bg:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.14)
+                    b.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
+                    b.fs:SetFontObject(C.dfont.small)
+                    b.fs:SetText(L.QT_D_DUNGEON_MAP:format(dungeon))
+                    b.fs:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+                    b:SetSize(math.min(tw, math.ceil(b.fs:GetStringWidth() or 100) + 26), 19)
+                    b:ClearAllPoints()
+                    b:SetPoint("TOPLEFT", row, "TOPLEFT", left, -cy)
+                    b:Show()
+                    cy = cy + 25
+                elseif row.dungeonBtn then
+                    row.dungeonBtn:Hide()
+                end
                 local usedZ, usedP = 0, 0
                 local title = field(QDB.Quest, id, "name")
                 for zi = 1, math.min(#zones, 3) do
@@ -7463,15 +7587,12 @@ function C.setupDetails()
                 row:SetSize(cw, h)
                 row:Show()
                 if npc then
-                    row.noModel:SetTexture("Interface/Icons/INV_Misc_QuestionMark")
-                    row.noModel:SetDesaturated(true)
-                    row.noModel:SetAlpha(0.6)
-                    row.model:Show()
-                    C.loadMobModel(row, npc)
+                    row.noModel:Hide()
+                    row.face:Show()
+                    setPortrait(row.face, npc)
                 else
-                    -- No model for an object or a place: an icon in its place.
-                    row.modelToken = (row.modelToken or 0) + 1
-                    row.model:Hide()
+                    -- No face for an object or a place: an icon in its place.
+                    row.face:Hide()
                     row.noModel:SetTexture(t.kind == "obj" and "Interface/Icons/INV_Misc_Gear_01" or "Interface/Icons/INV_Misc_Map_01")
                     row.noModel:SetDesaturated(false)
                     row.noModel:SetAlpha(1)
@@ -8220,6 +8341,14 @@ local function lineEnter(self)
         GameTooltip:Show()
         return
     end
+    if self.kind == "route" and self.route then
+        GameTooltip:SetOwner(self, anchor)
+        GameTooltip:SetText(self.route.item or "?", 1, 0.82, 0)
+        GameTooltip:AddLine(L.QT_WEEKLY_ROUTE_TIP:format(self.route.boss or "?", self.route.dungeon or "?"), 1, 1, 1, true)
+        GameTooltip:AddLine(L.QT_WEEKLY_ROUTE_CLICK, 0.4, 1, 0.4)
+        GameTooltip:Show()
+        return
+    end
     if self.kind == "wwt_wish" and self.wwtWish then
         local w = self.wwtWish
         GameTooltip:SetOwner(self, anchor)
@@ -8344,6 +8473,10 @@ local function lineClick(self, mouse)
         else
             C.goItemSource(self.dropItem)
         end
+        return
+    end
+    if self.kind == "route" and self.route and mouse ~= "RightButton" and not IsShiftKeyDown() then
+        C.goDungeon(self.route.dungeon, self.route.boss)
         return
     end
     if self.kind == "wwt_wish" and self.wwtWish then
@@ -8668,7 +8801,281 @@ end
 
 -- The tracker's sections, in their default order. The player may reorder and hide them (sectionOrder,
 -- sectionHidden); an order saved before a section existed gets it at its default place.
-C.SECTIONS = { "turnin", "missable", "log", "dungeons", "tracked", "shop" }
+C.SECTIONS = { "weekly", "turnin", "missable", "log", "dungeons", "tracked", "shop" }
+
+-- Weekly quests at max level: "In Demand - ..." from Pix Xizzix in Booty Bay (neutral: the same for both factions).
+-- There are several variants, each sending the player to other dungeons. In the log one is pinned at the top (the
+-- "weekly" section) with, under each item still to get, the boss and dungeon it drops in (read from the quest's
+-- text; a click points to the dungeon's entrance). Not taken, a reminder to go to Pix; done, the time to the
+-- weekly reset, and a notification when it can be taken again.
+C.WEEKLY = { [96075] = true, [96076] = true, [96088] = true }
+C.WEEKLY_GIVER_QUEST = 96088 -- any variant: the giver is the same
+C.WEEKLY_LEVEL = 60
+function C.isWeekly(id, title)
+    return C.WEEKLY[id] or (type(title) == "string" and title:find("^In Demand %-") ~= nil) or false
+end
+function C.weeklyResetSeconds()
+    local D = C_DateAndTime
+    if not (D and D.GetSecondsUntilWeeklyReset) then return nil end
+    local ok, sec = pcall(D.GetSecondsUntilWeeklyReset)
+    if ok and type(sec) == "number" and sec > 0 then return sec end
+    return nil
+end
+function C.weeklyTimeText(sec)
+    local d, h, m = math.floor(sec / 86400), math.floor(sec % 86400 / 3600), math.floor(sec % 3600 / 60)
+    if d > 0 then return ("%dd %dh"):format(d, h) end
+    if h > 0 then return ("%dh %dm"):format(h, m) end
+    return ("%dm"):format(math.max(m, 1))
+end
+
+-- "Acquire A from Boss in Dungeon, B from Boss2 in Dungeon2, and C from ..., and bring them to ..." (or "Travel
+-- to Dungeon to acquire a A from Boss, ...") as { { item, boss, dungeon } }.
+function C.parseWeeklyRoutes(text)
+    local out = {}
+    if type(text) ~= "string" then return out end
+    text = text:gsub("%s+", " ")
+    local default = text:match("[Tt]ravel to (.-) to ")
+    local body = text:match("^(.-),? and bring ") or text:match("^(.-),? [Bb]ring them") or text
+    body = body:gsub("^.-[Aa]cquire ", "")
+    local function trim(s)
+        s = s and s:gsub("^%s+", ""):gsub("%s+$", "")
+        s = s and s:gsub("^[Tt]he ", "")
+        return s ~= "" and s or nil
+    end
+    for part in (body .. ","):gmatch("(.-),") do
+        part = part:gsub("^%s*and ", ""):gsub("^%s+", "")
+        local item, rest = part:match("^(.-) from (.+)$")
+        if item and rest then
+            local boss, dungeon = rest:match("^(.-) in (.+)$")
+            item = item:gsub("^an? ", "")
+            out[#out + 1] = { item = trim(item), boss = trim(boss or rest), dungeon = trim(dungeon) or trim(default) }
+        end
+    end
+    return out
+end
+-- The routes of a weekly in the log (its text read once while it stays in the log).
+function C.weeklyRoutes(e)
+    C.weeklyRouteCache = C.weeklyRouteCache or {}
+    local cached = C.weeklyRouteCache[e.id]
+    if cached then return cached end
+    local text
+    local idx = e.index or (C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(e.id))
+    if idx and GetQuestLogQuestText then
+        local ok, _, o = pcall(GetQuestLogQuestText, idx)
+        if ok and type(o) == "string" and o ~= "" then text = o end
+    end
+    if not text then
+        local t = field(QDB.Quest, e.id, "objectivesText")
+        if type(t) == "table" then text = table.concat(t, " ") elseif type(t) == "string" then text = t end
+    end
+    local routes = C.parseWeeklyRoutes(text)
+    if #routes > 0 then C.weeklyRouteCache[e.id] = routes end
+    return routes
+end
+-- The route for one objective line ("Ysera's Tear: 0/1"), by its item's name.
+function C.weeklyRouteFor(questID, objText)
+    local routes = C.weeklyRouteCache and C.weeklyRouteCache[questID]
+    if not (routes and objText) then return nil end
+    local t = objText:lower()
+    for _, r in ipairs(routes) do
+        if r.item and t:find(r.item:lower(), 1, true) then return r end
+    end
+    return nil
+end
+
+-- A waypoint to a dungeon's entrance: the Dungeon Journal's (the wing whose boss it is), else the database's.
+-- The dungeon a boss is in, by its name as the Dungeon Journal (its wing) or the database knows it; nil for none.
+function C.bossDungeon(npc, bossName)
+    local fdj = journal()
+    if fdj and bossName then
+        for k, levels in pairs(type(fdj.BOSS_LEVELS) == "table" and fdj.BOSS_LEVELS or C.none) do
+            if type(levels) == "table" and levels[bossName] then return k end
+        end
+    end
+    local area = npc and C.npcDungeon(npc)
+    return area and areaName(area) or nil
+end
+function C.goDungeon(name, boss)
+    if not name then return false end
+    local fdj = journal()
+    if fdj then
+        local want = name:lower():gsub("^the ", "")
+        local key
+        for k, levels in pairs(type(fdj.BOSS_LEVELS) == "table" and fdj.BOSS_LEVELS or C.none) do
+            if boss and type(levels) == "table" and levels[boss] and type(fdj.DB[k]) == "table" and fdj.DB[k].entrance then
+                key = k
+                break
+            end
+        end
+        if not key then
+            for k, d in pairs(fdj.DB) do
+                local kl = type(k) == "string" and k:lower():gsub("^the ", "")
+                if kl and type(d) == "table" and d.entrance and (kl == want or kl:sub(1, #want + 1) == want .. ":") then
+                    key = k
+                    if kl == want then break end
+                end
+            end
+        end
+        local point = key and fdj.DB[key].entrance
+        if point and point.mapID and point.x and point.y then
+            C.waypoint(point.mapID, point.x * 100, point.y * 100, point.label or key)
+            ns.say(L.QT_GO_POINT:format(point.label or key))
+            return true
+        end
+    end
+    loadZones()
+    local area = areaByName(name) or areaByName("The " .. name)
+    area = area and canon(area)
+    local d = area and zone.dungeons[area]
+    local en = d and type(d[4]) == "table" and d[4][1]
+    if en and en[1] and en[2] then
+        pointTo(en[1], en[2], en[3], name)
+        ns.say(L.QT_GO_POINT:format(name))
+        return true
+    end
+    ns.say(L.QT_GO_NONE)
+    return false
+end
+
+-- The weekly's state, from the quest log (all: readLog's entries). Remembers the weeklies in the log, so the
+-- turn-in of one (complete, or flagged done, when it leaves the log) marks the week done until the reset.
+-- Returns nil when one is in the log, else { name, giver, done, resetIn }.
+function C.weeklyCheck(all)
+    if (UnitLevel("player") or 0) < C.WEEKLY_LEVEL then return nil end
+    local s = settings()
+    if type(s.weeklyLog) ~= "table" then s.weeklyLog = {} end
+    local now = (GetServerTime and GetServerTime()) or (time and time()) or 0
+    local inLog = {}
+    for _, e in ipairs(all) do
+        if C.isWeekly(e.id, e.info.title) then
+            inLog[e.id] = true
+            s.weeklyLog[e.id] = { title = e.info.title, complete = e.complete or nil }
+        end
+    end
+    for id, was in pairs(s.weeklyLog) do
+        if not inLog[id] then
+            if (type(was) == "table" and was.complete) or done(id) then
+                s.weeklyDoneUntil = now + (C.weeklyResetSeconds() or 7 * 86400)
+                s.weeklyDoneName = type(was) == "table" and was.title or nil
+            end
+            s.weeklyLog[id] = nil
+            if C.weeklyRouteCache then C.weeklyRouteCache[id] = nil end
+        end
+    end
+    if next(inLog) then return nil end
+    local again = false
+    if s.weeklyDoneUntil and now >= s.weeklyDoneUntil then
+        s.weeklyDoneUntil, s.weeklyDoneName, again = nil, nil, true
+    end
+    local isDone = s.weeklyDoneUntil ~= nil
+    local by = field(QDB.Quest, C.WEEKLY_GIVER_QUEST, "startedBy")
+    local giver = type(by) == "table" and names(QDB.Npc, by[1]) or ""
+    giver = giver ~= "" and giver or "Pix Xizzix"
+    local w = { id = C.WEEKLY_GIVER_QUEST, giver = giver, done = isDone,
+        name = isDone and (s.weeklyDoneName or L.QT_WEEKLY_NAME) or L.QT_WEEKLY_NAME,
+        resetIn = isDone and C.weeklyTimeText(math.max(s.weeklyDoneUntil - now, 60)) or nil }
+    -- Once per session (and right after the reset), while it can be taken.
+    C.weeklyTold = C.weeklyTold or false
+    if not isDone and s.reminders and toastFrame and (again or not C.weeklyTold) then
+        C.weeklyTold = true
+        toast("weekly", { title = again and L.QT_TOAST_WEEKLY_AGAIN or L.QT_TOAST_WEEKLY,
+            sub = L.QT_WEEKLY_FROM:format(giver), color = C.accent, hold = 10 })
+    end
+    return w
+end
+-- Unstable Magic: "Unstable Magic" (98477) gives the Elemental Attractor (Horde; the Alliance's Arcane Censer gives
+-- the same buff), not used up: Magical Awareness for 2 hours, while which skilled casters and powerful enemies
+-- (dungeons mostly) drop Motes of Unstable Magic. Ten of them are the repeatable "More Unstable Magic" (98476) at
+-- Nuara Tremorhoof in Mulgore: 500 Earthen Ring reputation. Nothing in the tracker: in a dungeon with the buff off
+-- the big item button offers the attractor (and a notification tells it once); ten motes gathered, a notification
+-- names where to turn them in.
+C.KEEP_USED = {
+    { item = 281371, buff = 1297774 }, -- Elemental Attractor
+    { item = 275730, buff = 1297774 }, -- Arcane Censer
+}
+C.MOTES = { item = 274964, need = 10, npc = 272633, quest = 98476, map = 1412, x = 33.5, y = 22.7 }
+function C.hasBuff(spellID)
+    if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+        local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, spellID)
+        if ok then return aura ~= nil end
+    end
+    local get = UnitBuff or UnitAura
+    if not get then return false end
+    for i = 1, 40 do
+        local name, _, _, _, _, _, _, _, _, id = get("player", i)
+        if not name then break end
+        if id == spellID then return true end
+    end
+    return false
+end
+function C.itemNameOf(id)
+    return (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id))
+        or (GetItemInfo and GetItemInfo(id)) or field(QDB.Item, id, "name") or ("#" .. id)
+end
+-- Sets C.bigUse (the item for the big button: in a dungeon, the buff off) and tells what to do.
+-- nil when there is nothing to do, else { use = { { itemID, name } }, motes, need, turnIns, npcName }.
+function C.keepUsedCheck()
+    local s = settings()
+    local count = function(id) return getCount and (getCount(id) or 0) or 0 end
+    C.keepUsedTold = C.keepUsedTold or {}
+    local out = { use = {}, motes = count(C.MOTES.item), need = C.MOTES.need }
+    C.bigUse = nil
+    local carried = false
+    for _, k in ipairs(C.KEEP_USED) do
+        if count(k.item) > 0 then
+            carried = true
+            if not C.hasBuff(k.buff) then
+                local name = C.itemNameOf(k.item)
+                out.use[#out.use + 1] = { itemID = k.item, name = name }
+                if here.inInstance and not C.bigUse then
+                    C.bigUse = { questID = "use:" .. k.item, item = { itemID = k.item }, keepUsed = true, name = name }
+                end
+                -- Told once each time the buff runs out, in a dungeon (where the motes are).
+                if here.inInstance and s.reminders and toastFrame and not C.keepUsedTold[k.item]
+                    and not UnitIsDeadOrGhost("player") then
+                    C.keepUsedTold[k.item] = true
+                    toast("use:" .. k.item, { title = L.QT_USE_ITEM:format(name), sub = L.QT_USE_ITEM_WHY,
+                        color = C.accent, hold = 10 })
+                end
+            else
+                C.keepUsedTold[k.item] = nil
+            end
+        end
+    end
+    if not carried and out.motes == 0 then return nil end
+    out.turnIns = math.floor(out.motes / out.need)
+    local npcName = field(QDB.Npc, C.MOTES.npc, "name")
+    out.npcName = type(npcName) == "string" and npcName or "Nuara Tremorhoof"
+    -- Ten gathered: told once (again after the next turn-in brings the count under ten).
+    if out.turnIns > 0 then
+        if s.reminders and toastFrame and not C.motesTold then
+            C.motesTold = true
+            toast("motes", { title = L.QT_MOTES_READY:format(out.motes), sub = L.QT_MOTES_TURNIN:format(out.npcName),
+                color = C.done, hold = 10 })
+        end
+    else
+        C.motesTold = nil
+    end
+    -- Only when there is something to do: the buff to put up, or motes to turn in.
+    if #out.use == 0 and out.turnIns == 0 then return nil end
+    return out
+end
+-- The buff coming or going redraws the tracker.
+do
+    local f = CreateFrame("Frame")
+    if f.RegisterUnitEvent then f:RegisterUnitEvent("UNIT_AURA", "player") else f:RegisterEvent("UNIT_AURA") end
+    local last
+    f:SetScript("OnEvent", function(_, _, unit)
+        if unit ~= "player" then return end
+        local key = ""
+        for _, k in ipairs(C.KEEP_USED) do key = key .. (C.hasBuff(k.buff) and "1" or "0") end
+        if key ~= last then
+            last = key
+            if queueRender then queueRender() end
+        end
+    end)
+end
+
 function C.sectionOrder()
     local saved = settings().sectionOrder
     local out, seen, known = {}, {}, {}
@@ -8698,7 +9105,7 @@ function C.sectionOrder()
     return out
 end
 function C.sectionLabel(key)
-    local labels = { turnin = L.QT_TURNIN, missable = L.QT_MISSABLE, log = L.QT_IN_LOG,
+    local labels = { weekly = L.QT_WEEKLY, turnin = L.QT_TURNIN, missable = L.QT_MISSABLE, log = L.QT_IN_LOG,
         dungeons = L.QT_SEC_DUNGEONS, tracked = L.QT_TRACKED, shop = L.QT_SHOP }
     return ((labels[key] or key):gsub("%s*%(%%d%)", ""))
 end
@@ -8825,6 +9232,12 @@ local function addLogQuest(y, e)
                 local bar = need > 1 and (obj.numFulfilled or 0) / need or nil
                 local hint, src
                 if sources then hint, src = hintFor(sources, obj.text) end
+                local route = not hint and C.weeklyRouteFor(id, obj.text)
+                if route and route.dungeon then
+                    hint = L.QT_WEEKLY_ROUTE:format(route.boss or "?", route.dungeon)
+                else
+                    route = nil
+                end
                 -- The hint names each mob with its chance; without one, the chance follows the objective.
                 local rate = not hint and rates and hintFor(rates, obj.text)
                 local text = rate and (obj.text .. "  |cff8f949e" .. rate .. "|r") or obj.text
@@ -8834,6 +9247,7 @@ local function addLogQuest(y, e)
                         { icon = C.arrow, iconSize = 9, iconColor = C.info })
                     -- An item to get: hover tells where and from what, a click leads there.
                     if src and src.itemID then hl.kind, hl.dropItem = "drop", src.itemID end
+                    if route then hl.kind, hl.route = "route", route end
                 end
             end
             local others = party and C.partyText(party, i)
@@ -9418,6 +9832,9 @@ function C.renderBody()
         C.layoutHeader(questCount)
     end
     shopReminders(all, buys)
+    -- Runs folded or not: it also tells when a weekly can be taken (again).
+    local weeklyNote = C.weeklyCheck(all)
+    C.keepUsedCheck()
 
     if s.collapsed then
         C.clearTimerLines()
@@ -9627,6 +10044,31 @@ function C.renderBody()
         end
         return keep
     end
+    -- Weeklies in the log: pinned in their own section at the top instead of where they would be.
+    local weeklyLog = {}
+    if not (s.sectionHidden or {}).weekly then
+        for _, e in ipairs(all) do
+            if C.isWeekly(e.id, e.info.title) then
+                C.weeklyRoutes(e)
+                e.later = false
+                e.timed = C.hasTimer(e.id)
+                e.dist = e.dist or C.questDistance(e.id, e.complete and "turnin" or "objective", pos)
+                weeklyLog[#weeklyLog + 1] = e
+            end
+        end
+        if #weeklyLog > 0 then
+            local function unpin(list)
+                local keep = {}
+                for _, e in ipairs(list) do
+                    if not C.isWeekly(e.id, e.info.title) then keep[#keep + 1] = e end
+                end
+                return keep
+            end
+            mine, tracked = unpin(mine), unpin(tracked)
+        end
+    else
+        weeklyNote = nil
+    end
     local hereList = here.dungeon and mine or pullDungeon(mine)
     tracked = pullDungeon(tracked)
     -- Inside a dungeon only what can be done here: quests of the open world and of other dungeons are left out
@@ -9687,6 +10129,30 @@ function C.renderBody()
         checklist = { have = checklist.have, inside = {}, drops = {} }
     end
 
+    -- Weekly quests: the ones in the log, then the watched one still to be taken (click: to its giver) or done
+    -- this week (with the time to the reset).
+    R.weekly = function()
+        local count = #weeklyLog + (weeklyNote and 1 or 0)
+        if count == 0 then return false end
+        y, closed = addSection(y, "weekly", L.QT_WEEKLY, count)
+        if closed then
+            offerItems(weeklyLog)
+        else
+            for i, e in ipairs(weeklyLog) do
+                y = addLogQuest(y, e) + ((i < #weeklyLog or weeklyNote) and 4 or 0)
+            end
+            local w = weeklyNote
+            if w and w.done then
+                local l
+                y, l = addLine(y, 0, w.name, FONT_TEXT, C.dim, { icon = C.check, iconSize = 12,
+                    right = w.resetIn and L.QT_WEEKLY_RESET:format(w.resetIn) or nil, rightColor = C.dim })
+                l.kind, l.questID, l.title = "avail", w.id, w.name
+            elseif w then
+                drawTake({ id = w.id, name = w.name, level = C.WEEKLY_LEVEL, loot = L.QT_WEEKLY_FROM:format(w.giver) })
+            end
+        end
+        return true
+    end
     R.log = function()
         -- Nothing here to show: no header with a zero.
         if #hereList + #takeHere == 0 then return false end
