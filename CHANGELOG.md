@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.79
+
+- **Tracker stays open after `/reload`**: WoW's layout cache can no longer snap the tracker frame back to a 22px header-only bar on `/reload`, loading screens, or UI scale changes.
+- **Apply & Reload in Shared Features**: reliably saves your choices and triggers a UI reload (supports `C_UI.Reload` as well as `ReloadUI`).
+
 ## 1.0.0.78
 
 - **No more Blizzard UI blocked action popups**: removed automatic raid target marking from the spotted-mob alert (which triggered `ADDON_ACTION_BLOCKED` in combat/restricted situations) and deferred Blizzard tracker muting/alpha changes until combat ends.

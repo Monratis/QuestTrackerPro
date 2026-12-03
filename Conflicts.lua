@@ -338,10 +338,18 @@ end
 local ROW = 26
 local win
 
+local function reloadUI()
+    if C_UI and C_UI.Reload then
+        C_UI.Reload()
+    elseif ReloadUI then
+        ReloadUI()
+    end
+end
+
 function needReload()
     StaticPopupDialogs.QUESTTRACKERPRO_RELOAD = StaticPopupDialogs.QUESTTRACKERPRO_RELOAD or {
         text = L.CF_RELOAD, button1 = RELOADUI or "Reload", button2 = CANCEL,
-        OnAccept = function() ReloadUI() end,
+        OnAccept = reloadUI,
         timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
     }
     StaticPopup_Show("QUESTTRACKERPRO_RELOAD")
@@ -376,8 +384,9 @@ local function show(list)
         f.rows = {}
         f.apply = ns.MakeButton(f, L.CF_APPLY, 160)
         f.apply:SetPoint("BOTTOM", 0, 12)
+        f.apply:SetFrameLevel(math.max(f:GetFrameLevel() + 5, f.Inset and (f.Inset:GetFrameLevel() + 2) or 5))
         if ns.Theme and ns.Theme.RegisterDialog then
-            ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset })
+            ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset, buttons = { f.apply } })
         end
         win = f
     end
@@ -426,12 +435,12 @@ local function show(list)
     end
     f.apply:SetScript("OnClick", function()
         for _, e in ipairs(list) do
-            C.Choose(e.key, picked[e.key], true)
+            pcall(C.Choose, e.key, picked[e.key], true)
         end
-        if ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
+        if ns.QT_SettingsChanged then pcall(ns.QT_SettingsChanged) end
         f:Hide()
         -- Always reload: both addons then start clean with the new split, so the click visibly does something.
-        ReloadUI()
+        reloadUI()
     end)
     f:Show()
 end

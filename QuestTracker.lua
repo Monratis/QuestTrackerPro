@@ -9426,7 +9426,9 @@ local function placeFrame()
 end
 
 local function createFrame()
-    frame = CreateFrame("Frame", "QuestTrackerProFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    -- Unnamed frame so WoW's layout-local.txt never reads stale cached dimensions (e.g. a 22px height) or saves it.
+    frame = CreateFrame("Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    _G.QuestTrackerProFrame = frame
     frame:SetSize(WIDTH, HEADER_H)
     frame:SetFrameStrata("MEDIUM")
     frame:SetClampedToScreen(true)
@@ -11894,7 +11896,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
             C.refreshTheme()
         end)
         progressQuiet = GetTime() + 5
-        for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED",
+        for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "LOADING_SCREEN_DISABLED", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED",
             "ZONE_CHANGED_INDOORS", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
             "QUEST_WATCH_UPDATE", "QUEST_WATCH_LIST_CHANGED", "QUEST_TIMERS_UPDATE", "PLAYER_LEVEL_UP", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED",
             "PLAYER_TARGET_CHANGED", "BAG_UPDATE_COOLDOWN", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED",
@@ -12029,9 +12031,15 @@ events:SetScript("OnEvent", function(self, event, arg1)
         if arg1 == "Blizzard_ObjectiveTracker" and frame then queueRender() end
         return
     end
-    if event == "PLAYER_ENTERING_WORLD" then
-        progressQuiet = GetTime() + 3
-        -- Once the client has applied its layout cache: our own position and height again.
+    if event == "PLAYER_ENTERING_WORLD" or event == "LOADING_SCREEN_DISABLED"
+        or event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then
+        if event == "PLAYER_ENTERING_WORLD" then
+            progressQuiet = GetTime() + 3
+            C.checkSkillChange()
+            C.forgetUpgrades()
+            if C.forgetPlan then C.forgetPlan() end
+        end
+        -- Re-apply our own position and rendered height after loading screens or scale changes settle.
         C_Timer.After(0, function()
             if frame and not frame.moving and not frame.sizing then
                 placeFrame()
@@ -12045,9 +12053,10 @@ events:SetScript("OnEvent", function(self, event, arg1)
                 end
             end
         end)
-        C.checkSkillChange()
-        C.forgetUpgrades()
-        if C.forgetPlan then C.forgetPlan() end
+        if event ~= "PLAYER_ENTERING_WORLD" then
+            queueRender()
+            return
+        end
     elseif event == "ZONE_CHANGED_NEW_AREA" then
         if C.forgetPlan then C.forgetPlan() end
     end
