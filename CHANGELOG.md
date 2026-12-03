@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.80
+
+- **Smooth expand & collapse**: folding or opening the tracker and individual quest sections now animates smoothly with rotating arrows and subtle hover highlights. Shift-click any section header to collapse or expand all sections at once.
+- **Better performance while folded**: skips background distance sorting and non-folded quest scans when the tracker is collapsed, and keeps animations lightweight without per-frame button relayouts.
+
 ## 1.0.0.79
 
 - **Tracker stays open after `/reload`**: WoW's layout cache can no longer snap the tracker frame back to a 22px header-only bar on `/reload`, loading screens, or UI scale changes.

@@ -8038,6 +8038,15 @@ end
 
 local function lineEnter(self)
     C.hideCard()
+    if self.section then
+        if self.mark and self.mark:IsShown() then
+            self.mark:SetVertexColor(C.title[1], C.title[2], C.title[3])
+        end
+        if self.right and self.right:IsShown() then
+            self.right:SetTextColor(C.title[1], C.title[2], C.title[3])
+        end
+        return
+    end
     local side = C.tipSideFor(self)
     local anchor = side == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT"
     if self.kind == "turnin" and self.advice then
@@ -8169,7 +8178,24 @@ end
 local function lineClick(self, mouse)
     if self.section then
         local s = settings()
-        s.closed[self.section] = not s.closed[self.section]
+        local prevH = frame and frame:GetHeight() or HEADER_H
+        if IsShiftKeyDown() and C.renderedSections and #C.renderedSections > 0 then
+            local anyOpen = false
+            for _, k in ipairs(C.renderedSections) do
+                if not s.closed[k] then
+                    anyOpen = true
+                    break
+                end
+            end
+            for _, k in ipairs(C.renderedSections) do
+                s.closed[k] = anyOpen and true or nil
+            end
+            C.pendingFold = { kind = "section", fromH = prevH }
+        else
+            s.closed[self.section] = not s.closed[self.section]
+            C.pendingFold = { kind = "section", key = self.section, fromH = prevH,
+                closing = s.closed[self.section] and true or false }
+        end
         queueRender(true)
         return
     end
@@ -8295,9 +8321,20 @@ local function acquire()
         l.rule:SetHeight(1)
         l:SetScript("OnClick", lineClick)
         l:SetScript("OnEnter", lineEnter)
-        l:SetScript("OnLeave", C.hideTips)
+        l:SetScript("OnLeave", function(self)
+            if self.section then
+                if self.mark and self.mark:IsShown() then
+                    self.mark:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
+                end
+                if self.right and self.right:IsShown() then
+                    self.right:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+                end
+            end
+            C.hideTips()
+        end)
         lines[used] = l
     end
+    l:SetAlpha(1)
     l.kind, l.questID, l.section, l.title, l.buy, l.advice, l.wwtWish, l.dropItem = nil, nil, nil, nil, nil, nil, nil, nil
     l.take, l.head = nil, nil
     l.spot:Hide()
@@ -8463,6 +8500,7 @@ end
 -- A section header: arrow (down open, right closed), label, count at the right, a divider.
 local function addSection(y, key, label, count)
     local closed = settings().closed[key]
+    if C.renderedSections then C.renderedSections[#C.renderedSections + 1] = key end
     local name = (label:gsub("%s*%(%%d%)", "")):upper()
     local l
     y, l = addLine(y, 0, name, FONT_TEXT, C.accent, {
@@ -8844,9 +8882,241 @@ end
 
 end -- party badges
 
+-- Smooth expand / collapse animations for the tracker and individual sections (in a do-block: no main-chunk locals).
+do
+    local FOLD_DUR = 0.18
+    local SEC_DUR = 0.15
+    local animDriver = CreateFrame("Frame")
+    local anim
+
+    local function easeOutCubic(t)
+        local inv = 1 - t
+        return 1 - inv * inv * inv
+    end
+
+    local function setHeadArrow(rot)
+        if not (head and head.arrow) then return end
+        head.arrowRot = rot
+        if head.arrow.SetRotation then head.arrow:SetRotation(rot) end
+    end
+
+    local function finishAnim(a)
+        anim = nil
+        animDriver:SetScript("OnUpdate", nil)
+        if not frame then return end
+        local s = settings()
+        if a.kind == "tracker" then
+            setHeadArrow(s.collapsed and 0 or -math.pi / 2)
+            if head and head.line then
+                head.line:SetAlpha(1)
+                head.line:SetShown(not s.collapsed)
+            end
+            scroll:SetAlpha(1)
+            if s.collapsed then
+                for i = 1, used do lines[i]:Hide() end
+                used = 0
+                scroll:Hide()
+                frame:SetHeight(HEADER_H)
+            else
+                scroll:Show()
+                scroll:SetHeight(math.max(1, a.toH - C.chromeH()))
+                frame:SetHeight(a.toH)
+            end
+        else
+            scroll:SetAlpha(1)
+            if not frame.sizing and not s.collapsed then
+                scroll:SetHeight(math.max(1, a.toH - C.chromeH()))
+                frame:SetHeight(a.toH)
+            end
+            if a.sectionLine and a.sectionLine.mark and a.sectionLine.mark.SetRotation then
+                a.sectionLine.mark:SetRotation(a.toRot)
+            end
+            if a.fadeLines then
+                for _, l in ipairs(a.fadeLines) do l:SetAlpha(1) end
+            end
+        end
+        updateScrollBar()
+        syncItems()
+    end
+
+    local function stepAnim()
+        if not anim or not frame or not frame:IsShown() or frame.sizing then
+            C.cancelFoldAnim()
+            return
+        end
+        local now = GetTime()
+        local t = (now - anim.startT) / anim.dur
+        if t >= 1 then
+            finishAnim(anim)
+            return
+        end
+        if now - (anim.lastTick or 0) < 0.015 then return end
+        anim.lastTick = now
+        local e = easeOutCubic(math.max(0, t))
+        local curH = anim.fromH + (anim.toH - anim.fromH) * e
+        local chrome = C.chromeH()
+        if math.abs(curH - (anim.lastH or -1)) >= 0.5 then
+            anim.lastH = curH
+            frame:SetHeight(curH)
+            scroll:SetHeight(math.max(1, curH - chrome))
+        end
+        if anim.kind == "tracker" then
+            setHeadArrow(anim.fromRot + (anim.toRot - anim.fromRot) * e)
+            local frac = anim.collapsing and (1 - e) or e
+            scroll:SetAlpha(0.15 + 0.85 * frac)
+            if head and head.line then
+                head.line:Show()
+                head.line:SetAlpha(frac)
+            end
+        else
+            if anim.sectionLine and anim.sectionLine.mark and anim.sectionLine.mark.SetRotation then
+                anim.sectionLine.mark:SetRotation(anim.fromRot + (anim.toRot - anim.fromRot) * e)
+            end
+            if anim.fadeLines then
+                for _, l in ipairs(anim.fadeLines) do l:SetAlpha(e) end
+            end
+        end
+    end
+
+    function C.isFoldAnimating()
+        return anim ~= nil
+    end
+
+    function C.cancelFoldAnim()
+        if not anim then return end
+        local a = anim
+        anim = nil
+        animDriver:SetScript("OnUpdate", nil)
+        if a.fadeLines then
+            for _, l in ipairs(a.fadeLines) do l:SetAlpha(1) end
+        end
+        if a.sectionLine and a.sectionLine.mark and a.sectionLine.mark.SetRotation then
+            a.sectionLine.mark:SetRotation(a.toRot)
+        end
+        if scroll then scroll:SetAlpha(1) end
+        if head and head.line then
+            head.line:SetAlpha(1)
+            head.line:SetShown(not settings().collapsed)
+        end
+    end
+
+    function C.setHeadArrow(rot)
+        setHeadArrow(rot)
+    end
+
+    function C.animateTrackerFold(collapsing, fromH, toH, fromRot, toRot)
+        if not frame then return end
+        anim = {
+            kind = "tracker",
+            startT = GetTime(),
+            dur = FOLD_DUR,
+            fromH = fromH,
+            toH = toH,
+            fromRot = fromRot,
+            toRot = toRot,
+            collapsing = collapsing,
+        }
+        if scrollBar then scrollBar:Hide() end
+        -- Sync item buttons once up front (collapsing updates big button and hides line buttons; expanding
+        -- hides line buttons until finishAnim so they never float past the growing drawer).
+        if collapsing then
+            syncItems()
+        elseif not InCombatLockdown() then
+            for i = 1, #itemButtons do
+                if itemButtons[i]:IsShown() then itemButtons[i]:Hide() end
+                itemButtons[i].armedW = nil
+            end
+        else
+            syncPending = true
+        end
+        scroll:Show()
+        frame:SetHeight(fromH)
+        scroll:SetHeight(math.max(1, fromH - C.chromeH()))
+        animDriver:SetScript("OnUpdate", stepAnim)
+        stepAnim()
+    end
+
+    function C.animateSectionFold(closing, fromH, toH, sectionLine, fadeLines)
+        if not frame then return false end
+        local fromRot = closing and (-math.pi / 2) or 0
+        local toRot = closing and 0 or (-math.pi / 2)
+        if math.abs(toH - fromH) < 1 and (not fadeLines or #fadeLines == 0) and not sectionLine then
+            return false
+        end
+        anim = {
+            kind = "section",
+            startT = GetTime(),
+            dur = SEC_DUR,
+            fromH = fromH,
+            toH = toH,
+            fromRot = fromRot,
+            toRot = toRot,
+            sectionLine = sectionLine,
+            fadeLines = fadeLines,
+        }
+        if math.abs(toH - fromH) >= 1 then
+            if scrollBar then scrollBar:Hide() end
+        else
+            scroll:SetHeight(math.max(1, toH - C.chromeH()))
+            updateScrollBar()
+        end
+        frame:SetHeight(fromH)
+        scroll:SetHeight(math.max(1, fromH - C.chromeH()))
+        C_Timer.After(0, syncItems)
+        animDriver:SetScript("OnUpdate", stepAnim)
+        stepAnim()
+        return true
+    end
+
+    function C.finishRenderBody(y, fold)
+        if y > LINE_GAP then y = y - LINE_GAP end
+        content:SetHeight(math.max(y, 1))
+        local chrome = C.chromeH()
+        local h = frame.sizing and math.max(1, frame:GetHeight() - chrome) or math.min(y, MAX_HEIGHT)
+        local targetH = chrome + h
+        local maxScroll = math.max(0, y - h)
+        if scroll:GetVerticalScroll() > maxScroll then scroll:SetVerticalScroll(maxScroll) end
+        if not frame.sizing and fold and fold.kind == "tracker" then
+            C.animateTrackerFold(false, fold.fromH or HEADER_H, targetH, fold.fromRot or 0, -math.pi / 2)
+            return
+        end
+        if not frame.sizing and fold and fold.kind == "section" then
+            local secLine, fadeLines
+            if fold.key then
+                for i = 1, used do
+                    local l = lines[i]
+                    if l.section == fold.key then
+                        secLine = l
+                        if not fold.closing then
+                            fadeLines = {}
+                            for j = i + 1, used do
+                                if lines[j].section then break end
+                                fadeLines[#fadeLines + 1] = lines[j]
+                                lines[j]:SetAlpha(0)
+                            end
+                        end
+                        break
+                    end
+                end
+            end
+            if C.animateSectionFold(fold.closing, fold.fromH or targetH, targetH, secLine, fadeLines) then
+                return
+            end
+        end
+        scroll:SetAlpha(1)
+        scroll:SetHeight(math.max(h, 1))
+        if not frame.sizing then
+            frame:SetHeight(targetH)
+        end
+        updateScrollBar()
+        -- Next frame, once the new lines have their positions.
+        C_Timer.After(0, syncItems)
+    end
+end
+
 -- /qtp test: a showcase of every kind of line with made-up quests (for screenshots), instead of the real log.
 -- The lines carry no quest IDs: hovering and clicking them does nothing (section headers still fold).
-local function renderDemo(s)
+local function renderDemo(s, fold)
     head.text:SetText("Tanaris")
     head.count:ClearAllPoints()
     head.count:SetPoint("LEFT", PAD, 0)
@@ -8856,10 +9126,14 @@ local function renderDemo(s)
     head.text:SetPoint("LEFT", PAD + 40, 0)
     head.text:SetPoint("RIGHT", -(PAD + 40), 0)
     if s.collapsed then
-        scroll:Hide()
-        updateScrollBar()
-        frame:SetHeight(HEADER_H)
-        syncItems()
+        if fold and fold.kind == "tracker" and (fold.fromH or HEADER_H) > HEADER_H + 1 then
+            C.animateTrackerFold(true, fold.fromH, HEADER_H, fold.fromRot or (-math.pi / 2), 0)
+        else
+            scroll:Hide()
+            updateScrollBar()
+            frame:SetHeight(HEADER_H)
+            syncItems()
+        end
         return
     end
     scroll:Show()
@@ -8928,16 +9202,7 @@ local function renderDemo(s)
         sub("Buy: Ice Cold Milk - Innkeeper Fizzgrimble", C.shop, { icon = C.coin, iconSize = 11 })
     end
 
-    if y > LINE_GAP then y = y - LINE_GAP end
-    content:SetHeight(math.max(y, 1))
-    local chrome = C.chromeH()
-    local h = frame.sizing and math.max(1, frame:GetHeight() - chrome) or math.min(y, MAX_HEIGHT)
-    scroll:SetHeight(math.max(h, 1))
-    local maxScroll = math.max(0, y - h)
-    if scroll:GetVerticalScroll() > maxScroll then scroll:SetVerticalScroll(maxScroll) end
-    if not frame.sizing then frame:SetHeight(chrome + h) end
-    updateScrollBar()
-    C_Timer.After(0, syncItems)
+    C.finishRenderBody(y, fold)
 end
 
 -- /qtp test: on - the showcase above and sample notifications; again - back to the real quests.
@@ -8950,10 +9215,13 @@ end
 
 local function render()
     if not frame then return end
+    local fold = C.pendingFold
+    C.pendingFold = nil
     local s = settings()
     wipe(wants)
     C.hideBlizzQuestMessages(not dbError and s.enabled and s.lootToast and s.hideBlizzMsgs)
     if dbError or not s.enabled then
+        C.cancelFoldAnim()
         C.clearTimerLines()
         frame:Hide()
         setBlizzardMuted(false)
@@ -8964,13 +9232,26 @@ local function render()
     setBlizzardMuted(true)
     readHere()
     C.refreshTimers()
-    for i = 1, used do lines[i]:Hide() end
-    used = 0
+    local collapsingNow = s.collapsed and fold and fold.kind == "tracker" and (fold.fromH or HEADER_H) > HEADER_H + 1
+    if not fold then
+        C.cancelFoldAnim()
+    end
+    if not collapsingNow then
+        for i = 1, used do lines[i]:Hide() end
+        used = 0
+        C.renderedSections = {}
+    end
 
     head.text:ClearAllPoints()
     head.text:SetWidth(0)
     head.text:SetText(areaName(here.area))
-    if head.arrow.SetRotation then head.arrow:SetRotation(s.collapsed and 0 or -math.pi / 2) end
+    if not (fold and fold.kind == "tracker") then
+        C.setHeadArrow(s.collapsed and 0 or -math.pi / 2)
+        if head.line then
+            head.line:SetAlpha(1)
+            head.line:SetShown(not s.collapsed)
+        end
+    end
     frame:Show()
     if C.updateResize then C.updateResize() end
     if not frame.sizing then
@@ -8980,23 +9261,26 @@ local function render()
     end
     if C.demo then
         C.clearTimerLines()
-        return renderDemo(s)
+        return renderDemo(s, fold)
     end
 
     if indexState == nil then buildIndex() end
     local all, mine, others, tracked, buys = readLog(), {}, {}, {}, {}
+    local needShop = not s.collapsed or s.reminders
     for _, e in ipairs(all) do
         e.complete = C_QuestLog.IsComplete(e.id) and true or false
-        e.buys = not e.complete and not here.inInstance and buysHere(e.id) or nil
+        e.buys = needShop and not e.complete and not here.inInstance and buysHere(e.id) or nil
         buys[e.id] = e.buys
         if logQuestHere(e) then
             mine[#mine + 1] = e
-        elseif isTracked(e) or C.hasTimer(e.id) then
-            -- Tracked in the quest log or actively timed: shown wherever the player is.
-            tracked[#tracked + 1] = e
-        elseif e.buys then
-            -- A quest of somewhere else that needs something sold here.
-            others[#others + 1] = e
+        elseif not s.collapsed then
+            if isTracked(e) or C.hasTimer(e.id) then
+                -- Tracked in the quest log or actively timed: shown wherever the player is.
+                tracked[#tracked + 1] = e
+            elseif e.buys then
+                -- A quest of somewhere else that needs something sold here.
+                others[#others + 1] = e
+            end
         end
     end
     do
@@ -9028,9 +9312,6 @@ local function render()
 
     if s.collapsed then
         C.clearTimerLines()
-        scroll:Hide()
-        updateScrollBar()
-        frame:SetHeight(HEADER_H)
         -- Folded: reminders still run and the big item button still offers the items of the quests here,
         -- without sorting/distance/turn-in calculations.
         local checklist = here.dungeon and dungeonChecklist() or { have = {}, inside = {}, drops = {} }
@@ -9040,7 +9321,14 @@ local function render()
             local item = questItem(e.id, e.complete)
             if item then wants[#wants + 1] = { questID = e.id, item = item } end
         end
-        syncItems()
+        if collapsingNow then
+            C.animateTrackerFold(true, fold.fromH, HEADER_H, fold.fromRot or (-math.pi / 2), 0)
+        else
+            scroll:Hide()
+            updateScrollBar()
+            frame:SetHeight(HEADER_H)
+            syncItems()
+        end
         return
     end
 
@@ -9370,19 +9658,7 @@ local function render()
         end
     end
 
-    if y > LINE_GAP then y = y - LINE_GAP end
-    content:SetHeight(math.max(y, 1))
-    local chrome = C.chromeH()
-    local h = frame.sizing and math.max(1, frame:GetHeight() - chrome) or math.min(y, MAX_HEIGHT)
-    scroll:SetHeight(math.max(h, 1))
-    local maxScroll = math.max(0, y - h)
-    if scroll:GetVerticalScroll() > maxScroll then scroll:SetVerticalScroll(maxScroll) end
-    if not frame.sizing then
-        frame:SetHeight(chrome + h)
-    end
-    updateScrollBar()
-    -- Next frame, once the new lines have their positions.
-    C_Timer.After(0, syncItems)
+    C.finishRenderBody(y, fold)
     C.armTimerTick()
 end
 
@@ -9481,6 +9757,7 @@ local function createFrame()
     placeFrame()
     frame:Hide()
     frame:HookScript("OnHide", function()
+        if C.cancelFoldAnim then C.cancelFoldAnim() end
         if head then head:SetScript("OnUpdate", nil) end
         if frame.moving then
             frame.moving = false
@@ -9510,6 +9787,9 @@ local function createFrame()
     band:SetAllPoints()
     band:SetColorTexture(C.band[1], C.band[2], C.band[3], C.band[4])
     head.band = band
+    head.hl = head:CreateTexture(nil, "HIGHLIGHT")
+    head.hl:SetAllPoints()
+    head.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
     local line = head:CreateTexture(nil, "BORDER")
     line:SetPoint("BOTTOMLEFT")
     line:SetPoint("BOTTOMRIGHT")
@@ -9577,12 +9857,16 @@ local function createFrame()
             pcall(_G.WhoWonThatAPI.OpenDungeon, here.dungeon and (here.instanceName or areaName(here.area)) or nil)
         else
             local s = settings()
+            local prevH = frame:GetHeight() or HEADER_H
+            local prevRot = head.arrowRot or (s.collapsed and 0 or -math.pi / 2)
             s.collapsed = not s.collapsed
+            C.pendingFold = { kind = "tracker", fromH = prevH, fromRot = prevRot }
             queueRender(true)
         end
     end)
     head:SetScript("OnEnter", function(self)
         C.hideCard()
+        head.arrow:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
         GameTooltip:SetOwner(self, C.tipSideFor(self) == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
         GameTooltip:SetText(L.QT_TITLE)
         GameTooltip:AddLine(L.QT_AREA:format(areaName(here.area) .. (here.area and (" (" .. here.area .. ")") or "")),
@@ -9593,7 +9877,10 @@ local function createFrame()
         end
         GameTooltip:Show()
     end)
-    head:SetScript("OnLeave", ns.HideTooltip)
+    head:SetScript("OnLeave", function()
+        head.arrow:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
+        ns.HideTooltip()
+    end)
 
     scroll = CreateFrame("ScrollFrame", nil, frame)
     scroll:SetPoint("TOPLEFT", PAD, -(HEADER_H + (C.topGap or 2)))
@@ -9803,6 +10090,7 @@ local function createFrame()
         end)
         h:SetScript("OnMouseDown", function(self, mouse)
             if mouse ~= "LeftButton" or settings().locked or settings().collapsed or frame.sizing or frame.moving then return end
+            if C.cancelFoldAnim then C.cancelFoldAnim() end
             C.hideCard()
             ns.HideTooltip()
             local curW = math.floor(frame:GetWidth() + 0.5)
@@ -9882,10 +10170,16 @@ local function createFrame()
         head:SetPoint("TOPRIGHT", -hi, -hi)
         head:SetHeight(HEADER_H - hi)
         head.band:SetColorTexture(C.band[1], C.band[2], C.band[3], C.band[4])
+        if head.hl then head.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4]) end
         head.line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], C.headerLineAlpha or 0.45)
+        if not (C.isFoldAnimating and C.isFoldAnimating()) then
+            head.line:SetAlpha(1)
+            head.line:SetShown(not settings().collapsed)
+        end
         head.arrow:ClearAllPoints()
         head.arrow:SetPoint("RIGHT", -PAD, 0)
-        head.arrow:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
+        local ac = head:IsMouseOver() and C.accent or C.dim
+        head.arrow:SetVertexColor(ac[1], ac[2], ac[3])
         if head.count then
             head.count:ClearAllPoints()
             head.count:SetPoint("LEFT", PAD, 0)
@@ -11916,6 +12210,8 @@ events:SetScript("OnEvent", function(self, event, arg1)
                 queueRender()
                 return
             end
+            local s = settings()
+            if not s.enabled or s.collapsed then return end
             local p, last = playerPos(), C.sortPos
             if not (p and p.cont) then return end
             if not (last and last.cont == p.cont) or (p.wx - last.wx) ^ 2 + (p.wy - last.wy) ^ 2 > 900 then
