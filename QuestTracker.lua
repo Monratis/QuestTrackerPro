@@ -9365,8 +9365,15 @@ function queueRender(now)
     end)
 end
 
+-- WoW's own layout cache (layout-local.txt) remembers a dragged named frame's anchor and size, and puts them
+-- back after /reload over ours, e.g. a folded 22px bar. We save the position ourselves, so keep ours out of it.
+function C.forgetLayout()
+    if frame.SetUserPlaced then frame:SetUserPlaced(false) end
+end
+
 local function placeFrame()
     local pos = settings().pos
+    C.forgetLayout()
     frame:ClearAllPoints()
     if pos then
         frame:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
@@ -9383,6 +9390,7 @@ local function createFrame()
     frame:SetClampedToScreen(true)
     frame:SetMovable(true)
     frame:SetResizable(true)
+    if frame.SetDontSavePosition then frame:SetDontSavePosition(true) end
     local function setResizeBounds(minW, minH, maxW, maxH)
         if frame.SetResizeBounds then
             frame:SetResizeBounds(minW, minH, maxW, maxH)
@@ -9398,6 +9406,7 @@ local function createFrame()
     end
     setResizeBounds(defaultBounds())
     local function savePos(pinRight)
+        C.forgetLayout()
         local top, uiTop = frame:GetTop(), UIParent:GetTop()
         if not (top and uiTop) then return end
         if pinRight then
@@ -9418,6 +9427,7 @@ local function createFrame()
             end
         end
     end
+    C.savePos = savePos
     if frame.SetBackdrop then
         frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8",
             edgeSize = 1 })
@@ -9431,6 +9441,7 @@ local function createFrame()
         if frame.moving then
             frame.moving = false
             frame:StopMovingOrSizing()
+            C.forgetLayout()
         end
         if frame.sizing then
             for _, rh in ipairs(frame.resizeHandles or C.none) do
@@ -9438,6 +9449,7 @@ local function createFrame()
             end
             frame.sizing = false
             frame:StopMovingOrSizing()
+            C.forgetLayout()
             setResizeBounds(defaultBounds())
             C.applySize()
         end
@@ -11990,6 +12002,20 @@ events:SetScript("OnEvent", function(self, event, arg1)
     end
     if event == "PLAYER_ENTERING_WORLD" then
         progressQuiet = GetTime() + 3
+        -- Once the client has applied its layout cache: our own position and height again.
+        C_Timer.After(0, function()
+            if frame and not frame.moving and not frame.sizing then
+                placeFrame()
+                queueRender(true)
+                -- Older versions could save a middle anchor (e.g. RIGHT): folding then pulled the bar down to the
+                -- middle. Pinned by its top edge from now on, where it stands now.
+                local pos = settings().pos
+                if pos and pos[1] ~= "TOPLEFT" and pos[1] ~= "TOPRIGHT" and C.savePos then
+                    local cx, uiW = frame:GetCenter(), UIParent:GetWidth() or 0
+                    C.savePos(cx and uiW > 0 and cx > uiW / 2)
+                end
+            end
+        end)
         C.checkSkillChange()
         C.forgetUpgrades()
         if C.forgetPlan then C.forgetPlan() end

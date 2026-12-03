@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.75
+
+- **Quest loot reminder**: when a mob that drops an item your quest still needs dies and its corpse still holds loot a few seconds later, an alert tells you to loot it - a boss's head in a dungeon, for example. Option: Map page, "Quest loot reminder".
+- **Tracker position** is kept after /reload: the game's own layout cache no longer puts the tracker back folded or in the wrong place.
+
 ## 1.0.0.74
 
 - **Quest icons on nameplates**: a gold bag over a mob that drops an item a quest in your log still needs (yours or a party member's), so you know to loot it - a boss's head in a dungeon, for example. Works with any nameplates (Blizzard, Plater, ElvUI...) and in dungeons too. Without Plater's quest highlight a ! also marks mobs to kill. Option: Map page, "Quest icons on nameplates"; with Questie you pick who shows them in the open world.

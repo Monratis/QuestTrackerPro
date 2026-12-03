@@ -66,6 +66,7 @@ function ns.InitDB()
     if q.wwtIntegration == nil then q.wwtIntegration = true end
     if q.plater == nil then q.plater = true end
     if q.plateIcons == nil then q.plateIcons = true end
+    if q.lootReminder == nil then q.lootReminder = true end
     if q.easyTank == nil then q.easyTank = true end
     -- EasyTank became on by default: switch it on once for characters that only ever had the old default (off).
     if not q.easyTankDefaultOn then
