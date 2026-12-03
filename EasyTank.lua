@@ -485,6 +485,151 @@ local function isBranchQuestActive(branch)
     return false
 end
 
+---------------------------------------------------------------------------
+-- Quest NPCs on the Dungeon Map
+-- QuestieDB knows in which dungeon a quest NPC is, but not where inside it (its spawns there are -1, -1). So the
+-- map marks what it can place: bosses and branches of the route a quest needs (kill, loot, turn in), and the spots
+-- where quest NPCs were seen - the route data's own `spots`, and the ones learned in play: a quest NPC targeted or
+-- moused over within about 10 yards while the locator has your position is remembered where you stand
+-- (QuestTrackerProDB.quests.easyTankSpots[instID][npcID] = { { floor, x, y, n }, ... }). Export (/dm edit)
+-- writes the learned spots out, so they can be shipped with the routes.
+---------------------------------------------------------------------------
+
+local NEED_TTL = 5          -- seconds the list of needed NPCs is kept (the quest log event clears it sooner)
+local SPOT_MERGE = 0.04     -- map share: sightings of one NPC this close are one spot
+local SPOT_MAX = 6          -- spots per NPC at most (quest mobs often stand in several places)
+local SPOT_N_CAP = 8        -- a spot averages at most this many sightings, so a bad first fix can still move
+
+local needCache, needAt, needSig = nil, -100, ""
+
+-- NPCs the quests of the player (and of the party, through PartyProgress) still need here:
+-- npcID -> { { questID, label, turnin }, ... }.
+local function questNeeds()
+    local now = GetTime()
+    if needCache and now - needAt < NEED_TTL then return needCache, needSig end
+    local out = {}
+    needCache, needAt = out, now
+    local QT = ns.QT
+    if type(QT) ~= "table" or QT.dbError or not QT.groups then
+        needSig = ""
+        return out, needSig
+    end
+    local function add(npcID, questID, label, turnin)
+        local list = out[npcID]
+        if not list then
+            list = {}
+            out[npcID] = list
+        end
+        for _, e in ipairs(list) do
+            if e.questID == questID and e.label == label then return end
+        end
+        list[#list + 1] = { questID = questID, label = label, turnin = turnin }
+    end
+    local mine = {}
+    for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+        local info = C_QuestLog.GetInfo(i)
+        local id = info and not info.isHeader and info.questID
+        if id and id > 0 then
+            mine[id] = true
+            local complete = C_QuestLog.IsComplete(id)
+            local ok, groups = pcall(QT.groups, id, complete and "turnin" or "objective")
+            for _, g in ipairs(ok and groups or {}) do
+                if complete or not (g.key and QT.objectiveDone(id, g.key)) then
+                    for npc in pairs(g.npcs or {}) do add(npc, id, g.label, complete or nil) end
+                end
+            end
+        end
+    end
+    -- Party members' quests the player does not have: their unfinished objectives ("m:npcID", "i:itemID").
+    local P = ns.PartyProgress
+    local all = IsInGroup() and not IsInRaid() and P and P.All and P.All()
+    for questID, members in pairs(all or {}) do
+        if not mine[questID] then
+            local open = {}
+            for _, objectives in pairs(members) do
+                for _, o in pairs(objectives or {}) do
+                    if o.typ and o.id and not o.fin then open[o.typ .. ":" .. o.id] = true end
+                end
+            end
+            if next(open) then
+                local ok, groups = pcall(QT.groups, questID, "objective")
+                for _, g in ipairs(ok and groups or {}) do
+                    if g.match and open[g.match] then
+                        for npc in pairs(g.npcs or {}) do add(npc, questID, g.label) end
+                    end
+                end
+            end
+        end
+    end
+    local keys = {}
+    for npc, list in pairs(out) do
+        local t = 0
+        for _, e in ipairs(list) do if e.turnin then t = 1 end end
+        keys[#keys + 1] = npc * 2 + t
+    end
+    table.sort(keys)
+    needSig = table.concat(keys, ",")
+    return out, needSig
+end
+
+local spotGen = 0   -- bumped when a learned spot is added, so the maps redraw
+
+local function learnedSpots(instID)
+    local s = S()
+    if type(s.easyTankSpots) ~= "table" then s.easyTankSpots = {} end
+    local t = s.easyTankSpots[instID]
+    if type(t) ~= "table" then
+        t = {}
+        s.easyTankSpots[instID] = t
+    end
+    return t
+end
+
+-- Every known spot of the instance: { npcID, name, floor, x, y, learned }.
+local function allSpots(instID, route)
+    local out = {}
+    local base = getBaseRoute(instID)
+    local wing = route and route.wing
+    for _, src in ipairs({ base and base.spots or false, wing and wing.spots or false }) do
+        for _, sp in ipairs(src or {}) do
+            if sp.npcID and sp.floor and sp.x and sp.y then out[#out + 1] = sp end
+        end
+    end
+    for npcID, list in pairs(learnedSpots(instID)) do
+        for _, sp in ipairs(type(list) == "table" and list or {}) do
+            if sp.floor and sp.x and sp.y then
+                out[#out + 1] = { npcID = npcID, name = sp.name, floor = sp.floor, x = sp.x, y = sp.y, learned = true }
+            end
+        end
+    end
+    return out
+end
+
+-- Remembers where a quest NPC was seen. Returns true when it is a new spot (worth a redraw).
+local function rememberSpot(instID, npcID, name, floor, u, v)
+    local t = learnedSpots(instID)
+    local list = t[npcID]
+    if type(list) ~= "table" then
+        list = {}
+        t[npcID] = list
+    end
+    for _, sp in ipairs(list) do
+        if sp.floor == floor and math.abs(sp.x - u) < SPOT_MERGE and math.abs(sp.y - v) < SPOT_MERGE then
+            local n = math.min(sp.n or 1, SPOT_N_CAP)
+            sp.x = math.floor((sp.x * n + u) / (n + 1) * 10000 + 0.5) / 10000
+            sp.y = math.floor((sp.y * n + v) / (n + 1) * 10000 + 0.5) / 10000
+            sp.n = n + 1
+            sp.name = sp.name or name
+            return false
+        end
+    end
+    if #list >= SPOT_MAX then return false end
+    list[#list + 1] = { floor = floor, x = math.floor(u * 10000 + 0.5) / 10000,
+        y = math.floor(v * 10000 + 0.5) / 10000, n = 1, name = name }
+    spotGen = spotGen + 1
+    return true
+end
+
 -- Computes step states and active target index for a route
 local function evaluateRoute(instID, route, shownFloor)
     local steps = route and route.steps or {}
@@ -849,6 +994,30 @@ local function drawDirectionArrow(pool, usedArrows, parent, x1, y1, x2, y2, size
     return usedArrows
 end
 
+-- The quests needing an NPC, as tooltip lines: title (in its colour), then the objective's progress.
+local function addQuestLines(quests)
+    local QT = ns.QT
+    if not (quests and QT) then return end
+    for _, e in ipairs(quests) do
+        local id = e.questID
+        local level = QT.field(QT.db.Quest, id, "questLevel")
+        local r, g, b = QT.difficultyRGB(level)
+        local title = (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id))
+            or QT.field(QT.db.Quest, id, "name") or ("#" .. id)
+        GameTooltip:AddLine((type(level) == "number" and level > 0 and ("[%d] "):format(level) or "") .. title, r, g, b)
+        if e.turnin then
+            GameTooltip:AddLine("  " .. L.ET_TIP_TURNIN, 0.42, 0.88, 0.5)
+        elseif e.label then
+            local text = e.label
+            local lower = e.label:lower()
+            for _, obj in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
+                if obj.text and obj.text:lower():find(lower, 1, true) then text = obj.text break end
+            end
+            GameTooltip:AddLine("  " .. text, 1, 1, 1)
+        end
+    end
+end
+
 local function getOrMakePin(pool, idx, onPinClick)
     local p = pool.pins[idx]
     if p then
@@ -876,6 +1045,11 @@ local function getOrMakePin(pool, idx, onPinClick)
     p.label:SetPoint("CENTER")
     p.label:SetJustifyH("CENTER")
 
+    -- A quest needs this NPC: a small "!" (objective) or "?" (turn in) at the pin's top right.
+    p.badge = p:CreateTexture(nil, "OVERLAY", nil, 5)
+    p.badge:SetPoint("CENTER", p, "TOPRIGHT", -2, -2)
+    p.badge:Hide()
+
     p:SetScript("OnEnter", function(self)
         local d = self.data
         if not d then return end
@@ -897,6 +1071,12 @@ local function getOrMakePin(pool, idx, onPinClick)
             GameTooltip:AddLine(L.ET_TIP_CLICK_FLOOR:format(d.toFloor), 0.7, 0.85, 1)
         elseif d.kind == "quest" then
             GameTooltip:AddLine(d.questActive and L.ET_TIP_QUEST_ACTIVE or L.ET_TIP_QUEST_OPT, 1, 0.82, 0.2)
+        elseif d.kind == "spot" then
+            GameTooltip:AddLine(d.learned and L.ET_TIP_SPOT_LEARNED or L.ET_TIP_SPOT, 0.65, 0.65, 0.65, true)
+        end
+        if d.quests then
+            addQuestLines(d.quests)
+            if d.kind ~= "boss" then GameTooltip:AddLine(L.PM_SHIFT_CLICK, 0.5, 0.5, 0.5) end
         end
         GameTooltip:Show()
     end)
@@ -919,6 +1099,13 @@ local function branchSignature(route)
     return sig
 end
 
+-- What the map shows depends on: the branches' quest state, the needed NPCs, the learned spots.
+local function routeSignature(route)
+    local _, sig = questNeeds()
+    return (branchSignature(route) or "") .. "|" .. sig .. "|" .. spotGen
+end
+
+
 local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
     if not (pool and pw and ph and pw > 0 and ph > 0 and route) then
         if pool then
@@ -940,6 +1127,24 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
     local pinSize = math.floor((opts.pinSize or 20) * scale)
     local arrowSize = math.floor((opts.arrowSize or 14) * scale)
     local bossOrder = 0
+    local needs = questNeeds()
+    local QUEST_BADGE = "Interface\\GossipFrame\\AvailableQuestIcon"
+    local TURNIN_BADGE = "Interface\\GossipFrame\\ActiveQuestIcon"
+    local function badge(p, quests, sz)
+        if not quests then
+            p.badge:Hide()
+            return
+        end
+        local turnin = true
+        for _, e in ipairs(quests) do
+            if not e.turnin then turnin = false end
+        end
+        local bs = math.max(10, math.floor(sz * 0.7))
+        p.badge:SetSize(bs, bs)
+        p.badge:SetTexture(turnin and TURNIN_BADGE or QUEST_BADGE)
+        p.badge:Show()
+    end
+    local pinned = {} -- NPCs that have a route pin already: no spot of their own
 
     for i, st in ipairs(steps) do
         local prev = steps[i - 1]
@@ -978,11 +1183,12 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
 
     pool.route = route
     pool.instID = instID
-    pool.branchSig = nil
+    pool.branchSig = routeSignature(route)
     for _, br in ipairs(route.branches or {}) do
-        local qActive = isBranchQuestActive(br)
-        pool.branchSig = (pool.branchSig or "") .. (qActive and "1" or "0")
+        local quests = br.npcID and needs[br.npcID] or nil
+        local qActive = isBranchQuestActive(br) or quests ~= nil
         local killed = isBossKilled(instID, br)
+        if br.npcID then pinned[br.npcID] = true end
         if br.floor == shownFloor and not killed then
             local anchor = steps[br.after or 1]
             if anchor and anchor.floor == shownFloor then
@@ -1005,9 +1211,10 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
             p.label:SetText("!")
             p.label:SetTextColor(0.08, 0.05, 0.0)
             p.label:Show()
+            badge(p, nil)
             p.data = {
                 instID = instID, kind = "quest", name = br.name, tip = br.tip,
-                npcID = br.npcID, questID = br.questID, questActive = qActive,
+                npcID = br.npcID, questID = br.questID, questActive = qActive, quests = quests,
             }
             p:Show()
         end
@@ -1062,11 +1269,44 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
                 p.label:Show()
             end
 
+            local quests = st.npcID and needs[st.npcID] or nil
+            badge(p, quests, sz)
             p.data = {
                 instID = instID, index = i, order = (st.kind == "boss") and bossOrder or nil,
                 kind = st.kind, name = st.name, tip = st.tip, npcID = st.npcID,
-                toFloor = st.toFloor, killed = killed, isNext = isNext, step = st,
+                toFloor = st.toFloor, killed = killed, isNext = isNext, step = st, quests = quests,
             }
+            p:Show()
+        end
+        if st.npcID then pinned[st.npcID] = true end
+    end
+
+    -- Quest NPCs seen in this dungeon (route data and learned spots), only while a quest needs them.
+    for _, sp in ipairs(allSpots(instID, route)) do
+        local quests = needs[sp.npcID]
+        if quests and sp.floor == shownFloor and not pinned[sp.npcID] then
+            usedPins = usedPins + 1
+            local p = getOrMakePin(pool, usedPins, opts.onPinClick)
+            local sz = math.floor(pinSize * 0.8)
+            p:SetSize(sz, sz)
+            p:ClearAllPoints()
+            p:SetPoint("CENTER", pool, "TOPLEFT", sp.x * pw, -sp.y * ph)
+            p.ring:SetVertexColor(0, 0, 0, 0.85)
+            p.fill:SetSize(sz * 0.78, sz * 0.78)
+            p.fill:SetVertexColor(1.0, 0.82, 0.1, 0.95)
+            p.icon:Hide()
+            local turnin = true
+            for _, e in ipairs(quests) do
+                if not e.turnin then turnin = false end
+            end
+            p.label:SetText(turnin and "?" or "!")
+            p.label:SetTextColor(0.08, 0.05, 0.0)
+            p.label:Show()
+            badge(p, nil)
+            local QT = ns.QT
+            local name = sp.name or (QT and QT.field and QT.field(QT.db.Npc, sp.npcID, "name")) or ("#" .. sp.npcID)
+            p.data = { instID = instID, kind = "spot", name = name, npcID = sp.npcID, learned = sp.learned,
+                quests = quests }
             p:Show()
         end
     end
@@ -1148,6 +1388,16 @@ local function serializeRouteLua(instID, wingID, route)
     local parts = { head, serializeStepList("steps", route and route.steps) }
     if route and route.branches and #route.branches > 0 then
         parts[#parts + 1] = serializeStepList("branches", route.branches)
+    end
+    -- Quest NPC spots learned in play (all wings of the instance share them).
+    local spots = {}
+    for _, sp in ipairs(allSpots(instID, route)) do
+        local name = sp.name and (', name = "%s"'):format((sp.name:gsub('"', '\\"'))) or ""
+        spots[#spots + 1] = ("    { floor = %d, x = %.4f, y = %.4f, npcID = %d%s },"):format(sp.floor, sp.x, sp.y,
+            sp.npcID, name)
+    end
+    if #spots > 0 then
+        parts[#parts + 1] = "spots = {\n" .. table.concat(spots, "\n") .. "\n},"
     end
     return table.concat(parts, "\n")
 end
@@ -1417,6 +1667,8 @@ openMapRedraw = function()
             if data.kind == "boss" and (btn == "RightButton" or IsShiftKeyDown()) then
                 toggleBossKilled(data.instID or instID, data.step)
                 ET.RefreshAll()
+            elseif data.quests and IsShiftKeyDown() and ns.QT_ShowDetails then
+                ns.QT_ShowDetails(data.quests[1].questID)
             elseif data.kind == "stairs" and data.toFloor and view.floors and view.floors[data.toFloor] then
                 ns.say(L.ET_SWITCH_FLOOR:format(data.toFloor))
             end
@@ -1661,6 +1913,8 @@ local function layoutGPSMap(panOnly)
                         run.stepOverride = data.index
                     end
                     ET.RefreshAll()
+                elseif data.quests and IsShiftKeyDown() and ns.QT_ShowDetails then
+                    ns.QT_ShowDetails(data.quests[1].questID)
                 elseif data.kind == "stairs" and data.toFloor then
                     manualFloor = data.toFloor
                     ET.RefreshAll()
@@ -2396,6 +2650,33 @@ local function inspectUnit(unit)
     end
 end
 
+-- A quest NPC close by (target or mouseover, within duel range: about 10 yards) is remembered where you stand,
+-- when the locator knows your position on a floor that is certain (the game's map or the subzone says which).
+local LEARN_EVERY = 4   -- seconds between two sightings of one unit
+local learnedAt = {}    -- GUID -> time
+
+local function learnUnit(unit)
+    if not (hereID and UnitExists(unit)) then return end
+    local guid = UnitGUID(unit)
+    local npcID = guidInfo(guid)
+    if not (npcID and questNeeds()[npcID]) then return end
+    local now = GetTime()
+    if learnedAt[guid] and now - learnedAt[guid] < LEARN_EVERY then return end
+    local okD, near = pcall(CheckInteractDistance, unit, 3)
+    if not okD or isSecret(near) or not near then return end
+    local _, fl = playerMapInfo(hereID)
+    fl = fl or currentFloor
+    if not fl then
+        local floors = getDungeonFloors(hereID)
+        if floors and #floors == 1 then fl = 1 end
+    end
+    if not fl then return end
+    local u, v = getProjectedPlayerPos(hereID, fl)
+    if not (u and v) then return end
+    learnedAt[guid] = now
+    if rememberSpot(hereID, npcID, safeStr(UnitName(unit)), fl, u, v) then ET.RefreshAll(false) end
+end
+
 local resetPattern = _G.INSTANCE_RESET_SUCCESS
     and ("^" .. _G.INSTANCE_RESET_SUCCESS:gsub("[%(%)%.%+%-%*%?%[%]%^%$]", "%%%0"):gsub("%%s", ".+") .. "$")
     or nil
@@ -2441,6 +2722,12 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, _, _, arg5, arg6)
         initOpenMapBridge()
         hookMapKey()
         ET.RefreshAll()
+        -- A quest NPC targeted from afar is learned once you walk up to it.
+        if C_Timer and C_Timer.NewTicker then
+            C_Timer.NewTicker(1, function()
+                if hereID and isEnabled() then learnUnit("target") end
+            end)
+        end
         return
     end
     if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
@@ -2472,17 +2759,19 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, _, _, arg5, arg6)
         -- Bursts of this event: one redraw shortly after the last.
         if questRedrawPending then return end
         questRedrawPending = true
+        needCache = nil
         C_Timer.After(0.2, function()
             questRedrawPending = false
             if not isEnabled() then return end
-            -- Only party-quest branches depend on the quest log: skip the redraw unless one of them changed.
+            -- Only the quest marks depend on the quest log: skip the redraw unless one of them changed.
+            needCache = nil
             local layer = gpsFrame and gpsFrame.routeLayer
             if gpsFrame and gpsFrame:IsShown() and layer and layer.route
-                and branchSignature(layer.route) ~= layer.branchSig then
+                and routeSignature(layer.route) ~= layer.branchSig then
                 renderGPSContent()
             end
             if omPool and omPool:IsShown() and omPool.route
-                and branchSignature(omPool.route) ~= omPool.branchSig then
+                and routeSignature(omPool.route) ~= omPool.branchSig then
                 openMapRedraw()
             end
         end)
@@ -2515,8 +2804,10 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, _, _, arg5, arg6)
     elseif event == "BOSS_KILL" then
         markKilled(nil, safeStr(arg2))
     elseif event == "PLAYER_TARGET_CHANGED" then
+        learnUnit("target")
         inspectUnit("target")
     elseif event == "UPDATE_MOUSEOVER_UNIT" then
+        learnUnit("mouseover")
         inspectUnit("mouseover")
     elseif event == "NAME_PLATE_UNIT_ADDED" then
         inspectUnit(arg1)
