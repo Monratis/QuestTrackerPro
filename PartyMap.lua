@@ -99,7 +99,8 @@ local function click(self)
         return
     end
     -- Ctrl: a waypoint; a plain click does nothing (no waypoint by mistake).
-    if p and IsControlKeyDown() then QT.waypoint(p.map, p.x, p.y, p.entries[1] and p.entries[1].label or questTitle(p.entries[1].questID)) end
+    local e = p and p.entries and p.entries[1]
+    if e and IsControlKeyDown() then QT.waypoint(p.map, p.x, p.y, e.label or questTitle(e.questID)) end
 end
 
 -- Kept discreet (as ObjectiveMap.lua): a small see-through dot in the class colour with a thin dark edge in the

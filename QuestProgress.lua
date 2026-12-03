@@ -1048,6 +1048,7 @@ local function decorate(tip, map, key)
 end
 
 local function onUnit(tip)
+    if not tip or (tip.IsForbidden and tip:IsForbidden()) then return end
     local _, unit = tip:GetUnit()
     if not unit or secret(unit) then return end
     local guid = UnitGUID(unit)
@@ -1071,6 +1072,7 @@ local function onUnit(tip)
 end
 
 local function onItem(tip)
+    if not tip or (tip.IsForbidden and tip:IsForbidden()) then return end
     local _, link = tip:GetItem()
     if not link or secret(link) then return end
     decorate(tip, "item", tonumber(link:match("item:(%d+)")))
@@ -1095,6 +1097,7 @@ end
 
 -- World objects have no ID in the tooltip: their name is the first line, the owner is the world (UIParent).
 local function onShow(tip)
+    if not tip or (tip.IsForbidden and tip:IsForbidden()) then return end
     if shown[tip] or tip:GetOwner() ~= UIParent or tip:GetUnit() or tip:GetItem() then return end
     local first = _G[tip:GetName() .. "TextLeft1"]
     local name = first and first:GetText()
@@ -1374,8 +1377,9 @@ local function hookPlater()
     end
 
     hooksecurefunc(Plater, "UpdatePlateFrame", function(plateFrame, actorType)
+        if not plateFrame or (plateFrame.IsForbidden and plateFrame:IsForbidden()) then return end
         if not platerOn() then
-            if plateFrame then clearPlaterQuest(plateFrame) end
+            clearPlaterQuest(plateFrame)
             return
         end
         if actorType ~= "enemynpc" and actorType ~= "friendlynpc" then return end
@@ -1473,25 +1477,27 @@ end
 -- The health bar to sit next to, whichever addon draws the plate (else the plate itself).
 local function plateAnchor(plate)
     for _, f in ipairs({ plate.unitFrame, plate.UnitFrame }) do
-        if type(f) == "table" then
+        if type(f) == "table" and not (f.IsForbidden and f:IsForbidden()) then
             local bar = f.healthBar or f.Health
-            if type(bar) == "table" and bar.IsVisible and bar:IsVisible() then return bar end
+            if type(bar) == "table" and not (bar.IsForbidden and bar:IsForbidden()) and bar.IsVisible and bar:IsVisible() then return bar end
         end
     end
     return plate
 end
 
 local function hidePlateIcon(plate)
-    local f = plate and plateIcons[plate]
+    if not plate or (plate.IsForbidden and plate:IsForbidden()) then return end
+    local f = plateIcons[plate]
     if f then f:Hide() end
 end
 
 local function updatePlateIcon(unit)
     if not unit or secret(unit) then return end
     local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit(unit)
-    if not plate then return end
+    if not plate or (plate.IsForbidden and plate:IsForbidden()) then return end
     local kind
-    if plateIconsOn() and not UnitIsDead(unit) then
+    local dead = UnitIsDead(unit)
+    if plateIconsOn() and not secret(dead) and not dead then
         local guid = UnitGUID(unit)
         if guid and not secret(guid) and type(guid) == "string" then
             local gtype, _, _, _, _, id = strsplit("-", guid)
@@ -1534,12 +1540,14 @@ end
 local function refreshPlateIcons()
     if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
     for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
-        local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
-            or (plate.unitFrame and plate.unitFrame.unit)
-        if unit and not secret(unit) then
-            updatePlateIcon(unit)
-        else
-            hidePlateIcon(plate)
+        if plate and not (plate.IsForbidden and plate:IsForbidden()) then
+            local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+                or (plate.unitFrame and plate.unitFrame.unit)
+            if unit and not secret(unit) then
+                updatePlateIcon(unit)
+            else
+                hidePlateIcon(plate)
+            end
         end
     end
 end
@@ -1553,7 +1561,7 @@ plateEvents:SetScript("OnEvent", function(_, event, unit)
     if event == "NAME_PLATE_UNIT_ADDED" then
         updatePlateIcon(unit)
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
-        if unit and not secret(unit) then
+        if unit and not secret(unit) and C_NamePlate and C_NamePlate.GetNamePlateForUnit then
             hidePlateIcon(C_NamePlate.GetNamePlateForUnit(unit))
         end
     else
@@ -1644,7 +1652,9 @@ local function remindLoot(guid, npcID, name, tries)
 end
 
 local function watchDeath(unit)
-    if not lootReminderOn() or not unit or secret(unit) or not UnitExists(unit) or not UnitIsDead(unit) then return end
+    if not lootReminderOn() or not unit or secret(unit) or not UnitExists(unit) then return end
+    local dead = UnitIsDead(unit)
+    if secret(dead) or not dead then return end
     local guid = UnitGUID(unit)
     if not guid or secret(guid) or lootWatch[guid] or lootDone[guid] then return end
     local npcID = guidNpcId(guid)

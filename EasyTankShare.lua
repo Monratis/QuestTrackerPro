@@ -251,6 +251,7 @@ local function onDigest(text, sender, channel)
     if channel == "GUILD" and differs and not repliedTo[sender] then
         repliedTo[sender] = true
         C_Timer.After(2 + math.random() * 18, function()
+            if not enabled() then return end
             for _, m in ipairs(digestMessages()) do post(m, "WHISPER", sender) end
         end)
     end

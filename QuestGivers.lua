@@ -402,7 +402,7 @@ local function pause(i)
     end
 end
 
-local repState -- (below)
+local repState, lastRep -- (below)
 local function work()
     QT.loadZones()
     local Q = QDB.Quest
@@ -586,7 +586,6 @@ end
 
 -- Which of the reputations quests ask for the player has reached: a change of reputation matters only when this
 -- changes (UPDATE_FACTION comes with nearly every kill).
-local lastRep
 function repState()
     local parts = {}
     for key, r in pairs(repChecks) do

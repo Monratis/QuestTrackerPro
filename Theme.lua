@@ -204,7 +204,7 @@ local menu, dismiss, activeAnchor, menuSkinnedBy
 function T.NotifyChange()
     if notifying then return end
     notifying = true
-    T.ApplyRegisteredDialogs()
+    pcall(T.ApplyRegisteredDialogs)
     if menu and menu.sf and menu.sf.ScrollBar and menuSkinnedBy ~= T.EffectiveId() then
         T.SkinScrollBar(menu.sf.ScrollBar)
         menuSkinnedBy = T.EffectiveId()

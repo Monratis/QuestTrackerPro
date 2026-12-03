@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.78
+
+- **No more Blizzard UI blocked action popups**: removed automatic raid target marking from the spotted-mob alert (which triggered `ADDON_ACTION_BLOCKED` in combat/restricted situations) and deferred Blizzard tracker muting/alpha changes until combat ends.
+- **Nameplate & tooltip safety**: guarded nameplate quest icons, Plater hooks, tooltips, and combat unit checks against forbidden frames and secret unit values.
+- **Bug fixes**: fixed item drop-rate/area helper scoping in quest source lookups, Blizzard tracker unmute after combat, QuestGivers reputation cache scoping, empty pin entry guard on the party map, guild whisper delay check in Dungeon Map sharing, SavedVariables/minimap drag guards, and dialog theme notification error safety.
+
 ## 1.0.0.77
 
 - **Quests you already have are marked**: the quest details window shows "In your quest log" for a quest you have taken but not finished yet.
