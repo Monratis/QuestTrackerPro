@@ -11142,11 +11142,12 @@ function C.rareSpotter()
         return table.concat(out, ", ")
     end
 
-    -- A skull over the mob, unless it is marked already or we may not mark (a raid without lead or assist).
+    -- A skull over the mob, unless it is marked already. In a raid without lead or assist we may not mark:
+    -- returns true then, so the alert says so.
     local function markSkull(unit)
         if not SetRaidTarget or not GetRaidTargetIndex or GetRaidTargetIndex(unit) then return end
         if IsInRaid and IsInRaid() and not (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) then
-            return
+            return true
         end
         pcall(SetRaidTarget, unit, SKULL)
     end
@@ -11164,14 +11165,16 @@ function C.rareSpotter()
                 if guid and (not alerted[guid] or now - alerted[guid] > 300) then
                     alerted[guid] = now
                     local msg = L.QT_RARE_FOUND:format(n.name)
-                    local sub = L.QT_RARE_FOUND_SUB:format(questText(quests))
+                    local noSkull = markSkull(n.unit)
+                    local extra = noSkull and ("\n|cffff8040" .. L.QT_RARE_NO_SKULL .. "|r") or ""
+                    local sub = L.QT_RARE_FOUND_SUB:format(questText(quests)) .. extra
                     showAlert(msg, SPOT_ICON, false, sub)
                     DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99Quest Tracker Pro|r: " .. msg .. " "
-                        .. L.QT_RARE_FOUND_SUB:format(questText(quests, true)))
+                        .. L.QT_RARE_FOUND_SUB:format(questText(quests, true))
+                        .. (noSkull and (" |cffff8040" .. L.QT_RARE_NO_SKULL .. "|r") or ""))
                     local ids = {}
                     for _, q in ipairs(quests) do ids[#ids + 1] = q.id end
                     C.spotGlow(ids)
-                    markSkull(n.unit)
                     if PlaySound then pcall(PlaySound, 8959) end
                 end
             end

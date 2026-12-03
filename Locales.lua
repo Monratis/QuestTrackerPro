@@ -228,6 +228,7 @@ local strings = {
         QT_RARE_OPT = "When a mob you need for a quest in your log - a rare, or one with only a few spawn points - appears in your target, under the mouse or on a nameplate, an alert tells you to go for it. Turn on enemy nameplates (V key) to notice it from afar.",
         QT_RARE_FOUND = "Quest mob spotted: %s!",
         QT_RARE_FOUND_SUB = "Needed for: %s. Target it before it is gone.",
+        QT_RARE_NO_SKULL = "No skull marker: you need raid lead or assist to mark it.",
         QT_D_RARE = "Rare",
         QT_D_TALK = "Friendly NPC - talk to them, do not attack",
         QT_D_DROPS = "Kill it to get: %s",

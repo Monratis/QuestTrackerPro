@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.69
+
+- **Quest mob spotted** in a raid without lead or assist: the alert says the skull could not be placed.
+
 ## 1.0.0.68
 
 - **Quest mob spotted** alert: the quests are shown in their colour like quest links (each one once), and the chat line has clickable quest links.
