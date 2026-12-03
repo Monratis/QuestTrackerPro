@@ -272,6 +272,7 @@ ns.PartyMap_Refresh = refreshSoon
 
 local layer = {
     on = on, miniOn = miniOn, ref = "QuestTrackerProParty", make = makeMark, set = setMark, above = 5,
+    gap = 12, -- UI units: dots closer than this on the world map are one (QuestGivers.lua)
     byMap = function() return byMap end, gen = function() return generation end,
     menu = {
         id = "partyMap",
