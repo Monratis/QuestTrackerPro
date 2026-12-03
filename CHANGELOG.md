@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.68
+
+- **Quest mob spotted** alert: the quests are shown in their colour like quest links (each one once), and the chat line has clickable quest links.
+- The spotted mob's quests **light up softly** in the tracker for a few seconds.
+- The spotted mob gets a **skull** raid marker over its head (unless it is marked already).
+
 ## 1.0.0.67
 
 - **"Apply & Reload"** in the window that splits features between Quest Tracker Pro and Questie: the button now saves your picks and reloads the UI right away, so the change takes effect at once.
