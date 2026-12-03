@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.70
+
+- **Quest mob spotted** alert: click it to open the details of the quest the mob is needed for. It stays while the mouse is on it.
+- The alert sits a bit higher on the screen by default (a position you moved it to is kept).
+
 ## 1.0.0.69
 
 - **Quest mob spotted** in a raid without lead or assist: the alert says the skull could not be placed.
