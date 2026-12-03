@@ -324,6 +324,58 @@ local function wingFromHintText(base, text)
     return nil
 end
 
+-- Where the game's own map really changes floor, learned while walking:
+-- [instID]["a>b"] = { x, y (on floor a), x2, y2 (on floor b), n }. A route's stairs marker moves there.
+local stairsGen = 0          -- bumped when a learned floor change moves, so the routes are rebuilt
+local STAIRS_N_CAP = 8       -- a learned floor change averages at most this many crossings
+local stairsCache = setmetatable({}, { __mode = "k" })
+
+local function learnedStairs(instID)
+    local s = S()
+    if type(s.easyTankStairs) ~= "table" then s.easyTankStairs = {} end
+    local t = s.easyTankStairs[instID]
+    if type(t) ~= "table" then
+        t = {}
+        s.easyTankStairs[instID] = t
+    end
+    return t
+end
+
+-- The steps with every stairs marker moved to the learned floor change (the same steps when none is learned).
+local function withLearnedStairs(instID, steps)
+    local t = learnedStairs(instID)
+    if next(t) == nil then return steps end
+    local c = stairsCache[steps]
+    if c and c.gen == stairsGen and c.inst == instID then return c.out end
+    local out
+    for i, st in ipairs(steps) do
+        if st.kind == "stairs" and st.floor and st.toFloor then
+            local x, y
+            local fw = t[st.floor .. ">" .. st.toFloor]
+            if type(fw) == "table" and fw.x then x, y = fw.x, fw.y end
+            if not x then
+                local bw = t[st.toFloor .. ">" .. st.floor]
+                if type(bw) == "table" and bw.x2 then x, y = bw.x2, bw.y2 end
+            end
+            if x and y and (math.abs(x - st.x) > 0.002 or math.abs(y - st.y) > 0.002) then
+                if not out then
+                    out = {}
+                    for k, v in ipairs(steps) do out[k] = v end
+                end
+                local cp = {}
+                for k, v in pairs(st) do cp[k] = v end
+                -- The drawn way there led to the old spot: keep it only when the marker barely moved.
+                if math.abs(x - st.x) + math.abs(y - st.y) > 0.06 then cp.pts = nil end
+                cp.x, cp.y, cp.learned = x, y, true
+                out[i] = cp
+            end
+        end
+    end
+    out = out or steps
+    stairsCache[steps] = { gen = stairsGen, inst = instID, out = out }
+    return out
+end
+
 -- Resolves active route table: { instID, name, steps, branches, wings, wing }
 local function getActiveRoute(instID, preferWingID, preferFloor, hintText)
     local base = getBaseRoute(instID)
@@ -359,7 +411,7 @@ local function getActiveRoute(instID, preferWingID, preferFloor, hintText)
             name = base.name,
             wing = chosen,
             wings = base.wings,
-            steps = (ov and ov.steps) or chosen.steps or {},
+            steps = (ov and ov.steps) or withLearnedStairs(instID, chosen.steps or {}),
             branches = (ov and ov.branches) or chosen.branches or base.branches or {},
             raid = base.raid,
         }
@@ -370,7 +422,7 @@ local function getActiveRoute(instID, preferWingID, preferFloor, hintText)
     return {
         instID = instID,
         name = base.name,
-        steps = (ov and ov.steps) or base.steps or {},
+        steps = (ov and ov.steps) or withLearnedStairs(instID, base.steps or {}),
         branches = (ov and ov.branches) or base.branches or {},
         raid = base.raid,
     }
@@ -414,8 +466,13 @@ local function detectWingFromEnvironment(instID)
     return nil
 end
 
+local playerMapInfo -- defined below, with the map art
+
+-- The floor you are on: the game's own map first, then the subzone text against the floor names.
 local function detectFloorFromSubZone(instID)
     if not instID then return nil end
+    local _, pf = playerMapInfo(instID)
+    if pf then return pf end
     local sub = safeStr(GetSubZoneText())
     local mini = safeStr(GetMinimapZoneText())
     local om = _G.OpenMap
@@ -903,7 +960,7 @@ end
 -- frames can still draw you. playerMapInfo gives the map the game puts you on, and which of our floors it is.
 local floorByMap = {}
 
-local function playerMapInfo(instID)
+playerMapInfo = function(instID)
     if not (C_Map and C_Map.GetBestMapForUnit) then return nil end
     local ok, mapID = pcall(C_Map.GetBestMapForUnit, "player")
     mapID = ok and safeNum(mapID) or nil
@@ -935,6 +992,33 @@ local function playerMapInfo(instID)
         floorByMap[mapID] = idx
     end
     return mapID, idx or nil
+end
+
+-- The game's map just moved you from floor a to floor b: remember where you are (on both floors' pictures),
+-- so the route's stairs marker shows the real way between them. Needs the locator's fresh position.
+local function learnStairs(instID, a, b)
+    local own = ns.EasyTankLocator
+    if not (own and own.IsRunning() and a and b and a ~= b) then return end
+    local wx, wy = own.Get()
+    local bnds = ns.EasyTankBounds and ns.EasyTankBounds[instID]
+    if not (wx and wy and bnds and bnds[a] and bnds[b]) then return end
+    local u, v = projectPointOnBounds(bnds, a, wx, wy)
+    local u2, v2 = projectPointOnBounds(bnds, b, wx, wy)
+    if not (u and v and u2 and v2) then return end
+    local t = learnedStairs(instID)
+    local key = a .. ">" .. b
+    local e = t[key]
+    local function r(x) return math.floor(x * 10000 + 0.5) / 10000 end
+    -- A crossing far from the known one is another way between the floors: the latest way you took wins.
+    if type(e) ~= "table" or not e.x or math.abs(e.x - u) + math.abs(e.y - v) > 0.08 then
+        t[key] = { x = r(u), y = r(v), x2 = r(u2), y2 = r(v2), n = 1 }
+    else
+        local n = math.min(e.n or 1, STAIRS_N_CAP)
+        e.x, e.y = r((e.x * n + u) / (n + 1)), r((e.y * n + v) / (n + 1))
+        e.x2, e.y2 = r(((e.x2 or u2) * n + u2) / (n + 1)), r(((e.y2 or v2) * n + v2) / (n + 1))
+        e.n = n + 1
+    end
+    stairsGen = stairsGen + 1
 end
 
 ---------------------------------------------------------------------------
@@ -1111,10 +1195,10 @@ local function branchSignature(route)
     return sig
 end
 
--- What the map shows depends on: the branches' quest state, the needed NPCs, the learned spots.
+-- What the map shows depends on: the branches' quest state, the needed NPCs, the learned spots and floor changes.
 local function routeSignature(route)
     local _, sig = questNeeds()
-    return (branchSignature(route) or "") .. "|" .. sig .. "|" .. spotGen
+    return (branchSignature(route) or "") .. "|" .. sig .. "|" .. spotGen .. "|" .. stairsGen
 end
 
 
@@ -2380,6 +2464,19 @@ local function buildGPSFrame()
             f.locWait = 0
             local pw, ph = page:GetWidth() or 0, page:GetHeight() or 0
             if hereID and pw > 0 and ph > 0 then
+                -- You changed floor on the game's map: follow you (a manual floor pick stays until then) and
+                -- remember where the floors meet.
+                if f.pfInst ~= hereID then f.pfInst, f.lastPF = hereID, nil end
+                local _, pfNow = playerMapInfo(hereID)
+                if pfNow and pfNow ~= f.lastPF then
+                    local was = f.lastPF
+                    f.lastPF = pfNow
+                    if was then learnStairs(hereID, was, pfNow) end
+                    if pfNow ~= currentFloor or was then
+                        currentFloor, manualFloor = pfNow, nil
+                        ET.RefreshAll(false)
+                    end
+                end
                 local u, v, heading, why, walkRot = getProjectedPlayerPos(hereID, gpsView.floor)
                 if u and v then
                     if not f.haloAnchored then
@@ -2433,14 +2530,6 @@ local function buildGPSFrame()
                     local mapID, pf
                     if native then mapID, pf = playerMapInfo(hereID) end
                     if native and mapID then
-                        if pf and pf ~= f.lastPF then
-                            -- You changed floor: follow you (a manual floor pick stays until then).
-                            f.lastPF = pf
-                            if pf ~= currentFloor then
-                                currentFloor, manualFloor = pf, nil
-                                ET.RefreshAll(false)
-                            end
-                        end
                         if not pf or pf == gpsView.floor then
                             local okA = true
                             if native.map ~= mapID then

@@ -12,6 +12,7 @@ local L = ns.L
 
 local CONTRACT = 5          -- the QuestieDB contract this file was written against (Questie 12.16 uses 5 too)
 local WIDTH, MAX_HEIGHT = 300, 460 -- defaults; resized values are saved in settings().width / maxHeight
+local MIN_BODY_H = 160 -- the list area never gets smaller than this (a few quests stay readable)
 local HEADER_H, PAD, LINE_GAP, OBJ_INDENT = 22, 4, 1, 12
 local ITEM_SOURCES = 40     -- drop sources read per item objective
 local ITEM_SIZE, BIG_SIZE = 20, 44
@@ -86,7 +87,7 @@ function C.applySize()
         WIDTH = math.floor(196 + size * 8)
     end
     if type(s.maxHeight) == "number" then
-        MAX_HEIGHT = math.max(80, math.min(1000, math.floor(s.maxHeight + 0.5)))
+        MAX_HEIGHT = math.max(MIN_BODY_H, math.min(1000, math.floor(s.maxHeight + 0.5)))
     else
         MAX_HEIGHT = 460
     end
@@ -9393,7 +9394,7 @@ local function createFrame()
     local function defaultBounds()
         local maxScreenH = math.max(400, math.floor((UIParent:GetHeight() or 1000) - 40))
         local chrome = C.chromeH()
-        return 220, chrome + 80, 700, math.min(chrome + 1000, maxScreenH)
+        return 220, chrome + MIN_BODY_H, 700, math.min(chrome + 1000, maxScreenH)
     end
     setResizeBounds(defaultBounds())
     local function savePos(pinRight)
@@ -9718,7 +9719,7 @@ local function createFrame()
             if not lockH then
                 local finalH = math.floor(frame:GetHeight() + 0.5)
                 local chrome = C.chromeH()
-                local newMaxH = math.max(80, math.min(1000, finalH - chrome))
+                local newMaxH = math.max(MIN_BODY_H, math.min(1000, finalH - chrome))
                 if edge == "BOTTOM" or wasClipped or math.abs(finalH - startH) >= 12 then
                     s.maxHeight = newMaxH
                 end
@@ -12044,8 +12045,37 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
     end
 end
 
+-- /mqt why: for each quest in the log, why the tracker lists it here or leaves it out.
+function C.explainHere()
+    if dbError then
+        print("|cff66ccffQTP|r " .. dbError)
+        return
+    end
+    readHere()
+    local function setText(set)
+        local t = {}
+        for a in pairs(set or {}) do t[#t + 1] = tostring(a) end
+        table.sort(t)
+        return #t > 0 and table.concat(t, ",") or "-"
+    end
+    print(("|cff66ccffQTP why|r here: area=%s instance=%s (%s) zone=%s"):format(tostring(here.area),
+        tostring(here.inInstance), tostring(here.instanceName), tostring(here.zoneText)))
+    for _, e in ipairs(readLog()) do
+        e.complete = C_QuestLog.IsComplete(e.id) and true or false
+        local raw = field(QDB.Quest, e.id, "zoneOrSort")
+        print(("%s |cffffd100%d %s|r hdr=%s sort=%s->%s obj=%s fin=%s"):format(
+            logQuestHere(e) and "|cff40ff40SHOW|r" or "|cffff5050hide|r", e.id, tostring(e.info.title),
+            tostring(e.header), tostring(raw), tostring(questZone(e.id)), setText(objectiveAreas(e.id)),
+            setText(finisherAreas(e.id))))
+    end
+end
+
 SLASH_MONRAQUESTTRACKER1 = "/mqt"
 SlashCmdList.MONRAQUESTTRACKER = function(msg)
+    if (msg or ""):lower():match("^%s*why") then
+        C.explainHere()
+        return
+    end
     -- /mqt clean: the quest item clean-up.
     if (msg or ""):lower():match("^%s*clean") then
         if not dbError then openCleanup() end

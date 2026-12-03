@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0.73
+
+- **Dungeon Map follows your floor**: the map switches to the floor the game puts you on as you go, also while the player arrow is shown (a floor you picked by hand stays until you really change floor).
+- **Real floor changes, learned**: when the game moves you to another floor, the map remembers where you were and puts that route's stairs marker there, so it shows the real way up or down even where no data exists (Uldaman, Blackrock Depths, Maraudon, Dire Maul). Your own edited routes are left alone.
+- **Route fixes**: stairs moved to the real floor changes in Blackfathom Deeps, Shadowfang Keep, Gnomeregan and Deadmines; every new floor now has an entry marker, so the route line starts where you arrive. Blackfathom Deeps: Lorgus Jett in his side passage, Baron Aquanis and Old Serra'kis at their real spots. Scholomance rebuilt with the bosses on their right floors.
+- **Tracker** can no longer be resized so small that no quest is readable.
+- `/mqt why` lists, for each quest in your log, why the tracker shows or hides it here.
+
 ## 1.0.0.72
 
 - **Dungeon Map spots are shared**: quest NPC spots learned in dungeons are exchanged with other Quest Tracker Pro users, so the maps fill up together. A new spot goes to your group and guild right away; entering a dungeon in a group, everyone shares their spots of it; at login guild members swap the spots the other one is missing. Shared spots never move one you saw yourself. Turn it off or on with `/dm share`.
