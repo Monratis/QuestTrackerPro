@@ -900,6 +900,7 @@ local function setupWorldMap(layer)
             f:ClearAllPoints()
             f:SetPoint("CENTER", canvas, "TOPLEFT", px, -py)
             f:SetSize(size, size)
+            f.ui = ui
             setMark(f, p)
             -- (a frame level on the map cannot change in combat)
             if not InCombatLockdown() then f:SetFrameLevel(level) end
@@ -1000,6 +1001,7 @@ local function setupWorldMap(layer)
         for i = 1, used do
             local f = pool[i]
             f:SetSize(size, size)
+            f.ui = ui
             if f.pin then setMark(f, f.pin) end
         end
     end)
@@ -1070,6 +1072,7 @@ local function setupMinimap(layer)
         if not f then
             f = makeMark(Minimap)
             f:SetSize(MINI_PIN, MINI_PIN)
+            f.ui = 1
             pool[used] = f
         end
         return f
@@ -1200,11 +1203,17 @@ ns.MapDot = {
         f.dot:SetTexture(MEDIA .. "Dot")
         f.dot:SetPoint("CENTER")
     end,
-    -- d: the dot's size (UI units); r, g, b, a: its colour.
-    set = function(f, d, r, g, b, a)
+    -- share: the dot's share of the mark's size; r, g, b, a: its colour. Everything scales with the mark (f.ui:
+    -- the parent's units of one UI unit, set by the layer), so a dot keeps one size on screen at every zoom - no
+    -- floor or edge in the canvas's own units that would blow it up when the map zooms in.
+    set = function(f, share, r, g, b, a)
+        local u = f.ui or 1
+        local w = f:GetWidth() or 0
+        if w <= 0 then w = PIN * u end
         -- (both textures hold the same circle: the fill's edge sits inside the outline's)
-        f.ring:SetSize(d + 2, d + 2)
-        f.dot:SetSize(d + 2, d + 2)
+        local d = math.max(4 * u, w * share) + 2 * u
+        f.ring:SetSize(d, d)
+        f.dot:SetSize(d, d)
         f.dot:SetVertexColor(r, g, b, a)
     end,
 }

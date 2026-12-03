@@ -19,7 +19,6 @@ if type(QT) ~= "table" or QT.dbError or not QT.groups then return end
 
 local MERGE = 1.5           -- map percent: spawns of one quest this close are one mark
 local MAX_PINS = 3000       -- marks at most (all quests, all maps)
-local PIN = 16              -- UI units: a mark (the layer sizes it; this when it has no size yet)
 local DOT = 0.4             -- the dot's share of the mark's size
 local ALPHA = 0.5           -- the dot's opacity
 
@@ -159,11 +158,8 @@ end
 
 local function setMark(f, p)
     f.pin = p
-    local s = f:GetWidth() or 0
-    if s <= 0 then s = PIN end
-    local d = math.max(4, math.floor(s * DOT + 0.5))
     local c = COLORS[(p.entries[1].questID % #COLORS) + 1]
-    ns.MapDot.set(f, d, c[1], c[2], c[3], ALPHA)
+    ns.MapDot.set(f, DOT, c[1], c[2], c[3], ALPHA)
 end
 
 ---------------------------------------------------------------------------

@@ -24,7 +24,6 @@ local LINK = 8              -- map percent: an objective's spawns this close are
 local PLACES = 3            -- places drawn for one objective on one map (where most of its spawns are)
 local MAX_PINS = 500        -- marks at most (the whole party)
 local MAX_GROUP = 5          -- party only (as Questie)
-local PIN = 16              -- UI units: a mark (the layer sizes it; this when it has no size yet)
 local FALLBACK = { r = 0.4, g = 0.8, b = 1 }
 local DOT = 0.45            -- the dot's share of the mark's size
 local ALPHA = 0.55          -- the dot's opacity
@@ -117,11 +116,8 @@ end
 
 local function setMark(f, p)
     f.pin = p
-    local s = f:GetWidth() or 0
-    if s <= 0 then s = PIN end
-    local d = math.max(4, math.floor(s * DOT + 0.5))
     local c = classColor(p.entries[1].name)
-    ns.MapDot.set(f, d, c.r, c.g, c.b, ALPHA)
+    ns.MapDot.set(f, DOT, c.r, c.g, c.b, ALPHA)
 end
 
 ---------------------------------------------------------------------------

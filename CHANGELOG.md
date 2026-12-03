@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.85
+
+- **Map dots keep their size**: quest objective and party member dots on the world map no longer grow large when you zoom in (Blizzard map and OpenMap); they stay the same size on screen at every zoom.
+
 ## 1.0.0.84
 
 - **Fixed an empty tracker**: a Lua error introduced in 1.0.0.83 stopped the tracker from refreshing, so it showed only its header bar and would not expand (quest objective pins on the map were affected too).
