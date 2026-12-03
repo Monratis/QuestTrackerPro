@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.81
+
+- **Pure-Lua data table decoding**: replaced dynamic `loadstring` decoding for QuestieDB zone and drop tables with a direct Lua table parser.
+
 ## 1.0.0.80
 
 - **Smooth expand & collapse**: folding or opening the tracker and individual quest sections now animates smoothly with rotating arrows and subtle hover highlights. Shift-click any section header to collapse or expand all sections at once.
