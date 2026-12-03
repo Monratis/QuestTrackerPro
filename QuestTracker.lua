@@ -711,7 +711,7 @@ local muted, blizzardHooked, muteCombatPending = false, false, false
 
 local function mouseOff(f)
     if not (f and f.IsMouseEnabled) or mouseOffSet[f] then return end
-    if InCombatLockdown and InCombatLockdown() and f.IsProtected and f:IsProtected() then
+    if InCombatLockdown and InCombatLockdown() then
         muteCombatPending = true
         return
     end
@@ -806,12 +806,24 @@ function setBlizzardMuted(on)
         blizzardHooked = true
         -- Edit Mode, managed frames and other addons set the alpha back.
         hooksecurefunc(otf, "SetAlpha", function(self, a)
-            if muted and a ~= 0 then self:SetAlpha(0) end
+            if muted and a ~= 0 then
+                if InCombatLockdown and InCombatLockdown() then
+                    muteCombatPending = true
+                else
+                    self:SetAlpha(0)
+                end
+            end
         end)
         local qtf = _G.QuestTimerFrame
         if qtf and qtf.SetAlpha then
             hooksecurefunc(qtf, "SetAlpha", function(self, a)
-                if muted and a ~= 0 and self.GetParent and self:GetParent() ~= otf then self:SetAlpha(0) end
+                if muted and a ~= 0 and self.GetParent and self:GetParent() ~= otf then
+                    if InCombatLockdown and InCombatLockdown() then
+                        muteCombatPending = true
+                    else
+                        self:SetAlpha(0)
+                    end
+                end
             end)
         end
         if otf == _G.ObjectiveTrackerFrame then
@@ -828,6 +840,10 @@ function setBlizzardMuted(on)
         end
     end
     muted = on
+    if InCombatLockdown and InCombatLockdown() then
+        muteCombatPending = true
+        return
+    end
     if on then
         otf:SetAlpha(0)
         local master = otf.HeaderMenu or otf.Header
@@ -861,6 +877,12 @@ function setBlizzardMuted(on)
         otf:SetAlpha(1)
         local qtf = _G.QuestTimerFrame
         if qtf and qtf.GetParent and qtf:GetParent() ~= otf and qtf.SetAlpha then qtf:SetAlpha(1) end
+    end
+end
+function C.flushBlizzardMute()
+    if muteCombatPending then
+        muteCombatPending = false
+        setBlizzardMuted(muted)
     end
 end
 end -- muting
@@ -1246,7 +1268,7 @@ function isNow(w, getNpcs, getPos)
         else
             -- Nothing known to aim at: not on a live mob the player is fighting (any target is "in range").
             targetOk = not use.hasExplicitSpot
-                and not (UnitAffectingCombat("target") and UnitCanAttack("player", "target") and not UnitIsDead("target"))
+                and not (known(UnitAffectingCombat("target")) and known(UnitCanAttack("player", "target")) and not known(UnitIsDead("target")))
         end
         if targetOk and (specialRange == 1 or specialRange == true) and unitClose("target", 3) ~= false
             and (mounted or itemUsable() ~= false) then
@@ -1267,7 +1289,7 @@ function isNow(w, getNpcs, getPos)
                         local reach = itemReach(item.itemID, n.unit)
                         if reach == true then
                             return true, n.name
-                        elseif reach == nil and isExplicit and (n.unit == "target" or n.unit == "mouseover") and not UnitIsDead(n.unit) and close == true then
+                        elseif reach == nil and isExplicit and (n.unit == "target" or n.unit == "mouseover") and not known(UnitIsDead(n.unit)) and close == true then
                             return true, n.name
                         end
                     end
@@ -2131,7 +2153,7 @@ do
             local ok, name = pcall(GetGameMessageInfo, msgType)
             if ok and type(name) == "string" then return NAMES[name] == true end
         end
-        if type(msg) ~= "string" then return false end
+        if type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return false end
         if not patterns then
             patterns = {}
             for name in pairs(NAMES) do
@@ -2468,7 +2490,7 @@ do
 local npcAreaCache, sourceCache, sourceEmptyAt = {}, {}, {}
 local rateCache, rateEmptyAt, RATE_RETRY = {}, {}, 30
 
-local function npcAreas(id)
+function C.npcAreas(id)
     local set = npcAreaCache[id]
     if not set then
         set = {}
@@ -2478,7 +2500,7 @@ local function npcAreas(id)
     return set
 end
 
-local function dropRatesOn()
+function C.dropRatesOn()
     return settings().dropRates ~= false
 end
 
@@ -2486,7 +2508,7 @@ end
 -- with its chance to drop the item.
 local function dropNames(npcs, item)
     local inArea, other, seen = {}, {}, {}
-    local rates = item and dropRatesOn()
+    local rates = item and C.dropRatesOn()
     for i = 1, math.min(#npcs, 40) do
         local npc = npcs[i]
         local n = field(QDB.Npc, npc, "name")
@@ -2498,7 +2520,7 @@ local function dropNames(npcs, item)
             local rate = rates and ns.FormatDropRate(ns.DropRate(item, npc))
             if rate then tags[#tags + 1] = rate end
             local entry = { name = #tags > 0 and (n .. " (" .. table.concat(tags, ", ") .. ")") or n, boss = boss }
-            if here.area and npcAreas(npc)[here.area] then
+            if here.area and C.npcAreas(npc)[here.area] then
                 inArea[#inArea + 1] = entry
             else
                 other[#other + 1] = entry
@@ -2533,7 +2555,7 @@ end
 
 -- { key = lowercased name found in the objective text, text = hint } per objective with a source worth naming.
 function objectiveSources(questID)
-    local key = questID .. ":" .. tostring(here.area) .. (dropRatesOn() and ":r" or "")
+    local key = questID .. ":" .. tostring(here.area) .. (C.dropRatesOn() and ":r" or "")
     local cached = sourceCache[key]
     if cached and (#cached > 0 or GetTime() - (sourceEmptyAt[key] or 0) < RATE_RETRY) then return cached end
     local list = {}
@@ -2578,7 +2600,7 @@ end
 -- { key = lowercased item name, text = "34%" or "12-45%" } per item objective whose drop chance is known: the
 -- mobs in the current area count when some drop it here, else all of them.
 function objectiveRates(questID)
-    if not dropRatesOn() then return nil end
+    if not C.dropRatesOn() then return nil end
     local key = questID .. ":" .. tostring(here.area)
     local cached = rateCache[key]
     -- (an empty result is asked again after a while: the drop tables may not have been ready yet)
@@ -2594,7 +2616,7 @@ function objectiveRates(questID)
                 local r = ns.DropRate(e[1], npcs[i])
                 if r then
                     lo, hi = math.min(lo or r, r), math.max(hi or r, r)
-                    if here.area and npcAreas(npcs[i])[here.area] then
+                    if here.area and C.npcAreas(npcs[i])[here.area] then
                         loHere, hiHere = math.min(loHere or r, r), math.max(hiHere or r, r)
                     end
                 end
@@ -2702,7 +2724,7 @@ function C.lookTargets(questID)
             local npcs = field(QDB.Item, e[1], "npcDrops")
             if iname and type(npcs) == "table" and #npcs > 0 and #npcs <= 3 then
                 for _, npc in ipairs(npcs) do
-                    local r = ns.DropRate and dropRatesOn() and not C.friendlyOnly(npc) and ns.DropRate(e[1], npc)
+                    local r = ns.DropRate and C.dropRatesOn() and not C.friendlyOnly(npc) and ns.DropRate(e[1], npc)
                     add("npc", QDB.Npc, npc, iname, true, r and ("%s (%s)"):format(iname, ns.FormatDropRate(r)) or iname)
                 end
             end
@@ -3909,7 +3931,7 @@ function C.itemSources(itemID)
         end
         itemSourceCache[itemID] = s
     end
-    local rates = dropRatesOn() and ns.DropRate
+    local rates = C.dropRatesOn() and ns.DropRate
     for _, n in ipairs(s.npcs) do n.rate = rates and ns.DropRate(itemID, n.id) or nil end
     table.sort(s.npcs, function(a, b)
         if (a.boss or false) ~= (b.boss or false) then return a.boss == true end
@@ -3958,7 +3980,7 @@ function C.goItemSource(itemID, npcID)
     local n = s and s.npcs[1]
     -- One in the player's area first (the boss of this dungeon, the mobs around).
     for _, c in ipairs(s and s.npcs or C.none) do
-        if c.dungeon == here.area or (here.area and npcAreas(c.id)[here.area]) then
+        if c.dungeon == here.area or (here.area and C.npcAreas(c.id)[here.area]) then
             n = c
             break
         end
@@ -11141,7 +11163,6 @@ function C.rareSpotter()
     local SPOT_TICK = 1       -- seconds between checks
     local WANTED_TTL = 5      -- seconds the list of wanted mobs is kept
     local SPOT_ICON = "Interface/Icons/INV_Misc_Map_01"
-    local SKULL = 8
     local wanted, wantedAt = {}, -100 -- npc ID -> { { id, name, level } } (each quest once)
     local alerted = {}        -- GUID -> time
     local buf = {}
@@ -11188,16 +11209,6 @@ function C.rareSpotter()
         return table.concat(out, ", ")
     end
 
-    -- A skull over the mob, unless it is marked already. In a raid without lead or assist we may not mark:
-    -- returns true then, so the alert says so.
-    local function markSkull(unit)
-        if not SetRaidTarget or not GetRaidTargetIndex or GetRaidTargetIndex(unit) then return end
-        if IsInRaid and IsInRaid() and not (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) then
-            return true
-        end
-        pcall(SetRaidTarget, unit, SKULL)
-    end
-
     local function spotTick()
         if settings().rareAlert == false or not next(QDB) or C.onTaxi() then return end
         if GetTime() - wantedAt > WANTED_TTL then rebuild() end
@@ -11205,21 +11216,22 @@ function C.rareSpotter()
         for _, n in ipairs(nearbyNpcs(buf)) do
             local quests = wanted[n.id]
             -- A friendly NPC (a quest giver the quest also lists as an objective) is not a mob to go for.
-            if quests and not UnitIsDead(n.unit) and not (UnitCanAttack and not UnitCanAttack("player", n.unit)) then
-                local guid = UnitGUID(n.unit)
+            -- Do not call SetRaidTarget automatically: it is a protected action on modern/Forever clients and
+            -- raises ADDON_ACTION_BLOCKED ("action only available to the Blizzard UI").
+            local dead = known(UnitIsDead(n.unit))
+            local canAttack = not UnitCanAttack or known(UnitCanAttack("player", n.unit))
+            if quests and not dead and canAttack ~= false then
+                local guid = known(UnitGUID(n.unit))
                 local now = GetTime()
                 if guid and (not alerted[guid] or now - alerted[guid] > 300) then
                     alerted[guid] = now
                     local msg = L.QT_RARE_FOUND:format(n.name)
-                    local noSkull = markSkull(n.unit)
-                    local extra = noSkull and ("\n|cffff8040" .. L.QT_RARE_NO_SKULL .. "|r") or ""
-                    local sub = L.QT_RARE_FOUND_SUB:format(questText(quests)) .. extra
+                    local sub = L.QT_RARE_FOUND_SUB:format(questText(quests))
                         .. "\n|cff808080" .. L.QT_RARE_CLICK .. "|r"
                     local first = quests[1].id
                     showAlert(msg, SPOT_ICON, false, sub, nil, nil, function() showDetails(first) end)
                     DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99Quest Tracker Pro|r: " .. msg .. " "
-                        .. L.QT_RARE_FOUND_SUB:format(questText(quests, true))
-                        .. (noSkull and (" |cffff8040" .. L.QT_RARE_NO_SKULL .. "|r") or ""))
+                        .. L.QT_RARE_FOUND_SUB:format(questText(quests, true)))
                     local ids = {}
                     for _, q in ipairs(quests) do ids[#ids + 1] = q.id end
                     C.spotGlow(ids)
@@ -11915,10 +11927,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
             if big then placeBig() end
             syncItems()
         end
-        if muteCombatPending then
-            muteCombatPending = false
-            setBlizzardMuted(muted)
-        end
+        if C.flushBlizzardMute then C.flushBlizzardMute() end
         return
     end
     if event == "PLAYER_CONTROL_GAINED" then

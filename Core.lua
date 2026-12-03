@@ -28,7 +28,7 @@ function ns.InitDB()
         db.setupDone = not fresh
     end
     db.minimapAngle = db.minimapAngle or 235
-    local q = db.quests or {}
+    local q = type(db.quests) == "table" and db.quests or {}
     if q.enabled == nil then q.enabled = true end
     if q.itemButton == nil then q.itemButton = true end
     if q.itemAlert == nil then q.itemAlert = true end
@@ -310,6 +310,7 @@ end
 local function dragMinimapButton()
     local mx, my = Minimap:GetCenter()
     local scale = Minimap:GetEffectiveScale()
+    if not (mx and my and scale and scale > 0) then return end
     local cx, cy = GetCursorPosition()
     ns.db.minimapAngle = math.deg(atan2(cy / scale - my, cx / scale - mx))
     placeMinimapButton()
