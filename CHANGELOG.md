@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.0.86
+
+- **Weekly section** at the top of the tracker (level 60) for the weekly **In Demand** quest from Pix Xizzix in Booty Bay (both factions; every variant, e.g. Titan Relics, Blackrock Legal Records, Ancient Elven Curiosities).
+- In your log it is pinned at the top, and under each item still needed you see the boss and dungeon it drops in (e.g. "Shade of Eranikus - Sunken Temple"), read from the quest itself. Click the line for a waypoint to the dungeon's entrance.
+- Not taken yet: a reminder with a waypoint to Pix. Turned in: the time left to the weekly reset, then a notification when it can be taken again. The section can be moved or hidden in Tracker sections.
+
+- **Elemental Attractor reminder**: in a dungeon with an Elemental Attractor (Horde) or Arcane Censer (Alliance) in your bags and Magical Awareness off, the big item button offers it (click or key binding to use it) and a notification tells you once. With the buff up nothing shows.
+- **Motes of Unstable Magic**: at 10 motes a notification tells you to turn them in to Nuara Tremorhoof in Mulgore (repeatable, 500 Earthen Ring reputation).
+
+- **Face portraits**: NPCs and bosses in the quest details, notifications, alerts and tracker lines now show a flat round face portrait (like the Dungeon Journal) instead of a small 3D model.
+- **Boss dungeon on the map**: every boss in the quest details has a "<dungeon> - show on map" button that opens the world map at the dungeon's entrance and sets a waypoint.
+
 ## 1.0.0.85
 
 - **Map dots keep their size**: quest objective and party member dots on the world map no longer grow large when you zoom in (Blizzard map and OpenMap); they stay the same size on screen at every zoom.
