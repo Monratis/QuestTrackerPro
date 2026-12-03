@@ -1562,6 +1562,130 @@ plateEvents:SetScript("OnEvent", function(_, event, unit)
 end)
 
 ---------------------------------------------------------------------------
+-- Loot reminder: a mob that drops an item one of our quests still needs dies, and a few seconds later its corpse
+-- still holds loot we have not opened: an alert says to loot it (dead mobs have no nameplate to mark). Deaths are
+-- seen on nameplates, the target and the mouseover.
+---------------------------------------------------------------------------
+
+local LOOT_DELAY = 3 -- seconds after the death before we look at the corpse
+local lootWatch = {}  -- GUID -> true: died, check pending
+local lootDone = {}   -- GUID -> true: opened or reminded already
+
+local function lootReminderOn()
+    return settings().lootReminder ~= false
+end
+
+-- Items of our own unfinished objectives that this NPC drops: { { item, questID } }.
+local function neededDrops(npcID)
+    if not index then buildIndex() end
+    local refs = npcID and index.npc[npcID]
+    local out = {}
+    for _, r in ipairs(refs or {}) do
+        if r[3] then
+            local o = (C_QuestLog.GetQuestObjectives(r[1]) or {})[r[2]]
+            if o and not o.finished then out[#out + 1] = { item = r[3], questID = r[1] } end
+        end
+    end
+    return out
+end
+
+local function guidNpcId(guid)
+    if not guid or secret(guid) or type(guid) ~= "string" then return nil end
+    local gtype, _, _, _, _, id = strsplit("-", guid)
+    if gtype == "Creature" or gtype == "Vehicle" then return tonumber(id) end
+    return nil
+end
+
+local function remindLoot(guid, npcID, name, tries)
+    if lootDone[guid] then
+        lootWatch[guid] = nil
+        return
+    end
+    local drops = neededDrops(npcID)
+    if #drops == 0 then
+        lootWatch[guid] = nil
+        return
+    end
+    if CanLootUnit then
+        local ok, hasLoot = pcall(CanLootUnit, guid)
+        if not ok or hasLoot == nil then
+            if tries < 3 then
+                C_Timer.After(2, function() remindLoot(guid, npcID, name, tries + 1) end)
+            else
+                lootWatch[guid] = nil
+            end
+            return
+        end
+        if not hasLoot then
+            lootWatch[guid] = nil
+            return
+        end
+    elseif not IsInInstance() then
+        -- Without a way to look at the corpse: only in instances, where such mobs are few.
+        lootWatch[guid] = nil
+        return
+    end
+    lootWatch[guid] = nil
+    lootDone[guid] = true
+    local QT = ns.QT
+    if not (QT and QT.showAlert) then return end
+    local first = drops[1]
+    local itemName = (GetItemInfo and GetItemInfo(first.item)) or dbField("Item", first.item, "name")
+        or ("#" .. first.item)
+    local title = (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(first.questID))
+        or dbField("Quest", first.questID, "name") or ("#" .. first.questID)
+    local icon = (GetItemIcon and GetItemIcon(first.item)) or LOOT_ICON
+    local L = ns.L
+    local msg = L.QP_LOOT_REMIND:format(name or "?")
+    local sub = L.QP_LOOT_REMIND_SUB:format(itemName, title)
+    QT.showAlert(msg, icon, false, sub)
+    DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99Quest Tracker Pro|r: " .. msg .. " " .. sub)
+    if PlaySound then pcall(PlaySound, 8959) end
+end
+
+local function watchDeath(unit)
+    if not lootReminderOn() or not unit or secret(unit) or not UnitExists(unit) or not UnitIsDead(unit) then return end
+    local guid = UnitGUID(unit)
+    if not guid or secret(guid) or lootWatch[guid] or lootDone[guid] then return end
+    local npcID = guidNpcId(guid)
+    if not npcID or #neededDrops(npcID) == 0 then return end
+    local name = UnitName(unit)
+    if name and secret(name) then name = nil end
+    lootWatch[guid] = true
+    C_Timer.After(LOOT_DELAY, function() remindLoot(guid, npcID, name, 1) end)
+end
+
+local lootEvents = CreateFrame("Frame")
+lootEvents:RegisterEvent("UNIT_HEALTH")
+lootEvents:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+lootEvents:RegisterEvent("PLAYER_TARGET_CHANGED")
+lootEvents:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
+lootEvents:RegisterEvent("LOOT_OPENED")
+lootEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+lootEvents:SetScript("OnEvent", function(_, event, unit)
+    if event == "UNIT_HEALTH" or event == "NAME_PLATE_UNIT_REMOVED" then
+        watchDeath(unit)
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        watchDeath("target")
+    elseif event == "UPDATE_MOUSEOVER_UNIT" then
+        watchDeath("mouseover")
+    elseif event == "LOOT_OPENED" then
+        if GetNumLootItems and GetLootSourceInfo then
+            for slot = 1, GetNumLootItems() do
+                local guid = GetLootSourceInfo(slot)
+                if guid and not secret(guid) then
+                    lootDone[guid] = true
+                    lootWatch[guid] = nil
+                end
+            end
+        end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        wipe(lootWatch)
+        wipe(lootDone)
+    end
+end)
+
+---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
 
