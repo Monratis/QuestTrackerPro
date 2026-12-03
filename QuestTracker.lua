@@ -6878,6 +6878,8 @@ function C.setupDetails()
         local inLog = logIndex and logIndex > 0 and onQuest(id)
         local complete = inLog and C_QuestLog.IsComplete(id)
         local failed = inLog and C_QuestLog.IsFailed and C_QuestLog.IsFailed(id)
+        -- Turned in already (not in the log): the player cannot take it again, and must see that at once.
+        local alreadyDone = not inLog and done(id)
         if inLog and not failed and not (frame and frame:IsShown()) then C.refreshTimers() end
         local left, total
         if inLog and not failed then left, total = C.timeLeft(id) end
@@ -6909,6 +6911,8 @@ function C.setupDetails()
             setStatusPill(FAILED or "Failed", C.warn)
         elseif complete then
             setStatusPill(L.QT_COMPLETE, C.done)
+        elseif alreadyDone then
+            setStatusPill(L.QT_D_ALREADY_DONE, C.done)
         elseif not inLog then
             setStatusPill(L.QT_D_NOT_TAKEN, C.shop)
         else
@@ -6918,6 +6922,17 @@ function C.setupDetails()
 
         local _, _, cw = metrics()
         local y = 2
+        if alreadyDone then
+            y = cardText(y, "|T" .. C.check .. ":14:14|t  " .. L.QT_D_ALREADY_DONE_NOTE, {
+                bg = surfaceBg(C.done, 0.22, 0.80),
+                border = cardBorder(C.done, 0.60),
+                bar = C.done,
+                barA = 1,
+                color = C.done,
+                padY = 8,
+                gap = 6,
+            })
+        end
         -- Why it matters, first: upgrades and the chain.
         local worth = C.worth(id)
         if #worth > 0 then
@@ -7598,6 +7613,7 @@ function C.setupDetails()
         -- Buttons: go there, map (in the log), link, abandon (in the log).
         win.mode = complete and "turnin" or (inLog and "objective" or "giver")
         win.go:SetText(complete and L.QT_D_GO_TURNIN or (inLog and L.QT_D_GO or L.QT_D_GO_GIVER))
+        win.go:SetEnabled(not alreadyDone)
         win.map:SetEnabled(inLog and not InCombatLockdown() or false)
         win.inLog = inLog
         win.abandon:SetEnabled(inLog and not InCombatLockdown() or false)
@@ -7820,7 +7836,11 @@ function C.setupDetails()
         win.go.tipFn = function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:SetText(self:GetText() or L.QT_D_GO, 1, 1, 1)
-            GameTooltip:AddLine(win.mode == "giver" and L.QT_CLICK_GO_GIVER or L.QT_CLICK_GO, 0.4, 1, 0.4, true)
+            if self:IsEnabled() then
+                GameTooltip:AddLine(win.mode == "giver" and L.QT_CLICK_GO_GIVER or L.QT_CLICK_GO, 0.4, 1, 0.4, true)
+            else
+                GameTooltip:AddLine(L.QT_D_ALREADY_DONE_NOTE, C.done[1], C.done[2], C.done[3], true)
+            end
             GameTooltip:Show()
         end
 
