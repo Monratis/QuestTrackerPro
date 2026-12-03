@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.65
+
+- **Where does my quest item drop?** The "drops from" line under an item objective is now interactive: hover it to see every mob or boss that drops the item, where it lives and its drop chance; click it for a waypoint to the nearest one (a dungeon boss: the dungeon entrance).
+- **Boss drops outside the dungeon too**: an item a dungeon boss has to drop is named with its dungeon in the tracker even before you go in.
+- **Who Won That**: Ctrl-click the line to open that boss in the Who Won That Loot Book. The Loot Book now marks the bosses that drop items your quests need, lists them on the boss page (click: the quest here, Alt-click: waypoint) and groups the dungeon's quests into "in your log", "you can take" and the rest.
+- **No overlapping windows**: the quest details window opens beside the Who Won That Loot Book instead of on top of it.
+
 ## 1.0.0.64
 
 - **No more heaps of map dots**: quest objective and party dots that would overlap on the world map are joined into one dot (its tooltip lists every quest there), so a zone shows separate dots instead of piles of colours.

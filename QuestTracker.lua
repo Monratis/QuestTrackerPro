@@ -2536,7 +2536,16 @@ function objectiveSources(questID)
                 if drops then parts[#parts + 1] = L.QT_DROP:format(drops) end
                 local objects = objectNames(field(QDB.Item, e[1], "objectDrops") or {})
                 if objects then parts[#parts + 1] = L.QT_FROM_OBJECT:format(objects) end
-                if #parts > 0 then list[#list + 1] = { key = name:lower(), text = table.concat(parts, "; ") } end
+                -- A boss drop: in which dungeon (that is where the item has to drop).
+                local bosses = C.itemBossSources(e[1])
+                local inDungeon = bosses and bosses[1].dungeonName
+                if inDungeon and bosses[1].dungeon ~= here.area then
+                    parts[#parts + 1] = L.QT_SRC_IN_DUNGEON:format(inDungeon)
+                end
+                if #parts > 0 then
+                    list[#list + 1] = { key = name:lower(), text = table.concat(parts, "; "), itemID = e[1],
+                        boss = bosses and true or nil }
+                end
             end
         end
         for _, e in ipairs(o[2] or {}) do
@@ -3759,6 +3768,157 @@ function C.fetchSpots(questID, buys)
     return out
 end
 
+-- Moves a window that would cover another addon's open window (Who Won That's Loot Book) beside it: on the side
+-- with more room. Only for this opening; a position the player dragged it to stays saved.
+function C.besideOtherWindow(win, other)
+    if not (win and other and other.IsShown and other:IsShown() and other.GetLeft) then return end
+    local ws, os = win:GetEffectiveScale(), other:GetEffectiveScale()
+    local wl, wr = win:GetLeft(), win:GetRight()
+    local wb, wt = win:GetBottom(), win:GetTop()
+    local ol, orr, ob, ot = other:GetLeft(), other:GetRight(), other:GetBottom(), other:GetTop()
+    if not (wl and wr and wb and wt and ol and orr and ob and ot) then return end
+    wl, wr, wb, wt = wl * ws, wr * ws, wb * ws, wt * ws
+    ol, orr, ob, ot = ol * os, orr * os, ob * os, ot * os
+    if wr <= ol or wl >= orr or wt <= ob or wb >= ot then return end
+    local screenW = UIParent:GetWidth() * UIParent:GetEffectiveScale()
+    win:ClearAllPoints()
+    if screenW - orr >= ol then
+        win:SetPoint("TOPLEFT", other, "TOPRIGHT", 8, 0)
+    else
+        win:SetPoint("TOPRIGHT", other, "TOPLEFT", -8, 0)
+    end
+end
+
+-- The dungeon (its area ID) an NPC lives in, or nil.
+function C.npcDungeon(npc)
+    loadZones()
+    local z = field(QDB.Npc, npc, "zoneID")
+    local area = type(z) == "number" and z > 0 and canon(z) or nil
+    if area and zone.dungeons[area] then return area end
+    local spawns = field(QDB.Npc, npc, "spawns")
+    for a in pairs(type(spawns) == "table" and spawns or C.none) do
+        local c = canon(a)
+        if zone.dungeons[c] then return c end
+    end
+    return nil
+end
+
+-- Where a quest item comes from: { npcs = { { id, name, rate, boss, dungeon, dungeonName } }, objects = { { id,
+-- name } } }, bosses first, then the best drop chance. Cached per item (the drop rate option is read each time).
+local SOURCE_SCAN, SOURCE_KEEP = 40, 8
+local itemSourceCache = {}
+function C.itemSources(itemID)
+    if type(itemID) ~= "number" then return nil end
+    local s = itemSourceCache[itemID]
+    if not s then
+        s = { npcs = {}, objects = {} }
+        local npcs = field(QDB.Item, itemID, "npcDrops")
+        for i = 1, math.min(type(npcs) == "table" and #npcs or 0, SOURCE_SCAN) do
+            local npc = npcs[i]
+            local name = field(QDB.Npc, npc, "name")
+            if name and not C.friendlyOnly(npc) then
+                local dungeon = C.npcDungeon(npc)
+                s.npcs[#s.npcs + 1] = { id = npc, name = name, boss = isBoss(npc) or nil, dungeon = dungeon,
+                    dungeonName = dungeon and areaName(dungeon) or nil }
+            end
+        end
+        local objects = field(QDB.Item, itemID, "objectDrops")
+        for i = 1, math.min(type(objects) == "table" and #objects or 0, SOURCE_KEEP) do
+            local name = field(QDB.Object, objects[i], "name")
+            if name then s.objects[#s.objects + 1] = { id = objects[i], name = name } end
+        end
+        itemSourceCache[itemID] = s
+    end
+    local rates = dropRatesOn() and ns.DropRate
+    for _, n in ipairs(s.npcs) do n.rate = rates and ns.DropRate(itemID, n.id) or nil end
+    table.sort(s.npcs, function(a, b)
+        if (a.boss or false) ~= (b.boss or false) then return a.boss == true end
+        if (a.rate or 0) ~= (b.rate or 0) then return (a.rate or 0) > (b.rate or 0) end
+        return a.name < b.name
+    end)
+    return s
+end
+
+-- The bosses (with their dungeon) among an item's sources: the ones the Who Won That Loot Book can open.
+function C.itemBossSources(itemID)
+    local out
+    for _, n in ipairs((C.itemSources(itemID) or C.none).npcs or C.none) do
+        if n.boss and n.dungeon then
+            out = out or {}
+            out[#out + 1] = n
+        end
+    end
+    return out
+end
+
+-- Whether Who Won That is there to open its Loot Book.
+function C.wwtCanOpen()
+    local wwt = _G.WhoWonThatAPI
+    return settings().wwtIntegration ~= false and type(wwt) == "table"
+        and (type(wwt.OpenBoss) == "function" or type(wwt.OpenDungeon) == "function")
+end
+
+-- Who Won That's Loot Book on the page of a boss (or its dungeon, for an older WWT). True when it was asked.
+function C.openBossInWWT(src)
+    local wwt = _G.WhoWonThatAPI
+    if not (src and src.dungeonName and type(wwt) == "table") or settings().wwtIntegration == false then return false end
+    if type(wwt.OpenBoss) == "function" then
+        return (pcall(wwt.OpenBoss, src.dungeonName, src.name, src.id))
+    elseif type(wwt.OpenDungeon) == "function" then
+        return (pcall(wwt.OpenDungeon, src.dungeonName))
+    end
+    return false
+end
+
+-- A waypoint to where an item drops: the given source, else the nearest one (a dungeon: its entrance).
+function C.goItemSource(itemID, npcID)
+    local label = itemLabel(itemID)
+    if npcID then return C.goEntity(QDB.Npc, npcID, label) end
+    local s = C.itemSources(itemID)
+    local n = s and s.npcs[1]
+    -- One in the player's area first (the boss of this dungeon, the mobs around).
+    for _, c in ipairs(s and s.npcs or C.none) do
+        if c.dungeon == here.area or (here.area and npcAreas(c.id)[here.area]) then
+            n = c
+            break
+        end
+    end
+    if n then return C.goEntity(QDB.Npc, n.id, label) end
+    local o = s and s.objects[1]
+    if o then return C.goEntity(QDB.Object, o.id, label) end
+    ns.say(L.QT_GO_NONE)
+end
+
+-- The tooltip of a "drops from" line: the item, then each source with where it is and its chance.
+function C.addItemSourceTooltip(tip, itemID)
+    local s = C.itemSources(itemID)
+    if not s then return end
+    local shown = 0
+    if #s.npcs > 0 then
+        tip:AddLine(" ")
+        tip:AddLine(L.QT_SRC_DROPS, C.info[1], C.info[2], C.info[3])
+        for _, n in ipairs(s.npcs) do
+            if shown >= SOURCE_KEEP then break end
+            shown = shown + 1
+            local where = n.dungeonName or (function()
+                local z = field(QDB.Npc, n.id, "zoneID")
+                return type(z) == "number" and z > 0 and areaName(canon(z)) or nil
+            end)()
+            local left = (n.boss and ("|cffff8040" .. L.QT_SRC_BOSS .. "|r ") or "") .. n.name
+                .. (where and ("  |cff8f949e" .. where .. "|r") or "")
+            local right = n.rate and ns.FormatDropRate(n.rate) or ""
+            tip:AddDoubleLine(left, right, 1, 1, 1, 0.9, 0.9, 0.9)
+        end
+        if #s.npcs > shown then tip:AddLine(("+%d"):format(#s.npcs - shown), 0.6, 0.6, 0.6) end
+    end
+    if #s.objects > 0 then
+        tip:AddLine(" ")
+        local names = {}
+        for i = 1, math.min(#s.objects, 4) do names[i] = s.objects[i].name end
+        tip:AddLine(L.QT_FROM_OBJECT:format(table.concat(names, ", ")), C.info[1], C.info[2], C.info[3], true)
+    end
+end
+
 -- Entering an area (or taking a quest in it): a toast per thing to buy here, once per visit.
 local shopArea, shopTold = nil, {}
 function shopReminders(all, buys)
@@ -4457,9 +4617,21 @@ end -- clean-up
 local function hintFor(sources, text)
     local lower = text:lower()
     for _, s in ipairs(sources) do
-        if lower:find(s.key, 1, true) then return s.text end
+        if lower:find(s.key, 1, true) then return s.text, s end
     end
     return nil
+end
+
+-- Outside a dungeon (hints everywhere off): only the item objectives a dungeon boss has to drop.
+function C.bossDropSources(questID)
+    local out
+    for _, s in ipairs(objectiveSources(questID) or C.none) do
+        if s.boss then
+            out = out or {}
+            out[#out + 1] = s
+        end
+    end
+    return out
 end
 
 local function difficultyRGB(level)
@@ -7375,6 +7547,7 @@ function C.setupDetails()
         else
             win:SetPoint("CENTER")
         end
+        C.besideOtherWindow(win, _G.WhoWonThatLootBook)
     end
 
     local function build()
@@ -7724,6 +7897,7 @@ function C.setupDetails()
         current = id
         place()
         win:Show()
+        C.besideOtherWindow(win, _G.WhoWonThatLootBook) -- (a hidden window may not know its edges yet)
         sf:SetVerticalScroll(0)
         refresh()
     end
@@ -7770,6 +7944,20 @@ local function lineEnter(self)
         end
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine(L.QT_CLICK_TURNIN, 0.4, 1, 0.4)
+        GameTooltip:Show()
+        return
+    end
+    if self.kind == "drop" and self.dropItem then
+        GameTooltip:SetOwner(self, anchor)
+        GameTooltip:SetItemByID(self.dropItem)
+        C.addItemSourceTooltip(GameTooltip, self.dropItem)
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L.QT_SRC_CLICK, 0.4, 1, 0.4)
+        local boss = C.itemBossSources(self.dropItem)
+        if boss and C.wwtCanOpen() then
+            GameTooltip:AddLine(L.QT_SRC_CLICK_WWT:format(boss[1].name), 0.4, 1, 0.4)
+        end
+        GameTooltip:AddLine(L.QT_SRC_CLICK_DETAILS, 0.4, 1, 0.4)
         GameTooltip:Show()
         return
     end
@@ -7867,6 +8055,19 @@ local function lineClick(self, mouse)
         local a = self.advice
         pointTo(a.point.area, a.point.x, a.point.y, (a.name or "?") .. " - " .. L.QT_TURNIN)
         ns.say(L.QT_GO_SET:format(a.name or "?", areaName(canon(a.point.area)), a.point.x, a.point.y))
+        return
+    end
+    if self.kind == "drop" and self.dropItem then
+        local boss = C.itemBossSources(self.dropItem)
+        if IsShiftKeyDown() then
+            linkQuest(self.questID, self.title)
+        elseif IsControlKeyDown() and boss and C.openBossInWWT(boss[1]) then
+            return
+        elseif mouse == "RightButton" then
+            showDetails(self.questID)
+        else
+            C.goItemSource(self.dropItem)
+        end
         return
     end
     if self.kind == "wwt_wish" and self.wwtWish then
@@ -7970,7 +8171,7 @@ local function acquire()
         l:SetScript("OnLeave", C.hideTips)
         lines[used] = l
     end
-    l.kind, l.questID, l.section, l.title, l.buy, l.advice, l.wwtWish = nil, nil, nil, nil, nil, nil, nil
+    l.kind, l.questID, l.section, l.title, l.buy, l.advice, l.wwtWish, l.dropItem = nil, nil, nil, nil, nil, nil, nil, nil
     l.take = nil
     l.chip:Hide()
     l.chipBg:Hide()
@@ -8283,7 +8484,7 @@ local function addLogQuest(y, e)
         sub(L.QT_COMPLETE .. (who ~= "" and ("  |cff8f949e" .. who .. "|r") or ""), C.done, { icon = C.check })
         return C.addTimerLine(y, ind, id, info.title, addLine)
     end
-    local sources = (here.dungeon or settings().hintsEverywhere) and objectiveSources(id)
+    local sources = (here.dungeon or settings().hintsEverywhere) and objectiveSources(id) or C.bossDropSources(id)
     if not sources or #sources == 0 then sources = C.rareHints(id) end
     local rates = objectiveRates(id)
     for i, obj in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
@@ -8293,12 +8494,18 @@ local function addLogQuest(y, e)
             else
                 local need = obj.numRequired or 0
                 local bar = need > 1 and (obj.numFulfilled or 0) / need or nil
-                local hint = sources and hintFor(sources, obj.text)
+                local hint, src
+                if sources then hint, src = hintFor(sources, obj.text) end
                 -- The hint names each mob with its chance; without one, the chance follows the objective.
                 local rate = not hint and rates and hintFor(rates, obj.text)
                 local text = rate and (obj.text .. "  |cff8f949e" .. rate .. "|r") or obj.text
                 sub(text, C.text, { icon = C.dot, iconSize = 5, iconColor = C.accent, bar = bar })
-                if hint then sub(hint, C.info, { icon = C.arrow, iconSize = 9, iconColor = C.info }) end
+                if hint then
+                    local hl = sub(hint, src and src.boss and C.warn or C.info,
+                        { icon = C.arrow, iconSize = 9, iconColor = C.info })
+                    -- An item to get: hover tells where and from what, a click leads there.
+                    if src and src.itemID then hl.kind, hl.dropItem = "drop", src.itemID end
+                end
             end
             local others = party and C.partyText(party, i)
             if others then sub(others, C.dim, { icon = C.partyIcon, iconSize = 11 }) end
@@ -11097,6 +11304,51 @@ function C.setupWWTBridge()
         return false
     end
 
+    -- The items unfinished quests in the log still need, with where they come from:
+    -- { { itemID, name, questID, questName, ful, req, sources = { { id, name, rate, boss, dungeonName } },
+    --     objects = { { id, name } } } }. npcID: only the items that NPC drops.
+    local function questItemNeeds(npcID)
+        if dbError then return {} end
+        local out = {}
+        for _, e in ipairs(readLog()) do
+            local complete = C_QuestLog.IsComplete and C_QuestLog.IsComplete(e.id)
+            local o = not complete and field(QDB.Quest, e.id, "objectives")
+            for _, it in ipairs(type(o) == "table" and o[3] or C.none) do
+                local itemID = it[1]
+                local name = type(itemID) == "number" and itemLabel(itemID)
+                if name and not objectiveDone(e.id, name) then
+                    local src = C.itemSources(itemID) or { npcs = {}, objects = {} }
+                    local match = not npcID
+                    local sources = {}
+                    for _, n in ipairs(src.npcs) do
+                        if n.id == npcID then match = true end
+                        sources[#sources + 1] = { id = n.id, name = n.name, rate = n.rate,
+                            rateText = n.rate and ns.FormatDropRate(n.rate) or nil, boss = n.boss == true,
+                            dungeonName = n.dungeonName }
+                    end
+                    if match then
+                        local ful, req = 0, it[2] or 1
+                        local lower = name:lower()
+                        for _, obj in ipairs(C_QuestLog.GetQuestObjectives(e.id) or C.none) do
+                            if obj.text and obj.text:lower():find(lower, 1, true) then
+                                ful, req = obj.numFulfilled or 0, obj.numRequired or req
+                                break
+                            end
+                        end
+                        local objects = {}
+                        for _, ob in ipairs(src.objects) do objects[#objects + 1] = { id = ob.id, name = ob.name } end
+                        out[#out + 1] = {
+                            itemID = itemID, name = name, questID = e.id,
+                            questName = (e.info and e.info.title) or ("#" .. e.id),
+                            ful = ful, req = req, sources = sources, objects = objects,
+                        }
+                    end
+                end
+            end
+        end
+        return out
+    end
+
     local STATUS_ORDER = { complete = 1, in_log = 2, available = 3, prereq = 4, locked = 5, done = 6 }
 
     local function getDungeonQuests(dungeonKey, dungeonName)
@@ -11154,6 +11406,7 @@ function C.setupWWTBridge()
         local Q = QDB.Quest
         local out = {}
         local counts = { total = 0, inLog = 0, available = 0, done = 0, upgrades = 0 }
+        local needsAll -- the log's quest items still to get, asked once
 
         for _, qid in ipairs(ids) do
             local meta = fdjMeta[qid]
@@ -11273,9 +11526,24 @@ function C.setupWWTBridge()
                         counts.upgrades = counts.upgrades + 1
                     end
 
+                    -- An open quest's items still to get, each with the boss (or mob) it drops from.
+                    local needItems
+                    if status == "in_log" then
+                        needsAll = needsAll or questItemNeeds()
+                        for _, n in ipairs(needsAll) do
+                            if n.questID == qid then
+                                local from = n.sources[1]
+                                needItems = needItems or {}
+                                needItems[#needItems + 1] = { itemID = n.itemID, name = n.name, ful = n.ful,
+                                    req = n.req, from = from and from.name or (n.objects[1] and n.objects[1].name),
+                                    boss = from and from.boss or false }
+                            end
+                        end
+                    end
                     out[#out + 1] = {
                         id = qid,
                         name = qname,
+                        needItems = needItems,
                         level = qLvl,
                         minLevel = reqLvl,
                         status = status,
@@ -11342,6 +11610,18 @@ function C.setupWWTBridge()
             if not dbError and type(questID) == "number" then showDetails(questID) end
         end,
         PointToQuest = pointToQuest,
+        -- Quest items still to get (all, or the ones one NPC drops) and where they come from.
+        GetQuestItemNeeds = function() return questItemNeeds() end,
+        GetQuestItemsFromNpc = function(npcID)
+            if type(npcID) ~= "number" then return {} end
+            return questItemNeeds(npcID)
+        end,
+        -- A waypoint to where a quest item drops (that NPC, else the nearest source).
+        PointToQuestItem = function(itemID, npcID)
+            if dbError or type(itemID) ~= "number" then return false end
+            C.goItemSource(itemID, type(npcID) == "number" and npcID or nil)
+            return true
+        end,
         GetTheme = function()
             if ns.Theme and ns.Theme.Resolve then
                 local t = ns.Theme.Resolve()
