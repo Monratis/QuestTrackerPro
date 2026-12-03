@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.66
+
+- **The map remembers where you clicked**: the NPC or place you clicked stays marked with a gold beacon and its name every time you open the world map (Blizzard's or OpenMap's), until you get there. The map zooms in on it once, the first time it opens after the click; the beacon pulses for a few seconds each time the map opens.
+
 ## 1.0.0.65
 
 - **Where does my quest item drop?** The "drops from" line under an item objective is now interactive: hover it to see every mob or boss that drops the item, where it lives and its drop chance; click it for a waypoint to the nearest one (a dungeon boss: the dungeon entrance).
