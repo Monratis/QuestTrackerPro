@@ -114,13 +114,142 @@ end
 local dropTables -- false: not available; table: { wowhead, pserver, corrections, keys }
 local qdbCached  -- false: not available; table: Questie DropDB module
 
+-- Decodes QuestieDB's serialized "return { ... }" Lua table strings directly in pure Lua.
+do
+    local byte, sub, find, match, tonumber = string.byte, string.sub, string.find, string.match, tonumber
+
+    local function skipWS(s, i, n)
+        while i <= n do
+            local _, j = find(s, "^%s+", i)
+            if j then i = j + 1 end
+            if i <= n and byte(s, i) == 45 and byte(s, i + 1) == 45 then
+                if byte(s, i + 2) == 91 and byte(s, i + 3) == 91 then
+                    local _, ce = find(s, "]]", i + 4, true)
+                    i = ce and (ce + 1) or (n + 1)
+                else
+                    local nl = find(s, "\n", i + 2, true)
+                    i = nl and (nl + 1) or (n + 1)
+                end
+            else
+                break
+            end
+        end
+        return i
+    end
+
+    local parseValue
+
+    local function parseString(s, i, n, quote)
+        local j = i + 1
+        local hasEscape = false
+        while j <= n do
+            local b = byte(s, j)
+            if b == 92 then
+                hasEscape = true
+                j = j + 2
+            elseif b == quote then
+                local raw = sub(s, i + 1, j - 1)
+                if hasEscape then
+                    raw = raw:gsub("\\n", "\n"):gsub("\\r", "\r"):gsub("\\t", "\t"):gsub("\\(.)", "%1")
+                end
+                return raw, j + 1
+            else
+                j = j + 1
+            end
+        end
+        return nil, n + 1
+    end
+
+    local function parseTable(s, i, n)
+        local t = {}
+        local arrIdx = 0
+        i = skipWS(s, i + 1, n)
+        while i <= n do
+            local b = byte(s, i)
+            if b == 125 then -- '}'
+                return t, i + 1
+            end
+            local key
+            if b == 91 then -- '['
+                i = skipWS(s, i + 1, n)
+                key, i = parseValue(s, i, n)
+                i = skipWS(s, i, n)
+                if byte(s, i) ~= 93 then return nil, n + 1 end -- ']'
+                i = skipWS(s, i + 1, n)
+                if byte(s, i) ~= 61 then return nil, n + 1 end -- '='
+                i = skipWS(s, i + 1, n)
+                local val
+                val, i = parseValue(s, i, n)
+                if key ~= nil then t[key] = val end
+            else
+                local ident, eqEnd = match(s, "^([%a_][%w_]*)%s*(=)", i)
+                if ident and sub(s, i + #ident) :find("^%s*=[^=]") then
+                    local _, eqPos = find(s, "^[%a_][%w_]*%s*=", i)
+                    i = skipWS(s, eqPos + 1, n)
+                    local val
+                    val, i = parseValue(s, i, n)
+                    t[ident] = val
+                else
+                    local val
+                    val, i = parseValue(s, i, n)
+                    arrIdx = arrIdx + 1
+                    t[arrIdx] = val
+                end
+            end
+            i = skipWS(s, i, n)
+            local sep = byte(s, i)
+            if sep == 44 or sep == 59 then -- ',' or ';'
+                i = skipWS(s, i + 1, n)
+            elseif sep == 125 then
+                return t, i + 1
+            else
+                return nil, n + 1
+            end
+        end
+        return nil, n + 1
+    end
+
+    parseValue = function(s, i, n)
+        i = skipWS(s, i, n)
+        if i > n then return nil, i end
+        local b = byte(s, i)
+        if b == 123 then -- '{'
+            return parseTable(s, i, n)
+        elseif b == 34 or b == 39 then -- '"' or "'"
+            return parseString(s, i, n, b)
+        elseif sub(s, i, i + 3) == "true" and not match(sub(s, i + 4, i + 4), "[%w_]") then
+            return true, i + 4
+        elseif sub(s, i, i + 4) == "false" and not match(sub(s, i + 5, i + 5), "[%w_]") then
+            return false, i + 5
+        elseif sub(s, i, i + 2) == "nil" and not match(sub(s, i + 3, i + 3), "[%w_]") then
+            return nil, i + 3
+        end
+        local numStr, numEnd = match(s, "^(%-?%d*%.?%d+[eE][%+%-]?%d+)()", i)
+        if not numStr then
+            numStr, numEnd = match(s, "^(%-?%d*%.?%d+)()", i)
+        end
+        if numStr then
+            return tonumber(numStr), numEnd
+        end
+        return nil, n + 1
+    end
+
+    function ns.DecodeTable(text)
+        if type(text) == "table" then return text end
+        if type(text) ~= "string" then return nil end
+        local n = #text
+        local i = skipWS(text, 1, n)
+        if sub(text, i, i + 5) == "return" and not match(sub(text, i + 6, i + 6), "[%w_]") then
+            i = skipWS(text, i + 6, n)
+        end
+        if byte(text, i) ~= 123 then return nil end
+        local t = parseTable(text, i, n)
+        return type(t) == "table" and t or nil
+    end
+end
+
 local function decodeDrops(text)
-    if type(text) == "table" then return text end
-    if type(text) ~= "string" then return nil end
-    local chunk = (loadstring or load)(text)
-    if not chunk then return nil end
-    local ok, t = pcall(chunk)
-    return ok and type(t) == "table" and t or nil
+    return ns.DecodeTable(text)
 end
 
 local function loadDropTables()

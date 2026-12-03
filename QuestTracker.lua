@@ -159,12 +159,7 @@ end
 local zone = {}
 
 local function decode(source)
-    if type(source) == "table" then return source end
-    if type(source) ~= "string" then return {} end
-    local chunk = loadstring(source)
-    if not chunk then return {} end
-    local ok, t = pcall(chunk)
-    return ok and type(t) == "table" and t or {}
+    return ns.DecodeTable and ns.DecodeTable(source) or {}
 end
 
 local function merged(base, override)
