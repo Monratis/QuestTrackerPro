@@ -49,7 +49,8 @@ local hint                -- { x, y, z } first guess for the fit
 local kept, markerAlpha
 local status = ""
 local blocked = 0
-local stillReads = 0      -- readings taken since the player stopped moving
+local stillReads = 0      -- pins tried since the player stopped moving (answered or timed out)
+local stoppedAt           -- when the player stopped moving (nil while moving)
 local pausedAt            -- set while standing still with a settled fix: no pin switching then
 local velX, velY = 0, 0   -- walking velocity (yards/s, world x/y), from recent fixes and the game's own speed
 local history = {}        -- recent fixes { x, y, t }, for the walking direction
@@ -213,7 +214,9 @@ local function refit(now, moving)
     local points, n = {}, 0
     for i, r in pairs(readings) do
         local age = now - r.at
-        if age <= KEEP then
+        -- Standing still: only readings taken since you stopped. The ones taken while walking were measured from
+        -- other places, and with no velocity left to shift them by they would drag the fix around for seconds.
+        if age <= KEEP and (moving or not stoppedAt or r.at >= stoppedAt) then
             local a = ANCHORS[i]
             -- Each reading was taken where you stood `age` seconds ago, i.e. at (now - velocity * age): moving the
             -- anchor by velocity * age instead gives the same range from where you stand now. Older readings count
@@ -224,6 +227,11 @@ local function refit(now, moving)
         end
     end
     if n < MIN_USED then
+        -- Just stopped: keep the last fix (carried to where you stopped) until enough fresh readings are in.
+        if fix and not moving and stoppedAt then
+            fix.time = now
+            return
+        end
         status = ("locating... %d/%d"):format(n, MIN_USED)
         if fix and now - fix.time > KEEP then fix = nil end
         return
@@ -264,11 +272,21 @@ driver:SetScript("OnUpdate", function()
     local moving = isMoving()
     if moving then
         stillReads = 0
+        stoppedAt = nil
         if pausedAt then
             pausedAt = nil
             switchedAt = now
         end
     else
+        if not stoppedAt then
+            stoppedAt = now
+            -- Carry the fix to where you stopped before the velocity is dropped.
+            if fix then
+                local ahead = math.min(now - fix.time, MAX_AHEAD)
+                fix.x, fix.y, fix.time = fix.x + velX * ahead, fix.y + velY * ahead, now
+            end
+            wipe(history)
+        end
         velX, velY = 0, 0
     end
     if not moving and fix and stillReads >= #ANCHORS then
@@ -293,7 +311,6 @@ driver:SetScript("OnUpdate", function()
                 readings[idx] = { d = d, at = now }
                 lastD = d
                 advance = true
-                stillReads = stillReads + 1
             elseif waited > TIMEOUT then
                 readings[idx] = nil
                 advance = true
@@ -303,6 +320,9 @@ driver:SetScript("OnUpdate", function()
         advance = true
     end
     if not advance then return end
+    -- A pin that never answers still counts toward the full round: otherwise one silent pin keeps the fit
+    -- running (and the arrow wobbling) forever while you stand still.
+    if not moving then stillReads = stillReads + 1 end
     refit(now, moving)
     idx = idx % #ANCHORS + 1
     switchedAt = now
@@ -319,7 +339,7 @@ function Loc.Start(hintX, hintY)
     hint = hintX and hintY and { hintX, hintY, 50 } or nil
     running = true
     readings, fix, lastD, idx = {}, nil, nil, 0
-    stillReads, pausedAt = 0, nil
+    stillReads, pausedAt, stoppedAt = 0, nil, nil
     velX, velY, rejects = 0, 0, 0
     wipe(history)
     status = "locating..."
@@ -334,7 +354,7 @@ function Loc.Stop()
     driver:Hide()
     giveBack()
     readings, fix = {}, nil
-    stillReads, pausedAt = 0, nil
+    stillReads, pausedAt, stoppedAt = 0, nil, nil
     velX, velY, rejects = 0, 0, 0
     wipe(history)
     status = ""

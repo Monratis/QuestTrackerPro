@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.71
+
+- **Dungeon Map shows your quests**: route bosses and quest bosses a quest still needs (kill, loot, turn in) get a quest mark, and their tooltip lists the quests with your progress. Shift-click a quest mark for the quest's details.
+- **Quest NPCs inside dungeons**: the quest database does not know where they stand inside an instance, so the Dungeon Map learns it - walk up to a quest NPC (target or mouse over it, within about 10 yards) while the map knows your position, and it is marked there from then on, while a quest of yours or your party needs it. `/dm edit` > Export includes the learned spots.
+- **Player arrow** no longer drifts while you stand still: after stopping, only readings taken where you stand are used, and the position settles after one round even when a pin does not answer.
+
 ## 1.0.0.70
 
 - **Quest mob spotted** alert: click it to open the details of the quest the mob is needed for. It stays while the mouse is on it.
