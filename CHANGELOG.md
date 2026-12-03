@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.67
+
+- **"Apply & Reload"** in the window that splits features between Quest Tracker Pro and Questie: the button now saves your picks and reloads the UI right away, so the change takes effect at once.
+
 ## 1.0.0.66
 
 - **The map remembers where you clicked**: the NPC or place you clicked stays marked with a gold beacon and its name every time you open the world map (Blizzard's or OpenMap's), until you get there. The map zooms in on it once, the first time it opens after the click; the beacon pulses for a few seconds each time the map opens.

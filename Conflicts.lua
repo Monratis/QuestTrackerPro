@@ -360,7 +360,7 @@ local function show(list)
         f.text:SetPoint("RIGHT", -16, 0)
         f.text:SetJustifyH("LEFT")
         f.rows = {}
-        f.apply = ns.MakeButton(f, L.CF_APPLY, 120)
+        f.apply = ns.MakeButton(f, L.CF_APPLY, 160)
         f.apply:SetPoint("BOTTOM", 0, 12)
         if ns.Theme and ns.Theme.RegisterDialog then
             ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset })
@@ -411,13 +411,13 @@ local function show(list)
         row:Show()
     end
     f.apply:SetScript("OnClick", function()
-        local reload = false
         for _, e in ipairs(list) do
-            if C.Choose(e.key, picked[e.key], true) then reload = true end
+            C.Choose(e.key, picked[e.key], true)
         end
         if ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
         f:Hide()
-        if reload then needReload() end
+        -- Always reload: both addons then start clean with the new split, so the click visibly does something.
+        ReloadUI()
     end)
     f:Show()
 end
