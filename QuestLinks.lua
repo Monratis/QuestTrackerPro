@@ -50,6 +50,8 @@ local function chatLink(questID, level, name)
     level = questLevel(questID, level)
     return ("|c%s|Hquest:%d:%d|h[[%d] %s]|h|r"):format(colorHex(level), questID, level, level, name)
 end
+-- The tracker's alerts put clickable quests in the chat the same way.
+ns.QL_ChatLink = chatLink
 
 local function title(questID)
     return (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID))

@@ -8194,6 +8194,11 @@ local function acquire()
         l.hl:SetPoint("TOPLEFT", -2, 1)
         l.hl:SetPoint("BOTTOMRIGHT", 2, -1)
         l.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
+        -- Lights up softly while a quest mob of this quest is spotted (C.spotGlow).
+        l.spot = l:CreateTexture(nil, "BACKGROUND", nil, 1)
+        l.spot:SetPoint("TOPLEFT", -2, 1)
+        l.spot:SetPoint("BOTTOMRIGHT", 2, -1)
+        l.spot:Hide()
         l.chipBg = l:CreateTexture(nil, "BACKGROUND")
         l.chip = l:CreateFontString(nil, "OVERLAY", FONT_TEXT)
         l.chip:SetJustifyH("CENTER")
@@ -8241,7 +8246,8 @@ local function acquire()
         lines[used] = l
     end
     l.kind, l.questID, l.section, l.title, l.buy, l.advice, l.wwtWish, l.dropItem = nil, nil, nil, nil, nil, nil, nil, nil
-    l.take = nil
+    l.take, l.head = nil, nil
+    l.spot:Hide()
     l.chip:Hide()
     l.chipBg:Hide()
     l.mark:Hide()
@@ -8364,6 +8370,41 @@ local function addLine(y, x, text, font, color, o)
     l:SetPoint("TOPLEFT", content, "TOPLEFT", x, -y)
     l:SetSize(w, h)
     return y + h + LINE_GAP, l
+end
+
+-- A spotted quest mob (rare spotter): the titles of its quests in the tracker light up softly in the quest's
+-- colour for a few seconds, pulsing gently and fading out. Lines are redrawn meanwhile: each frame looks again.
+do
+local SPOT_GLOW = 8 -- seconds
+local glowUntil = {} -- questID -> time
+local driver
+local function glowTick()
+    local now, any = GetTime(), false
+    for q, untilT in pairs(glowUntil) do
+        if now >= untilT then glowUntil[q] = nil else any = true end
+    end
+    for i = 1, used do
+        local l = lines[i]
+        local untilT = l.head and glowUntil[l.questID]
+        if untilT then
+            local left = untilT - now
+            local fade = math.min(1, left / 1.5, (SPOT_GLOW - left) / 0.3)
+            local a = (0.14 + 0.12 * (0.5 + 0.5 * math.sin(now * 5))) * math.max(0, fade)
+            local r, g, b = difficultyRGB(type(l.head) == "number" and l.head or nil)
+            l.spot:SetColorTexture(r, g, b, a)
+            l.spot:Show()
+        elseif l.spot:IsShown() then
+            l.spot:Hide()
+        end
+    end
+    if not any then driver:SetScript("OnUpdate", nil) end
+end
+function C.spotGlow(questIDs)
+    local untilT = GetTime() + SPOT_GLOW
+    for _, q in ipairs(questIDs) do glowUntil[q] = untilT end
+    driver = driver or CreateFrame("Frame")
+    driver:SetScript("OnUpdate", glowTick)
+end
 end
 
 -- A section header: arrow (down open, right closed), label, count at the right, a divider.
@@ -8502,7 +8543,7 @@ local function addLogQuest(y, e)
     if fc and fc.icon then title = ("|T%s:14:14:0:0|t %s"):format(fc.icon, title) end
     y, l = addLine(y, item and (ITEM_SIZE + 3) or 0, title, FONT_TITLE,
         e.complete and C.done or ((failed and C.warn) or (e.later and C.dim) or C.questTitle), o)
-    l.kind, l.questID, l.title = "quest", id, info.title
+    l.kind, l.questID, l.title, l.head = "quest", id, info.title, level or true
     if item then
         wants[#wants + 1] = { questID = id, item = item, line = l }
         y = math.max(y, top + ITEM_SIZE + LINE_GAP)
@@ -11054,7 +11095,8 @@ function C.rareSpotter()
     local SPOT_TICK = 1       -- seconds between checks
     local WANTED_TTL = 5      -- seconds the list of wanted mobs is kept
     local SPOT_ICON = "Interface/Icons/INV_Misc_Map_01"
-    local wanted, wantedAt = {}, -100 -- npc ID -> { quest names }
+    local SKULL = 8
+    local wanted, wantedAt = {}, -100 -- npc ID -> { { id, name, level } } (each quest once)
     local alerted = {}        -- GUID -> time
     local buf = {}
 
@@ -11067,12 +11109,46 @@ function C.rareSpotter()
                 for _, t in ipairs(C.lookTargets(id)) do
                     if t.kind == "npc" and C.isNotable(t.id) and C.lookOpen(id, t) and not C.friendlyOnly(t.id) then
                         local list = wanted[t.id] or {}
-                        list[#list + 1] = field(QDB.Quest, id, "name") or ("#" .. id)
+                        local have = false
+                        for _, q in ipairs(list) do
+                            if q.id == id then have = true break end
+                        end
+                        if not have then
+                            list[#list + 1] = { id = id, level = info.level or info.difficultyLevel,
+                                name = info.title or field(QDB.Quest, id, "name") or ("#" .. id) }
+                        end
                         wanted[t.id] = list
                     end
                 end
             end
         end
+    end
+
+    -- The quests in the alert: in the quest's colour, in brackets like a link; in the chat: real links.
+    local function questText(quests, chat)
+        local out, seen = {}, {}
+        for _, q in ipairs(quests) do
+            if not seen[q.name] then
+                seen[q.name] = true
+                if chat and ns.QL_ChatLink then
+                    out[#out + 1] = ns.QL_ChatLink(q.id, q.level, q.name)
+                else
+                    local r, g, b = difficultyRGB(q.level)
+                    out[#out + 1] = ("|cff%02x%02x%02x[%s]|r"):format(math.floor(r * 255), math.floor(g * 255),
+                        math.floor(b * 255), q.name)
+                end
+            end
+        end
+        return table.concat(out, ", ")
+    end
+
+    -- A skull over the mob, unless it is marked already or we may not mark (a raid without lead or assist).
+    local function markSkull(unit)
+        if not SetRaidTarget or not GetRaidTargetIndex or GetRaidTargetIndex(unit) then return end
+        if IsInRaid and IsInRaid() and not (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) then
+            return
+        end
+        pcall(SetRaidTarget, unit, SKULL)
     end
 
     local function spotTick()
@@ -11088,9 +11164,14 @@ function C.rareSpotter()
                 if guid and (not alerted[guid] or now - alerted[guid] > 300) then
                     alerted[guid] = now
                     local msg = L.QT_RARE_FOUND:format(n.name)
-                    local sub = L.QT_RARE_FOUND_SUB:format(table.concat(quests, ", "))
+                    local sub = L.QT_RARE_FOUND_SUB:format(questText(quests))
                     showAlert(msg, SPOT_ICON, false, sub)
-                    DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99Quest Tracker Pro|r: " .. msg .. " " .. sub)
+                    DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99Quest Tracker Pro|r: " .. msg .. " "
+                        .. L.QT_RARE_FOUND_SUB:format(questText(quests, true)))
+                    local ids = {}
+                    for _, q in ipairs(quests) do ids[#ids + 1] = q.id end
+                    C.spotGlow(ids)
+                    markSkull(n.unit)
                     if PlaySound then pcall(PlaySound, 8959) end
                 end
             end
