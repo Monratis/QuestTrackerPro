@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.74
+
+- **Quest icons on nameplates**: a gold bag over a mob that drops an item a quest in your log still needs (yours or a party member's), so you know to loot it - a boss's head in a dungeon, for example. Works with any nameplates (Blizzard, Plater, ElvUI...) and in dungeons too. Without Plater's quest highlight a ! also marks mobs to kill. Option: Map page, "Quest icons on nameplates"; with Questie you pick who shows them in the open world.
+
 ## 1.0.0.73
 
 - **Dungeon Map follows your floor**: the map switches to the floor the game puts you on as you go, also while the player arrow is shown (a floor you picked by hand stays until you really change floor).

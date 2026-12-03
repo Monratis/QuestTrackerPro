@@ -140,6 +140,20 @@ local LIST = {
         end,
     },
     {
+        -- Questie's nameplate icons (it never draws them in instances on Forever) against ours (QuestProgress.lua).
+        key = "nameplates", addon = "Questie", name = "Questie", label = "CF_NAMEPLATES", ours = "plateIcons", undecided = "yield",
+        get = function(p) return p.nameplateEnabled end,
+        set = function(p, v)
+            p.nameplateEnabled = v
+            -- Questie hides its icons at once when switched off, as its own option does.
+            if not v then
+                local loader = _G.QuestieLoader
+                local ok, mod = pcall(function() return loader:ImportModule("QuestieNameplate") end)
+                if ok and type(mod) == "table" and mod.HideCurrentFrames then pcall(mod.HideCurrentFrames, mod) end
+            end
+        end,
+    },
+    {
         -- Questie always opens its tooltip on a clicked quest link (no setting): the link handler in QuestLinks.lua
         -- asks Yields and hands the click to Questie or opens our quest window. Nothing to turn off on their side.
         key = "linkWindow", addon = "Questie", name = "Questie", label = "CF_LINK_WINDOW", ours = "linkWindow", undecided = "yield",

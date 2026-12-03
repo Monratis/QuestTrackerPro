@@ -10900,6 +10900,9 @@ function C.settingsChanged(changes)
     if changes.itemAlert == false and alertFrame and alertFrame.questID then alertFrame:Hide() end
     if changes.itemAlert ~= nil or changes.itemButton ~= nil then checkNow() end
     if changes.plater ~= nil and ns.Plater_Refresh then ns.Plater_Refresh() end
+    if (changes.plateIcons ~= nil or changes.plater ~= nil) and ns.PlateIcons_Refresh then
+        ns.PlateIcons_Refresh()
+    end
     if ns.EasyTank and ns.EasyTank.RefreshAll and (changes.easyTank ~= nil or changes.easyTankGPS ~= nil
         or changes.easyTankOpenMap ~= nil) then
         ns.EasyTank.RefreshAll()
