@@ -229,6 +229,7 @@ local strings = {
         QT_RARE_FOUND = "Quest mob spotted: %s!",
         QT_RARE_FOUND_SUB = "Needed for: %s. Target it before it is gone.",
         QT_RARE_NO_SKULL = "No skull marker: you need raid lead or assist to mark it.",
+        QT_RARE_CLICK = "Click: quest details.",
         QT_D_RARE = "Rare",
         QT_D_TALK = "Friendly NPC - talk to them, do not attack",
         QT_D_DROPS = "Kill it to get: %s",

@@ -1391,7 +1391,7 @@ local function placeAlert()
     if pos then
         alertFrame:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
     else
-        alertFrame:SetPoint("TOP", UIParent, "TOP", 0, -170)
+        alertFrame:SetPoint("TOP", UIParent, "TOP", 0, -115)
     end
 end
 
@@ -1467,10 +1467,16 @@ local function makeAlert()
         settings().alertPos = { point, relativePoint, x, y }
     end)
     f:SetScript("OnMouseUp", function(self, mouse)
-        if mouse == "RightButton" then self:Hide() end
+        if mouse == "RightButton" then
+            self:Hide()
+        elseif mouse == "LeftButton" and self.click and not self.pinned then
+            local click = self.click
+            self:Hide()
+            click()
+        end
     end)
     f:SetScript("OnHide", function(self)
-        self.pinned = false
+        self.pinned, self.click = false, nil
         self:EnableMouse(false)
     end)
     -- Fades out after a few seconds; not while dragged or shown for placing.
@@ -1480,6 +1486,8 @@ local function makeAlert()
             return
         end
         local t = GetTime()
+        -- A clickable alert stays while the mouse is on it.
+        if self.click and self:IsMouseOver() then self.hideAt = math.max(self.hideAt, t + 1) end
         -- Stays while the item is still to be used right here.
         if self.questID and nowState[self.questID] and t - self.shownAt < ALERT_MAX then
             self.hideAt = math.max(self.hideAt, t + 3)
@@ -1522,7 +1530,8 @@ end
 
 -- pinned: stays until right-clicked (used to place it). sub: a second, smaller line. questID: the alert stays
 -- while that quest's item is still to be used right here. dist: yards shown in a top-right badge.
-local function showAlert(msg, icon, pinned, sub, questID, dist)
+-- click: a function run on a left click (the alert then takes the mouse while shown).
+local function showAlert(msg, icon, pinned, sub, questID, dist, click)
     if not alertFrame or (not pinned and C.onTaxi()) then return end
     local f = alertFrame
     local hi = (C.backdrop and C.backdrop.headerInset) or 1
@@ -1588,7 +1597,8 @@ local function showAlert(msg, icon, pinned, sub, questID, dist)
     f.shownAt = GetTime()
     f.hideAt = GetTime() + ALERT_HOLD
     f.pinned = pinned
-    f:EnableMouse(pinned and true or false)
+    f.click = click
+    f:EnableMouse((pinned or click) and true or false)
     f:SetAlpha(1)
     f:Show()
     if not pinned then PlaySound((SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959, "Master") end
@@ -11168,7 +11178,9 @@ function C.rareSpotter()
                     local noSkull = markSkull(n.unit)
                     local extra = noSkull and ("\n|cffff8040" .. L.QT_RARE_NO_SKULL .. "|r") or ""
                     local sub = L.QT_RARE_FOUND_SUB:format(questText(quests)) .. extra
-                    showAlert(msg, SPOT_ICON, false, sub)
+                        .. "\n|cff808080" .. L.QT_RARE_CLICK .. "|r"
+                    local first = quests[1].id
+                    showAlert(msg, SPOT_ICON, false, sub, nil, nil, function() showDetails(first) end)
                     DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99Quest Tracker Pro|r: " .. msg .. " "
                         .. L.QT_RARE_FOUND_SUB:format(questText(quests, true))
                         .. (noSkull and (" |cffff8040" .. L.QT_RARE_NO_SKULL .. "|r") or ""))
