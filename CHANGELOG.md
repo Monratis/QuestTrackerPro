@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.76
+
+- **Already done quests are clearly marked**: the quest details window shows "Already done" and a green note at the top for a quest you have already turned in, instead of "not taken yet". The "To giver" button is off for it, since it cannot be taken again.
+
 ## 1.0.0.75
 
 - **Quest loot reminder**: when a mob that drops an item your quest still needs dies and its corpse still holds loot a few seconds later, an alert tells you to loot it - a boss's head in a dungeon, for example. Option: Map page, "Quest loot reminder".
