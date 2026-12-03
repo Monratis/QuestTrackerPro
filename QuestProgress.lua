@@ -560,7 +560,7 @@ end
 
 local function changed()
     if ns.QT_Refresh then ns.QT_Refresh() end
-    if ns.PartyMap_Refresh then ns.PartyMap_Refresh() end
+    if ns.PartyMap_Refresh then ns.PartyMap_Refresh() end    if ns.PlateIcons_Refresh then ns.PlateIcons_Refresh() end
 end
 
 local function store(questID, player, objectives)
@@ -1420,6 +1420,148 @@ local function hookPlater()
 end
 
 ---------------------------------------------------------------------------
+-- Quest icons on nameplates, with any nameplate addon (Blizzard, Plater, ElvUI...), in the open world and in
+-- dungeons: a gold bag over a mob that drops an item a quest in our log still needs (us or a party member), and a
+-- "!" over a mob to kill (only while Plater does not mark those itself: our Plater hook above).
+-- Questie draws its own icons outside instances (on Forever never inside): who does it there is the player's
+-- choice (Conflicts.lua, "nameplates").
+---------------------------------------------------------------------------
+
+local LOOT_ICON = [[Interface\GossipFrame\BankerGossipIcon]]
+local KILL_ICON = [[Interface\TargetingFrame\PortraitQuestBadge]]
+local plateIcons = {} -- nameplate frame -> our icon frame
+
+local function plateIconsOn()
+    if settings().plateIcons == false then return false end
+    if ns.Conflicts.Yields("nameplates") and not IsInInstance() then return false end
+    return true
+end
+
+local function platerMarksKills()
+    return platerHooked and platerOn()
+end
+
+-- "loot", "kill" or nil for an NPC id: an unfinished objective of ours or of a party member on that quest.
+local function plateIconKind(npcID)
+    if not npcID then return nil end
+    if not index then buildIndex() end
+    local refs = index.npc[npcID]
+    if not refs then return nil end
+    local grouped = IsInGroup()
+    local kind
+    for _, r in ipairs(refs) do
+        local questID, objIdx = r[1], r[2]
+        local o = (C_QuestLog.GetQuestObjectives(questID) or {})[objIdx]
+        local need = o and not o.finished
+        if not need and grouped then
+            for _, p in ipairs(P.Get(questID) or {}) do
+                local po = p.objectives[objIdx]
+                if po and not done(po) then
+                    need = true
+                    break
+                end
+            end
+        end
+        if need then
+            if r[3] then return "loot" end
+            kind = "kill"
+        end
+    end
+    return kind
+end
+
+-- The health bar to sit next to, whichever addon draws the plate (else the plate itself).
+local function plateAnchor(plate)
+    for _, f in ipairs({ plate.unitFrame, plate.UnitFrame }) do
+        if type(f) == "table" then
+            local bar = f.healthBar or f.Health
+            if type(bar) == "table" and bar.IsVisible and bar:IsVisible() then return bar end
+        end
+    end
+    return plate
+end
+
+local function hidePlateIcon(plate)
+    local f = plate and plateIcons[plate]
+    if f then f:Hide() end
+end
+
+local function updatePlateIcon(unit)
+    if not unit or secret(unit) then return end
+    local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit(unit)
+    if not plate then return end
+    local kind
+    if plateIconsOn() and not UnitIsDead(unit) then
+        local guid = UnitGUID(unit)
+        if guid and not secret(guid) and type(guid) == "string" then
+            local gtype, _, _, _, _, id = strsplit("-", guid)
+            if gtype == "Creature" or gtype == "Vehicle" then kind = plateIconKind(tonumber(id)) end
+        end
+    end
+    if kind == "kill" and platerMarksKills() then kind = nil end
+    if not kind then
+        hidePlateIcon(plate)
+        return
+    end
+    local f = plateIcons[plate]
+    if not f then
+        f = CreateFrame("Frame", nil, plate)
+        f:SetSize(18, 18)
+        f:EnableMouse(false)
+        f.icon = f:CreateTexture(nil, "ARTWORK")
+        f.icon:SetAllPoints(f)
+        plateIcons[plate] = f
+    end
+    f:SetFrameStrata("HIGH")
+    f:SetFrameLevel(10)
+    f:ClearAllPoints()
+    local anchor = plateAnchor(plate)
+    if anchor == plate then
+        f:SetPoint("BOTTOM", plate, "TOP", 0, 2)
+    else
+        f:SetPoint("LEFT", anchor, "RIGHT", 4, 0)
+    end
+    if kind == "loot" then
+        f.icon:SetTexture(LOOT_ICON)
+        f.icon:SetTexCoord(0, 1, 0, 1)
+    else
+        f.icon:SetTexture(KILL_ICON)
+        f.icon:SetTexCoord(2 / 32, 26 / 32, 1 / 32, 31 / 32)
+    end
+    f:Show()
+end
+
+local function refreshPlateIcons()
+    if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
+    for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
+        local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+            or (plate.unitFrame and plate.unitFrame.unit)
+        if unit and not secret(unit) then
+            updatePlateIcon(unit)
+        else
+            hidePlateIcon(plate)
+        end
+    end
+end
+ns.PlateIcons_Refresh = refreshPlateIcons
+
+local plateEvents = CreateFrame("Frame")
+plateEvents:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+plateEvents:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+plateEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+plateEvents:SetScript("OnEvent", function(_, event, unit)
+    if event == "NAME_PLATE_UNIT_ADDED" then
+        updatePlateIcon(unit)
+    elseif event == "NAME_PLATE_UNIT_REMOVED" then
+        if unit and not secret(unit) then
+            hidePlateIcon(C_NamePlate.GetNamePlateForUnit(unit))
+        end
+    else
+        C_Timer.After(1, refreshPlateIcons)
+    end
+end)
+
+---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
 
@@ -1431,6 +1573,7 @@ local function logChanged()
         pendingLog = false
         index = nil
         broadcastChanges()
+        refreshPlateIcons()
     end)
 end
 

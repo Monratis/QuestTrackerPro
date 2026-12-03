@@ -225,6 +225,8 @@ local strings = {
         QT_HINT_TRADE = "Bring %s (%s) to %s - they trade it for this, no kill",
         QT_HINT_DROPPED_RARE = "Dropped by %s (rare)",
         OPT_RARE = "Rare quest mob alerts",
+        OPT_PLATE_ICONS = "Quest icons on nameplates",
+        QT_PLATE_ICONS_OPT = "A gold bag over the nameplate of a mob that drops an item a quest in your log still needs (yours or a party member's): loot it after the kill. Works with any nameplates (Blizzard, Plater, ElvUI...) and in dungeons too. Without Plater's quest highlight it also puts a ! over mobs to kill. Turn on enemy nameplates (V key) to see them.",
         QT_RARE_OPT = "When a mob you need for a quest in your log - a rare, or one with only a few spawn points - appears in your target, under the mouse or on a nameplate, an alert tells you to go for it. Turn on enemy nameplates (V key) to notice it from afar.",
         QT_RARE_FOUND = "Quest mob spotted: %s!",
         QT_RARE_FOUND_SUB = "Needed for: %s. Target it before it is gone.",
@@ -264,6 +266,7 @@ local strings = {
         CF_GIVERS = "Quests you can take on the map and minimap",
         CF_PARTY_MAP = "Party quest objectives on the map",
         CF_OBJECTIVES = "Quest objectives on the map and minimap",
+        CF_NAMEPLATES = "Quest icons on nameplates",
         CF_LINK_WINDOW = "Window of a clicked quest link",
         -- The game's settings panel (Panel.lua): short names, the full text in the tooltip.
         OPT_GENERAL = "General",

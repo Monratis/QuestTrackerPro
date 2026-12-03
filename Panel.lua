@@ -21,7 +21,7 @@ local DEFAULTS = {
     questGiversProf = true, questGiversHigh = false, escortAlert = true, rareAlert = true,
     autoAccept = true, autoTurnIn = true, autoShareDungeon = true,
     partyProgress = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
-    linkWindow = true, wwtIntegration = true, plater = true,
+    linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true,
     easyTank = true, easyTankGPS = true, easyTankOpenMap = true,
 }
 
@@ -360,6 +360,7 @@ function ns.RegisterPanel()
         AddSub(map, givers, "questGivers", "questGiversLow", L.OPT_GIVERS_LOW, L.QT_GIVERS_LOW)
         AddBool(map, "escortAlert", L.OPT_ESCORT, L.QT_ESCORT_OPT)
         AddBool(map, "rareAlert", L.OPT_RARE, L.QT_RARE_OPT)
+        AddBool(map, "plateIcons", L.OPT_PLATE_ICONS, L.QT_PLATE_ICONS_OPT)
 
         -- ===== Quests on autopilot =====
         local auto = Page(L.SU_AUTO_TITLE)
