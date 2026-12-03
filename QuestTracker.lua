@@ -3309,9 +3309,25 @@ local function playerBags()
     return list
 end
 
--- The classic bank (main slots + bank bags), plus any bank container the client names in Enum.BagIndex (newer
--- clients have bank tabs instead). A container that does not exist just has no slots.
+-- Character bank containers only: on modern clients with Character Bank Tabs, read only purchased character tabs
+-- (excluding Account/Warband bank tabs and deprecated BANK_CONTAINER); otherwise fall back to classic bank bags.
 local function bankBags()
+    if C_Bank and Enum and Enum.BankType and Enum.BankType.Character
+        and (C_Bank.FetchPurchasedBankTabIDs or C_Bank.FetchPurchasedBankTabData) then
+        local list = {}
+        if C_Bank.FetchPurchasedBankTabIDs then
+            for _, id in ipairs(C_Bank.FetchPurchasedBankTabIDs(Enum.BankType.Character) or {}) do
+                if type(id) == "number" then list[#list + 1] = id end
+            end
+        else
+            for _, tab in ipairs(C_Bank.FetchPurchasedBankTabData(Enum.BankType.Character) or {}) do
+                if type(tab) == "table" and type(tab.ID) == "number" then list[#list + 1] = tab.ID end
+            end
+        end
+        if #list > 0 or (Enum.BagIndex and Enum.BagIndex.CharacterBankTab_1 and (getNumSlots(BANK_CONTAINER or -1) or 0) == 0) then
+            return list
+        end
+    end
     local list, seen = {}, {}
     local function add(bag)
         if type(bag) == "number" and not seen[bag] then
@@ -3320,11 +3336,17 @@ local function bankBags()
         end
     end
     add(BANK_CONTAINER or -1)
-    local first = (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) + 1
-    for bag = first, first + (NUM_BANKBAGSLOTS or 7) - 1 do add(bag) end
+    local numBankBags = NUM_BANKBAGSLOTS
+    if type(numBankBags) == "number" and numBankBags > 0 then
+        local first = (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) + 1
+        for bag = first, first + numBankBags - 1 do add(bag) end
+    end
     if Enum and type(Enum.BagIndex) == "table" then
         for name, bag in pairs(Enum.BagIndex) do
-            if type(name) == "string" and name:find("Bank") then add(bag) end
+            if type(name) == "string" and name:find("Bank")
+                and not name:find("^Account") and not name:find("^CharacterBankTab") then
+                add(bag)
+            end
         end
     end
     return list
@@ -3343,17 +3365,20 @@ local function scanBank()
     ns.InitDB().bank = items
 end
 
--- Whether the log objective naming this item is done already (then extra copies in the bank do not matter).
-local function objectiveDone(questID, name)
+-- Log objective matching this item name: done (bool), required (number or nil), fulfilled (number or nil).
+local function objectiveState(questID, name)
     if not name then return false end
     local lower = name:lower()
     for _, obj in ipairs(C_QuestLog.GetQuestObjectives(questID) or {}) do
-        if obj.text and obj.text:lower():find(lower, 1, true) then return obj.finished == true end
+        if obj.text and obj.text:lower():find(lower, 1, true) then
+            return obj.finished == true, obj.numRequired, obj.numFulfilled
+        end
     end
     return false
 end
 
--- Items an unfinished quest still needs that sit in the bank: { { id, name, count } } or nil.
+-- Items an unfinished quest still needs that sit in the bank:
+-- { { id, name, count (in bank), take (how many to withdraw), required (or nil), inBags } } or nil.
 local function bankNeeds(questID)
     local bank = ns.InitDB().bank
     if type(bank) ~= "table" or not next(bank) then return nil end
@@ -3361,12 +3386,33 @@ local function bankNeeds(questID)
     local function check(id, isObjective)
         if type(id) ~= "number" or (bank[id] or 0) == 0 or (seen and seen[id]) then return end
         local name = itemLabel(id)
-        if isObjective and objectiveDone(questID, name) then return end
-        -- Only when the bags lack it: a spare copy in the bank is fine.
-        if not isObjective and owned(id) then return end
+        local inBank = bank[id]
+        local inBags = getCount(id) or 0
+        local req, missing
+        if isObjective then
+            local done, numReq, numFul = objectiveState(questID, name)
+            if done then return end
+            if type(numReq) == "number" and numReq > 0 then
+                req = numReq
+                local have = math.max(inBags, numFul or 0)
+                missing = math.max(0, req - have)
+                if missing == 0 then return end
+            end
+        else
+            -- Only when the bags lack it: a spare copy in the bank is fine.
+            if inBags > 0 then return end
+            req, missing = 1, 1
+        end
         out, seen = out or {}, seen or {}
         seen[id] = true
-        out[#out + 1] = { id = id, name = name, count = bank[id] }
+        out[#out + 1] = {
+            id = id,
+            name = name,
+            count = inBank,
+            take = missing and math.min(inBank, missing) or inBank,
+            required = req,
+            inBags = inBags,
+        }
     end
     local o = field(QDB.Quest, questID, "objectives")
     if type(o) == "table" then
@@ -3380,9 +3426,16 @@ local function bankNeeds(questID)
     return out
 end
 
-local function bankText(needs)
+local function bankText(needs, showNeed)
     local parts = {}
-    for _, n in ipairs(needs) do parts[#parts + 1] = n.name .. (n.count > 1 and (" x" .. n.count) or "") end
+    for _, n in ipairs(needs) do
+        local qty = n.take or n.count
+        local s = n.name .. (qty > 1 and (" x" .. qty) or "")
+        if showNeed and n.required and (n.inBags or 0) + n.count < n.required then
+            s = s .. " (" .. ((n.inBags or 0) + n.count) .. "/" .. n.required .. ")"
+        end
+        parts[#parts + 1] = s
+    end
     return table.concat(parts, ", ")
 end
 
@@ -4363,29 +4416,109 @@ end
 
 end -- shopping
 
+local bankReminder, turnInReminder
+do
 -- At the bank: everything the quests in the log still need from it.
-local function bankReminder()
+bankReminder = function()
     if not settings().reminders then return end
-    local all = {}
+    local all, byId, titles, seenTitle = {}, {}, {}, {}
     for i = 1, C_QuestLog.GetNumQuestLogEntries() do
         local info = C_QuestLog.GetInfo(i)
         if info and not info.isHeader and info.questID and not C_QuestLog.IsComplete(info.questID) then
             local needs = bankNeeds(info.questID)
             if needs then
-                for _, n in ipairs(needs) do all[#all + 1] = n end
-                ns.say(L.QB_IN_BANK:format(bankText(needs)) .. " - " .. (info.title or ""))
+                local title = info.title or ("#" .. info.questID)
+                if not seenTitle[title] then
+                    seenTitle[title] = true
+                    titles[#titles + 1] = title
+                end
+                for _, n in ipairs(needs) do
+                    local prev = byId[n.id]
+                    if prev then
+                        prev.take = math.min(prev.count, prev.take + n.take)
+                        if n.required then prev.required = (prev.required or 0) + n.required end
+                    else
+                        local copy = {
+                            id = n.id,
+                            name = n.name,
+                            count = n.count,
+                            take = n.take,
+                            required = n.required,
+                            inBags = n.inBags,
+                        }
+                        byId[n.id] = copy
+                        all[#all + 1] = copy
+                    end
+                end
+                ns.say(L.QB_IN_BANK:format(bankText(needs, true)) .. " - " .. title)
             end
         end
     end
-    if #all > 0 then showAlert(L.QB_TAKE:format(bankText(all)), getIcon and getIcon(all[1].id)) end
+    if #all > 0 then
+        showAlert(L.QB_TAKE:format(bankText(all, true)), getIcon and getIcon(all[1].id), false,
+            table.concat(titles, ", "))
+    end
 end
 
--- At the quest giver, turning in a quest that lacks an item the bank holds.
-local function turnInReminder()
-    local questID = GetQuestID and GetQuestID()
-    if not (settings().reminders and questID and questID > 0) then return end
+-- Items the currently shown quest turn-in requires, when the player lacks them in bags but holds enough in the bank
+-- to finish the turn-in right away. Returns nil if anything is still short even with the bank.
+local function turnInBankNeeds(questID)
+    local bank = ns.InitDB().bank
+    if type(bank) ~= "table" or not next(bank) then return nil end
+    if GetNumQuestItems and GetQuestItemInfo then
+        local n = GetNumQuestItems() or 0
+        if n == 0 then return nil end
+        local out, seen = {}, {}
+        for i = 1, n do
+            local name, _, numItems, _, _, itemID = GetQuestItemInfo("required", i)
+            if type(itemID) ~= "number" and GetQuestItemLink then
+                local link = GetQuestItemLink("required", i)
+                itemID = link and tonumber(link:match("item:(%d+)")) or nil
+            end
+            if type(itemID) ~= "number" then return nil end
+            local req = (type(numItems) == "number" and numItems > 0) and numItems or 1
+            local inBags = getCount(itemID) or 0
+            if inBags < req then
+                local inBank = bank[itemID] or 0
+                if inBags + inBank < req then return nil end
+                if not seen[itemID] then
+                    seen[itemID] = true
+                    out[#out + 1] = {
+                        id = itemID,
+                        name = name or itemLabel(itemID),
+                        count = inBank,
+                        take = req - inBags,
+                        required = req,
+                        inBags = inBags,
+                    }
+                end
+            end
+        end
+        return #out > 0 and out or nil
+    end
     local needs = bankNeeds(questID)
-    if needs then showAlert(L.QB_TURNIN:format(bankText(needs)), getIcon and getIcon(needs[1].id)) end
+    if not needs then return nil end
+    for _, item in ipairs(needs) do
+        if not item.required or (item.inBags or 0) + item.count < item.required then return nil end
+    end
+    return needs
+end
+
+-- At the quest giver, turning in a quest that lacks an item the bank holds enough of to finish it.
+turnInReminder = function()
+    if not settings().reminders then return end
+    if IsQuestCompletable and IsQuestCompletable() then return end
+    local questID = GetQuestID and GetQuestID()
+    if not (questID and questID > 0) then return end
+    local needs = turnInBankNeeds(questID)
+    if not needs then return end
+    local title = GetTitleText and GetTitleText()
+    if not title or title == "" then
+        title = (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID))
+            or field(QDB.Quest, questID, "name") or ("#" .. questID)
+    end
+    showAlert(L.QB_TURNIN:format(bankText(needs)), getIcon and getIcon(needs[1].id), false, title)
+end
 end
 
 -- Quest items in the bags worth deleting: no sell value, and no quest of this character needs them.
@@ -8647,7 +8780,7 @@ local function addLogQuest(y, e)
     if with then sub(("|T%s:11:11|t %s"):format(C.partyIcon, with), C.dim) end
     -- A quest item left in the bank: the quest cannot be finished with it there.
     local inBank = not e.complete and bankNeeds(id)
-    if inBank then sub(L.QB_IN_BANK:format(bankText(inBank)), C.warn, { icon = C.dot, iconSize = 5, iconColor = C.warn }) end
+    if inBank then sub(L.QB_IN_BANK:format(bankText(inBank, true)), C.warn, { icon = C.dot, iconSize = 5, iconColor = C.warn }) end
     -- Something for it is sold right here.
     for _, b in ipairs(e.buys or {}) do
         local bl = sub(buyText(b), C.shop, { icon = C.coin, iconSize = 11 })
@@ -12189,7 +12322,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
             "ZONE_CHANGED_INDOORS", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
             "QUEST_WATCH_UPDATE", "QUEST_WATCH_LIST_CHANGED", "QUEST_TIMERS_UPDATE", "PLAYER_LEVEL_UP", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED",
             "PLAYER_TARGET_CHANGED", "BAG_UPDATE_COOLDOWN", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED",
-            "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "QUEST_PROGRESS",
+            "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED", "QUEST_PROGRESS",
             "GET_ITEM_INFO_RECEIVED", "PLAYER_EQUIPMENT_CHANGED", "SKILL_LINES_CHANGED", "SPELLS_CHANGED",
             "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED", "PLAYER_CONTROL_GAINED", "GROUP_ROSTER_UPDATE",
             "UNIT_QUEST_LOG_CHANGED" }) do
@@ -12271,7 +12404,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
         end
         return
     end
-    if event == "PLAYERBANKSLOTS_CHANGED" then
+    if event == "PLAYERBANKSLOTS_CHANGED" or event == "BANK_TABS_CHANGED" then
         if bankOpen then
             scanBank()
             queueRender()
