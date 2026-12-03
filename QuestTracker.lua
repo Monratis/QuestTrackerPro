@@ -2400,11 +2400,6 @@ local function bigLabel()
                 break
             end
         end
-        if not w and C.bigUse and C.bigUse.questID == big.questID then
-            big.label:SetText(L.QT_USE_ITEM:format(C.bigUse.name or itemName(C.bigUse.item.itemID) or "?"))
-            big.label:SetTextColor(1, 0.78, 0.28)
-            return
-        end
         big.label:SetText(w and itemName(w.item.itemID) or "")
         big.label:SetTextColor(0.8, 0.8, 0.8)
     end
@@ -2471,6 +2466,211 @@ end
 -- in combat it waits for PLAYER_REGEN_ENABLED.
 -- moveOnly (per-frame callers: dragging, resizing, scrolling): only follows the lines; buttons already armed for
 -- the same wanted item keep their icon, count and cooldown, and the big button and glows are left alone.
+-- The item to use again (C.bigUse: the Elemental Attractor in a dungeon, its buff off) in a tab that slides out of
+-- the tracker's side, the one with more room. Its icon moves with the slide; the secure button that uses the item
+-- is laid over the icon once the tab is out (out of combat: a secure button cannot be moved in combat).
+C.USE_TAB_W, C.USE_TAB_H, C.USE_TAB_ICON, C.USE_TAB_TIME = 168, 34, 26, 0.25
+function C.placeUseTab(t)
+    if not (t and frame) then return end
+    local p = t.p or 1
+    local ease = 1 - (1 - p) * (1 - p)
+    local off = (1 - ease) * (C.USE_TAB_W - 8)
+    t:ClearAllPoints()
+    if t.side == "left" then
+        t:SetPoint("TOPRIGHT", frame, "TOPLEFT", off - 2, -2)
+    else
+        t:SetPoint("TOPLEFT", frame, "TOPRIGHT", 2 - off, -2)
+    end
+    t:SetAlpha(ease)
+    local b = t.btn
+    if InCombatLockdown() then return end
+    if p < 1 then
+        if b:IsShown() then b:Hide() end
+        return
+    end
+    local l, top = t.icon:GetLeft(), t.icon:GetTop()
+    if not (l and top) then return end
+    local s = t.icon:GetEffectiveScale() / b:GetEffectiveScale()
+    local px, py = l * s, top * s
+    if b.px ~= px or b.py ~= py or not b:IsShown() then
+        b.px, b.py = px, py
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", px, py)
+        b:SetFrameStrata(t:GetFrameStrata())
+        b:SetFrameLevel(t:GetFrameLevel() + 5)
+        b:Show()
+    end
+end
+-- The item's cooldown on the tab: the sweep on the icon, the time left as its second line, the icon grey; ready:
+-- a gold glow pulsing round the icon.
+function C.cdText(sec)
+    if sec >= 3600 then return ("%dh %dm"):format(math.floor(sec / 3600), math.floor(sec % 3600 / 60)) end
+    if sec >= 60 then return ("%dm %ds"):format(math.floor(sec / 60), math.floor(sec % 60)) end
+    return ("%ds"):format(math.max(1, math.floor(sec)))
+end
+function C.useTabCooldown(t)
+    if not (t and t.itemID) then return end
+    local start, duration, enable
+    if getCooldown then
+        local ok, a, b, c = pcall(getCooldown, t.itemID)
+        if ok then start, duration, enable = a, b, c end
+    end
+    -- The use button laid over the icon has its own sweep.
+    if t.btn:IsShown() then updateCooldown(t.btn) end
+    local left = (type(start) == "number" and type(duration) == "number" and enable ~= 0 and enable ~= false
+        and start > 0 and duration > 1.5) and (start + duration - GetTime()) or 0
+    if left > 0.5 then
+        if t.cdStart ~= start then
+            t.cdStart = start
+            pcall(t.cd.SetCooldown, t.cd, start, duration)
+        end
+        if t.icon.SetDesaturated then t.icon:SetDesaturated(true) end
+        if t.btn.icon.SetDesaturated then t.btn.icon:SetDesaturated(true) end
+        t.sub:SetText(L.QT_USE_TAB_CD:format(C.cdText(left)))
+        t.sub:SetTextColor(C.warn[1], C.warn[2], C.warn[3])
+        if t.glow:IsShown() then
+            t.pulse:Stop()
+            t.glow:Hide()
+        end
+    else
+        if t.cdStart then
+            t.cdStart = nil
+            if t.cd.Clear then pcall(t.cd.Clear, t.cd) else pcall(t.cd.SetCooldown, t.cd, 0, 0) end
+        end
+        if t.icon.SetDesaturated then t.icon:SetDesaturated(false) end
+        if t.btn.icon.SetDesaturated then t.btn.icon:SetDesaturated(false) end
+        t.sub:SetText(t.baseSub or "")
+        t.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+        if not t.glow:IsShown() then
+            t.glow:Show()
+            t.pulse:Play()
+        end
+    end
+end
+function C.syncUseTab()
+    if InCombatLockdown() then return end
+    local w = C.bigUse
+    local t = C.useTab
+    if not (w and frame and frame:IsShown() and settings().itemButton and not C.demo) then
+        if t then
+            t:Hide()
+            t.btn:Hide()
+            t.itemID = nil
+        end
+        return
+    end
+    if not t then
+        t = CreateFrame("Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        t:SetSize(C.USE_TAB_W, C.USE_TAB_H)
+        -- A gold strip on the outer edge with a soft gold shade fading in from it, the icon in a dark frame with
+        -- the cooldown sweep and a glow when ready, two short lines.
+        t.shade = t:CreateTexture(nil, "BACKGROUND", nil, 1)
+        t.shade:SetWidth(60)
+        t.edge = t:CreateTexture(nil, "BORDER")
+        t.edge:SetWidth(2)
+        t.iconBg = t:CreateTexture(nil, "BORDER")
+        t.iconBg:SetSize(C.USE_TAB_ICON + 2, C.USE_TAB_ICON + 2)
+        t.icon = t:CreateTexture(nil, "ARTWORK")
+        t.icon:SetSize(C.USE_TAB_ICON, C.USE_TAB_ICON)
+        t.icon:SetPoint("CENTER", t.iconBg, "CENTER")
+        t.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        t.cd = CreateFrame("Cooldown", nil, t, "CooldownFrameTemplate")
+        t.cd:SetAllPoints(t.icon)
+        if t.cd.SetHideCountdownNumbers then t.cd:SetHideCountdownNumbers(true) end
+        t.glow = t:CreateTexture(nil, "OVERLAY")
+        t.glow:SetTexture("Interface/Buttons/UI-ActionButton-Border")
+        t.glow:SetBlendMode("ADD")
+        t.glow:SetPoint("CENTER", t.icon, "CENTER")
+        t.glow:SetSize(C.USE_TAB_ICON * 1.85, C.USE_TAB_ICON * 1.85)
+        t.glow:Hide()
+        t.pulse = t.glow:CreateAnimationGroup()
+        t.pulse:SetLooping("BOUNCE")
+        local fade = t.pulse:CreateAnimation("Alpha")
+        fade:SetFromAlpha(0.9)
+        fade:SetToAlpha(0.25)
+        fade:SetDuration(0.8)
+        t.title = t:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        t.title:SetWordWrap(false)
+        t.sub = t:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        t.sub:SetWordWrap(false)
+        t.btn = makeItemButton(nil, C.USE_TAB_ICON)
+        t:SetScript("OnUpdate", function(self, elapsed)
+            if self.p < 1 then
+                self.p = math.min(1, self.p + elapsed / C.USE_TAB_TIME)
+                C.placeUseTab(self)
+            else
+                -- The tracker dragged or resized: the button follows (a few times a second is enough).
+                self.since = (self.since or 0) + elapsed
+                if self.since > 0.2 then
+                    self.since = 0
+                    C.placeUseTab(self)
+                    C.useTabCooldown(self)
+                end
+            end
+        end)
+        C.useTab = t
+    end
+    local side = C.tipSideFor(nil, frame)
+    local fresh = not t:IsShown() or t.itemID ~= w.item.itemID
+    if fresh then t.p = 0 end
+    t.side, t.itemID = side, w.item.itemID
+    -- Under the tracker, so it slides out from behind it.
+    t:SetFrameStrata(frame:GetFrameStrata())
+    t:SetFrameLevel(math.max(0, frame:GetFrameLevel() - 1))
+    C.setBackdrop(t)
+    local a = C.accent
+    t.edge:SetColorTexture(a[1], a[2], a[3], 0.95)
+    t.glow:SetVertexColor(a[1], a[2], a[3])
+    t.shade:SetColorTexture(1, 1, 1, 1)
+    local inner, outer = 0, 0.16
+    local fromA, toA = side == "left" and outer or inner, side == "left" and inner or outer
+    local okG = CreateColor and t.shade.SetGradient
+        and pcall(t.shade.SetGradient, t.shade, "HORIZONTAL", CreateColor(a[1], a[2], a[3], fromA),
+            CreateColor(a[1], a[2], a[3], toA))
+    if not okG then
+        if t.shade.SetGradientAlpha then
+            pcall(t.shade.SetGradientAlpha, t.shade, "HORIZONTAL", a[1], a[2], a[3], fromA, a[1], a[2], a[3], toA)
+        else
+            t.shade:SetColorTexture(a[1], a[2], a[3], 0.08)
+        end
+    end
+    t.iconBg:SetColorTexture(C.itemBorder[1], C.itemBorder[2], C.itemBorder[3], 1)
+    local pad, gap = 5, 6
+    local textW = C.USE_TAB_W - C.USE_TAB_ICON - pad * 2 - gap - 4
+    local just = side == "left" and "LEFT" or "RIGHT"
+    for _, r in ipairs({ t.edge, t.shade, t.iconBg, t.title, t.sub }) do r:ClearAllPoints() end
+    if side == "left" then
+        t.edge:SetPoint("TOPLEFT", 1, -1)
+        t.edge:SetPoint("BOTTOMLEFT", 1, 1)
+        t.shade:SetPoint("TOPLEFT", t.edge, "TOPRIGHT")
+        t.shade:SetPoint("BOTTOMLEFT", t.edge, "BOTTOMRIGHT")
+        t.iconBg:SetPoint("LEFT", t, "LEFT", pad + 2, 0)
+        t.title:SetPoint("TOPLEFT", t.iconBg, "TOPRIGHT", gap, -1)
+    else
+        t.edge:SetPoint("TOPRIGHT", -1, -1)
+        t.edge:SetPoint("BOTTOMRIGHT", -1, 1)
+        t.shade:SetPoint("TOPRIGHT", t.edge, "TOPLEFT")
+        t.shade:SetPoint("BOTTOMRIGHT", t.edge, "BOTTOMLEFT")
+        t.iconBg:SetPoint("RIGHT", t, "RIGHT", -pad - 2, 0)
+        t.title:SetPoint("TOPRIGHT", t.iconBg, "TOPLEFT", -gap, -1)
+    end
+    t.sub:SetPoint(side == "left" and "BOTTOMLEFT" or "BOTTOMRIGHT", t.iconBg,
+        side == "left" and "BOTTOMRIGHT" or "BOTTOMLEFT", side == "left" and gap or -gap, 0)
+    t.title:SetWidth(textW)
+    t.sub:SetWidth(textW)
+    t.title:SetJustifyH(just)
+    t.sub:SetJustifyH(just)
+    t.title:SetText(w.name or "?")
+    t.title:SetTextColor(a[1], a[2], a[3])
+    t.baseSub = w.sub or L.QT_USE_TAB_SUB
+    t.icon:SetTexture((getIcon and getIcon(w.item.itemID)) or 134400)
+    armItem(t.btn, w)
+    t.btn:SetAlpha(1)
+    t:Show()
+    C.useTabCooldown(t)
+    C.placeUseTab(t)
+end
+
 local function syncItems(moveOnly)
     if moveOnly ~= true then moveOnly = false end
     if InCombatLockdown() then
@@ -2513,6 +2713,7 @@ local function syncItems(moveOnly)
         if b:IsShown() then b:Hide() end
         b.armedW = nil
     end
+    C.syncUseTab()
     if moveOnly then return end
 
     if big then
@@ -2525,8 +2726,6 @@ local function syncItems(moveOnly)
                     break
                 end
             end
-            -- Nothing to use for a quest right now: an item whose buff is off (Elemental Attractor in a dungeon).
-            pick = pick or C.bigUse
         end
         if pick then
             armItem(big, pick)
@@ -8986,33 +9185,154 @@ end
 -- Unstable Magic: "Unstable Magic" (98477) gives the Elemental Attractor (Horde; the Alliance's Arcane Censer gives
 -- the same buff), not used up: Magical Awareness for 2 hours, while which skilled casters and powerful enemies
 -- (dungeons mostly) drop Motes of Unstable Magic. Ten of them are the repeatable "More Unstable Magic" (98476) at
--- Nuara Tremorhoof in Mulgore: 500 Earthen Ring reputation. Nothing in the tracker: in a dungeon with the buff off
--- the big item button offers the attractor (and a notification tells it once); ten motes gathered, a notification
+-- Nuara Tremorhoof in Mulgore: 500 Earthen Ring reputation. In a dungeon with the buff off a tab slides out of the
+-- tracker's side with the attractor to use (and a notification tells it once); ten motes gathered, a notification
 -- names where to turn them in.
 C.KEEP_USED = {
     { item = 281371, buff = 1297774 }, -- Elemental Attractor
     { item = 275730, buff = 1297774 }, -- Arcane Censer
 }
 C.MOTES = { item = 274964, need = 10, npc = 272633, quest = 98476, map = 1412, x = 33.5, y = 22.7 }
-function C.hasBuff(spellID)
+-- Whether the item's buff is up. In dungeons the game keeps auras secret (they cannot be read), so the buff's end is
+-- also kept here (across sessions): read from the aura wherever it can be read, else set when the item is used (its
+-- cast, or its cooldown starting) for the buff's 2 hours. Not known: taken as off (a reminder to use it).
+C.BUFF_TIME = 7200
+C.BUFF_REFRESH = 3600 -- entering a dungeon with less than this left: refresh it first
+function C.isSecret(v)
+    return issecretvalue ~= nil and issecretvalue(v) and true or false
+end
+function C.aurasReadable()
+    if C_Secrets and C_Secrets.ShouldAurasBeSecret then
+        local ok, secret = pcall(C_Secrets.ShouldAurasBeSecret)
+        if ok and secret then return false end
+    end
+    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+        return (pcall(C_UnitAuras.GetAuraDataByIndex, "player", 1, "HELPFUL"))
+    end
+    return true
+end
+-- The spells and names that count for an item's buff: the buff's, and the spell the item casts.
+function C.buffKeys(k)
+    if k.ids then return k.ids, k.names end
+    local ids, names = { [k.buff] = true }, { ["Magical Awareness"] = true }
+    local spellName = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(k.buff))
+        or (GetSpellInfo and GetSpellInfo(k.buff))
+    if type(spellName) == "string" then names[spellName] = true end
+    local itemSpell = (C_Item and C_Item.GetItemSpell) or GetItemSpell
+    if itemSpell then
+        local ok, n, id = pcall(itemSpell, k.item)
+        if ok and type(n) == "string" then names[n] = true end
+        if ok and type(id) == "number" then ids[id] = true end
+    end
+    if spellName then k.ids, k.names = ids, names end
+    return ids, names
+end
+-- The aura read: true (and seconds left when known), false, or nil when it cannot be read.
+function C.readBuff(k)
+    if not C.aurasReadable() then return nil end
+    local ids, names = C.buffKeys(k)
     if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
-        local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, spellID)
-        if ok then return aura ~= nil end
+        for id in pairs(ids) do
+            local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
+            if not ok or C.isSecret(aura) then return nil end
+            if aura ~= nil then
+                local exp = aura.expirationTime
+                if type(exp) == "number" and not C.isSecret(exp) and exp > 0 then return true, exp - GetTime() end
+                return true
+            end
+        end
     end
-    local get = UnitBuff or UnitAura
-    if not get then return false end
-    for i = 1, 40 do
-        local name, _, _, _, _, _, _, _, _, id = get("player", i)
-        if not name then break end
-        if id == spellID then return true end
+    local result = false
+    local ok = pcall(function()
+        for i = 1, 40 do
+            local name, id, exp
+            if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+                local a = C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
+                if not a then break end
+                name, id, exp = a.name, a.spellId, a.expirationTime
+            elseif UnitBuff then
+                local n, _, _, _, _, e, _, _, _, sid = UnitBuff("player", i)
+                if not n then break end
+                name, id, exp = n, sid, e
+            else
+                result = nil
+                break
+            end
+            if C.isSecret(name) or C.isSecret(id) then
+                result = nil
+                break
+            end
+            if (id and ids[id]) or (name and names[name]) then
+                result = true
+                if type(exp) == "number" and not C.isSecret(exp) and exp > 0 then C.readLeft = exp - GetTime() end
+                break
+            end
+        end
+    end)
+    if not ok then return nil end
+    local left = C.readLeft
+    C.readLeft = nil
+    return result, left
+end
+function C.buffNow()
+    return (GetServerTime and GetServerTime()) or (time and time()) or 0
+end
+-- The item used: the buff from now on (or from when its cooldown started).
+function C.buffStarted(k, ago)
+    local s = settings()
+    if type(s.buffUntil) ~= "table" then s.buffUntil = {} end
+    s.buffUntil[k.item] = C.buffNow() - (ago or 0) + C.BUFF_TIME
+end
+-- From the kept end time only (no aura read): read once on a loading screen and when the item is used. The end not
+-- known: taken as off (better one click too many than a run without it). Returns up, unknown.
+function C.buffUp(k)
+    local s = settings()
+    local function untilOf() return type(s.buffUntil) == "table" and s.buffUntil[k.item] or nil end
+    if untilOf() == nil and not (C.buffRead and C.buffRead[k.item]) then
+        C.buffRead = C.buffRead or {}
+        C.buffRead[k.item] = true
+        C.hasBuff(k)
     end
-    return false
+    local u = untilOf()
+    if type(u) ~= "number" then return false, true end
+    return C.buffNow() < u, false
+end
+function C.hasBuff(k)
+    local s = settings()
+    if type(s.buffUntil) ~= "table" then s.buffUntil = {} end
+    local now = C.buffNow()
+    local found, left = C.readBuff(k)
+    if found == true then
+        if left then
+            s.buffUntil[k.item] = now + math.floor(left)
+        elseif (s.buffUntil[k.item] or 0) <= now then
+            s.buffUntil[k.item] = nil -- up, but its end unknown
+        end
+        return true
+    elseif found == false then
+        s.buffUntil[k.item] = 0
+        return false
+    end
+    -- Not readable: its cooldown tells when it was used last.
+    if getCooldown then
+        local ok, start, duration = pcall(getCooldown, k.item)
+        if ok and type(start) == "number" and start > 0 and type(duration) == "number" and duration > 1.5
+            and not C.isSecret(start) then
+            local ago = GetTime() - start
+            if ago < C.BUFF_TIME and (s.buffUntil[k.item] or 0) < now + C.BUFF_TIME - ago - 5 then
+                C.buffStarted(k, ago)
+            end
+        end
+    end
+    local untilT = s.buffUntil[k.item]
+    if untilT == nil then return false end
+    return now < untilT
 end
 function C.itemNameOf(id)
     return (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id))
         or (GetItemInfo and GetItemInfo(id)) or field(QDB.Item, id, "name") or ("#" .. id)
 end
--- Sets C.bigUse (the item for the big button: in a dungeon, the buff off) and tells what to do.
+-- Sets C.bigUse (the item for the tab at the tracker's side: in a dungeon, the buff off) and tells what to do.
 -- nil when there is nothing to do, else { use = { { itemID, name } }, motes, need, turnIns, npcName }.
 function C.keepUsedCheck()
     local s = settings()
@@ -9024,17 +9344,22 @@ function C.keepUsedCheck()
     for _, k in ipairs(C.KEEP_USED) do
         if count(k.item) > 0 then
             carried = true
-            if not C.hasBuff(k.buff) then
+            local up, unknown = C.buffUp(k)
+            local low = up and C.buffLow and C.buffLow[k.item]
+            if not up or low then
                 local name = C.itemNameOf(k.item)
+                local sub = (low and L.QT_USE_TAB_LOW:format(C.weeklyTimeText(math.max(low - C.buffNow(), 60))))
+                    or (unknown and L.QT_USE_TAB_UNKNOWN) or L.QT_USE_TAB_SUB
                 out.use[#out.use + 1] = { itemID = k.item, name = name }
                 if here.inInstance and not C.bigUse then
-                    C.bigUse = { questID = "use:" .. k.item, item = { itemID = k.item }, keepUsed = true, name = name }
+                    C.bigUse = { questID = "use:" .. k.item, item = { itemID = k.item }, keepUsed = true, name = name,
+                        keep = k, sub = sub }
                 end
                 -- Told once each time the buff runs out, in a dungeon (where the motes are).
                 if here.inInstance and s.reminders and toastFrame and not C.keepUsedTold[k.item]
                     and not UnitIsDeadOrGhost("player") then
                     C.keepUsedTold[k.item] = true
-                    toast("use:" .. k.item, { title = L.QT_USE_ITEM:format(name), sub = L.QT_USE_ITEM_WHY,
+                    toast("use:" .. k.item, { title = L.QT_USE_ITEM:format(name), sub = (low or unknown) and sub or L.QT_USE_ITEM_WHY,
                         color = C.accent, hold = 10 })
                 end
             else
@@ -9060,19 +9385,43 @@ function C.keepUsedCheck()
     if #out.use == 0 and out.turnIns == 0 then return nil end
     return out
 end
--- The buff coming or going redraws the tracker.
+-- The buff is read on each loading screen (entering a dungeon: the end time kept from outside, where auras can be
+-- read) and set when the item is used; nothing is polled.
 do
     local f = CreateFrame("Frame")
-    if f.RegisterUnitEvent then f:RegisterUnitEvent("UNIT_AURA", "player") else f:RegisterEvent("UNIT_AURA") end
-    local last
-    f:SetScript("OnEvent", function(_, _, unit)
-        if unit ~= "player" then return end
-        local key = ""
-        for _, k in ipairs(C.KEEP_USED) do key = key .. (C.hasBuff(k.buff) and "1" or "0") end
-        if key ~= last then
-            last = key
-            if queueRender then queueRender() end
+    f:RegisterEvent("PLAYER_ENTERING_WORLD")
+    if f.RegisterUnitEvent then
+        f:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+    else
+        f:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+    end
+    f:SetScript("OnEvent", function(_, event, unit, _, spellID)
+        if event == "PLAYER_ENTERING_WORLD" then
+            -- Entering a dungeon with the buff running out within the hour: refresh it (the end time, or nil).
+            local inside = IsInInstance and IsInInstance()
+            local s = settings()
+            C.buffLow = {}
+            for _, k in ipairs(C.KEEP_USED) do
+                C.hasBuff(k)
+                local untilT = type(s.buffUntil) == "table" and s.buffUntil[k.item]
+                local now = C.buffNow()
+                if inside and type(untilT) == "number" and untilT > now and untilT - now < C.BUFF_REFRESH then
+                    C.buffLow[k.item] = untilT
+                end
+            end
+        else
+            if unit ~= "player" or type(spellID) ~= "number" or C.isSecret(spellID) then return end
+            local hit = false
+            for _, k in ipairs(C.KEEP_USED) do
+                if C.buffKeys(k)[spellID] then
+                    C.buffStarted(k, 0)
+                    if C.buffLow then C.buffLow[k.item] = nil end
+                    hit = true
+                end
+            end
+            if not hit then return end
         end
+        if queueRender then queueRender() end
     end)
 end
 
