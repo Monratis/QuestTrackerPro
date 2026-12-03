@@ -6916,7 +6916,7 @@ function C.setupDetails()
         elseif not inLog then
             setStatusPill(L.QT_D_NOT_TAKEN, C.shop)
         else
-            setStatusPill(nil, nil)
+            setStatusPill(L.QL_IN_LOG, C.info)
         end
         updateLayout()
 

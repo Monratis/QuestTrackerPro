@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.77
+
+- **Quests you already have are marked**: the quest details window shows "In your quest log" for a quest you have taken but not finished yet.
+
 ## 1.0.0.76
 
 - **Already done quests are clearly marked**: the quest details window shows "Already done" and a green note at the top for a quest you have already turned in, instead of "not taken yet". The "To giver" button is off for it, since it cannot be taken again.
