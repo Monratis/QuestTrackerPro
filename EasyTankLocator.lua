@@ -69,6 +69,19 @@ local function unitSpeed()
 end
 
 local function isMoving()
+    -- The game's own answer first: when the speed is not told (nil), guessing "moving" made the arrow drift on
+    -- its own while you stood still.
+    if type(IsPlayerMoving) == "function" then
+        local ok, m = pcall(IsPlayerMoving)
+        if ok and not isSecret(m) and m ~= nil then
+            if m then return true end
+            if type(IsFalling) == "function" then
+                local okF, falling = pcall(IsFalling)
+                if okF and not isSecret(falling) and falling then return true end
+            end
+            return false
+        end
+    end
     local speed = unitSpeed()
     if speed == nil or speed > 0 then return true end
     if type(IsFalling) == "function" then
@@ -97,6 +110,9 @@ local function updateVelocity(now, x, y, moving)
     local speed = unitSpeed()
     if speed and mag > 0.5 then
         rx, ry = rx / mag * speed, ry / mag * speed
+    elseif not speed and mag > 14 then
+        -- Speed unknown: noisy fixes must not fling the arrow ahead faster than a mount runs.
+        rx, ry = rx / mag * 14, ry / mag * 14
     end
     velX, velY = velX * 0.5 + rx * 0.5, velY * 0.5 + ry * 0.5
 end
@@ -286,10 +302,16 @@ driver:SetScript("OnUpdate", function()
                 fix.x, fix.y, fix.time = fix.x + velX * ahead, fix.y + velY * ahead, now
             end
             wipe(history)
+            -- Readings from the walk were taken elsewhere: keep only the last moment's.
+            for i, r in pairs(readings) do
+                if now - r.at > 1 then readings[i] = nil end
+            end
         end
         velX, velY = 0, 0
     end
-    if not moving and fix and stillReads >= #ANCHORS then
+    -- Standing still with a fix: nothing to work out - the position stays exactly where you stopped, and no pins
+    -- are switched until you move again.
+    if not moving and fix then
         pausedAt = pausedAt or now
         fix.time = now
         for _, r in pairs(readings) do r.at = now end
@@ -323,7 +345,8 @@ driver:SetScript("OnUpdate", function()
     -- A pin that never answers still counts toward the full round: otherwise one silent pin keeps the fit
     -- running (and the arrow wobbling) forever while you stand still.
     if not moving then stillReads = stillReads + 1 end
-    refit(now, moving)
+    -- Standing still without a fix yet (the map was just opened): one fit after a full round, not a fit per pin.
+    if moving or stillReads >= #ANCHORS then refit(now, moving) end
     idx = idx % #ANCHORS + 1
     switchedAt = now
     pcall(C_SuperTrack.SetSuperTrackedMapPin, Enum.SuperTrackingMapPinType.TaxiNode, ANCHORS[idx][1])

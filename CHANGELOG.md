@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.72
+
+- **Dungeon Map spots are shared**: quest NPC spots learned in dungeons are exchanged with other Quest Tracker Pro users, so the maps fill up together. A new spot goes to your group and guild right away; entering a dungeon in a group, everyone shares their spots of it; at login guild members swap the spots the other one is missing. Shared spots never move one you saw yourself. Turn it off or on with `/dm share`.
+- **Player arrow** stays put while you stand still: the position is frozen the moment you stop (nothing is recalculated until you move again), and the game is asked directly whether you are moving, so the arrow no longer wanders off on its own.
+
 ## 1.0.0.71
 
 - **Dungeon Map shows your quests**: route bosses and quest bosses a quest still needs (kill, loot, turn in) get a quest mark, and their tooltip lists the quests with your progress. Shift-click a quest mark for the quest's details.

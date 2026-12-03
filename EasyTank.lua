@@ -598,15 +598,17 @@ local function allSpots(instID, route)
     for npcID, list in pairs(learnedSpots(instID)) do
         for _, sp in ipairs(type(list) == "table" and list or {}) do
             if sp.floor and sp.x and sp.y then
-                out[#out + 1] = { npcID = npcID, name = sp.name, floor = sp.floor, x = sp.x, y = sp.y, learned = true }
+                out[#out + 1] = { npcID = npcID, name = sp.name, floor = sp.floor, x = sp.x, y = sp.y, learned = true,
+                    shared = sp.shared }
             end
         end
     end
     return out
 end
 
--- Remembers where a quest NPC was seen. Returns true when it is a new spot (worth a redraw).
-local function rememberSpot(instID, npcID, name, floor, u, v)
+-- Remembers where a quest NPC was seen. shared: told by another player (EasyTankShare.lua), not seen here; such a
+-- spot never moves one of your own, and your own sighting confirms it. Returns true when it is a new spot.
+local function rememberSpot(instID, npcID, name, floor, u, v, shared)
     local t = learnedSpots(instID)
     local list = t[npcID]
     if type(list) ~= "table" then
@@ -615,6 +617,8 @@ local function rememberSpot(instID, npcID, name, floor, u, v)
     end
     for _, sp in ipairs(list) do
         if sp.floor == floor and math.abs(sp.x - u) < SPOT_MERGE and math.abs(sp.y - v) < SPOT_MERGE then
+            if shared and not sp.shared then return false end
+            if not shared then sp.shared = nil end
             local n = math.min(sp.n or 1, SPOT_N_CAP)
             sp.x = math.floor((sp.x * n + u) / (n + 1) * 10000 + 0.5) / 10000
             sp.y = math.floor((sp.y * n + v) / (n + 1) * 10000 + 0.5) / 10000
@@ -625,10 +629,17 @@ local function rememberSpot(instID, npcID, name, floor, u, v)
     end
     if #list >= SPOT_MAX then return false end
     list[#list + 1] = { floor = floor, x = math.floor(u * 10000 + 0.5) / 10000,
-        y = math.floor(v * 10000 + 0.5) / 10000, n = 1, name = name }
+        y = math.floor(v * 10000 + 0.5) / 10000, n = 1, name = name, shared = shared or nil }
     spotGen = spotGen + 1
     return true
 end
+
+-- For EasyTankShare.lua: the learned spots, adding one told by another player, and news of your own new spots.
+ET.LearnedSpots = learnedSpots
+function ET.AddSharedSpot(instID, npcID, floor, u, v)
+    return rememberSpot(instID, npcID, nil, floor, u, v, true)
+end
+ET.OnSpotLearned = nil -- function(instID, npcID, floor, x, y)
 
 -- Computes step states and active target index for a route
 local function evaluateRoute(instID, route, shownFloor)
@@ -1072,7 +1083,8 @@ local function getOrMakePin(pool, idx, onPinClick)
         elseif d.kind == "quest" then
             GameTooltip:AddLine(d.questActive and L.ET_TIP_QUEST_ACTIVE or L.ET_TIP_QUEST_OPT, 1, 0.82, 0.2)
         elseif d.kind == "spot" then
-            GameTooltip:AddLine(d.learned and L.ET_TIP_SPOT_LEARNED or L.ET_TIP_SPOT, 0.65, 0.65, 0.65, true)
+            GameTooltip:AddLine(d.shared and L.ET_TIP_SPOT_SHARED or d.learned and L.ET_TIP_SPOT_LEARNED or L.ET_TIP_SPOT,
+                0.65, 0.65, 0.65, true)
         end
         if d.quests then
             addQuestLines(d.quests)
@@ -1306,7 +1318,7 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
             local QT = ns.QT
             local name = sp.name or (QT and QT.field and QT.field(QT.db.Npc, sp.npcID, "name")) or ("#" .. sp.npcID)
             p.data = { instID = instID, kind = "spot", name = name, npcID = sp.npcID, learned = sp.learned,
-                quests = quests }
+                shared = sp.shared, quests = quests }
             p:Show()
         end
     end
@@ -2674,7 +2686,10 @@ local function learnUnit(unit)
     local u, v = getProjectedPlayerPos(hereID, fl)
     if not (u and v) then return end
     learnedAt[guid] = now
-    if rememberSpot(hereID, npcID, safeStr(UnitName(unit)), fl, u, v) then ET.RefreshAll(false) end
+    if rememberSpot(hereID, npcID, safeStr(UnitName(unit)), fl, u, v) then
+        if ET.OnSpotLearned then pcall(ET.OnSpotLearned, hereID, npcID, fl, u, v) end
+        ET.RefreshAll(false)
+    end
 end
 
 local resetPattern = _G.INSTANCE_RESET_SUCCESS
@@ -2868,6 +2883,11 @@ SlashCmdList.EASYTANK = function(msg)
             ET.ResetPosition()
             ns.say(L.ET_POS_RESET)
         end
+    elseif cmd == "share" then
+        -- Sharing learned quest NPC spots with the group and the guild (EasyTankShare.lua).
+        local s = S()
+        s.easyTankShare = (s.easyTankShare == false)
+        ns.say(s.easyTankShare and L.ET_SHARE_ON or L.ET_SHARE_OFF)
     elseif cmd == "on" then
         S().easyTank = true
         ns.say("Dungeon Map " .. L.MSG_ON)
