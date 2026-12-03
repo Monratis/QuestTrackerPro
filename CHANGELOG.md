@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0.84
+
+- **Fixed an empty tracker**: a Lua error introduced in 1.0.0.83 stopped the tracker from refreshing, so it showed only its header bar and would not expand (quest objective pins on the map were affected too).
+- **Lua error window**: errors from Quest Tracker Pro are now caught and shown in a small window with copyable text (`/qtp errors`), even when the game hides Lua errors.
+- The tracker now always opens after a refresh, even if something goes wrong while building the list.
+- The tracker header is back to a simple rotating fold arrow; fixed the tracker sometimes getting stuck half folded.
+- When there are no quests for the current zone, the tracker says so instead of showing an empty bar.
+
 ## 1.0.0.83
 
 - **Bank reminders**: only your character bank is scanned (Warband/Account bank tabs are ignored), and reminders say how many to take out, with your progress (e.g. 3/8).

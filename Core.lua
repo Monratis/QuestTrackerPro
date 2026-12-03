@@ -82,6 +82,8 @@ function ns.InitDB()
     if q.themeOutline == nil then q.themeOutline = "theme" end
     q.fontSize = q.fontSize or 13
     q.closed = q.closed or {}
+    -- Always start expanded on login / reload (never stay collapsed across sessions).
+    q.collapsed = false
     if q.groupDungeons == nil then q.groupDungeons = true end
     if type(q.sectionHidden) ~= "table" then q.sectionHidden = {} end
     db.quests = q
@@ -524,6 +526,126 @@ local function registerBlizzardOptions()
         Settings.RegisterAddOnCategory(category)
     elseif InterfaceOptions_AddCategory then
         InterfaceOptions_AddCategory(panel)
+    end
+end
+
+-- Lua errors of this addon. The game hides them unless scriptErrors is on, so they are caught here and listed in a
+-- small window whose text can be selected and copied for a bug report (/qtp errors opens it again).
+do
+    local errors, byKey = {}, {}
+    local win
+
+    local function errorText()
+        local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+        local version = meta and meta(ns.ADDON, "Version") or "?"
+        local _, build, _, toc = GetBuildInfo()
+        local out = { ("Quest Tracker Pro %s - client %s (%s)"):format(tostring(version), tostring(build), tostring(toc)) }
+        for _, e in ipairs(errors) do
+            out[#out + 1] = ""
+            out[#out + 1] = ("[%dx] %s"):format(e.count, e.msg)
+            if e.stack and e.stack ~= "" then out[#out + 1] = e.stack end
+        end
+        if #errors == 0 then out[#out + 1] = "" out[#out + 1] = "No errors." end
+        return table.concat(out, "\n")
+    end
+
+    local function makeWindow()
+        win = CreateFrame("Frame", "QuestTrackerProErrors", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        win:SetSize(560, 320)
+        win:SetPoint("CENTER")
+        win:SetFrameStrata("DIALOG")
+        win:SetClampedToScreen(true)
+        win:SetMovable(true)
+        win:EnableMouse(true)
+        win:RegisterForDrag("LeftButton")
+        win:SetScript("OnDragStart", win.StartMoving)
+        win:SetScript("OnDragStop", win.StopMovingOrSizing)
+        if win.SetBackdrop then
+            win:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8",
+                edgeSize = 1 })
+            win:SetBackdropColor(0.05, 0.05, 0.07, 0.96)
+            win:SetBackdropBorderColor(0.85, 0.3, 0.3, 1)
+        end
+        if type(UISpecialFrames) == "table" then tinsert(UISpecialFrames, "QuestTrackerProErrors") end
+        local title = win:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        title:SetPoint("TOPLEFT", 10, -9)
+        title:SetText("Quest Tracker Pro - Lua errors")
+        local hint = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        hint:SetPoint("LEFT", title, "RIGHT", 10, 0)
+        hint:SetText("Ctrl+A, then Ctrl+C to copy")
+        local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
+        close:SetPoint("TOPRIGHT", 2, 2)
+        local clear = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
+        clear:SetSize(80, 22)
+        clear:SetPoint("BOTTOMRIGHT", -10, 8)
+        clear:SetText("Clear")
+        local sf = CreateFrame("ScrollFrame", nil, win, "UIPanelScrollFrameTemplate")
+        sf:SetPoint("TOPLEFT", 10, -30)
+        sf:SetPoint("BOTTOMRIGHT", -30, 36)
+        local edit = CreateFrame("EditBox", nil, sf)
+        edit:SetMultiLine(true)
+        edit:SetAutoFocus(false)
+        edit:SetFontObject(ChatFontNormal)
+        edit:SetWidth(510)
+        edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() win:Hide() end)
+        -- Read only: typing puts the report back (selecting and copying still work).
+        edit:SetScript("OnTextChanged", function(self, userInput)
+            if userInput then self:SetText(win.text or "") end
+        end)
+        sf:SetScrollChild(edit)
+        win.edit = edit
+        clear:SetScript("OnClick", function()
+            wipe(errors)
+            wipe(byKey)
+            win.text = errorText()
+            edit:SetText(win.text)
+        end)
+        win:Hide()
+    end
+
+    function ns.ShowErrors()
+        if not win then makeWindow() end
+        win.text = errorText()
+        win.edit:SetText(win.text)
+        win:Show()
+        win.edit:SetFocus()
+        win.edit:HighlightText()
+    end
+
+    -- One entry per message (repeats are counted); the window opens on each new one.
+    function ns.ReportError(msg, stack)
+        msg = tostring(msg)
+        local e = byKey[msg]
+        if e then
+            e.count = e.count + 1
+            if win and win:IsShown() then
+                win.text = errorText()
+                win.edit:SetText(win.text)
+            end
+            return
+        end
+        if #errors >= 30 then return end
+        e = { msg = msg, stack = stack, count = 1 }
+        byKey[msg] = e
+        errors[#errors + 1] = e
+        print("|cffff5050Quest Tracker Pro: Lua error|r " .. msg .. "  |cff8f949e(/qtp errors)|r")
+        ns.ShowErrors()
+    end
+
+    -- Chained in front of the game's (or another error addon's) handler, which still runs as before.
+    if geterrorhandler and seterrorhandler then
+        local prev = geterrorhandler()
+        seterrorhandler(function(msg, ...)
+            pcall(function()
+                local text = tostring(msg)
+                local stack = debugstack and debugstack(4, 20, 0) or ""
+                if text:find("QuestTrackerPro", 1, true) or stack:find("AddOns/QuestTrackerPro", 1, true)
+                    or stack:find("AddOns\\QuestTrackerPro", 1, true) then
+                    ns.ReportError(text, stack)
+                end
+            end)
+            if prev then return prev(msg, ...) end
+        end)
     end
 end
 

@@ -3366,7 +3366,7 @@ local function scanBank()
 end
 
 -- Log objective matching this item name: done (bool), required (number or nil), fulfilled (number or nil).
-local function objectiveState(questID, name)
+local function objectiveDone(questID, name)
     if not name then return false end
     local lower = name:lower()
     for _, obj in ipairs(C_QuestLog.GetQuestObjectives(questID) or {}) do
@@ -3390,7 +3390,7 @@ local function bankNeeds(questID)
         local inBags = getCount(id) or 0
         local req, missing
         if isObjective then
-            local done, numReq, numFul = objectiveState(questID, name)
+            local done, numReq, numFul = objectiveDone(questID, name)
             if done then return end
             if type(numReq) == "number" and numReq > 0 then
                 req = numReq
@@ -9115,6 +9115,12 @@ do
         local a = anim
         anim = nil
         animDriver:SetScript("OnUpdate", nil)
+        -- Stopped early (a refresh, the frame hidden): jump to where the animation was going, so the tracker is
+        -- never left half folded, e.g. a bare header bar while it counts as open.
+        if frame and not frame.sizing then
+            finishAnim(a)
+            return
+        end
         if a.fadeLines then
             for _, l in ipairs(a.fadeLines) do l:SetAlpha(1) end
         end
@@ -9246,13 +9252,7 @@ end
 -- The lines carry no quest IDs: hovering and clicking them does nothing (section headers still fold).
 local function renderDemo(s, fold)
     head.text:SetText("Tanaris")
-    head.count:ClearAllPoints()
-    head.count:SetPoint("LEFT", PAD, 0)
-    head.count:SetText("17/40")
-    head.updateCountColor(17)
-    head.text:ClearAllPoints()
-    head.text:SetPoint("LEFT", PAD + 40, 0)
-    head.text:SetPoint("RIGHT", -(PAD + 40), 0)
+    C.layoutHeader(17)
     if s.collapsed then
         if fold and fold.kind == "tracker" and (fold.fromH or HEADER_H) > HEADER_H + 1 then
             C.animateTrackerFold(true, fold.fromH, HEADER_H, fold.fromRot or (-math.pi / 2), 0)
@@ -9341,7 +9341,7 @@ function C.toggleDemo()
     queueRender(true)
 end
 
-local function render()
+function C.renderBody()
     if not frame then return end
     local fold = C.pendingFold
     C.pendingFold = nil
@@ -9373,7 +9373,8 @@ local function render()
     head.text:ClearAllPoints()
     head.text:SetWidth(0)
     head.text:SetText(areaName(here.area))
-    if not (fold and fold.kind == "tracker") then
+    -- The arrow is turned by the fold animation; a fold with nothing to animate sets it right away.
+    if not (fold and fold.kind == "tracker") or (s.collapsed and not collapsingNow) then
         C.setHeadArrow(s.collapsed and 0 or -math.pi / 2)
         if head.line then
             head.line:SetAlpha(1)
@@ -9414,27 +9415,7 @@ local function render()
     do
         local _, numQuests = C_QuestLog.GetNumQuestLogEntries()
         local questCount = type(numQuests) == "number" and numQuests or #all
-        head.count:ClearAllPoints()
-        head.count:SetPoint("LEFT", PAD, 0)
-        head.count:SetText(("%d/40"):format(questCount))
-        head.updateCountColor(questCount)
-
-        -- The zone name in the middle of the bar, kept clear of the quest counter on the left and fold arrow on the right.
-        local countW = math.ceil(head.count:GetStringWidth() or 0)
-        local leftInset = PAD + countW + 4
-        local rightInset = PAD + 12 + 4
-        local symInset = math.max(leftInset, rightInset)
-        local barW = frame:GetWidth() or WIDTH
-        local titleW = math.ceil((head.text.GetUnboundedStringWidth and head.text:GetUnboundedStringWidth())
-            or head.text:GetStringWidth() or 0)
-        head.text:ClearAllPoints()
-        if titleW > 0 and titleW <= (barW - 2 * symInset) then
-            head.text:SetPoint("LEFT", symInset, 0)
-            head.text:SetPoint("RIGHT", -symInset, 0)
-        else
-            head.text:SetPoint("LEFT", leftInset, 0)
-            head.text:SetPoint("RIGHT", -rightInset, 0)
-        end
+        C.layoutHeader(questCount)
     end
     shopReminders(all, buys)
 
@@ -9786,8 +9767,43 @@ local function render()
         end
     end
 
+    if y == 0 then
+        -- Empty zone / no visible quests: keep the body open with a clear message so the tracker
+        -- never looks collapsed and the bottom-right resize handle stays clear of the header.
+        y = 8
+        local mainMsg = #all == 0 and L.QT_EMPTY_LOG or L.QT_EMPTY_ZONE:format(areaName(here.area))
+        local subMsg = #all == 0 and L.QT_EMPTY_HINT_LOG or L.QT_EMPTY_HINT_OTHER:format(#all)
+        y = addLine(y, 0, mainMsg, FONT_TITLE, C.text, { flat = true, center = true })
+        y = y + 3
+        y = addLine(y, 0, subMsg, FONT_TEXT, C.dim, { flat = true, center = true })
+        y = math.max(y + 8, 52)
+    end
+
     C.finishRenderBody(y, fold)
     C.armTimerTick()
+end
+
+-- An error part way through the refresh used to leave the lines drawn but the frame a bare header bar (the height
+-- is set last), with nothing said when Lua errors are hidden. Report it in the error window, and still open the
+-- tracker over what was drawn.
+local function render()
+    local stack
+    local ok, err = xpcall(C.renderBody, function(e)
+        stack = debugstack and debugstack(2, 20, 0) or nil
+        return e
+    end)
+    if ok then return end
+    if ns.ReportError then ns.ReportError(err, stack) end
+    if frame and frame:IsShown() and not frame.sizing and not settings().collapsed
+        and not (C.isFoldAnimating and C.isFoldAnimating()) then
+        local h = MAX_HEIGHT
+        content:SetHeight(h)
+        scroll:Show()
+        scroll:SetAlpha(1)
+        scroll:SetHeight(h)
+        frame:SetHeight(C.chromeH() + h)
+        updateScrollBar()
+    end
 end
 
 local pending = false
@@ -9950,6 +9966,40 @@ local function createFrame()
     head.text:SetPoint("RIGHT", head.arrow, "LEFT", -6, 0)
     head.text:SetJustifyH("CENTER")
     head.text:SetWordWrap(false)
+
+    -- The fold arrow at the right of the bar points down when open and right when folded (the fold animation
+    -- turns it); dim, accent while the mouse is over the bar.
+    function C.updateHeaderFold(hot)
+        if not (head and head.arrow) then return end
+        local isHot = hot ~= nil and hot or head:IsMouseOver()
+        local ac = isHot and C.accent or C.dim
+        head.arrow:SetVertexColor(ac[1], ac[2], ac[3])
+    end
+
+    function C.layoutHeader(questCount)
+        if not (head and head.count and head.text and head.arrow) then return end
+        if questCount ~= nil then
+            head.count:SetText(("%d/40"):format(questCount))
+            if head.updateCountColor then head.updateCountColor(questCount) end
+        end
+        head.count:ClearAllPoints()
+        head.count:SetPoint("LEFT", PAD, 0)
+        local countW = math.ceil(head.count:GetStringWidth() or 0)
+        local leftInset = PAD + countW + 6
+        local rightInset = PAD + 12 + 6
+        local symInset = math.max(leftInset, rightInset)
+        local barW = frame:GetWidth() or WIDTH
+        local titleW = math.ceil((head.text.GetUnboundedStringWidth and head.text:GetUnboundedStringWidth())
+            or head.text:GetStringWidth() or 0)
+        head.text:ClearAllPoints()
+        if titleW > 0 and titleW <= (barW - 2 * symInset) then
+            head.text:SetPoint("LEFT", symInset, 0)
+            head.text:SetPoint("RIGHT", -symInset, 0)
+        else
+            head.text:SetPoint("LEFT", leftInset, 0)
+            head.text:SetPoint("RIGHT", -rightInset, 0)
+        end
+    end
     head:SetScript("OnDragStart", function()
         if settings().locked or frame.sizing then return end
         frame.moving = true
@@ -9994,7 +10044,7 @@ local function createFrame()
     end)
     head:SetScript("OnEnter", function(self)
         C.hideCard()
-        head.arrow:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
+        if C.updateHeaderFold then C.updateHeaderFold(true) end
         GameTooltip:SetOwner(self, C.tipSideFor(self) == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
         GameTooltip:SetText(L.QT_TITLE)
         GameTooltip:AddLine(L.QT_AREA:format(areaName(here.area) .. (here.area and (" (" .. here.area .. ")") or "")),
@@ -10006,7 +10056,7 @@ local function createFrame()
         GameTooltip:Show()
     end)
     head:SetScript("OnLeave", function()
-        head.arrow:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
+        if C.updateHeaderFold then C.updateHeaderFold(false) end
         ns.HideTooltip()
     end)
 
@@ -10306,14 +10356,14 @@ local function createFrame()
         end
         head.arrow:ClearAllPoints()
         head.arrow:SetPoint("RIGHT", -PAD, 0)
-        local ac = head:IsMouseOver() and C.accent or C.dim
-        head.arrow:SetVertexColor(ac[1], ac[2], ac[3])
+        if C.updateHeaderFold then C.updateHeaderFold() end
         if head.count then
             head.count:ClearAllPoints()
             head.count:SetPoint("LEFT", PAD, 0)
             if head.updateCountColor then head.updateCountColor(head.countVal or 0) end
         end
         head.text:SetTextColor(C.title[1], C.title[2], C.title[3])
+        if C.layoutHeader then C.layoutHeader() end
         scroll:ClearAllPoints()
         scroll:SetPoint("TOPLEFT", PAD, -(HEADER_H + (C.topGap or 2)))
         scroll:SetWidth(WIDTH - 2 * PAD)
@@ -11413,6 +11463,7 @@ function C.resetPositions()
     settings().pos = nil
     settings().width = nil
     settings().maxHeight = nil
+    settings().collapsed = false
     settings().itemPos = nil
     settings().alertPos = nil
     settings().toastPos = nil
@@ -12531,6 +12582,8 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
         if ns.ShowSetup then ns.ShowSetup() end
     elseif word == "test" or word == "demo" then
         if not dbError then C.toggleDemo() end
+    elseif word == "errors" or word == "error" or word == "err" then
+        if ns.ShowErrors then ns.ShowErrors() end
     else
         if ns.OpenWindow then ns.OpenWindow() end
     end
@@ -12549,14 +12602,19 @@ function C.explainHere()
         table.sort(t)
         return #t > 0 and table.concat(t, ",") or "-"
     end
-    print(("|cff66ccffQTP why|r here: area=%s instance=%s (%s) zone=%s"):format(tostring(here.area),
-        tostring(here.inInstance), tostring(here.instanceName), tostring(here.zoneText)))
-    for _, e in ipairs(readLog()) do
+    local watches = (C_QuestLog.GetNumQuestWatches and C_QuestLog.GetNumQuestWatches()) or (GetNumQuestWatches and GetNumQuestWatches()) or 0
+    local super = C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID() or 0
+    local log = readLog()
+    local _, numQuests = C_QuestLog.GetNumQuestLogEntries()
+    print(("|cff66ccffQTP why|r here: area=%s instance=%s (%s) zone=%s watches=%d super=%s log=%d/%s collapsed=%s"):format(
+        tostring(here.area), tostring(here.inInstance), tostring(here.instanceName), tostring(here.zoneText), watches,
+        tostring(super), #log, tostring(numQuests), tostring(settings().collapsed)))
+    for _, e in ipairs(log) do
         e.complete = C_QuestLog.IsComplete(e.id) and true or false
         local raw = field(QDB.Quest, e.id, "zoneOrSort")
-        print(("%s |cffffd100%d %s|r hdr=%s sort=%s->%s obj=%s fin=%s"):format(
+        print(("%s |cffffd100%d %s|r trk=%s hdr=%s sort=%s->%s obj=%s fin=%s"):format(
             logQuestHere(e) and "|cff40ff40SHOW|r" or "|cffff5050hide|r", e.id, tostring(e.info.title),
-            tostring(e.header), tostring(raw), tostring(questZone(e.id)), setText(objectiveAreas(e.id)),
+            tostring(isTracked(e)), tostring(e.header), tostring(raw), tostring(questZone(e.id)), setText(objectiveAreas(e.id)),
             setText(finisherAreas(e.id))))
     end
 end
