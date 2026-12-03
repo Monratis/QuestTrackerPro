@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.88
+
+- **Weekly card**: the In Demand weekly at the top of the tracker is now a card of its own (gold strip and border): the variant's name with a gold progress bar of the items you have, each item with its dungeon (click for the entrance on the map), the turn-in once complete, or where to take it / when it is available again.
+- **No distances**: the tracker, turn-in advice, notifications and the "use now" alert no longer show yards.
+
 ## 1.0.0.87
 
 - **Elemental Attractor tab**: the reminder to use your Elemental Attractor (or Arcane Censer) in a dungeon now slides out of the side of the quest tracker (the side with more room), with the item's button to use it, instead of the big item button. It disappears once Magical Awareness is up.

@@ -1575,13 +1575,8 @@ local function makeAlert()
     f.sub:SetWordWrap(true)
     f.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
 
-    f.updateDist = function(dist)
-        if not dist then return end
-        f.badge:SetText(("%.0f yd"):format(dist))
-        f.badgeBg:SetWidth(math.max(42, math.ceil(f.badge:GetStringWidth()) + 12))
-        f.badgeBg:Show()
-        f.badge:Show()
-    end
+    -- Distances are not shown (the player sees how far it is): kept as a no-op for its callers.
+    f.updateDist = function() end
     f:SetScript("OnDragStart", function(self)
         self.held = true
         self:StartMoving()
@@ -1669,12 +1664,13 @@ local function showAlert(msg, icon, pinned, sub, questID, dist, click)
     f.iconFrame:SetColorTexture(c[1], c[2], c[3], 0.85)
     -- icon: a texture, or { npc = id } for the NPC's face in place of an icon.
     local face = type(icon) == "table" and icon.npc or nil
-    f.iconFrame:SetShown(icon ~= nil)
+    -- The coloured square frames an item icon only: a face is round, and the square showed in its corners.
+    f.iconFrame:SetShown(icon ~= nil and not face)
     f.icon:SetShown(icon ~= nil and not face)
     if icon and not face then f.icon:SetTexture(icon) end
     if face then
         if not f.portrait then
-            f.portrait = makePortrait(f, 40)
+            f.portrait = makePortrait(f, 42)
             f.portrait:SetPoint("CENTER", f.iconFrame, "CENTER")
         end
         f.portrait:Show()
@@ -1684,14 +1680,9 @@ local function showAlert(msg, icon, pinned, sub, questID, dist, click)
         f.portrait:Hide()
     end
 
-    local showDist = dist ~= nil
-    f.badgeBg:SetShown(showDist)
-    f.badge:SetShown(showDist)
+    f.badgeBg:Hide()
+    f.badge:Hide()
     local badgeW = 0
-    if showDist then
-        f.updateDist(dist)
-        badgeW = f.badgeBg:GetWidth() + 8
-    end
 
     local leftX = icon and (61 + hi) or (13 + hi)
     local textW = math.max(120, w - leftX - (11 + hi) - badgeW)
@@ -8478,12 +8469,6 @@ C.setupDetails()
 -- Tracker lines
 ---------------------------------------------------------------------------
 
--- "85 yd", "1.2k yd".
-function C.yards(d)
-    if d < 1000 then return ("%d yd"):format(d) end
-    return ("%.1fk yd"):format(d / 1000)
-end
-
 local function lineEnter(self)
     C.hideCard()
     if self.section then
@@ -8892,21 +8877,25 @@ local function addLine(y, x, text, font, color, o)
     l.text:SetTextColor(c[1], c[2], c[3])
     local h = math.max(math.ceil(l.text:GetStringHeight()), size, o.npc and FACE_SIZE or 0)
     if o.bar then
-        local bw = w - tx
+        local bw = o.barW or (w - tx)
+        local bh = o.barH or 3
+        -- The track: the bar's own hue, lighter (o.barTrack), else the neutral one.
+        local tc = o.barTrack or C.barBg
+        l.barBg:SetColorTexture(tc[1], tc[2], tc[3], tc[4] or 1)
         l.barBg:ClearAllPoints()
         l.barBg:SetPoint("TOPLEFT", tx, -(h + 3))
-        l.barBg:SetSize(bw, 3)
+        l.barBg:SetSize(bw, bh)
         l.barBg:Show()
         local f = math.max(0, math.min(1, o.bar))
         if f > 0 then
             local bc = o.barColor or C.accent
             l.bar:ClearAllPoints()
             l.bar:SetPoint("TOPLEFT", l.barBg, "TOPLEFT")
-            l.bar:SetSize(math.max(1, bw * f), 3)
+            l.bar:SetSize(math.max(1, bw * f), bh)
             l.bar:SetColorTexture(bc[1], bc[2], bc[3], 0.9)
             l.bar:Show()
         end
-        h = h + 7
+        h = h + 4 + bh
     end
     if o.rule then
         l.rule:ClearAllPoints()
@@ -9501,8 +9490,6 @@ local function addLogQuest(y, e)
     local o = tagOptions(id, { chip = tostring(level or "?"), chipColor = { difficultyRGB(level) }, abandon = true })
     if e.later then
         o.right, o.rightColor = tostring(readyAt(level)), C.warn
-    elseif not o.right and e.dist then
-        o.right = C.yards(e.dist)
     end
     if item and settings().itemAlert and nowState[id] then
         o.right, o.rightColor = L.QT_USE_NOW, C.done
@@ -10053,7 +10040,7 @@ local function renderDemo(s, fold)
 
     if section("turnin", L.QT_TURNIN, 2) then
         y = addLine(y, 0, "Yeh'kinya\n|cffedede6Screecher Spirits  +  The Prophecy of Mosh'aru|r", FONT_TITLE, C.done,
-            { npc = 8579, right = "45 yd", rightColor = C.done })
+            { npc = 8579 })
         sub("Opens 2 new quests nearby", C.info, { icon = C.dot, iconSize = 4, iconColor = C.info })
         sub(L.QT_TURNIN_NEXT:format("The Ancient Egg, Ancient Sinew Wrapped Lamina"), C.purple,
             { icon = C.arrow, iconSize = 9, iconColor = C.purple })
@@ -10065,12 +10052,12 @@ local function renderDemo(s, fold)
         sub("Starving Blisterpaw  |cff8f949e(Use the bramble on a dead one)|r", C.info,
             { icon = C.arrow, iconSize = 9, iconColor = C.info })
         y = y + 4
-        quest("Wastewander Justice", 44, { right = "120 yd" })
+        quest("Wastewander Justice", 44)
         sub("Wastewander Bandit slain: 10/10", C.dim, { icon = C.check })
         obj("Wastewander Thief slain: 6/10", 0.6)
         obj("Wastewander Assassin slain: 2/6", 2 / 6)
         y = y + 4
-        quest("Water Pouch Bounty", 43, { right = "210 yd" })
+        quest("Water Pouch Bounty", 43)
         obj("Wastewander Water Pouch: 3/5  |cff8f949e32%|r", 0.6)
         sub("Buy: Refreshing Spring Water - Innkeeper Fizzgrimble", C.shop, { icon = C.coin, iconSize = 11 })
         y = y + 4
@@ -10131,6 +10118,7 @@ function C.renderBody()
         for i = 1, used do lines[i]:Hide() end
         used = 0
         C.renderedSections = {}
+        if C.weeklyCard then C.weeklyCard:Hide() end
     end
 
     head.text:ClearAllPoints()
@@ -10247,7 +10235,7 @@ function C.renderBody()
     if advice and not C.adviceTold[advice.key] and s.lootToast then
         C.adviceTold[advice.key] = true
         toast("turnin", { title = L.QT_TOAST_TURNIN:format(advice.name or "?"), sub = advice.reasons[1],
-            right = C.yards(advice.dist), color = C.done, npc = advice.npc })
+            color = C.done, npc = advice.npc })
     end
     local checklist = here.dungeon and dungeonChecklist() or { have = {}, inside = {}, drops = {} }
     lastChecklist = checklist
@@ -10268,7 +10256,7 @@ function C.renderBody()
             for _, q in ipairs(advice.quests) do titles[#titles + 1] = q.title end
             -- The NPC's face, its name and the quests beside it.
             y, l = addLine(y, 0, (advice.name or "?") .. "\n|cffedede6" .. table.concat(titles, "  +  ") .. "|r",
-                FONT_TITLE, C.done, { npc = advice.npc, right = C.yards(advice.dist), rightColor = C.done })
+                FONT_TITLE, C.done, { npc = advice.npc })
             l.kind, l.advice = "turnin", advice
             local ind = C.markW + 4
             for _, r in ipairs(advice.reasons) do
@@ -10480,26 +10468,113 @@ function C.renderBody()
 
     -- Weekly quests: the ones in the log, then the watched one still to be taken (click: to its giver) or done
     -- this week (with the time to the reset).
+    -- Weekly: a card of its own at the top - the quest's name with a gold meter of the items got (its track the
+    -- same gold, lighter), each item with the dungeon it drops in (click: the entrance on the map), the turn-in once
+    -- complete; not in the log, where to take it or when it can be taken again.
     R.weekly = function()
         local count = #weeklyLog + (weeklyNote and 1 or 0)
         if count == 0 then return false end
-        y, closed = addSection(y, "weekly", L.QT_WEEKLY, count)
+        local top = y
+        local IN = 8
+        local closed = settings().closed.weekly
+        if C.renderedSections then C.renderedSections[#C.renderedSections + 1] = "weekly" end
+        -- Head: the label, folds on click.
+        local l
+        y, l = addLine(y + 5, IN, L.QT_WEEKLY_HEAD, FONT_TEXT, C.dim, { icon = C.arrow, iconSize = 10,
+            iconColor = C.accent, rotate = closed and 0 or -math.pi / 2 })
+        l.section = "weekly"
         if closed then
             offerItems(weeklyLog)
         else
             for i, e in ipairs(weeklyLog) do
-                y = addLogQuest(y, e) + ((i < #weeklyLog or weeklyNote) and 4 or 0)
+                if i > 1 then y = y + 4 end
+                local title = (e.info.title or ("#" .. e.id)):gsub("^In Demand %- ", "")
+                local done, total = 0, 0
+                local objs = C_QuestLog.GetQuestObjectives(e.id) or {}
+                for _, obj in ipairs(objs) do
+                    if obj.text and obj.text ~= "" then
+                        total = total + 1
+                        if obj.finished then done = done + 1 end
+                    end
+                end
+                y, l = addLine(y + 1, IN, title, FONT_TITLE, e.complete and C.done or C.title, {
+                    bar = total > 0 and (e.complete and 1 or done / total) or nil, barH = 4,
+                    barColor = e.complete and C.done or C.accent,
+                    barTrack = e.complete and { C.done[1], C.done[2], C.done[3], 0.2 }
+                        or { C.accent[1], C.accent[2], C.accent[3], 0.2 } })
+                l.kind, l.questID, l.title, l.head = "quest", e.id, e.info.title, true
+                y = y + 2
+                if e.complete then
+                    local by = field(QDB.Quest, e.id, "finishedBy")
+                    local who = type(by) == "table" and names(QDB.Npc, by[1]) or ""
+                    y, l = addLine(y, IN, L.QT_WEEKLY_TURNIN:format(who ~= "" and who or "Pix Xizzix"), FONT_TEXT,
+                        C.text, { icon = C.check, iconSize = 12 })
+                    l.kind, l.questID, l.title = "quest", e.id, e.info.title
+                else
+                    for _, obj in ipairs(objs) do
+                        if obj.text and obj.text ~= "" then
+                            local item = obj.text:gsub(":%s*%d+%s*/%s*%d+%s*$", "")
+                            local route = C.weeklyRouteFor(e.id, obj.text)
+                            if obj.finished then
+                                y, l = addLine(y, IN, item, FONT_TEXT, C.dim, { icon = C.check, iconSize = 12 })
+                                l.kind, l.questID, l.title = "quest", e.id, e.info.title
+                            else
+                                local where = route and route.dungeon
+                                    and ("  |cff8f949e" .. route.dungeon .. "|r") or ""
+                                y, l = addLine(y, IN, item .. where, FONT_TEXT, C.text, {
+                                    icon = route and C.portal or C.dot, iconSize = route and 12 or 5,
+                                    iconColor = route and { 1, 1, 1 } or C.accent })
+                                if route then
+                                    l.kind, l.route, l.questID = "route", route, e.id
+                                else
+                                    l.kind, l.questID, l.title = "quest", e.id, e.info.title
+                                end
+                            end
+                        end
+                    end
+                end
             end
             local w = weeklyNote
-            if w and w.done then
-                local l
-                y, l = addLine(y, 0, w.name, FONT_TEXT, C.dim, { icon = C.check, iconSize = 12,
-                    right = w.resetIn and L.QT_WEEKLY_RESET:format(w.resetIn) or nil, rightColor = C.dim })
+            if w then
+                if #weeklyLog > 0 then y = y + 4 end
+                y, l = addLine(y + 1, IN, w.name, FONT_TITLE, w.done and C.dim or C.title)
                 l.kind, l.questID, l.title = "avail", w.id, w.name
-            elseif w then
-                drawTake({ id = w.id, name = w.name, level = C.WEEKLY_LEVEL, loot = L.QT_WEEKLY_FROM:format(w.giver) })
+                if w.done then
+                    y, l = addLine(y, IN, L.QT_WEEKLY_AGAIN:format(w.resetIn or "?"), FONT_TEXT, C.dim,
+                        { icon = C.check, iconSize = 12 })
+                    l.kind, l.questID, l.title = "avail", w.id, w.name
+                else
+                    local take = { id = w.id, name = w.name, level = C.WEEKLY_LEVEL }
+                    l.take = take
+                    y, l = addLine(y, IN, L.QT_WEEKLY_FROM:format(w.giver), FONT_TEXT, C.text,
+                        { icon = C.avail, iconSize = 13 })
+                    l.kind, l.questID, l.title, l.take = "avail", w.id, w.name, take
+                end
             end
         end
+        y = y + 6
+        -- The card behind the lines: a faint gold wash, a gold strip on the left, a thin gold border.
+        local card = C.weeklyCard
+        if not card then
+            card = CreateFrame("Frame", nil, content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+            card.strip = card:CreateTexture(nil, "BORDER")
+            card.strip:SetPoint("TOPLEFT", 1, -1)
+            card.strip:SetPoint("BOTTOMLEFT", 1, 1)
+            card.strip:SetWidth(2)
+            C.weeklyCard = card
+        end
+        local a = C.accent
+        card:SetFrameLevel(math.max(0, content:GetFrameLevel()))
+        if card.SetBackdrop then
+            card:SetBackdrop({ bgFile = C.dot, edgeFile = C.dot, edgeSize = 1 })
+            card:SetBackdropColor(a[1], a[2], a[3], 0.06)
+            card:SetBackdropBorderColor(a[1], a[2], a[3], 0.3)
+        end
+        card.strip:SetColorTexture(a[1], a[2], a[3], 0.9)
+        card:ClearAllPoints()
+        card:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -top)
+        card:SetSize(WIDTH - 2 * PAD, y - top)
+        card:Show()
         return true
     end
     R.log = function()
