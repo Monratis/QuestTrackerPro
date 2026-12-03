@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.87
+
+- **Elemental Attractor tab**: the reminder to use your Elemental Attractor (or Arcane Censer) in a dungeon now slides out of the side of the quest tracker (the side with more room), with the item's button to use it, instead of the big item button. It disappears once Magical Awareness is up.
+- Magical Awareness in dungeons: the game hides auras there, so the reminder showed with the buff up. The addon now keeps the buff's end time itself (read outside, or from when you use the item); when it cannot know, it reminds you to use the item.
+- The tab shows the item's cooldown (sweep on the icon, time left, greyed icon) and a gold glow when it is ready to use.
+- Entering a dungeon with less than an hour of Magical Awareness left, the tab shows the time left so you can refresh it before the run.
+
 ## 1.0.0.86
 
 - **Weekly section** at the top of the tracker (level 60) for the weekly **In Demand** quest from Pix Xizzix in Booty Bay (both factions; every variant, e.g. Titan Relics, Blackrock Legal Records, Ancient Elven Curiosities).
