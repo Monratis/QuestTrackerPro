@@ -858,16 +858,62 @@ local function setupWorldMap(layer)
         drawnKey = key
         for i = 1, used do pool[i]:Hide() end
         used = 0
+        -- A layer of small dots (layer.gap, UI units) never piles them up: a mark that would touch one already
+        -- placed joins it (one dot whose tooltip names them all), so a zone seen from afar shows separate dots,
+        -- not heaps of overlapping colours.
+        local gap = layer.gap and layer.gap * ui
+        local grid = gap and {}
         local function put(p, x, y)
             if used >= MAX_MAP or x < x0 or x > x1 or y < y0 or y > y1 then return end
+            local px, py = x * w, y * h
+            if grid then
+                local cx, cy = math.floor(px / gap), math.floor(py / gap)
+                for i = cx - 1, cx + 1 do
+                    for j = cy - 1, cy + 1 do
+                        local cell = grid[i .. ":" .. j]
+                        for _, o in ipairs(cell or {}) do
+                            if (o.px - px) ^ 2 + (o.py - py) ^ 2 < gap * gap then
+                                local m = o.f.pin
+                                -- (the first join copies the mark's own pin: the layer's data stays as it is)
+                                if m == o.p then
+                                    m = { map = m.map, x = m.x, y = m.y, kind = m.kind, entries = {} }
+                                    for k, e in ipairs(o.p.entries) do m.entries[k] = e end
+                                    o.f.pin = m
+                                end
+                                for _, e in ipairs(p.entries or {}) do
+                                    local dup = false
+                                    for _, have in ipairs(m.entries) do
+                                        if have.questID == e.questID and have.label == e.label
+                                            and have.name == e.name then
+                                            dup = true
+                                            break
+                                        end
+                                    end
+                                    if not dup then m.entries[#m.entries + 1] = e end
+                                end
+                                return
+                            end
+                        end
+                    end
+                end
+            end
             local f = mark()
             f:ClearAllPoints()
-            f:SetPoint("CENTER", canvas, "TOPLEFT", x * w, -y * h)
+            f:SetPoint("CENTER", canvas, "TOPLEFT", px, -py)
             f:SetSize(size, size)
             setMark(f, p)
             -- (a frame level on the map cannot change in combat)
             if not InCombatLockdown() then f:SetFrameLevel(level) end
             f:Show()
+            if grid then
+                local k = math.floor(px / gap) .. ":" .. math.floor(py / gap)
+                local cell = grid[k]
+                if not cell then
+                    cell = {}
+                    grid[k] = cell
+                end
+                cell[#cell + 1] = { px = px, py = py, f = f, p = p }
+            end
         end
         if api then
             -- Where a zone lies on the stitched map does not change while its view moves: worked out once per

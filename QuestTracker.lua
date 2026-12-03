@@ -3453,6 +3453,7 @@ function C.waypoint(mapID, x, y, title)
         tom:AddWaypoint(mapID, x / 100, y / 100, { title = title, from = L.QT_TITLE, crazy = true })
         -- Also the world map, on that zone, so the player sees where it is.
         if C_Map.OpenWorldMap and not InCombatLockdown() then pcall(C_Map.OpenWorldMap, mapID) end
+        if C.mapBeacon then C.mapBeacon(mapID, x, y, title) end
         return
     end
     if C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates
@@ -3460,11 +3461,204 @@ function C.waypoint(mapID, x, y, title)
         C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(mapID, x / 100, y / 100))
         if C_Map.OpenWorldMap and not InCombatLockdown() then pcall(C_Map.OpenWorldMap, mapID) end
         if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
+        if C.mapBeacon then C.mapBeacon(mapID, x, y, title) end
         return
     end
     -- Neither TomTom nor the game's pin: open the map there and say the coordinates.
     if C_Map.OpenWorldMap and not InCombatLockdown() then pcall(C_Map.OpenWorldMap, mapID) end
+    if C.mapBeacon then C.mapBeacon(mapID, x, y, title) end
     ns.say(L.QT_PIN_FALLBACK:format(title or "?", x, y))
+end
+
+-- After C.waypoint opened the map: it zooms in on the place and draws a pulsing gold beacon with the name there
+-- for a few seconds, so the eye finds it at once. Gone when the map closes or shows another map.
+do
+    local MEDIA = "Interface\\AddOns\\QuestTrackerPro\\Media\\"
+    local LIFE = 8        -- seconds the beacon shows
+    local PERIOD = 1.3    -- seconds of one ring's growth
+    local RINGS = 3
+    local GOLD = { 1, 0.82, 0.2 }
+    local beacon, target
+
+    local function make(canvas)
+        local f = CreateFrame("Frame", nil, canvas)
+        f:SetSize(1, 1)
+        if f.EnableMouse then f:EnableMouse(false) end
+        f.rings = {}
+        for i = 1, RINGS do
+            local t = f:CreateTexture(nil, "OVERLAY")
+            t:SetTexture(MEDIA .. "Area")
+            t:SetPoint("CENTER")
+            t:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 1)
+            t:SetBlendMode("ADD")
+            f.rings[i] = t
+        end
+        f.edge = f:CreateTexture(nil, "OVERLAY", nil, 1)
+        f.edge:SetTexture(MEDIA .. "DotRing")
+        f.edge:SetPoint("CENTER")
+        f.edge:SetVertexColor(0, 0, 0, 0.9)
+        f.dot = f:CreateTexture(nil, "OVERLAY", nil, 2)
+        f.dot:SetTexture(MEDIA .. "Dot")
+        f.dot:SetPoint("CENTER")
+        f.dot:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 1)
+        f.label = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        f.label:SetPoint("BOTTOM", f, "CENTER", 0, 14)
+        f.label:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+        f.label:SetShadowColor(0, 0, 0, 1)
+        f.label:SetShadowOffset(1, -1)
+        return f
+    end
+
+    -- Where the target is on the map shown now (0..1 of the canvas), or nil.
+    local function placeOnShown(map)
+        local here = map:GetMapID()
+        if not (target and here) then return end
+        local x, y = target.x / 100, target.y / 100
+        local api = _G.OpenMapAPI
+        local stitchedOn = false
+        if api and api.IsStitched then
+            local ok, on = pcall(api.IsStitched)
+            stitchedOn = ok and on
+        end
+        if stitchedOn and api.WorldFromMap and api.MapFromWorld then
+            local ok, u, v = pcall(api.WorldFromMap, target.map, x, y)
+            if not (ok and u) then return end
+            local ok2, mx, my = pcall(api.MapFromWorld, here, u, v)
+            if ok2 and mx then return mx, my end
+            return
+        end
+        if here == target.map then return x, y end
+        if not (C_Map.GetWorldPosFromMapPos and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return end
+        local ok, cont, world = pcall(C_Map.GetWorldPosFromMapPos, target.map, CreateVector2D(x, y))
+        if not (ok and cont and world) then return end
+        local ok2, _, pos = pcall(C_Map.GetMapPosFromWorldPos, cont, world, here)
+        if not (ok2 and pos) then return end
+        local px, py = pos:GetXY()
+        if px < 0 or px > 1 or py < 0 or py > 1 then return end
+        return px, py
+    end
+
+    local function stop()
+        target = nil
+        if beacon then
+            beacon:SetScript("OnUpdate", nil)
+            beacon:Hide()
+        end
+    end
+
+    local function update(self)
+        local map = _G.WorldMapFrame
+        local t = target and GetTime() - target.at
+        if not (t and t < LIFE and map and map:IsShown()) then return stop() end
+        local canvas = map:GetCanvas()
+        local w, h = canvas:GetWidth(), canvas:GetHeight()
+        local nx, ny = placeOnShown(map)
+        local cs = canvas:GetEffectiveScale()
+        if not (nx and w > 0 and cs > 0) then
+            self:SetAlpha(0)
+            return
+        end
+        -- (sized in UI units: the same on screen at any zoom)
+        local ui = UIParent:GetEffectiveScale() / cs
+        self:ClearAllPoints()
+        self:SetPoint("CENTER", canvas, "TOPLEFT", nx * w, -ny * h)
+        local fade = math.min(1, (LIFE - t) / 1.5)
+        self:SetAlpha(fade)
+        for i, r in ipairs(self.rings) do
+            local p = ((t / PERIOD) + (i - 1) / RINGS) % 1
+            local s = (14 + 70 * p) * ui
+            r:SetSize(s, s)
+            r:SetAlpha((1 - p) * 0.9)
+        end
+        local d = 14 * ui
+        self.dot:SetSize(d, d)
+        self.edge:SetSize(d + 3 * ui, d + 3 * ui)
+        self.label:SetPoint("BOTTOM", self, "CENTER", 0, 14 * ui)
+        -- (the font keeps its size on screen too)
+        local font, _, flags = GameFontNormalLarge:GetFont()
+        local fs = math.max(1, math.floor(16 * ui + 0.5))
+        if self.fontSize ~= fs then
+            self.fontSize = fs
+            self.label:SetFont(font, fs, flags ~= "" and flags or "OUTLINE")
+        end
+    end
+
+    -- Zooms the map in on the target: OpenMap's stitched map glides there (to about a third of the zone across),
+    -- Blizzard's own pans and zooms in.
+    local function zoomIn(map)
+        local x, y = target.x / 100, target.y / 100
+        local api = _G.OpenMapAPI
+        if api and api.IsStitched then
+            local ok, on = pcall(api.IsStitched)
+            if ok and on then
+                if not (api.ShowWorld and api.WorldFromMap) then return end
+                local ok1, u, v = pcall(api.WorldFromMap, target.map, x, y)
+                if not (ok1 and u) then return end
+                local zoom
+                local ok2, au, av = pcall(api.WorldFromMap, target.map, 0, 0)
+                local ok3, bu, bv = pcall(api.WorldFromMap, target.map, 1, 1)
+                if ok2 and ok3 and au and bu then
+                    local span = math.max(math.abs(bu - au), math.abs(bv - av))
+                    if span > 0 then zoom = 3 / span end
+                end
+                if api.GetView then
+                    local ok4, _, _, now = pcall(api.GetView)
+                    if ok4 and now and zoom and now > zoom then zoom = now end
+                end
+                pcall(api.ShowWorld, u, v, zoom)
+                return
+            end
+        end
+        if map:GetMapID() ~= target.map then return end
+        if map.PanAndZoomTo then
+            pcall(map.PanAndZoomTo, map, x, y)
+        elseif map.ScrollContainer and map.ScrollContainer.SetPanTarget then
+            pcall(map.ScrollContainer.SetPanTarget, map.ScrollContainer, x, y)
+            if map.ScrollContainer.SetZoomTarget and map.ScrollContainer.GetScaleForMaxZoom then
+                local ok, s = pcall(map.ScrollContainer.GetScaleForMaxZoom, map.ScrollContainer)
+                if ok and s then pcall(map.ScrollContainer.SetZoomTarget, map.ScrollContainer, s) end
+            end
+        end
+    end
+
+    -- Over everything on the canvas: OpenMap's stitched art (its top level) and the marks.
+    local function lift(map)
+        local level = map:GetCanvas():GetFrameLevel() + 50
+        local api = _G.OpenMapAPI
+        if api and api.ArtTopLevel then
+            local ok, top = pcall(api.ArtTopLevel)
+            if ok and type(top) == "number" then level = math.max(level, top + 50) end
+        end
+        if not InCombatLockdown() then beacon:SetFrameLevel(math.min(level, 9000)) end
+    end
+
+    function C.mapBeacon(mapID, x, y, title)
+        local map = _G.WorldMapFrame
+        if not (map and map.GetCanvas and mapID and x and y) then return end
+        local token = {}
+        target = { map = mapID, x = x, y = y, at = GetTime(), token = token }
+        -- (the map opened a moment ago: its layout settles first)
+        C_Timer.After(0.1, function()
+            if not (target and target.token == token and map:IsShown()) then return end
+            target.at = GetTime()
+            if not beacon then beacon = make(map:GetCanvas()) end
+            lift(map)
+            beacon.label:SetText(title or "")
+            beacon:SetAlpha(0)
+            beacon:Show()
+            beacon:SetScript("OnUpdate", update)
+            zoomIn(map)
+        end)
+        -- (the map's own move to the zone it opened on may come after ours: once more when it has settled)
+        C_Timer.After(0.5, function()
+            if not (target and target.token == token and map:IsShown() and beacon) then return end
+            lift(map)
+            zoomIn(map)
+        end)
+    end
+
+    local map = _G.WorldMapFrame
+    if map and map.HookScript then map:HookScript("OnHide", stop) end
 end
 
 function buyText(b)

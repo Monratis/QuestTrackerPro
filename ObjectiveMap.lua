@@ -264,6 +264,7 @@ ns.ObjectiveMap_Refresh = function() refreshSoon(true) end
 
 local layer = {
     on = on, miniOn = miniOn, ref = "QuestTrackerProObjectives", make = makeMark, set = setMark, above = 3,
+    gap = 11, -- UI units: dots closer than this on the world map are one (QuestGivers.lua)
     byMap = function() return byMap end, gen = function() return generation end,
     menu = {
         id = "objectiveMap",

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.64
+
+- **No more heaps of map dots**: quest objective and party dots that would overlap on the world map are joined into one dot (its tooltip lists every quest there), so a zone shows separate dots instead of piles of colours.
+- **Find the place at once**: clicking an NPC or place (e.g. the turn-in NPC in the quest details) zooms the world map in on it and shows a pulsing gold beacon with its name for a few seconds.
+
 ## 1.0.0.63
 
 - **Lighter map zoom**: keeping the map dots' size while zooming no longer redraws the whole map layer on every frame of the zoom.
