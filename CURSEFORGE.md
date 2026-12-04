@@ -12,9 +12,25 @@ Quest tracker for WoW Forever that tells you what to do next to level faster, wi
 
 ## Quest Tracker Pro
 
+![Quest Tracker Pro](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/01-hero.png)
+
 A movable quest tracker for **WoW Forever** that replaces the default one while it is on. It shows the quests that belong to where you are, the open world zone or the dungeon you are in. Quest data (objectives, spawns, quest givers, chains, requirements) comes from **QuestieDB**.
 
 Right-click the tracker header, click the minimap button, open **Options > AddOns > Quest Tracker Pro**, or type **`/qtp`** to open the settings. Type **`/mqt`** (or `/qtp toggle`) to turn the tracker on or off.
+
+### Screenshots
+
+![Always know what to do next](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/02-what-next.png)
+
+![Your quests on the map](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/03-map.png)
+
+![Notifications](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/04-alerts.png)
+
+![Dungeons](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/05-dungeons.png)
+
+![Quest with your party](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/06-party.png)
+
+![Themes: Default and Minimal](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/07-themes.png)
 
 ### Features
 
