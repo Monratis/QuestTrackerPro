@@ -10462,20 +10462,10 @@ function C.renderBody()
     -- Nearest first: the next objective still open, or the turn-in once complete.
     local pos = playerPos()
     C.sortPos = pos
-    -- Too hard yet: listed last, left out of advice; a note once the player's level is right.
+    -- Too hard yet: listed last, left out of advice.
     local level = UnitLevel("player")
-    C.laterQuests = C.laterQuests or {}
     for _, e in ipairs(mine) do
         e.later = not e.complete and tooHard(e.info.level or e.info.difficultyLevel, level) or false
-    end
-    for _, e in ipairs(all) do
-        local lvl = e.info.level or e.info.difficultyLevel
-        local later = not e.complete and tooHard(lvl, level)
-        if C.laterQuests[e.id] and not later and not e.complete and s.lootToast then
-            toast("ready:" .. e.id, { title = e.info.title or ("#" .. e.id), sub = L.QT_TOAST_LEVEL_OK:format(lvl),
-                color = C.done })
-        end
-        C.laterQuests[e.id] = later or nil
     end
     for i, e in ipairs(mine) do
         e.order = i
