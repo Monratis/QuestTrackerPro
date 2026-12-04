@@ -3,7 +3,8 @@
 -- draws its objective icons. On the minimap only the points around the player show (the layer's range), so walking
 -- into a quest's area shows where its mobs stand.
 --
--- Only objectives not finished yet, of quests not complete. Spawns this close together (MERGE map percent) are one
+-- Only objectives not finished yet, of quests not complete; a complete quest gets a yellow "?" where it is turned
+-- in instead (Questie's "Objectives" icons have those too, so leaving them to us must not lose them). Spawns this close together (MERGE map percent) are one
 -- mark; the same spot of several quests is one mark naming them all. With Questie loaded the player picks who draws
 -- them (Conflicts.lua: Questie's "Objectives" icons).
 --
@@ -119,7 +120,7 @@ local function showTip(self)
             local lv = type(level) == "number" and level > 0 and ("[%d] "):format(level) or ""
             GameTooltip:AddLine(lv .. questTitle(e.questID), r, g, b)
         end
-        local text = progressText(e.questID, e.label)
+        local text = e.turnin and L.QT_MAP_TURNIN:format(e.label or "?") or progressText(e.questID, e.label)
         if text then GameTooltip:AddLine("  " .. text, 1, 1, 1) end
         addParty(e.questID, e.match)
     end
@@ -144,11 +145,20 @@ local function click(self)
     if e and IsControlKeyDown() then QT.waypoint(p.map, p.x, p.y, e.label or questTitle(e.questID)) end
 end
 
+local TURNIN = { atlas = "QuestTurnin", texture = "Interface\\GossipFrame\\ActiveQuestIcon" }
+
 -- Kept discreet: a small see-through dot with a thin dark edge in the middle of the (hoverable) mark, no sign
 -- (ns.MapDot, QuestGivers.lua).
 local function makeMark(parent)
     local f = CreateFrame("Button", nil, parent)
     ns.MapDot.make(f)
+    -- a turn-in: the game's "?" over the whole mark, no dot
+    f.turnin = f:CreateTexture(nil, "OVERLAY", nil, 2)
+    f.turnin:SetAllPoints()
+    local ok = TURNIN.atlas and f.turnin.SetAtlas and C_Texture and C_Texture.GetAtlasInfo
+        and C_Texture.GetAtlasInfo(TURNIN.atlas) and pcall(f.turnin.SetAtlas, f.turnin, TURNIN.atlas)
+    if not ok then f.turnin:SetTexture(TURNIN.texture) end
+    f.turnin:Hide()
     f:RegisterForClicks("LeftButtonUp")
     f:SetScript("OnEnter", showTip)
     f:SetScript("OnLeave", hideTip)
@@ -158,6 +168,11 @@ end
 
 local function setMark(f, p)
     f.pin = p
+    local turnin = p.kind == "t"
+    f.turnin:SetShown(turnin)
+    f.ring:SetShown(not turnin)
+    f.dot:SetShown(not turnin)
+    if turnin then return end
     local c = COLORS[(p.entries[1].questID % #COLORS) + 1]
     ns.MapDot.set(f, DOT, c[1], c[2], c[3], ALPHA)
 end
@@ -196,14 +211,16 @@ local function rebuild(force)
         for i = 1, C_QuestLog.GetNumQuestLogEntries() do
             local info = C_QuestLog.GetInfo(i)
             local id = info and not info.isHeader and info.questID
-            if id and id > 0 and not C_QuestLog.IsComplete(id) then
-                local ok, groups = pcall(QT.groups, id, "objective")
+            if id and id > 0 then
+                -- a complete quest: where it is turned in ("t" marks: never one with an objective's dot)
+                local complete = C_QuestLog.IsComplete(id) and true or false
+                local ok, groups = pcall(QT.groups, id, complete and "turnin" or "objective")
                 for _, g in ipairs(ok and groups or {}) do
-                    if not (g.key and QT.objectiveDone(id, g.key)) then
-                        local kind = (g.match and g.match:sub(1, 1)) or "o"
+                    if complete or not (g.key and QT.objectiveDone(id, g.key)) then
+                        local kind = complete and "t" or (g.match and g.match:sub(1, 1)) or "o"
                         for _, p in ipairs(g.pts) do
                             if p.map and p.x and p.x >= 0 and p.y then
-                                local key = table.concat({ p.map, math.floor(p.x / MERGE + 0.5),
+                                local key = table.concat({ complete and "t" or "", p.map, math.floor(p.x / MERGE + 0.5),
                                     math.floor(p.y / MERGE + 0.5) }, ":")
                                 local pin = at[key]
                                 if not pin and count < MAX_PINS then
@@ -211,7 +228,7 @@ local function rebuild(force)
                                     -- (the world position the quest's points already have: the minimap needs no
                                     -- API call per mark)
                                     pin = { map = p.map, x = p.x, y = p.y, kind = kind, entries = {}, seen = {},
-                                        cont = p.cont or false, wx = p.wx, wy = p.wy }
+                                        cont = p.cont or false, wx = p.wx, wy = p.wy, solo = complete or nil }
                                     at[key] = pin
                                     local list = result[p.map]
                                     if not list then
@@ -223,7 +240,8 @@ local function rebuild(force)
                                 local ek = id .. ":" .. (g.label or "")
                                 if pin and not pin.seen[ek] then
                                     pin.seen[ek] = true
-                                    pin.entries[#pin.entries + 1] = { questID = id, label = g.label, match = g.match }
+                                    pin.entries[#pin.entries + 1] = { questID = id, label = g.label, match = g.match,
+                                        turnin = complete or nil }
                                 end
                             end
                         end

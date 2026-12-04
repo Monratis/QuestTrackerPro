@@ -865,7 +865,8 @@ local function setupWorldMap(layer)
         local function put(p, x, y)
             if used >= MAX_MAP or x < x0 or x > x1 or y < y0 or y > y1 then return end
             local px, py = x * w, y * h
-            if grid then
+            -- (a solo mark - a turn-in among objective dots - never joins a dot, nor takes one in)
+            if grid and not p.solo then
                 local cx, cy = math.floor(px / gap), math.floor(py / gap)
                 for i = cx - 1, cx + 1 do
                     for j = cy - 1, cy + 1 do
@@ -905,7 +906,7 @@ local function setupWorldMap(layer)
             -- (a frame level on the map cannot change in combat)
             if not InCombatLockdown() then f:SetFrameLevel(level) end
             f:Show()
-            if grid then
+            if grid and not p.solo then
                 local k = math.floor(px / gap) .. ":" .. math.floor(py / gap)
                 local cell = grid[k]
                 if not cell then

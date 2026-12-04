@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.99
+
+- **Turn-ins on the map**: a finished quest now shows a yellow `?` where it is turned in, on the world map and the minimap. Before, with quest objectives left to Quest Tracker Pro (instead of Questie), finished quests had no map mark at all.
+
 ## 1.0.0.98
 
 - **Weekly section after turn-in**: once this week's weekly quest is done, the header reads `Weekly` with `Done this week - again in ...` and the section folds by itself (a click opens it again); it opens again after the weekly reset.

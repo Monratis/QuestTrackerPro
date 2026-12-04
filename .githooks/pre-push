@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs the full local check (syntax, Lua 5.1 compatibility, locale keys/placeholders, unit tests) before every push (a pushed tag publishes to CurseForge).
+# Enable once per clone: git config core.hooksPath .githooks
+LUA=$(command -v lua 2>/dev/null || command -v lua.exe 2>/dev/null || command -v lua5.4 2>/dev/null)
+[ -z "$LUA" ] && [ -x "/c/Users/Monra/AppData/Local/Programs/Lua/bin/lua.exe" ] && LUA="/c/Users/Monra/AppData/Local/Programs/Lua/bin/lua.exe"
+if [ -z "$LUA" ]; then
+    echo "pre-push: Lua not found, cannot run tools/check.lua" >&2
+    exit 1
+fi
+cd "$(git rev-parse --show-toplevel)" || exit 1
+"$LUA" tools/check.lua || {
+    echo "pre-push: tools/check.lua failed - push stopped." >&2
+    exit 1
+}
