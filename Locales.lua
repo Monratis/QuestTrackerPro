@@ -277,6 +277,9 @@ local strings = {
         CF_OBJECTIVES = "Quest objectives on the map and minimap",
         CF_NAMEPLATES = "Quest icons on nameplates",
         CF_LINK_WINDOW = "Window of a clicked quest link",
+        CF_CHAT_LINKS = "Quest links in chat and their tooltip",
+        CF_ALL = "All: %s",
+        CF_OTHERS = "the other addon",
         -- The game's settings panel (Panel.lua): short names, the full text in the tooltip.
         OPT_GENERAL = "General",
         OPT_LOOK = "Look",

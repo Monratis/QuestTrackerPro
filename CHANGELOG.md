@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.95
+
+- The "who does what" window (shared features with Questie and other addons) has "All: QuestPro" and "All: Questie" buttons: every feature to one side in one click, still changeable one by one.
+- Quest links in chat and their tooltip are now a choice too: with Quest Tracker Pro picked, Questie's chat link filter is switched off (and given back when you pick Questie).
+
 ## 1.0.0.94
 
 - Fixed "attempted to register a duplicate link handler" errors with Questie loaded.

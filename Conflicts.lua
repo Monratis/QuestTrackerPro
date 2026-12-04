@@ -73,6 +73,47 @@ local function euiSync()
     if type(q) == "table" and type(q.SyncAutoQuests) == "function" then q.SyncAutoQuests() end
 end
 
+-- Questie's chat filter (no setting of its own): it turns quest links in chat into its own links. Taken off the
+-- chat events while the player has links in chat from us, put back when they leave them to Questie.
+local QUESTIE_CHAT_EVENTS = {
+    "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_RAID_WARNING",
+    "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER", "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER",
+    "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_BN", "CHAT_MSG_BN_WHISPER", "CHAT_MSG_BN_WHISPER_INFORM",
+    "CHAT_MSG_CHANNEL", "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_EMOTE",
+}
+local questieFilterOff, questieFilterHooked = false, false
+
+local function questieChatFilter()
+    local loader = _G.QuestieLoader
+    local ok, mod = pcall(function() return loader:ImportModule("ChatFilter") end)
+    if ok and type(mod) == "table" and type(mod.Filter) == "function" then return mod end
+    return nil
+end
+
+local function setQuestieChatFilter(off)
+    local mod = questieChatFilter()
+    if not mod then return end
+    local add = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
+    local remove = (ChatFrameUtil and ChatFrameUtil.RemoveMessageEventFilter) or ChatFrame_RemoveMessageEventFilter
+    -- Questie registers its filter late in its start-up: take it off again right after.
+    if not questieFilterHooked and type(mod.RegisterEvents) == "function" then
+        questieFilterHooked = true
+        hooksecurefunc(mod, "RegisterEvents", function()
+            if questieFilterOff and remove then
+                for _, ev in ipairs(QUESTIE_CHAT_EVENTS) do pcall(remove, ev, mod.Filter) end
+            end
+        end)
+    end
+    if off then
+        if remove then
+            for _, ev in ipairs(QUESTIE_CHAT_EVENTS) do pcall(remove, ev, mod.Filter) end
+        end
+    elseif questieFilterOff and add then
+        for _, ev in ipairs(QUESTIE_CHAT_EVENTS) do pcall(add, ev, mod.Filter) end
+    end
+    questieFilterOff = off
+end
+
 -- addon:   the other addon's folder (loaded check); name: how the window calls it;
 -- profile: its settings table (default: Questie's); feature: what our code asks Yields about (default: key);
 -- ours:    our setting (db.quests) for the feature;
@@ -80,6 +121,7 @@ end
 -- get/set: the other addon's raw setting (what we turn off and give back);
 -- reload:  a change of their setting needs /reload;
 -- refresh: called after we changed their setting (so it takes effect without a reload);
+-- enforce: their side has no setting: called with true (turn their side off) or false (give it back) instead;
 -- undecided: what we do before the player picked: "yield" (leave it to them when they do it) or "both".
 local LIST = {
     {
@@ -155,9 +197,16 @@ local LIST = {
     },
     {
         -- Questie always opens its tooltip on a clicked quest link (no setting): the link handler in QuestLinks.lua
-        -- asks Yields and hands the click to Questie or opens our quest window. Nothing to turn off on their side.
+        -- asks Yields; when the player chose us it takes the game's link slot from Questie, else leaves it alone.
         key = "linkWindow", addon = "Questie", name = "Questie", label = "CF_LINK_WINDOW", ours = "linkWindow", undecided = "yield",
         get = function() return true end,
+    },
+    {
+        -- Quest links in chat (rewritten with level and colour) and our details in the link tooltip (QuestLinks.lua),
+        -- against Questie's chat filter, which has no setting: we take it off the chat events when chosen.
+        key = "chatLinks", addon = "Questie", name = "Questie", label = "CF_CHAT_LINKS", ours = "questLinks", undecided = "yield",
+        get = function() return true end,
+        enforce = setQuestieChatFilter,
     },
     {
         -- One switch (Misc > Auto Quest) for both accepting and turning in.
@@ -222,6 +271,10 @@ end
 
 -- Their setting for this character's choice. Returns true when it changed.
 local function applyOne(e, p)
+    if e.enforce then
+        pcall(e.enforce, choices()[e.key] == "monra")
+        return false
+    end
     if not e.set then return false end -- their side has no switch: the choice is read by our code only
     local marks = type(p[MARKS]) == "table" and p[MARKS] or {}
     local ok, before = pcall(e.get, p)
@@ -384,9 +437,15 @@ local function show(list)
         f.rows = {}
         f.apply = ns.MakeButton(f, L.CF_APPLY, 160)
         f.apply:SetPoint("BOTTOM", 0, 12)
-        f.apply:SetFrameLevel(math.max(f:GetFrameLevel() + 5, f.Inset and (f.Inset:GetFrameLevel() + 2) or 5))
+        -- Every row to one side at once (still one choice per feature, so each can be changed back).
+        f.allMonra = ns.MakeButton(f, L.CF_ALL:format(L.CF_MONRA), 135)
+        f.allMonra:SetPoint("BOTTOMLEFT", 12, 12)
+        f.allOther = ns.MakeButton(f, "", 135)
+        f.allOther:SetPoint("BOTTOMRIGHT", -12, 12)
+        local level = math.max(f:GetFrameLevel() + 5, f.Inset and (f.Inset:GetFrameLevel() + 2) or 5)
+        for _, b in ipairs({ f.apply, f.allMonra, f.allOther }) do b:SetFrameLevel(level) end
         if ns.Theme and ns.Theme.RegisterDialog then
-            ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset, buttons = { f.apply } })
+            ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset, buttons = { f.apply, f.allMonra, f.allOther } })
         end
         win = f
     end
@@ -399,8 +458,9 @@ local function show(list)
         end
     end
     f.text:SetText(L.CF_TEXT:format(table.concat(names, ", ")))
+    f.allOther:SetText(L.CF_ALL:format(#names == 1 and names[1] or L.CF_OTHERS))
     f:SetSize(480, 100 + #list * ROW + 40)
-    local picked = {}
+    local picked, marks = {}, {}
     for _, row in ipairs(f.rows) do row:Hide() end
     for i, e in ipairs(list) do
         local row = f.rows[i]
@@ -431,8 +491,15 @@ local function show(list)
         row.monra:SetScript("OnClick", function() picked[e.key] = "monra"; mark() end)
         row.other:SetScript("OnClick", function() picked[e.key] = "other"; mark() end)
         mark()
+        marks[#marks + 1] = mark
         row:Show()
     end
+    local function pickAll(who)
+        for _, e in ipairs(list) do picked[e.key] = who end
+        for _, m in ipairs(marks) do m() end
+    end
+    f.allMonra:SetScript("OnClick", function() pickAll("monra") end)
+    f.allOther:SetScript("OnClick", function() pickAll("other") end)
     f.apply:SetScript("OnClick", function()
         for _, e in ipairs(list) do
             pcall(C.Choose, e.key, picked[e.key], true)

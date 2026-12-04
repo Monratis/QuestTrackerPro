@@ -6,7 +6,7 @@
 -- Both become a game quest link, so a click opens the quest in the link tooltip; we add the quest's details there
 -- (level, status, our and the party's progress, who starts and ends it). Shift-click in the tracker sends the
 -- game's link when there is one, else Questie's text format, so Questie users get a link either way.
--- With Questie loaded, chat and link tooltips are Questie's: we only send links then.
+-- Links in chat and our link tooltip details are one side of Conflicts "chatLinks" (Questie's chat filter the other).
 -- A click on a quest link opens our quest window (the tracker's details window) unless the player left that to
 -- Questie (Conflicts "linkWindow").
 --
@@ -71,6 +71,11 @@ end
 -- Incoming chat
 ---------------------------------------------------------------------------
 
+-- Chat links and link tooltips left to Questie (Conflicts "chatLinks").
+local function linksYield()
+    return ns.Conflicts.Yields("chatLinks")
+end
+
 local function known(questID)
     return questID and dbField("Quest", questID, "name") ~= nil
 end
@@ -103,7 +108,7 @@ local function filter(_, _, msg, ...)
     if out:find(" QTP:", 1, true) then
         out = out:gsub("^{rt1} QTP:", "QTP:"):gsub("^{звезда} QTP:", "QTP:")
     end
-    if not (questieLoaded() or settings().questLinks == false)
+    if not (linksYield() or settings().questLinks == false)
         and (out:find("|Hquest:", 1, true) or out:find("%(%d+%)%]")) then
         out = rewrite(out)
     end
@@ -195,7 +200,7 @@ local function addDetails(tip, questID, level)
 end
 
 local function onSetHyperlink(tip, link)
-    if questieLoaded() or settings().questLinks == false or type(link) ~= "string" then return end
+    if linksYield() or settings().questLinks == false or type(link) ~= "string" then return end
     local id, level = link:match("^quest:(%d+):?(%-?%d*)")
     id = tonumber(id)
     if id and known(id) then addDetails(tip, id, level) end
