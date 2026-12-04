@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.94
+
+- Fixed "attempted to register a duplicate link handler" errors with Questie loaded.
+- Clicking a quest link now follows your "Quest Tracker Pro or Questie" choice: our quest window, or Questie's tooltip, left untouched. Changing the choice takes effect without a /reload.
+
 ## 1.0.0.93
 
 - Removed the "Your level is right now" toast that popped up when a quest stopped being too hard for your level.
