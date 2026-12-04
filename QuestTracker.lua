@@ -2503,6 +2503,22 @@ function C.cdText(sec)
 end
 function C.useTabCooldown(t)
     if not (t and t.itemID) then return end
+    -- Asleep in the sleeping bag: the countdown to its last stack instead of the cooldown.
+    if t.subFn then
+        if t.cdStart then
+            t.cdStart = nil
+            if t.cd.Clear then pcall(t.cd.Clear, t.cd) else pcall(t.cd.SetCooldown, t.cd, 0, 0) end
+        end
+        if t.icon.SetDesaturated then t.icon:SetDesaturated(false) end
+        if t.btn.icon.SetDesaturated then t.btn.icon:SetDesaturated(false) end
+        t.sub:SetText(t.subFn())
+        t.sub:SetTextColor(C.done[1], C.done[2], C.done[3])
+        if t.glow:IsShown() then
+            t.pulse:Stop()
+            t.glow:Hide()
+        end
+        return
+    end
     local start, duration, enable
     if getCooldown then
         local ok, a, b, c = pcall(getCooldown, t.itemID)
@@ -2656,6 +2672,7 @@ function C.syncUseTab()
     t.title:SetText(w.name or "?")
     t.title:SetTextColor(a[1], a[2], a[3])
     t.baseSub = w.sub or L.QT_USE_TAB_SUB
+    t.subFn = w.subFn
     t.icon:SetTexture((getIcon and getIcon(w.item.itemID)) or 134400)
     armItem(t.btn, w)
     t.btn:SetAlpha(1)
@@ -9280,6 +9297,128 @@ C.KEEP_USED = {
     { item = 275730, buff = 1297774 }, -- Arcane Censer
 }
 C.MOTES = { item = 274964, need = 10, npc = 272633, quest = 98476, map = 1412, x = 33.5, y = 22.7 }
+-- Cozy Sleeping Bag: sleeping in it gives Well Rested (429959; 1331671 is up while asleep in it): each minute asleep
+-- a stack more (up to three), the buff back to its full 2 hours each time, so at three stacks a minute asleep only
+-- refreshes it. Below max level with the bag carried, not asleep, the bag off cooldown: under three stacks, or three
+-- with less than an hour left, the same tab slides out with the bag to use (and a notification tells it once, again
+-- once it was full). Asleep and not full yet, the tab counts down to three stacks with the full 2 hours. Read from
+-- the aura only: where auras cannot be read (dungeons) it is not offered.
+C.SLEEP_BAG = { item = 211527, buff = 429959, sleeping = 1331671, stacks = 3, stackTime = 60, buffTime = 7200,
+    refresh = 3600 }
+C.SLEEP_MAX_LEVEL = 60
+function C.atMaxLevel()
+    if IsPlayerAtEffectiveMaxLevel and IsPlayerAtEffectiveMaxLevel() then return true end
+    local maxLevel = (GetMaxPlayerLevel and GetMaxPlayerLevel()) or C.SLEEP_MAX_LEVEL
+    return (UnitLevel("player") or 0) >= math.min(maxLevel, C.SLEEP_MAX_LEVEL)
+end
+-- Well Rested's stacks, its seconds left and whether asleep in the bag; nil when auras cannot be read. Keeps
+-- C.sleepState (the last read: a stack gained or the buff refreshed changes it) and, asleep, C.sleepNext: when the
+-- next stack (or refresh) comes.
+function C.sleepRead()
+    local k = C.SLEEP_BAG
+    if not (C.aurasReadable() and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return nil end
+    local ok1, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, k.buff)
+    local ok2, sleep = pcall(C_UnitAuras.GetPlayerAuraBySpellID, k.sleeping)
+    if not (ok1 and ok2) or C.isSecret(aura) or C.isSecret(sleep) then return nil end
+    local stacks, left, exp = 0, 0, 0
+    if aura then
+        local n, e = aura.applications, aura.expirationTime
+        if C.isSecret(n) or C.isSecret(e) then return nil end
+        stacks = (type(n) == "number" and n > 0) and n or 1
+        if type(e) == "number" and e > 0 then
+            exp = math.floor(e + 0.5)
+            left = e - GetTime()
+        else
+            left = k.buffTime -- no end: taken as full
+        end
+    end
+    local asleep = sleep ~= nil
+    local state = stacks .. ":" .. exp .. (asleep and ":z" or ":-")
+    if state ~= C.sleepState then
+        C.sleepState = state
+        C.sleepNext = asleep and (GetTime() + k.stackTime) or nil
+    end
+    C.sleepStacks = stacks
+    return stacks, left, asleep
+end
+-- Seconds left on the item's cooldown (0: ready).
+function C.itemCdLeft(id)
+    if not getCooldown then return 0 end
+    local ok, start, duration, enable = pcall(getCooldown, id)
+    if not ok or type(start) ~= "number" or type(duration) ~= "number" or C.isSecret(start) or C.isSecret(duration)
+        or enable == 0 or enable == false or start <= 0 or duration <= 1.5 then
+        return 0
+    end
+    return math.max(0, start + duration - GetTime())
+end
+-- Looked at again in sec seconds (one timer at a time, the sooner kept).
+function C.sleepRecheck(sec)
+    if not (C_Timer and C_Timer.After) then return end
+    local at = GetTime() + sec
+    if C.sleepRecheckAt and C.sleepRecheckAt > GetTime() and C.sleepRecheckAt <= at then return end
+    C.sleepRecheckAt = at
+    C_Timer.After(sec, function()
+        if C.sleepRecheckAt ~= at then return end
+        C.sleepRecheckAt = nil
+        if queueRender then queueRender() end
+    end)
+end
+-- Whether the sleeping bag is to be offered now (or counted down, asleep in it); sets C.bigUse when free.
+function C.sleepBagCheck(s)
+    local k = C.SLEEP_BAG
+    if not getCount or (getCount(k.item) or 0) == 0 or C.atMaxLevel() then
+        C.sleepState, C.sleepNext = nil, nil
+        return false
+    end
+    local stacks, left, asleep = C.sleepRead()
+    if stacks == nil then return false end
+    local full = stacks >= k.stacks
+    local name = C.itemNameOf(k.item)
+    if asleep then
+        -- Three stacks with (nearly) the full 2 hours: nothing more to sleep for.
+        if full and left >= k.buffTime - 90 then return false end
+        if not C.bigUse then
+            C.bigUse = { questID = "use:" .. k.item, item = { itemID = k.item }, keepUsed = true, name = name, keep = k,
+                sub = L.QT_SLEEP_TAB_SUB:format(stacks, k.stacks), subFn = C.sleepTabText }
+        end
+        return true
+    end
+    if full and left >= k.refresh then
+        C.sleepTold = nil
+        C.sleepRecheck(left - k.refresh + 1)
+        return false
+    end
+    local cd = C.itemCdLeft(k.item)
+    if cd > 0 then
+        C.sleepRecheck(cd + 0.5)
+        return false
+    end
+    local sub = full and L.QT_SLEEP_TAB_LOW:format(C.weeklyTimeText(math.max(left, 60)))
+        or L.QT_SLEEP_TAB_SUB:format(stacks, k.stacks)
+    if not C.bigUse then
+        C.bigUse = { questID = "use:" .. k.item, item = { itemID = k.item }, keepUsed = true, name = name, keep = k,
+            sub = sub }
+    end
+    if s.reminders and toastFrame and not C.sleepTold and not UnitIsDeadOrGhost("player")
+        and not InCombatLockdown() then
+        C.sleepTold = true
+        toast("use:" .. k.item, { title = L.QT_USE_ITEM:format(name),
+            sub = full and L.QT_SLEEP_LOW_WHY:format(C.weeklyTimeText(math.max(left, 60)))
+                or L.QT_SLEEP_WHY:format(stacks, k.stacks),
+            color = C.accent, hold = 10 })
+    end
+    return true
+end
+-- The tab's second line asleep: the stacks and the time to three stacks (or, at three, to the refresh).
+function C.sleepTabText()
+    local k = C.SLEEP_BAG
+    local stacks = C.sleepStacks or 0
+    local left = (C.sleepNext and (C.sleepNext - GetTime()) or 0) + math.max(0, k.stacks - stacks - 1) * k.stackTime
+    if stacks >= k.stacks then
+        return L.QT_SLEEP_TAB_REFRESH:format(C.cdText(math.max(left, 1)))
+    end
+    return L.QT_SLEEP_TAB_TIMER:format(stacks, k.stacks, C.cdText(math.max(left, 1)))
+end
 -- Whether the item's buff is up. In dungeons the game keeps auras secret (they cannot be read), so the buff's end is
 -- also kept here (across sessions): read from the aura wherever it can be read, else set when the item is used (its
 -- cast, or its cooldown starting) for the buff's 2 hours. Not known: taken as off (a reminder to use it).
@@ -9454,6 +9593,7 @@ function C.keepUsedCheck()
             end
         end
     end
+    C.sleepBagCheck(s)
     if not carried and out.motes == 0 then return nil end
     out.turnIns = math.floor(out.motes / out.need)
     local npcName = field(QDB.Npc, C.MOTES.npc, "name")
@@ -9509,6 +9649,21 @@ do
             if not hit then return end
         end
         if queueRender then queueRender() end
+    end)
+end
+-- Well Rested's stacks or sleeping changed (the sleeping bag carried, below max level): the tab follows.
+do
+    local f = CreateFrame("Frame")
+    if f.RegisterUnitEvent then
+        f:RegisterUnitEvent("UNIT_AURA", "player")
+    else
+        f:RegisterEvent("UNIT_AURA")
+    end
+    f:SetScript("OnEvent", function(_, _, unit)
+        if unit ~= "player" or C.sleepState == nil then return end
+        local before = C.sleepState
+        C.sleepRead()
+        if C.sleepState ~= before and queueRender then queueRender() end
     end)
 end
 
