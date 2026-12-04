@@ -315,6 +315,7 @@ local strings = {
         QT_D_DUNGEON_TIP = "Click: the dungeon's entrance on the world map, with a waypoint",
         QT_WEEKLY = "Weekly (%d)",
         QT_WEEKLY_HEAD = "Weekly · In Demand",
+        QT_WEEKLY_HEAD_DONE = "Weekly",
         QT_WEEKLY_TURNIN = "Turn in to %s",
         QT_WEEKLY_AGAIN = "Done this week - again in %s",
         QT_WEEKLY_NAME = "In Demand (weekly quest)",

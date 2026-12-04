@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.98
+
+- **Weekly section after turn-in**: once this week's weekly quest is done, the header reads `Weekly` with `Done this week - again in ...` and the section folds by itself (a click opens it again); it opens again after the weekly reset.
+- **Fixed a Lua error** in the new-version check (`VersionCheck.lua:60: bad argument #1 to 'format'`) when another player had a newer version of the addon.
+
 ## 1.0.0.97
 
 - **Weekly reset countdown**: the `Weekly · In Demand` header now shows the time left until the weekly reset in the top-right corner (days, hours under 24h, minutes under 1h) both while the quest is active/available and after turn-in, with a tooltip showing the exact reset time.

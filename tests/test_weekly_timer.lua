@@ -582,7 +582,9 @@ ns.QT_Refresh()
 flushDue(1)
 hdr = findWeeklyHeader()
 check(hdr ~= nil, "Weekly header rendered when done this week")
-checkEq(hdr.right:GetText(), "30m", "Done state shows countdown to next weekly quest in header")
+checkEq(hdr.right:GetText(), "Done this week - again in 30m", "Done state shows the full again-in text in header")
+checkEq(hdr.text:GetText(), "Weekly", "Done state uses the short head label")
+checkEq(ns.InitDB().quests.closed.weekly, true, "Done this week folds the weekly section by itself")
 check(hdr.rightColor[1] < 0.7, "Done state uses calm dim color even < 1h")
 hdr:FireScript("OnEnter")
 check(_G.GameTooltip._lines[2]:find("Next weekly quest in:", 1, true) ~= nil, "Done tooltip shows next weekly quest time")
@@ -594,7 +596,19 @@ ns.QT_Refresh()
 flushDue(1)
 hdr = findWeeklyHeader()
 check(hdr ~= nil, "Collapsed weekly header rendered")
-checkEq(hdr.right:GetText(), "30m", "Collapsed weekly header still shows countdown")
+checkEq(hdr.right:GetText(), "Done this week - again in 30m", "Collapsed weekly header still shows countdown")
+
+-- 6b. A click opens it again and it stays open for this week; the reset unfolds it
+ns.InitDB().quests.closed.weekly = nil
+ns.QT_Refresh()
+flushDue(1)
+checkEq(ns.InitDB().quests.closed.weekly, nil, "Opened by hand stays open while done")
+ns.InitDB().quests.closed.weekly = true
+state.done = false
+ns.InitDB().quests.weeklyDoneUntil = 1
+ns.QT_Refresh()
+flushDue(1)
+checkEq(ns.InitDB().quests.closed.weekly, nil, "After the reset the weekly section opens again")
 
 -- 7. Duplicate NPC & 9999 level deduplication
 local targets = QT.lookTargets(96088)
