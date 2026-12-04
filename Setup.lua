@@ -344,7 +344,7 @@ local function MiniTracker(parent, x, y, w, h, opts)
         self.turnInPill:ClearAllPoints()
         self.turnInPill:SetPoint("RIGHT", -pad, 0)
         self.turnInPill:SetPoint("TOP", self.chip2, "TOP", 0, 1)
-        self.turnInPill:SetShown(not opts.showTurnIn or (settings().turnInAdvice and true or false))
+        self.turnInPill:SetShown(not opts.noTurnIn and (not opts.showTurnIn or (settings().turnInAdvice and true or false)))
 
         self.q2:ClearAllPoints()
         self.q2:SetPoint("LEFT", self.chip2, "RIGHT", 5, 0)
@@ -850,72 +850,103 @@ function Pages.dungeon(p)
     end
 end
 
--- 6. Look: theme tiles (preserving Tile/CardLabel contract), live mini-tracker preview, and font size.
+-- 6. Look: three showcase cards (Auto = default, Minimal, High Contrast), each a live mini-tracker in
+-- that theme; click to pick. Every other theme lives in /qtp > Appearance.
+local LOOK_PICKS = {
+    { id = "auto", sub = "SU_LOOK_AUTO_SUB" },
+    { id = "minimal", sub = "SU_LOOK_MINIMAL_SUB" },
+    { id = "contrast", sub = "SU_LOOK_CONTRAST_SUB" },
+}
+
 function Pages.look(p)
     local T = ns.Theme
-    local hoverThemeId
-    local preview = MiniTracker(p, PAD, 0, INNER_W, 86, {})
+    if T and T.Resolve then
+        local GAP = 10
+        local CW = math.floor((INNER_W - 2 * GAP) / 3)
+        local PV_H = 82
+        local CH = PV_H + 44
+        local startY = p.y
+        for i, pick in ipairs(LOOK_PICKS) do
+            local card = CreateFrame("Button", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil)
+            card:SetSize(CW, CH)
+            card:SetPoint("TOPLEFT", PAD + (i - 1) * (CW + GAP), startY)
+            if card.SetBackdrop then
+                card:SetBackdrop({ bgFile = TEX_WHITE, edgeFile = TEX_WHITE, edgeSize = 2 })
+            end
+            local hl = card:CreateTexture(nil, "HIGHLIGHT")
+            hl:SetPoint("TOPLEFT", 2, -2)
+            hl:SetPoint("BOTTOMRIGHT", -2, 2)
+            hl:SetColorTexture(1, 1, 1, 0.06)
 
-    if T and T.LIST then
-        local COLS, BH, GAP = 3, 24, 4
-        local box = CreateFrame("Frame", nil, p)
-        box:SetPoint("TOPLEFT", PAD, p.y)
-        box:SetPoint("TOPRIGHT", -PAD, p.y)
-        -- The short list: the extra built-in looks are picked in the settings.
-        local list = {}
-        for _, entry in ipairs(T.LIST) do
-            if not entry.extra then list[#list + 1] = entry end
-        end
-        local rows = math.ceil(#list / COLS)
-        box:SetHeight(rows * (BH + GAP) + GAP)
-        local bg = box:CreateTexture(nil, "BACKGROUND", nil, -1)
-        bg:SetAllPoints()
-        bg:SetColorTexture(0, 0, 0, 0.35)
-        local BW = math.floor((INNER_W - (COLS + 1) * GAP) / COLS)
-        for i, entry in ipairs(list) do
-            local col, row = (i - 1) % COLS, math.floor((i - 1) / COLS)
-            local label = (T.CardLabel and T.CardLabel(entry.id)) or T.ThemeLabel(entry.id)
-            local t = Tile(box, BW, BH, label)
-            t:SetPoint("TOPLEFT", GAP + col * (BW + GAP), -GAP - row * (BH + GAP))
-            t:SetScript("OnClick", function()
-                if T.IsThemeAvailable and not T.IsThemeAvailable(entry.id) then return end
-                settings().theme = entry.id
-                hoverThemeId = nil
+            local pv = MiniTracker(card, 5, -5, CW - 10, PV_H, { noTurnIn = true })
+            local name = Text(card, "GameFontNormal")
+            name:SetPoint("TOPLEFT", pv, "BOTTOMLEFT", 1, -5)
+            name:SetJustifyH("LEFT")
+            name:SetText((T.CardLabel and T.CardLabel(pick.id)) or T.ThemeLabel(pick.id))
+            local tag = Pill(card, L.SU_LOOK_DEFAULT, GREEN_R, GREEN_G, GREEN_B)
+            tag:SetPoint("LEFT", name, "RIGHT", 6, 0)
+            tag:SetShown(pick.id == "auto")
+            local check = IconTex(card, "Interface\\Buttons\\UI-CheckBox-Check", 20, "OVERLAY")
+            check:SetPoint("TOPRIGHT", pv, "BOTTOMRIGHT", 2, -1)
+            local sub = Text(card, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
+            sub:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -3)
+            sub:SetPoint("RIGHT", -6, 0)
+            sub:SetJustifyH("LEFT")
+            sub:SetWordWrap(false)
+
+            card.setupTheme, card.check = pick.id, check
+            card:SetScript("OnClick", function()
+                settings().theme = pick.id
                 T.NotifyChange()
                 Refresh(p)
             end)
-            t:SetScript("OnEnter", function(self)
+            card:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:SetText(T.ThemeLabel(entry.id), 1, 1, 1)
-                if not T.IsThemeAvailable or T.IsThemeAvailable(entry.id) then
-                    hoverThemeId = entry.id
-                    preview:Paint(hoverThemeId, true)
-                else
-                    GameTooltip:AddLine(L.THEME_UNAVAILABLE, MUTED_R, MUTED_G, MUTED_B, true)
-                end
+                GameTooltip:SetText(T.ThemeLabel(pick.id), 1, 1, 1)
+                GameTooltip:AddLine(sub:GetText(), MUTED_R, MUTED_G, MUTED_B, true)
                 GameTooltip:Show()
             end)
-            t:SetScript("OnLeave", function()
-                if hoverThemeId then
-                    hoverThemeId = nil
-                    preview:Paint(nil, true)
-                end
-                ns.HideTooltip()
-            end)
+            card:SetScript("OnLeave", ns.HideTooltip)
+
             p.paints[#p.paints + 1] = function()
-                local avail = not T.IsThemeAvailable or T.IsThemeAvailable(entry.id)
-                t:Paint((settings().theme or "auto") == entry.id, avail)
+                local chosen = (settings().theme or "auto") == pick.id
+                pv:Paint(pick.id, true)
+                if pick.id == "auto" then
+                    local _, uiName = T.DetectUI()
+                    sub:SetText(L.SU_LOOK_AUTO_SUB:format(uiName or "Blizzard"))
+                else
+                    sub:SetText(L[pick.sub])
+                end
+                check:SetShown(chosen)
+                if card.SetBackdropColor then
+                    card:SetBackdropColor(0.06, 0.07, 0.09, chosen and 0.95 or 0.6)
+                    if chosen then
+                        local ar, ag, ab = currentAccent()
+                        card:SetBackdropBorderColor(ar, ag, ab, 0.9)
+                    else
+                        card:SetBackdropBorderColor(1, 1, 1, 0.10)
+                    end
+                end
             end
         end
-        p.y = p.y - box:GetHeight() - 10
-    end
+        p.y = startY - CH - 10
 
-    preview:ClearAllPoints()
-    preview:SetPoint("TOPLEFT", PAD, p.y)
-    p.paints[#p.paints + 1] = function()
-        preview:Paint(hoverThemeId, true)
+        local current = Text(p, "GameFontHighlightSmall", GOLD_R, GOLD_G, GOLD_B)
+        current:SetPoint("TOPLEFT", PAD, p.y)
+        current:SetWidth(INNER_W)
+        current:SetJustifyH("LEFT")
+        current:SetWordWrap(false)
+        p.y = p.y - 18
+        p.paints[#p.paints + 1] = function()
+            local id = settings().theme or "auto"
+            local listed = false
+            for _, pick in ipairs(LOOK_PICKS) do
+                if pick.id == id then listed = true end
+            end
+            current:SetText(listed and "" or L.SU_LOOK_CURRENT:format(T.ThemeLabel(id)))
+        end
+        Para(p, L.SU_LOOK_THEMES_MORE, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B, 12)
     end
-    p.y = p.y - 94
 
     local size = Text(p, "GameFontHighlight")
     size:SetPoint("TOPLEFT", PAD, p.y - 4)
