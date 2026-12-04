@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.91
+
+- **Setup guide themes**: the Look step now shows three live previews to pick from: Auto (the default, matches your UI), Minimal and High Contrast. More themes are in /qtp > Appearance.
+- **Turn-in toast**: the NPC's round portrait no longer sits on a coloured square.
+
 ## 1.0.0.90
 
 - **Theme progress bars**: objective bars now follow the theme: glossy in Slate, Midnight, Frost, Crimson and Forest, the game's status bar in Parchment, Horde and Alliance, outlined in Glass, thicker in High Contrast, and the client's own stat bar in Blizzard.

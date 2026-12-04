@@ -1784,7 +1784,9 @@ local function layoutRow(row, e)
     elseif e.icon then
         row.icon:SetTexture(e.icon)
     end
-    row.frame:SetColorTexture(c[1], c[2], c[3], 0.85)
+    -- The coloured square frames an item icon only: a face is round and the square showed in its corners
+    -- (the frame stays as the face's anchor, just clear).
+    row.frame:SetColorTexture(c[1], c[2], c[3], look == "npc" and 0 or 0.85)
     row.stripe:SetColorTexture(c[1], c[2], c[3], 0.95)
     row.bar:SetColorTexture(c[1], c[2], c[3], 0.95)
 

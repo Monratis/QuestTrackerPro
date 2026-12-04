@@ -1065,21 +1065,19 @@ do
     setup:Go(7)
     local lookPage = setup.pages[7]
     check(lookPage:IsShown(), "Setup step 7 (Look) is shown")
-    local slateTile, elvTile
+    -- The Look step shows three showcase cards: Auto (default), Minimal and High Contrast.
+    local cards = {}
     for _, f in ipairs(createdFrames) do
-        if f._kind == "Button" and f.label and f.Paint then
-            local txt = f.label:GetText()
-            if txt == "Slate" then slateTile = f
-            elseif txt == "ElvUI" then elvTile = f
-            end
-        end
+        if f._kind == "Button" and f.setupTheme then cards[f.setupTheme] = f end
     end
-    check(slateTile ~= nil, "Setup look page uses compact CardLabel 'Slate'")
-    check(elvTile ~= nil and elvTile._alpha < 0.6, "Setup look page grays out unavailable ElvUI tile")
-    if slateTile then
-        slateTile:FireScript("OnClick", "LeftButton")
-        checkEq(ns.InitDB().quests.theme, "slate", "Clicking Slate tile in Setup applies slate theme")
-        checkColor(slateTile.fill._color, 1.0, 0.78, 0.28, 0.45, "Setup active tile uses current theme accent")
+    check(cards.auto ~= nil and cards.minimal ~= nil and cards.contrast ~= nil,
+        "Setup look page shows Auto, Minimal and High Contrast cards")
+    check(cards.slate == nil and cards.elvui == nil, "Setup look page leaves other themes to the settings")
+    if cards.contrast then
+        cards.contrast:FireScript("OnClick", "LeftButton")
+        checkEq(ns.InitDB().quests.theme, "contrast", "Clicking High Contrast card in Setup applies the theme")
+        check(cards.contrast.check:IsShown() and not cards.auto.check:IsShown(),
+            "Setup marks only the chosen theme card")
     end
 
     -- Setup.lua: all 9 visual pages navigate and paint cleanly
@@ -1094,7 +1092,7 @@ do
     local apiNotified = 0
     _G.QuestTrackerProAPI.OnThemeChanged(function() apiNotified = apiNotified + 1 end)
     local apiTheme = _G.QuestTrackerProAPI.GetTheme()
-    checkEq(apiTheme.id, "slate", "QuestTrackerProAPI.GetTheme returns current theme id")
+    checkEq(apiTheme.id, "contrast", "QuestTrackerProAPI.GetTheme returns current theme id")
     panelThemeSetting:SetValue("blizzard")
     check(apiNotified >= 1, "Panel theme change notifies QuestTrackerProAPI.OnThemeChanged")
     checkEq(_G.QuestTrackerProAPI.GetTheme().id, "blizzard", "QuestTrackerProAPI.GetTheme reflects Blizzard switch")
