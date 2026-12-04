@@ -204,8 +204,8 @@ end
 ---------------------------------------------------------------------------
 -- A clicked quest link: our quest window (the tracker's details window), or Questie's tooltip when the player left
 -- it to Questie (Conflicts "linkWindow"). The game's link handler API (LinkUtil) keeps one handler per link type:
--- ours stays the registered one (re-registered when another addon registers later) and hands the click on to the
--- handler it replaced.
+-- when the player chose us, ours takes the slot (after Questie registered) and hands other clicks on to the
+-- handler it replaced; when they chose Questie, Questie's handler stays untouched.
 ---------------------------------------------------------------------------
 
 local LINK_TYPES = { "quest", "questie" }
@@ -243,23 +243,84 @@ local function linkHandler(linkType)
     end
 end
 
-local function claim(linkType)
+local function isRegistered(linkType)
+    local f = LinkUtil.IsLinkHandlerRegistered
+    if type(f) ~= "function" then return nil end
+    local ok, r = pcall(f, linkType)
+    return ok and r and true or false
+end
+
+-- The slot follows the player's choice (Conflicts "linkWindow"): ours only when the quest window is left to us.
+local function wantSlot()
+    return settings().linkWindow ~= false and not ns.Conflicts.Yields("linkWindow")
+end
+
+local holding = {} -- link types whose slot holds our handler
+local ready = false -- free slots may be taken (Questie had its turn to register)
+
+local function register(linkType, fn)
     claiming = true
-    pcall(LinkUtil.RegisterLinkHandler, linkType, mine[linkType])
+    pcall(LinkUtil.RegisterLinkHandler, linkType, fn)
     claiming = false
+end
+
+-- Registering a type that already has a handler raises "duplicate link handler" (reported even through pcall):
+-- free the slot first, and give up when the game cannot unregister.
+local function claim(linkType)
+    if isRegistered(linkType) ~= false then
+        if type(LinkUtil.UnregisterLinkHandler) ~= "function" then return end
+        pcall(LinkUtil.UnregisterLinkHandler, linkType)
+        if isRegistered(linkType) then return end
+    end
+    register(linkType, mine[linkType])
+    holding[linkType] = true
+end
+
+-- Left to Questie: give the slot back to the handler we replaced.
+local function release(linkType)
+    if not holding[linkType] or type(LinkUtil.UnregisterLinkHandler) ~= "function" then return end
+    holding[linkType] = nil
+    pcall(LinkUtil.UnregisterLinkHandler, linkType)
+    local other = previousHandler(linkType)
+    if other then register(linkType, other) end
+end
+
+local function syncLinkHandlers()
+    local want = wantSlot()
+    for _, t in ipairs(LINK_TYPES) do
+        if want then
+            if not holding[t] and (ready or isRegistered(t)) then claim(t) end
+        else
+            release(t)
+        end
+    end
 end
 
 local function installLinkHandlers()
     if not (LinkUtil and LinkUtil.RegisterLinkHandler and LinkProcessorResponse) then return end
-    for _, t in ipairs(LINK_TYPES) do
-        mine[t] = linkHandler(t)
-        claim(t)
-    end
+    for _, t in ipairs(LINK_TYPES) do mine[t] = linkHandler(t) end
     hooksecurefunc(LinkUtil, "RegisterLinkHandler", function(linkType, fn)
         if claiming or not mine[linkType] or fn == mine[linkType] then return end
         others[linkType] = fn
-        claim(linkType)
+        holding[linkType] = nil
+        if wantSlot() then claim(linkType) end
     end)
+    -- Questie registers the same types later in its start-up: registering first would make its own call hit the
+    -- duplicate check. Let it go first (the hook above takes over after it when the player chose us), and take
+    -- still-free slots after a while.
+    if questieLoaded() and C_Timer and C_Timer.After then
+        C_Timer.After(60, function()
+            ready = true
+            syncLinkHandlers()
+        end)
+    else
+        ready = true
+    end
+    syncLinkHandlers()
+    -- A changed choice or checkbox moves the slot right away.
+    for _, f in ipairs({ "QT_SettingsChanged", "QT_SettingChanged", "QT_SettingsBatch" }) do
+        if ns[f] then hooksecurefunc(ns, f, syncLinkHandlers) end
+    end
 end
 
 ---------------------------------------------------------------------------
