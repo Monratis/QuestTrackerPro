@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.96
+
+- Party members are shown with their full WoW Forever name (first name and surname) in quest tooltips and in the party list of a quest, and keep their class color.
+
 ## 1.0.0.95
 
 - The "who does what" window (shared features with Questie and other addons) has "All: QuestPro" and "All: Questie" buttons: every feature to one side in one click, still changeable one by one.
