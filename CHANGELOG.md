@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.89
+
+- **Quest cards**: every quest in the tracker now sits on a card of its own, so it is clear where one quest ends and the next begins. Progress bars under objectives are thinner and closer to their text.
+- **Blizzard theme** looks like the game's own quest tracker: no window behind it, gold Friz Quadrata titles, grey "-" objectives, each quest on a soft dark shade. Pop-ups keep the tooltip frame.
+- **New themes**: High Contrast (solid black, white text, readable over snow and desert), Horde (red and bronze) and Alliance (blue and gold).
+
 ## 1.0.0.88
 
 - **Weekly card**: the In Demand weekly at the top of the tracker is now a card of its own (gold strip and border): the variant's name with a gold progress bar of the items you have, each item with its dungeon (click for the entrance on the map), the turn-in once complete, or where to take it / when it is available again.

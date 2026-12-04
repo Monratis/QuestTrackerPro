@@ -24,12 +24,16 @@ T.LIST = {
     { id = "crimson",   labelKey = "THEME_CRIMSON",   extra = true },
     { id = "forest",    labelKey = "THEME_FOREST",    extra = true },
     { id = "glass",     labelKey = "THEME_GLASS",     extra = true },
+    { id = "contrast",  labelKey = "THEME_CONTRAST",  extra = true },
+    { id = "horde",     labelKey = "THEME_HORDE",     extra = true },
+    { id = "alliance",  labelKey = "THEME_ALLIANCE",  extra = true },
 }
 
 -- Built-in looks that need no UI addon.
 local BUILTIN = {
     auto = true, blizzard = true, minimal = true, slate = true,
     midnight = true, parchment = true, frost = true, crimson = true, forest = true, glass = true,
+    contrast = true, horde = true, alliance = true,
 }
 
 T.BORDER_OPTIONS = {
@@ -413,6 +417,68 @@ local function buildPreset(id)
         return t
     end
 
+    if id == "contrast" then
+        -- Solid black, white text, clear lines: readable over snow and desert alike.
+        local t = baseTheme(
+            { 0.00, 0.00, 0.00, 0.92 },
+            { 0.10, 0.10, 0.10, 1.00 },
+            { 1.00, 1.00, 1.00, 0.35 },
+            { 1.00, 0.82, 0.00, 1.00 },
+            { 1.00, 0.82, 0.00 },
+            { 1.00, 0.85, 0.20 }
+        )
+        t.text = { 1, 1, 1 }
+        t.dim = { 0.82, 0.82, 0.82 }
+        t.done = { 0.30, 1.00, 0.45 }
+        t.hover = { 1, 1, 1, 0.10 }
+        t.barBg = { 1, 1, 1, 0.20 }
+        t.rule = { 1, 1, 1, 0.40 }
+        t.itemBorder = { 0.55, 0.55, 0.55, 1 }
+        t.headerLineAlpha = 0.80
+        t.card = { bg = { 1, 1, 1, 0.07 }, border = { 1, 1, 1, 0.30 } }
+        return t
+    end
+
+    if id == "horde" then
+        local t = baseTheme(
+            { 0.09, 0.04, 0.03, 0.88 },
+            { 0.20, 0.07, 0.04, 0.96 },
+            { 0.70, 0.45, 0.20, 0.85 },
+            { 0.90, 0.25, 0.15, 1.00 },
+            { 1.00, 0.82, 0.00 },
+            { 1.00, 0.78, 0.45 }
+        )
+        t.text = { 0.95, 0.91, 0.86 }
+        t.dim = { 0.70, 0.60, 0.52 }
+        t.hover = { 1.00, 0.45, 0.30, 0.08 }
+        t.barBg = { 0, 0, 0, 0.50 }
+        t.rule = { 0.70, 0.45, 0.20, 0.40 }
+        t.itemBorder = { 0.50, 0.30, 0.14, 1 }
+        t.headerLineAlpha = 0.70
+        t.font = { path = "Fonts\\FRIZQT__.TTF", flags = "", shadow = true }
+        return t
+    end
+
+    if id == "alliance" then
+        local t = baseTheme(
+            { 0.03, 0.05, 0.11, 0.88 },
+            { 0.06, 0.10, 0.22, 0.96 },
+            { 0.78, 0.64, 0.30, 0.85 },
+            { 0.35, 0.60, 1.00, 1.00 },
+            { 1.00, 0.86, 0.40 },
+            { 1.00, 0.88, 0.55 }
+        )
+        t.text = { 0.92, 0.94, 0.98 }
+        t.dim = { 0.60, 0.65, 0.76 }
+        t.hover = { 0.35, 0.60, 1.00, 0.08 }
+        t.barBg = { 0, 0, 0, 0.50 }
+        t.rule = { 0.78, 0.64, 0.30, 0.40 }
+        t.itemBorder = { 0.55, 0.45, 0.20, 1 }
+        t.headerLineAlpha = 0.70
+        t.font = { path = "Fonts\\FRIZQT__.TTF", flags = "", shadow = true }
+        return t
+    end
+
     if id == "slate" then
         return baseTheme(
             { 0.035, 0.04, 0.055, 0.84 },
@@ -438,6 +504,15 @@ local function buildPreset(id)
         t.done = { 0.25, 0.95, 0.35 }
         t.hover = { 1, 0.85, 0.30, 0.10 }
         t.barBg = { 0, 0, 0, 0.48 }
+        -- The game's own quest tracker: no window behind it, gold Friz titles, grey "-" objectives, each quest on a
+        -- soft dark shade that fades out to the right. Pop-ups (toasts, alerts) keep the tooltip frame.
+        t.band = { 0, 0, 0, 0.45 }
+        t.objective = { 0.80, 0.80, 0.80 }
+        t.objDash = true
+        t.trackerBgAlpha = 0
+        t.trackerEdge = false
+        t.card = { bg = { 0, 0, 0, 0.50 }, fadeTo = 0.06 }
+        t.font = { path = "Fonts\\FRIZQT__.TTF", flags = "", shadow = true }
         t.rule = { 1.00, 0.82, 0.00, 0.30 }
         t.itemBorder = { 0.45, 0.38, 0.22, 1 }
         t.headerLineAlpha = 0.55
@@ -760,6 +835,16 @@ function T.Resolve(overrideId, pure)
     end
     local t = buildPreset(id)
     t.id = id
+    t.objective = t.objective or { t.text[1], t.text[2], t.text[3] }
+    if not t.card then
+        -- Each quest sits on a card of its own: the title bar's colour, a hairline in the border's colour.
+        local b, e = t.band, t.border
+        local a = math.min(0.6, math.max(0.38, (b[4] or 0.9) * 0.6))
+        t.card = {
+            bg = { b[1], b[2], b[3], a },
+            border = (e[4] or 0) > 0.05 and { e[1], e[2], e[3], 0.22 } or { 1, 1, 1, 0.14 },
+        }
+    end
     if pure then
         return t
     end
@@ -791,6 +876,7 @@ function T.Resolve(overrideId, pure)
     if type(s.themeBgAlpha) == "number" then
         local a = clamp01(s.themeBgAlpha, t.bg[4])
         t.bg[4] = a
+        t.trackerBgAlpha = nil
         if a <= 0 then
             t.band[4] = 0
         else
@@ -809,6 +895,9 @@ function T.Resolve(overrideId, pure)
 
     -- Border override
     local brdMode = s.themeBorder or "theme"
+    if brdMode ~= "theme" then
+        t.trackerEdge = nil -- a border picked by hand shows on the tracker too
+    end
     if brdMode == "thin" then
         t.backdrop.bgFile = "Interface\\Buttons\\WHITE8X8"
         t.backdrop.edgeFile = "Interface\\Buttons\\WHITE8X8"
@@ -864,7 +953,7 @@ end
 
 local COLOR_KEYS = {
     "bg", "band", "border", "accent", "title", "questTitle", "text",
-    "dim", "done", "warn", "info", "shop", "purple", "hover", "barBg", "rule", "itemBorder",
+    "dim", "done", "warn", "info", "shop", "purple", "hover", "barBg", "rule", "itemBorder", "objective",
 }
 
 function T.ApplyTo(C)
@@ -879,6 +968,10 @@ function T.ApplyTo(C)
     C.themeId = t.id
     C.windowAlpha = t.windowAlpha
     C.hoverFull = t.hoverFull
+    C.card = t.card
+    C.objDash = t.objDash and true or false
+    C.trackerBgAlpha = t.trackerBgAlpha
+    C.trackerEdge = t.trackerEdge ~= false
     return t
 end
 
@@ -895,6 +988,72 @@ function T.ResetOverrides()
     s.themeFont = "theme"
     s.themeOutline = "theme"
     T.NotifyChange()
+end
+
+---------------------------------------------------------------------------
+-- Quest cards: the shade behind one quest in the tracker (and in the options preview)
+---------------------------------------------------------------------------
+
+-- A fill and four 1 px edges, drawn on parent's BACKGROUND layer under its child lines.
+function T.MakeCard(parent)
+    local c = { bg = parent:CreateTexture(nil, "BACKGROUND", nil, -6), edges = {} }
+    for i = 1, 4 do
+        c.edges[i] = parent:CreateTexture(nil, "BACKGROUND", nil, -5)
+    end
+    return c
+end
+
+-- Places card c over left/top (offsets from parent's TOPLEFT, top positive downward) with size w x h, painted
+-- from the theme's card { bg, border, fadeTo }; tint (optional) colours the border, e.g. a quest ready to turn in.
+function T.PaintCard(c, parent, left, top, w, h, card, tint)
+    card = card or { bg = { 0, 0, 0, 0.4 } }
+    local bg, fadeTo = card.bg, card.fadeTo
+    c.bg:ClearAllPoints()
+    c.bg:SetPoint("TOPLEFT", parent, "TOPLEFT", left, -top)
+    c.bg:SetSize(w, h)
+    local painted = false
+    if fadeTo and c.bg.SetGradient and CreateColor then
+        c.bg:SetColorTexture(1, 1, 1, 1)
+        painted = pcall(c.bg.SetGradient, c.bg, "HORIZONTAL", CreateColor(bg[1], bg[2], bg[3], bg[4] or 0.4),
+            CreateColor(bg[1], bg[2], bg[3], fadeTo))
+    end
+    if not painted and fadeTo and c.bg.SetGradientAlpha then
+        c.bg:SetColorTexture(1, 1, 1, 1)
+        painted = pcall(c.bg.SetGradientAlpha, c.bg, "HORIZONTAL", bg[1], bg[2], bg[3], bg[4] or 0.4,
+            bg[1], bg[2], bg[3], fadeTo)
+    end
+    if not painted then
+        c.bg:SetColorTexture(bg[1], bg[2], bg[3], fadeTo and ((bg[4] or 0.4) + fadeTo) / 2 or (bg[4] or 0.4))
+    end
+    c.bg:Show()
+    local e = tint and { tint[1], tint[2], tint[3], 0.45 } or card.border
+    local E = c.edges
+    for i = 1, 4 do E[i]:ClearAllPoints() end
+    if e then
+        E[1]:SetPoint("TOPLEFT", c.bg, "TOPLEFT")
+        E[1]:SetPoint("TOPRIGHT", c.bg, "TOPRIGHT")
+        E[1]:SetHeight(1)
+        E[2]:SetPoint("BOTTOMLEFT", c.bg, "BOTTOMLEFT")
+        E[2]:SetPoint("BOTTOMRIGHT", c.bg, "BOTTOMRIGHT")
+        E[2]:SetHeight(1)
+        E[3]:SetPoint("TOPLEFT", c.bg, "TOPLEFT", 0, -1)
+        E[3]:SetPoint("BOTTOMLEFT", c.bg, "BOTTOMLEFT", 0, 1)
+        E[3]:SetWidth(1)
+        E[4]:SetPoint("TOPRIGHT", c.bg, "TOPRIGHT", 0, -1)
+        E[4]:SetPoint("BOTTOMRIGHT", c.bg, "BOTTOMRIGHT", 0, 1)
+        E[4]:SetWidth(1)
+        for i = 1, 4 do
+            E[i]:SetColorTexture(e[1], e[2], e[3], e[4] or 0.2)
+            E[i]:Show()
+        end
+    else
+        for i = 1, 4 do E[i]:Hide() end
+    end
+end
+
+function T.HideCard(c)
+    c.bg:Hide()
+    for i = 1, 4 do c.edges[i]:Hide() end
 end
 
 ---------------------------------------------------------------------------
@@ -1712,7 +1871,7 @@ do
         pvCaption:SetTextColor(0.72, 0.74, 0.80)
         y = y - 16
 
-        local pvW, pvH = gridW, 116
+        local pvW, pvH = gridW, 120
         previewBox = CreateFrame("Frame", nil, pg, BackdropTemplateMixin and "BackdropTemplate" or nil)
         previewBox:SetSize(pvW, pvH)
         previewBox:SetPoint("TOPLEFT", 12, y)
@@ -1750,6 +1909,9 @@ do
         previewBox.obj1:SetJustifyH("LEFT")
         previewBox.obj1:SetWordWrap(false)
         previewBox.obj1:SetText(L.THEME_PREVIEW_OBJ)
+
+        previewBox.card1 = T.MakeCard(previewBox)
+        previewBox.card2 = T.MakeCard(previewBox)
 
         previewBox.barBg = previewBox:CreateTexture(nil, "BACKGROUND", nil, 2)
         previewBox.barBg:SetHeight(3)
@@ -1805,9 +1967,11 @@ do
                     edgeSize = bd.edgeSize or 0,
                     insets = bd.insets,
                 })
-                previewBox:SetBackdropColor(pt.bg[1], pt.bg[2], pt.bg[3], pt.bg[4])
+                -- As the tracker draws it: a theme may leave the tracker without a window (Blizzard).
+                previewBox:SetBackdropColor(pt.bg[1], pt.bg[2], pt.bg[3], pt.trackerBgAlpha or pt.bg[4])
                 if previewBox.SetBackdropBorderColor and bd.edgeFile then
-                    previewBox:SetBackdropBorderColor(pt.border[1], pt.border[2], pt.border[3], pt.border[4] or 1)
+                    previewBox:SetBackdropBorderColor(pt.border[1], pt.border[2], pt.border[3],
+                        pt.trackerEdge == false and 0 or (pt.border[4] or 1))
                 end
             end
 
@@ -1854,7 +2018,9 @@ do
             previewBox.obj1:ClearAllPoints()
             previewBox.obj1:SetPoint("TOPLEFT", previewBox.q1, "BOTTOMLEFT", 0, -2)
             previewBox.obj1:SetPoint("RIGHT", previewBox, "RIGHT", -pad, 0)
-            previewBox.obj1:SetTextColor(pt.text[1], pt.text[2], pt.text[3])
+            previewBox.obj1:SetText((pt.objDash and "- " or "") .. L.THEME_PREVIEW_OBJ)
+            local oc = pt.objective or pt.text
+            previewBox.obj1:SetTextColor(oc[1], oc[2], oc[3])
 
             previewBox.barBg:ClearAllPoints()
             previewBox.barBg:SetPoint("TOPLEFT", previewBox.obj1, "BOTTOMLEFT", 0, -2)
@@ -1867,7 +2033,9 @@ do
             previewBox.barFill:SetWidth(math.floor(bw * 0.375))
             previewBox.barFill:SetColorTexture(pt.accent[1], pt.accent[2], pt.accent[3], 0.9)
 
-            local q2Y = q1Y - 35
+            local q2Y = q1Y - 37
+            T.PaintCard(previewBox.card1, previewBox, pad - 3, -q1Y - 3, pvW - 2 * pad + 6, 36, pt.card)
+            T.PaintCard(previewBox.card2, previewBox, pad - 3, -q2Y - 3, pvW - 2 * pad + 6, 33, pt.card, pt.done)
             previewBox.chip2Bg:ClearAllPoints()
             previewBox.chip2Bg:SetPoint("TOPLEFT", previewBox, "TOPLEFT", pad, q2Y)
             previewBox.chip2Bg:SetColorTexture(0.25, 0.9, 0.4, 0.16)

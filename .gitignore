@@ -17,6 +17,7 @@ desktop.ini
 
 # Local agent instructions (not committed)
 AGENTS.md
+.claude/
 
 # Local screenshots
 /*.png
