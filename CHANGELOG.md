@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.90
+
+- **Theme progress bars**: objective bars now follow the theme: glossy in Slate, Midnight, Frost, Crimson and Forest, the game's status bar in Parchment, Horde and Alliance, outlined in Glass, thicker in High Contrast, and the client's own stat bar in Blizzard.
+- **Blizzard theme** uses the game's own quest tracker art: the header band behind the zone and section names, objective nubs and check marks, "[26] Quest" titles in their level colour that turn white under the mouse.
+- **Quest cards**: a strip in the quest's level colour at the left instead of the box under the level, a soft light at the top, a little more room between and inside cards. Minimal's cards are lighter and borderless; Horde and Alliance cards have bronze and gold borders.
+
 ## 1.0.0.89
 
 - **Quest cards**: every quest in the tracker now sits on a card of its own, so it is clear where one quest ends and the next begins. Progress bars under objectives are thinner and closer to their text.

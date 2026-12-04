@@ -8471,6 +8471,8 @@ C.setupDetails()
 
 local function lineEnter(self)
     C.hideCard()
+    -- Blizzard theme: a quest's title turns white under the mouse, as in the game's tracker.
+    if C.hoverWhite and self.head and self.text then self.text:SetTextColor(1, 1, 1) end
     if self.section then
         if self.mark and self.mark:IsShown() then
             self.mark:SetVertexColor(C.title[1], C.title[2], C.title[3])
@@ -8767,6 +8769,10 @@ local function acquire()
         l:SetScript("OnClick", lineClick)
         l:SetScript("OnEnter", lineEnter)
         l:SetScript("OnLeave", function(self)
+            if self.head and self.textColor and C.hoverWhite then
+                local tc = self.textColor
+                self.text:SetTextColor(tc[1], tc[2], tc[3])
+            end
             if self.section then
                 if self.mark and self.mark:IsShown() then
                     self.mark:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
@@ -8791,6 +8797,8 @@ local function acquire()
     l.barBg:Hide()
     l.bar:Hide()
     l.rule:Hide()
+    if l.barEdge then l.barEdge:Hide() end
+    if l.sband then l.sband:Hide() end
     if l.face then l.face:Hide() end
     l:Show()
     return l
@@ -8812,29 +8820,34 @@ function C.resetQuestCards()
     C.usedQC, C.cardTop = 0, nil
 end
 
-function C.cardBegin(y)
-    C.cardTop = y
-    return y + 3
+-- stripe (optional): the colour of the strip at the card's left (the quest's level colour).
+function C.cardBegin(y, stripe)
+    C.cardTop, C.cardStripe = y, stripe
+    return y + 4
 end
 
 -- Closes the open card at y (as addLine returned it); tint colours its border (a quest ready to turn in).
 function C.cardEnd(y, tint)
     local top = C.cardTop
     if not top then return y end
-    local bottom = y - LINE_GAP + 2
+    local bottom = y - LINE_GAP + 3
     C.usedQC = C.usedQC + 1
     local c = C.qcards[C.usedQC]
     if not c then
         c = ns.Theme.MakeCard(content)
         C.qcards[C.usedQC] = c
     end
-    ns.Theme.PaintCard(c, content, 0, top, WIDTH - 2 * PAD, bottom - top, C.card, tint)
-    C.cardTop = nil
+    ns.Theme.PaintCard(c, content, 0, top, WIDTH - 2 * PAD, bottom - top, C.card, tint, C.cardStripe)
+    C.cardTop, C.cardStripe = nil, nil
     return bottom
 end
 
 -- An unfinished objective's look: a dot in the accent colour, or the game's own grey "-" (Blizzard theme).
 function C.objectiveOpts(bar)
+    if C.objNub then
+        return { icon = C.dot, iconAtlas = C.objNub, iconSize = 10, iconColor = C.objective, bar = bar,
+            iconH = C.objDash and 2 or nil, iconSizeFallback = 6 }
+    end
     if C.objDash then
         return { icon = C.dot, iconSize = 6, iconH = 2, iconColor = C.objective, bar = bar }
     end
@@ -8859,6 +8872,11 @@ local function addLine(y, x, text, font, color, o)
         setPortrait(l.face, o.npc)
         l.face:Show()
         tx = FACE_SIZE + 7
+    elseif o.chip and C.levelInTitle then
+        -- "[26] Title", the level in its colour, as the game's quest log writes it.
+        local c = o.chipColor or C.text
+        text = ("|cff%02x%02x%02x[%s]|r %s"):format(math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5),
+            math.floor(c[3] * 255 + 0.5), o.chip, text)
     elseif o.chip then
         local c = o.chipColor or C.text
         l.chip:SetFontObject(FONT_TEXT)
@@ -8870,16 +8888,25 @@ local function addLine(y, x, text, font, color, o)
         l.chipBg:ClearAllPoints()
         l.chipBg:SetPoint("TOPLEFT", l.chip, "TOPLEFT", 0, 2)
         l.chipBg:SetPoint("BOTTOMRIGHT", l.chip, "BOTTOMRIGHT", 0, -2)
-        l.chipBg:SetColorTexture(c[1], c[2], c[3], 0.16)
+        -- On a card the level's colour is the card's strip: the number alone, no box.
+        l.chipBg:SetColorTexture(c[1], c[2], c[3], inCard > 0 and 0 or 0.16)
         l.chip:Show()
         l.chipBg:Show()
         tx = C.chipW + 4
     elseif o.icon then
         local s = o.iconSize or math.floor(size * 0.95)
         local c = o.iconColor or { 1, 1, 1 }
-        l.mark:SetTexture(o.icon)
-        l.mark:SetSize(s, o.iconH or s)
-        l.mark:SetVertexColor(c[1], c[2], c[3])
+        l.mark:SetTexCoord(0, 1, 0, 1)
+        if o.iconAtlas and ns.Theme.SetAtlasSafe(l.mark, o.iconAtlas) then
+            -- The game's own art, in its own colours.
+            l.mark:SetSize(s, s)
+            l.mark:SetVertexColor(1, 1, 1)
+        else
+            if o.iconAtlas then s = o.iconSizeFallback or s end
+            l.mark:SetTexture(o.icon)
+            l.mark:SetSize(s, o.iconH or s)
+            l.mark:SetVertexColor(c[1], c[2], c[3])
+        end
         if l.mark.SetRotation then l.mark:SetRotation(o.rotate or 0) end
         l.mark:ClearAllPoints()
         l.mark:SetPoint("CENTER", l, "TOPLEFT", C.markW / 2 - 1, -math.floor(size / 2) - 1)
@@ -8922,32 +8949,57 @@ local function addLine(y, x, text, font, color, o)
         local bw = o.barW or (w - tx)
         -- On a card the bar is thin and close under its text: the gap between quests stays the larger one.
         local slim = inCard > 0 and not o.barH
-        local bh = o.barH or (slim and 2 or 3)
+        -- The theme's bar (C.bar: style, height); a bar with its own height and colours keeps them flat.
+        local look = (o.barH or o.barColor or o.barTrack) and C.none or C.bar
+        local bh = o.barH or (look and look.h) or (slim and 2 or 3)
         -- The track: the bar's own hue, lighter (o.barTrack), else the neutral one.
         local tc = o.barTrack or C.barBg
-        l.barBg:SetColorTexture(tc[1], tc[2], tc[3], tc[4] or 1)
+        local gap = slim and 2 or 3
+        if not l.barEdge then
+            l.barEdge = l:CreateTexture(nil, "BACKGROUND", nil, -1)
+        end
         l.barBg:ClearAllPoints()
-        l.barBg:SetPoint("TOPLEFT", tx, -(h + (slim and 2 or 3)))
+        l.barBg:SetPoint("TOPLEFT", tx, -(h + gap))
         l.barBg:SetSize(bw, bh)
+        l.barEdge:ClearAllPoints()
+        l.barEdge:SetPoint("TOPLEFT", l.barBg, "TOPLEFT", -1, 1)
+        l.barEdge:SetPoint("BOTTOMRIGHT", l.barBg, "BOTTOMRIGHT", 1, -1)
+        local bc = o.barColor or C.accent
+        ns.Theme.StyleBar(l.barBg, l.bar, l.barEdge, look ~= C.none and look or nil, bc, tc)
         l.barBg:Show()
         local f = math.max(0, math.min(1, o.bar))
         if f > 0 then
-            local bc = o.barColor or C.accent
+            -- The stat bar art has a rim: the fill sits inside it.
+            local inset = look and look.style == "stat" and l.bar.GetAtlas and l.bar:GetAtlas() and 1 or 0
             l.bar:ClearAllPoints()
-            l.bar:SetPoint("TOPLEFT", l.barBg, "TOPLEFT")
-            l.bar:SetSize(math.max(1, bw * f), bh)
-            l.bar:SetColorTexture(bc[1], bc[2], bc[3], 0.9)
+            l.bar:SetPoint("TOPLEFT", l.barBg, "TOPLEFT", inset, -inset)
+            l.bar:SetSize(math.max(1, (bw - 2 * inset) * f), math.max(1, bh - 2 * inset))
             l.bar:Show()
         end
-        h = h + (slim and 3 or 4) + bh
+        h = h + gap + bh
     end
     if o.rule then
         l.rule:ClearAllPoints()
         l.rule:SetPoint("BOTTOMLEFT", 0, 0)
         l.rule:SetPoint("BOTTOMRIGHT", 0, 0)
-        l.rule:Show()
         h = h + 4
+        -- A section header on the game's own header art (Blizzard theme), else the divider.
+        if C.headerArt then
+            if not l.sband then l.sband = l:CreateTexture(nil, "BACKGROUND", nil, -2) end
+            l.sband:ClearAllPoints()
+            l.sband:SetPoint("TOPLEFT", -2, 3)
+            l.sband:SetPoint("BOTTOMRIGHT", 2, -1)
+            if ns.Theme.SetAtlasSafe(l.sband, C.headerArt) then
+                l.sband:Show()
+            else
+                l.sband:Hide()
+                l.rule:Show()
+            end
+        else
+            l.rule:Show()
+        end
     end
+    l.textColor = c
     l.hl:SetShown(not o.flat)
     l:ClearAllPoints()
     l:SetPoint("TOPLEFT", content, "TOPLEFT", x, -y)
@@ -9606,7 +9658,7 @@ function C.logQuestBody(y, e)
     for i, obj in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
         if obj.text and obj.text ~= "" then
             if obj.finished then
-                sub(obj.text, C.dim, { icon = C.check })
+                sub(obj.text, C.dim, { icon = C.check, iconAtlas = C.checkAtlas })
             else
                 local need = obj.numRequired or 0
                 local bar = need > 1 and (obj.numFulfilled or 0) / need or nil
@@ -9638,7 +9690,8 @@ function C.logQuestBody(y, e)
 end
 
 local function addLogQuest(y, e)
-    y = C.logQuestBody(C.cardBegin(y), e)
+    local level = e.info.level or e.info.difficultyLevel
+    y = C.logQuestBody(C.cardBegin(y, { difficultyRGB(level) }), e)
     return C.cardEnd(y, e.complete and C.done or nil)
 end
 
@@ -10076,8 +10129,8 @@ local function renderDemo(s, fold)
     local function quest(title, level, o, color)
         o = o or {}
         o.chip, o.chipColor, o.abandon = tostring(level), { difficultyRGB(level) }, true
-        if C.cardTop then y = C.cardEnd(y) + 4 end
-        y = C.cardBegin(y)
+        if C.cardTop then y = C.cardEnd(y) + 5 end
+        y = C.cardBegin(y, o.chipColor)
         local top = y
         y, l = addLine(y, o.item and (ITEM_SIZE + 3) or 0, title, FONT_TITLE, color or C.questTitle, o)
         if o.item then
@@ -10106,7 +10159,7 @@ local function renderDemo(s, fold)
         sub("Starving Blisterpaw  |cff8f949e(Use the bramble on a dead one)|r", C.info,
             { icon = C.arrow, iconSize = 9, iconColor = C.info })
         quest("Wastewander Justice", 44)
-        sub("Wastewander Bandit slain: 10/10", C.dim, { icon = C.check })
+        sub("Wastewander Bandit slain: 10/10", C.dim, { icon = C.check, iconAtlas = C.checkAtlas })
         obj("Wastewander Thief slain: 6/10", 0.6)
         obj("Wastewander Assassin slain: 2/6", 2 / 6)
         quest("Water Pouch Bounty", 43)
@@ -10120,7 +10173,7 @@ local function renderDemo(s, fold)
         quest("Divino-matic Rod", 47, { right = "|T" .. C.partyIcon .. ":12:12|t|cff6be0803/3|r" })
         obj("Divino-matic Rod: 0/1", nil)
         sub("Sergeant Bly |cff6be080done|r  Kaelia 0/1", C.dim, { icon = C.partyIcon, iconSize = 11 })
-        y = C.cardEnd(y) + 4
+        y = C.cardEnd(y) + 5
         y = addLine(y, 0, "Gahz'rilla", FONT_TEXT, { difficultyRGB(50) }, { icon = C.avail, iconSize = 13, right = "50" })
         y = addLine(y, C.markW, L.QT_LEADS_TO:format("Gahz'rilla"), FONT_TEXT, C.dim,
             { icon = C.arrow, iconSize = 9, iconColor = C.dim })
@@ -10483,7 +10536,7 @@ function C.renderBody()
     local function questSection(key, label, list)
         y, closed = addSection(y, key, label, #list)
         if not closed then
-            for i, e in ipairs(list) do y = addLogQuest(y, e) + (i < #list and 4 or 0) end
+            for i, e in ipairs(list) do y = addLogQuest(y, e) + (i < #list and 5 or 0) end
         else
             offerItems(list)
         end
@@ -10640,7 +10693,7 @@ function C.renderBody()
             offerItems(hereList)
         else
             for i, e in ipairs(hereList) do
-                y = addLogQuest(y, e) + ((i < #hereList or #takeHere > 0) and 4 or 0)
+                y = addLogQuest(y, e) + ((i < #hereList or #takeHere > 0) and 5 or 0)
             end
             for _, r in ipairs(takeHere) do drawTake(r) end
         end
@@ -10656,7 +10709,7 @@ function C.renderBody()
             if closed then
                 offerItems(g.list)
             else
-                for j, e in ipairs(g.list) do y = addLogQuest(y, e) + ((j < #g.list or #g.avail > 0) and 4 or 0) end
+                for j, e in ipairs(g.list) do y = addLogQuest(y, e) + ((j < #g.list or #g.avail > 0) and 5 or 0) end
                 for _, r in ipairs(g.avail) do drawTake(r) end
             end
         end
@@ -10675,7 +10728,7 @@ function C.renderBody()
             for i, e in ipairs(others) do
                 local level = e.info.level or e.info.difficultyLevel
                 local l
-                y = C.cardBegin(y)
+                y = C.cardBegin(y, { difficultyRGB(level) })
                 y, l = addLine(y, 0, e.info.title or ("#" .. e.id), FONT_TITLE, C.questTitle,
                     { chip = tostring(level or "?"), chipColor = { difficultyRGB(level) }, abandon = true })
                 l.kind, l.questID, l.title = "quest", e.id, e.info.title
@@ -10689,7 +10742,7 @@ function C.renderBody()
                     l.kind, l.questID, l.title, l.buy = "buy", e.id, e.info.title, b
                 end
                 y = C.cardEnd(y)
-                if i < #others then y = y + 4 end
+                if i < #others then y = y + 5 end
             end
         end
         return true
@@ -11295,9 +11348,13 @@ local function createFrame()
         head:SetPoint("TOPLEFT", hi, -hi)
         head:SetPoint("TOPRIGHT", -hi, -hi)
         head:SetHeight(HEADER_H - hi)
+        head.band:SetTexCoord(0, 1, 0, 1)
         head.band:SetColorTexture(C.band[1], C.band[2], C.band[3], C.band[4])
+        -- Blizzard theme: the game's own tracker header art behind the zone name.
+        if C.headerArt then ns.Theme.SetAtlasSafe(head.band, C.headerArt) end
         if head.hl then head.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4]) end
-        head.line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], C.headerLineAlpha or 0.45)
+        -- (no line under the header art: the art has its own rim)
+        head.line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], C.headerArt and 0 or (C.headerLineAlpha or 0.45))
         if not (C.isFoldAnimating and C.isFoldAnimating()) then
             head.line:SetAlpha(1)
             head.line:SetShown(not settings().collapsed)
