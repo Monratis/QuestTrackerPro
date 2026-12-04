@@ -8801,10 +8801,52 @@ end
 -- mark column; right = text at the right edge (+ rightColor); bar = progress 0-1 (+ barColor); rule = a divider
 -- below; flat = no hover highlight; npc = the NPC's face at the left (FACE_SIZE).
 local FACE_SIZE = 30
+-- Quest cards: each quest of the log sits on a card of its own (the theme's C.card), so it is clear where one quest
+-- ends and the next begins. Lines added while a card is open (C.cardTop) are inset into it. All on C: the main
+-- chunk has no locals to spare, and render() is near Lua 5.1's 60 upvalues.
+C.CARD_IN = 4
+C.qcards, C.usedQC = {}, 0
+
+function C.resetQuestCards()
+    for i = 1, C.usedQC do ns.Theme.HideCard(C.qcards[i]) end
+    C.usedQC, C.cardTop = 0, nil
+end
+
+function C.cardBegin(y)
+    C.cardTop = y
+    return y + 3
+end
+
+-- Closes the open card at y (as addLine returned it); tint colours its border (a quest ready to turn in).
+function C.cardEnd(y, tint)
+    local top = C.cardTop
+    if not top then return y end
+    local bottom = y - LINE_GAP + 2
+    C.usedQC = C.usedQC + 1
+    local c = C.qcards[C.usedQC]
+    if not c then
+        c = ns.Theme.MakeCard(content)
+        C.qcards[C.usedQC] = c
+    end
+    ns.Theme.PaintCard(c, content, 0, top, WIDTH - 2 * PAD, bottom - top, C.card, tint)
+    C.cardTop = nil
+    return bottom
+end
+
+-- An unfinished objective's look: a dot in the accent colour, or the game's own grey "-" (Blizzard theme).
+function C.objectiveOpts(bar)
+    if C.objDash then
+        return { icon = C.dot, iconSize = 6, iconH = 2, iconColor = C.objective, bar = bar }
+    end
+    return { icon = C.dot, iconSize = 5, iconColor = C.accent, bar = bar }
+end
+
 local function addLine(y, x, text, font, color, o)
     o = o or C.none
     local l = acquire()
-    local w = WIDTH - 2 * PAD - x
+    local inCard = C.cardTop and C.CARD_IN or 0
+    x = x + inCard
+    local w = WIDTH - 2 * PAD - x - inCard
     local fo = _G[font]
     local size = fo and select(2, fo:GetFont()) or 12
     local tx = 0
@@ -8836,7 +8878,7 @@ local function addLine(y, x, text, font, color, o)
         local s = o.iconSize or math.floor(size * 0.95)
         local c = o.iconColor or { 1, 1, 1 }
         l.mark:SetTexture(o.icon)
-        l.mark:SetSize(s, s)
+        l.mark:SetSize(s, o.iconH or s)
         l.mark:SetVertexColor(c[1], c[2], c[3])
         if l.mark.SetRotation then l.mark:SetRotation(o.rotate or 0) end
         l.mark:ClearAllPoints()
@@ -8878,12 +8920,14 @@ local function addLine(y, x, text, font, color, o)
     local h = math.max(math.ceil(l.text:GetStringHeight()), size, o.npc and FACE_SIZE or 0)
     if o.bar then
         local bw = o.barW or (w - tx)
-        local bh = o.barH or 3
+        -- On a card the bar is thin and close under its text: the gap between quests stays the larger one.
+        local slim = inCard > 0 and not o.barH
+        local bh = o.barH or (slim and 2 or 3)
         -- The track: the bar's own hue, lighter (o.barTrack), else the neutral one.
         local tc = o.barTrack or C.barBg
         l.barBg:SetColorTexture(tc[1], tc[2], tc[3], tc[4] or 1)
         l.barBg:ClearAllPoints()
-        l.barBg:SetPoint("TOPLEFT", tx, -(h + 3))
+        l.barBg:SetPoint("TOPLEFT", tx, -(h + (slim and 2 or 3)))
         l.barBg:SetSize(bw, bh)
         l.barBg:Show()
         local f = math.max(0, math.min(1, o.bar))
@@ -8895,7 +8939,7 @@ local function addLine(y, x, text, font, color, o)
             l.bar:SetColorTexture(bc[1], bc[2], bc[3], 0.9)
             l.bar:Show()
         end
-        h = h + 4 + bh
+        h = h + (slim and 3 or 4) + bh
     end
     if o.rule then
         l.rule:ClearAllPoints()
@@ -9482,7 +9526,7 @@ local function tagOptions(id, o)
     return o
 end
 
-local function addLogQuest(y, e)
+function C.logQuestBody(y, e)
     local id, info = e.id, e.info
     local level = info.level or info.difficultyLevel
     local item = questItem(id, e.complete)
@@ -9577,7 +9621,7 @@ local function addLogQuest(y, e)
                 -- The hint names each mob with its chance; without one, the chance follows the objective.
                 local rate = not hint and rates and hintFor(rates, obj.text)
                 local text = rate and (obj.text .. "  |cff8f949e" .. rate .. "|r") or obj.text
-                sub(text, C.text, { icon = C.dot, iconSize = 5, iconColor = C.accent, bar = bar })
+                sub(text, C.objective, C.objectiveOpts(bar))
                 if hint then
                     local hl = sub(hint, src and src.boss and C.warn or C.info,
                         { icon = C.arrow, iconSize = 9, iconColor = C.info })
@@ -9591,6 +9635,11 @@ local function addLogQuest(y, e)
         end
     end
     return C.addTimerLine(y, ind, id, info.title, addLine)
+end
+
+local function addLogQuest(y, e)
+    y = C.logQuestBody(C.cardBegin(y), e)
+    return C.cardEnd(y, e.complete and C.done or nil)
 end
 
 -- Party members' progress on one objective: "Name 3/8  Name2 done" (green when they have it).
@@ -9793,6 +9842,7 @@ do
             if s.collapsed then
                 for i = 1, used do lines[i]:Hide() end
                 used = 0
+                if C.resetQuestCards then C.resetQuestCards() end
                 scroll:Hide()
                 frame:SetHeight(HEADER_H)
             else
@@ -10017,13 +10067,17 @@ local function renderDemo(s, fold)
     scroll:Show()
     local y, closed, l = 0, nil, nil
     local function section(key, label, count)
+        y = C.cardEnd(y)
         if y > 0 then y = y + 4 end
         y, closed = addSection(y, "demo:" .. key, label, count)
         return not closed
     end
+    -- Each quest on its card: a new quest closes the one before (4 apart), as the real tracker draws them.
     local function quest(title, level, o, color)
         o = o or {}
         o.chip, o.chipColor, o.abandon = tostring(level), { difficultyRGB(level) }, true
+        if C.cardTop then y = C.cardEnd(y) + 4 end
+        y = C.cardBegin(y)
         local top = y
         y, l = addLine(y, o.item and (ITEM_SIZE + 3) or 0, title, FONT_TITLE, color or C.questTitle, o)
         if o.item then
@@ -10035,7 +10089,7 @@ local function renderDemo(s, fold)
         y = addLine(y, OBJ_INDENT, text, FONT_TEXT, color, o)
     end
     local function obj(text, frac)
-        sub(text, C.text, { icon = C.dot, iconSize = 5, iconColor = C.accent, bar = frac })
+        sub(text, C.objective, C.objectiveOpts(frac))
     end
 
     if section("turnin", L.QT_TURNIN, 2) then
@@ -10051,24 +10105,22 @@ local function renderDemo(s, fold)
         obj("Screecher spirits collected: 1/3", 1 / 3)
         sub("Starving Blisterpaw  |cff8f949e(Use the bramble on a dead one)|r", C.info,
             { icon = C.arrow, iconSize = 9, iconColor = C.info })
-        y = y + 4
         quest("Wastewander Justice", 44)
         sub("Wastewander Bandit slain: 10/10", C.dim, { icon = C.check })
         obj("Wastewander Thief slain: 6/10", 0.6)
         obj("Wastewander Assassin slain: 2/6", 2 / 6)
-        y = y + 4
         quest("Water Pouch Bounty", 43)
         obj("Wastewander Water Pouch: 3/5  |cff8f949e32%|r", 0.6)
         sub("Buy: Refreshing Spring Water - Innkeeper Fizzgrimble", C.shop, { icon = C.coin, iconSize = 11 })
-        y = y + 4
         quest("The Thirsty Goblin", 47, nil, C.done)
         sub(L.QT_COMPLETE .. "  |cff8f949eMarin Noggenfogger|r", C.done, { icon = C.check })
+        y = C.cardEnd(y, C.done)
     end
     if section("dungeon", "Zul'Farrak  44-54", 3) then
         quest("Divino-matic Rod", 47, { right = "|T" .. C.partyIcon .. ":12:12|t|cff6be0803/3|r" })
         obj("Divino-matic Rod: 0/1", nil)
         sub("Sergeant Bly |cff6be080done|r  Kaelia 0/1", C.dim, { icon = C.partyIcon, iconSize = 11 })
-        y = y + 4
+        y = C.cardEnd(y) + 4
         y = addLine(y, 0, "Gahz'rilla", FONT_TEXT, { difficultyRGB(50) }, { icon = C.avail, iconSize = 13, right = "50" })
         y = addLine(y, C.markW, L.QT_LEADS_TO:format("Gahz'rilla"), FONT_TEXT, C.dim,
             { icon = C.arrow, iconSize = 9, iconColor = C.dim })
@@ -10079,6 +10131,7 @@ local function renderDemo(s, fold)
         sub(L.QT_QUEST_IN:format("Stranglethorn Vale"), C.dim)
         sub("Buy: Ice Cold Milk - Innkeeper Fizzgrimble", C.shop, { icon = C.coin, iconSize = 11 })
     end
+    y = C.cardEnd(y)
 
     C.finishRenderBody(y, fold)
 end
@@ -10117,6 +10170,7 @@ function C.renderBody()
     if not collapsingNow then
         for i = 1, used do lines[i]:Hide() end
         used = 0
+        C.resetQuestCards()
         C.renderedSections = {}
         if C.weeklyCard then C.weeklyCard:Hide() end
     end
@@ -10621,6 +10675,7 @@ function C.renderBody()
             for i, e in ipairs(others) do
                 local level = e.info.level or e.info.difficultyLevel
                 local l
+                y = C.cardBegin(y)
                 y, l = addLine(y, 0, e.info.title or ("#" .. e.id), FONT_TITLE, C.questTitle,
                     { chip = tostring(level or "?"), chipColor = { difficultyRGB(level) }, abandon = true })
                 l.kind, l.questID, l.title = "quest", e.id, e.info.title
@@ -10633,6 +10688,7 @@ function C.renderBody()
                     y, l = addLine(y, ind, buyText(b), FONT_TEXT, C.shop, { icon = C.coin, iconSize = 11 })
                     l.kind, l.questID, l.title, l.buy = "buy", e.id, e.info.title, b
                 end
+                y = C.cardEnd(y)
                 if i < #others then y = y + 4 end
             end
         end
@@ -11232,7 +11288,9 @@ local function createFrame()
         if not frame:IsMouseOver() then frame:SetAlpha(C.windowAlpha or 1) end
         local hi = (C.backdrop and C.backdrop.headerInset) or 1
         C.applySize()
-        C.setBackdrop(frame)
+        -- A theme may draw the tracker with no window behind it (Blizzard: as the game's own tracker).
+        C.setBackdrop(frame, C.trackerBgAlpha)
+        if C.trackerEdge == false and frame.SetBackdropBorderColor then frame:SetBackdropBorderColor(0, 0, 0, 0) end
         head:ClearAllPoints()
         head:SetPoint("TOPLEFT", hi, -hi)
         head:SetPoint("TOPRIGHT", -hi, -hi)
