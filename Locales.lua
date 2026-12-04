@@ -114,7 +114,6 @@ local strings = {
         QT_CLICK_TURNIN = "Click: waypoint to the turn-in",
         QT_TURNIN_LATER_TIP = "Take along too (too hard yet):",
         QT_LATER_LOG = "at level %d",
-        QT_TOAST_LEVEL_OK = "Your level is right now (quest level %d)",
         QT_HIDE_BLIZZ = "Hide Blizzard's quest progress text (these notifications show it)",
         QT_TRACKED = "Tracked",
         QT_TURNIN_OPT = "Tell me when turning in first is faster than questing on",
