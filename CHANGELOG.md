@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.92
+
+- **Sleeping Bag reminder**: below level 60 with a Cozy Sleeping Bag in your bags, a tab slides out of the tracker when Well Rested is under 3 stacks or has less than an hour left (and the bag is off cooldown); click it to sleep. While you sleep, the tab counts down to 3 stacks or to the 2-hour refresh.
+
 ## 1.0.0.91
 
 - **Setup guide themes**: the Look step now shows three live previews to pick from: Auto (the default, matches your UI), Minimal and High Contrast. More themes are in /qtp > Appearance.
