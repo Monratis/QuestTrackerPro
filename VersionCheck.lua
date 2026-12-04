@@ -55,7 +55,7 @@ end
 
 local warned = false
 local function warn(newer)
-    if warned then return end
+    if warned or type(newer) ~= "string" then return end
     warned = true
     ns.say(L.VC_OUTDATED:format(newer, myVersion() or "?"))
 end
@@ -70,8 +70,8 @@ local function onMessage(prefix, text, _, sender)
     local order = compare(theirs, mine)
     if order > 0 then
         local db = ns.InitDB()
-        if compare(theirs, db.newestVersion) > 0 then db.newestVersion = theirs end
-        warn(db.newestVersion)
+        if not parse(db.newestVersion) or compare(theirs, db.newestVersion) > 0 then db.newestVersion = theirs end
+        warn(db.newestVersion or theirs)
     elseif order < 0 and sender then
         local now = GetTime()
         if not lastReply[sender] or now - lastReply[sender] > REPLY_EVERY then

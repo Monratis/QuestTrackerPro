@@ -10864,16 +10864,28 @@ function C.renderBody()
         end
         local top = y
         local IN = 8
-        local closed = settings().closed.weekly
+        local s = settings()
         if C.renderedSections then C.renderedSections[#C.renderedSections + 1] = "weekly" end
         -- Head: the label, folds on click, and the weekly reset countdown on the right.
         local l
         local resetSec = C.weeklyResetSeconds()
-        local weeklyDone = weeklyNote and weeklyNote.done and true or false
-        y, l = addLine(y + 5, IN, L.QT_WEEKLY_HEAD, FONT_TEXT, C.dim, { icon = C.arrow, iconSize = 10,
-            iconColor = C.accent, rotate = closed and 0 or -math.pi / 2,
-            right = C.weeklyShortTime(resetSec), rightColor = C.weeklyTimerColor(resetSec, weeklyDone),
-            rightPad = IN })
+        local weeklyDone = #weeklyLog == 0 and weeklyNote and weeklyNote.done and true or false
+        -- Done this week: folds by itself once (a click still opens it), and opens again after the reset.
+        if weeklyDone then
+            if s.weeklyFoldedFor ~= s.weeklyDoneUntil then
+                s.weeklyFoldedFor = s.weeklyDoneUntil
+                s.closed.weekly = true
+            end
+        elseif s.weeklyFoldedFor then
+            s.weeklyFoldedFor = nil
+            s.closed.weekly = nil
+        end
+        local closed = s.closed.weekly
+        local short = C.weeklyShortTime(resetSec)
+        y, l = addLine(y + 5, IN, weeklyDone and L.QT_WEEKLY_HEAD_DONE or L.QT_WEEKLY_HEAD, FONT_TEXT, C.dim, {
+            icon = C.arrow, iconSize = 10, iconColor = C.accent, rotate = closed and 0 or -math.pi / 2,
+            right = (weeklyDone and short) and L.QT_WEEKLY_AGAIN:format(short) or short,
+            rightColor = C.weeklyTimerColor(resetSec, weeklyDone), rightPad = IN })
         l.section = "weekly"
         l.weeklyDone = weeklyDone or nil
         C.armWeeklyTick(resetSec)
