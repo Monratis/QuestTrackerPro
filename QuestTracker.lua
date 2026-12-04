@@ -2976,26 +2976,58 @@ end
 -- What the details window shows under "What to look for": the quest's monster and object objectives, the sole
 -- sources (at most 3) of its item objectives, and the places of "go to" objectives (trigger / extra objectives).
 -- { kind = "npc" / "obj" / "spot", ent, id, name, spawns (spots), keys (objective names), items, drops }. At most 4.
+function C.npcScore(npc)
+    local score = 0
+    local spawns = field(QDB.Npc, npc, "spawns")
+    if type(spawns) == "table" and next(spawns) ~= nil then score = score + 4 end
+    local lo = field(QDB.Npc, npc, "minLevel")
+    if type(lo) == "number" and lo > 0 and lo < 999 then score = score + 2 end
+    local z = field(QDB.Npc, npc, "zoneID")
+    if type(z) == "number" and z > 0 then score = score + 1 end
+    return score
+end
 local lookCache = {}
 function C.lookTargets(questID)
     local cached = lookCache[questID]
     if cached then return cached end
     local list, byKey = {}, {}
-    local function add(kind, ent, id, key, isItem, drop)
+    local function add(kind, ent, id, key, isItem, drop, itemID)
         if not id then return end
-        local k = kind .. id
+        local name = field(ent, id, "name")
+        if not name then return end
+        local k = kind == "npc" and ("npc:" .. name:lower()) or (kind .. id)
         local t = byKey[k]
         if not t then
             if #list >= 4 then return end
-            local name = field(ent, id, "name")
-            if not name then return end
-            t = { kind = kind, ent = ent, id = id, name = name, keys = {}, items = {}, drops = {} }
+            t = { kind = kind, ent = ent, id = id, name = name, keys = {}, items = {}, drops = {}, seenKeys = {} }
             byKey[k] = t
             list[#list + 1] = t
+        elseif kind == "npc" and id ~= t.id then
+            if C.npcScore(id) > C.npcScore(t.id) then
+                t.id = id
+                if drop and itemID and ns.DropRate and C.dropRatesOn() and not C.friendlyOnly(id) then
+                    local r = ns.DropRate(itemID, id)
+                    drop = r and ("%s (%s)"):format(key, ns.FormatDropRate(r)) or key
+                end
+            else
+                return
+            end
         end
-        if key then t.keys[#t.keys + 1] = key end
-        if isItem and key then t.items[#t.items + 1] = key end
-        if drop then t.drops[#t.drops + 1] = drop end
+        if key then
+            if not t.seenKeys[key] then
+                t.seenKeys[key] = true
+                t.keys[#t.keys + 1] = key
+                if isItem then t.items[#t.items + 1] = key end
+                if drop then t.drops[#t.drops + 1] = drop end
+            elseif kind == "npc" and drop then
+                for idx, d in ipairs(t.drops) do
+                    if d == key or d:sub(1, #key + 2) == key .. " (" then
+                        t.drops[idx] = drop
+                        break
+                    end
+                end
+            end
+        end
     end
     local function spot(name, spawns)
         if type(spawns) ~= "table" or not next(spawns) or #list >= 4 then return end
@@ -3012,7 +3044,7 @@ function C.lookTargets(questID)
             if iname and type(npcs) == "table" and #npcs > 0 and #npcs <= 3 then
                 for _, npc in ipairs(npcs) do
                     local r = ns.DropRate and C.dropRatesOn() and not C.friendlyOnly(npc) and ns.DropRate(e[1], npc)
-                    add("npc", QDB.Npc, npc, iname, true, r and ("%s (%s)"):format(iname, ns.FormatDropRate(r)) or iname)
+                    add("npc", QDB.Npc, npc, iname, true, r and ("%s (%s)"):format(iname, ns.FormatDropRate(r)) or iname, e[1])
                 end
             end
             local objects = field(QDB.Item, e[1], "objectDrops")
@@ -4255,13 +4287,24 @@ function C.itemSources(itemID)
     if not s then
         s = { npcs = {}, objects = {} }
         local npcs = field(QDB.Item, itemID, "npcDrops")
+        local seenNpc = {}
         for i = 1, math.min(type(npcs) == "table" and #npcs or 0, SOURCE_SCAN) do
             local npc = npcs[i]
             local name = field(QDB.Npc, npc, "name")
             if name and not C.friendlyOnly(npc) then
-                local dungeon = C.npcDungeon(npc)
-                s.npcs[#s.npcs + 1] = { id = npc, name = name, boss = isBoss(npc) or nil, dungeon = dungeon,
-                    dungeonName = dungeon and areaName(dungeon) or nil }
+                local key = name:lower()
+                local idx = seenNpc[key]
+                if not idx or C.npcScore(npc) > C.npcScore(s.npcs[idx].id) then
+                    local dungeon = C.npcDungeon(npc)
+                    local entry = { id = npc, name = name, boss = isBoss(npc) or nil, dungeon = dungeon,
+                        dungeonName = dungeon and areaName(dungeon) or nil }
+                    if idx then
+                        s.npcs[idx] = entry
+                    else
+                        s.npcs[#s.npcs + 1] = entry
+                        seenNpc[key] = #s.npcs
+                    end
+                end
             end
         end
         local objects = field(QDB.Item, itemID, "objectDrops")
@@ -7344,6 +7387,13 @@ function C.setupDetails()
         if left then
             local col = C.timerColor(left, total)
             meta[#meta + 1] = ("|cff%02x%02x%02x%s|r"):format(math.floor(col[1] * 255), math.floor(col[2] * 255), math.floor(col[3] * 255), C.timerText(left))
+        elseif C.isWeekly(id, title) and not alreadyDone then
+            local sec = C.weeklyResetSeconds()
+            if sec then
+                meta[#meta + 1] = ("|cff%02x%02x%02x%s|r"):format(math.floor(C.accent[1] * 255),
+                    math.floor(C.accent[2] * 255), math.floor(C.accent[3] * 255),
+                    L.QT_WEEKLY_RESETS:format(C.weeklyTimeText(sec)))
+            end
         end
         win.meta:SetFontObject(C.dfont.small)
         win.meta:SetText(table.concat(meta, "  ·  "))
@@ -7365,7 +7415,12 @@ function C.setupDetails()
         local _, _, cw = metrics()
         local y = 2
         if alreadyDone then
-            y = cardText(y, "|T" .. C.check .. ":14:14|t  " .. L.QT_D_ALREADY_DONE_NOTE, {
+            local note = L.QT_D_ALREADY_DONE_NOTE
+            if C.isWeekly(id, title) then
+                local label = C.weeklyResetLabel(C.weeklyResetSeconds())
+                note = label and L.QT_D_WEEKLY_DONE_NOTE:format(label) or L.QT_D_WEEKLY_DONE_NOTE_PLAIN
+            end
+            y = cardText(y, "|T" .. C.check .. ":14:14|t  " .. note, {
                 bg = surfaceBg(C.done, 0.22, 0.80),
                 border = cardBorder(C.done, 0.60),
                 bar = C.done,
@@ -7606,7 +7661,9 @@ function C.setupDetails()
                     head[#head + 1] = L.QT_D_TALK
                 elseif npc then
                     local tag = rare and L.QT_D_RARE or (rank == 3 and L.QT_BOSS_HINT) or (rank == 1 and L.QT_D_ELITE) or nil
-                    local lvl = (lo and lo > 0) and (hi and hi > lo and (lo .. "-" .. hi) or tostring(lo)) or "??"
+                    local validLo = type(lo) == "number" and lo > 0 and lo < 999
+                    local validHi = validLo and type(hi) == "number" and hi > lo and hi < 999
+                    local lvl = validLo and (validHi and (lo .. "-" .. hi) or tostring(lo)) or "??"
                     head[#head + 1] = L.QT_D_LEVEL:format(lvl) .. (tag and ("  ·  " .. tag) or "")
                 elseif t.kind == "obj" then
                     head[#head + 1] = L.QT_D_OBJECT
@@ -8499,6 +8556,17 @@ local function lineEnter(self)
         if self.right and self.right:IsShown() then
             self.right:SetTextColor(C.title[1], C.title[2], C.title[3])
         end
+        if self.section == "weekly" then
+            local label = C.weeklyResetLabel(C.weeklyResetSeconds())
+            if label then
+                local side = C.tipSideFor(self)
+                GameTooltip:SetOwner(self, side == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
+                GameTooltip:SetText(L.QT_WEEKLY_HEAD, 1, 0.82, 0)
+                local fmt = self.weeklyDone and L.QT_WEEKLY_TIP_NEXT or L.QT_WEEKLY_TIP_LEFT
+                GameTooltip:AddLine(fmt:format(label), 1, 1, 1)
+                GameTooltip:Show()
+            end
+        end
         return
     end
     local side = C.tipSideFor(self)
@@ -8797,7 +8865,8 @@ local function acquire()
                     self.mark:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
                 end
                 if self.right and self.right:IsShown() then
-                    self.right:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+                    local rc = self.rightColor or C.dim
+                    self.right:SetTextColor(rc[1], rc[2], rc[3])
                 end
             end
             C.hideTips()
@@ -8806,7 +8875,7 @@ local function acquire()
     end
     l:SetAlpha(1)
     l.kind, l.questID, l.section, l.title, l.buy, l.advice, l.wwtWish, l.dropItem = nil, nil, nil, nil, nil, nil, nil, nil
-    l.take, l.head = nil, nil
+    l.take, l.head, l.rightColor, l.weeklyDone = nil, nil, nil, nil
     l.spot:Hide()
     l.chip:Hide()
     l.chipBg:Hide()
@@ -8877,8 +8946,9 @@ local function addLine(y, x, text, font, color, o)
     o = o or C.none
     local l = acquire()
     local inCard = C.cardTop and C.CARD_IN or 0
+    local padR = o.rightPad or inCard
     x = x + inCard
-    local w = WIDTH - 2 * PAD - x - inCard
+    local w = WIDTH - 2 * PAD - x - padR
     local fo = _G[font]
     local size = fo and select(2, fo:GetFont()) or 12
     local tx = 0
@@ -8941,6 +9011,7 @@ local function addLine(y, x, text, font, color, o)
     l.right:SetPoint("TOPRIGHT", -rw, 0)
     if o.right then
         local c = o.rightColor or C.dim
+        l.rightColor = c
         l.right:SetFontObject(FONT_TEXT)
         l.right:SetText(o.right)
         l.right:SetTextColor(c[1], c[2], c[3])
@@ -9119,16 +9190,66 @@ function C.isWeekly(id, title)
 end
 function C.weeklyResetSeconds()
     local D = C_DateAndTime
-    if not (D and D.GetSecondsUntilWeeklyReset) then return nil end
-    local ok, sec = pcall(D.GetSecondsUntilWeeklyReset)
-    if ok and type(sec) == "number" and sec > 0 then return sec end
-    return nil
+    if D and D.GetSecondsUntilWeeklyReset then
+        local ok, sec = pcall(D.GetSecondsUntilWeeklyReset)
+        if ok and type(sec) == "number" and sec > 0 then return sec end
+    end
+    local now = (GetServerTime and GetServerTime()) or (time and time())
+    if type(now) ~= "number" or now <= 0 then return nil end
+    local region = GetCurrentRegion and GetCurrentRegion() or 1
+    -- Epoch 1970-01-01 00:00 UTC was Thursday: Tue 15:00 = +5d 15h, Wed 04:00 = +6d 4h, Wed 23:00 = +6d 23h.
+    local anchor = (region == 3 and (6 * 86400 + 4 * 3600))
+        or ((region == 2 or region == 4) and (6 * 86400 + 23 * 3600))
+        or (5 * 86400 + 15 * 3600)
+    local rem = (anchor - now) % 604800
+    return rem == 0 and 604800 or rem
 end
 function C.weeklyTimeText(sec)
     local d, h, m = math.floor(sec / 86400), math.floor(sec % 86400 / 3600), math.floor(sec % 3600 / 60)
     if d > 0 then return ("%dd %dh"):format(d, h) end
     if h > 0 then return ("%dh %dm"):format(h, m) end
     return ("%dm"):format(math.max(m, 1))
+end
+function C.weeklyResetLabel(sec)
+    if type(sec) ~= "number" or sec <= 0 then return nil end
+    local text = C.weeklyTimeText(sec)
+    local now = (GetServerTime and GetServerTime()) or (time and time())
+    if now and date then
+        local ok, stamp = pcall(date, "%a %H:%M", now + sec)
+        if ok and type(stamp) == "string" and stamp ~= "" then
+            text = text .. "  (" .. stamp .. ")"
+        end
+    end
+    return text
+end
+function C.weeklyShortTime(sec)
+    if type(sec) ~= "number" or sec <= 0 then return nil end
+    if sec >= 86400 then return ("%dd"):format(math.floor(sec / 86400)) end
+    if sec >= 3600 then return ("%dh"):format(math.floor(sec / 3600)) end
+    return ("%dm"):format(math.max(math.floor(sec / 60), 1))
+end
+function C.weeklyTimerColor(sec, isDone)
+    if isDone or type(sec) ~= "number" or sec >= 86400 then return C.dim end
+    if sec < 3600 then return { 1, 0.3, 0.3 } end
+    return C.warn
+end
+function C.armWeeklyTick(sec)
+    if not (C_Timer and C_Timer.After and GetTime) or type(sec) ~= "number" or sec <= 0 then
+        C.weeklyTickAt = nil
+        return
+    end
+    local step = sec >= 86400 and 86400 or (sec >= 3600 and 3600 or 60)
+    local rem = sec % step
+    local wait = math.min((rem > 0 and rem or step) + 1, 3600)
+    local now = GetTime()
+    local at = now + wait
+    if C.weeklyTickAt and C.weeklyTickAt > now and C.weeklyTickAt <= at + 1 then return end
+    C.weeklyTickAt = at
+    C_Timer.After(wait, function()
+        if C.weeklyTickAt ~= at then return end
+        C.weeklyTickAt = nil
+        if frame and frame:IsShown() and queueRender then queueRender() end
+    end)
 end
 
 -- "Acquire A from Boss in Dungeon, B from Boss2 in Dungeon2, and C from ..., and bring them to ..." (or "Travel
@@ -9260,6 +9381,7 @@ function C.weeklyCheck(all)
             if (type(was) == "table" and was.complete) or done(id) then
                 s.weeklyDoneUntil = now + (C.weeklyResetSeconds() or 7 * 86400)
                 s.weeklyDoneName = type(was) == "table" and was.title or nil
+                s.weeklyDoneId = id
             end
             s.weeklyLog[id] = nil
             if C.weeklyRouteCache then C.weeklyRouteCache[id] = nil end
@@ -9268,13 +9390,14 @@ function C.weeklyCheck(all)
     if next(inLog) then return nil end
     local again = false
     if s.weeklyDoneUntil and now >= s.weeklyDoneUntil then
-        s.weeklyDoneUntil, s.weeklyDoneName, again = nil, nil, true
+        s.weeklyDoneUntil, s.weeklyDoneName, s.weeklyDoneId, again = nil, nil, nil, true
     end
     local isDone = s.weeklyDoneUntil ~= nil
     local by = field(QDB.Quest, C.WEEKLY_GIVER_QUEST, "startedBy")
     local giver = type(by) == "table" and names(QDB.Npc, by[1]) or ""
     giver = giver ~= "" and giver or "Pix Xizzix"
-    local w = { id = C.WEEKLY_GIVER_QUEST, giver = giver, done = isDone,
+    local w = { id = isDone and (s.weeklyDoneId or C.WEEKLY_GIVER_QUEST) or C.WEEKLY_GIVER_QUEST,
+        giver = giver, done = isDone,
         name = isDone and (s.weeklyDoneName or L.QT_WEEKLY_NAME) or L.QT_WEEKLY_NAME,
         resetIn = isDone and C.weeklyTimeText(math.max(s.weeklyDoneUntil - now, 60)) or nil }
     -- Once per session (and right after the reset), while it can be taken.
@@ -10369,6 +10492,7 @@ function C.renderBody()
     if dbError or not s.enabled then
         C.cancelFoldAnim()
         C.clearTimerLines()
+        C.armWeeklyTick(nil)
         frame:Hide()
         setBlizzardMuted(false)
         syncItems()
@@ -10410,6 +10534,7 @@ function C.renderBody()
     end
     if C.demo then
         C.clearTimerLines()
+        C.armWeeklyTick(nil)
         return renderDemo(s, fold)
     end
 
@@ -10444,6 +10569,7 @@ function C.renderBody()
 
     if s.collapsed then
         C.clearTimerLines()
+        C.armWeeklyTick(nil)
         -- Folded: reminders still run and the big item button still offers the items of the quests here,
         -- without sorting/distance/turn-in calculations.
         local checklist = here.dungeon and dungeonChecklist() or { have = {}, inside = {}, drops = {} }
@@ -10732,16 +10858,25 @@ function C.renderBody()
     -- complete; not in the log, where to take it or when it can be taken again.
     R.weekly = function()
         local count = #weeklyLog + (weeklyNote and 1 or 0)
-        if count == 0 then return false end
+        if count == 0 then
+            C.armWeeklyTick(nil)
+            return false
+        end
         local top = y
         local IN = 8
         local closed = settings().closed.weekly
         if C.renderedSections then C.renderedSections[#C.renderedSections + 1] = "weekly" end
-        -- Head: the label, folds on click.
+        -- Head: the label, folds on click, and the weekly reset countdown on the right.
         local l
+        local resetSec = C.weeklyResetSeconds()
+        local weeklyDone = weeklyNote and weeklyNote.done and true or false
         y, l = addLine(y + 5, IN, L.QT_WEEKLY_HEAD, FONT_TEXT, C.dim, { icon = C.arrow, iconSize = 10,
-            iconColor = C.accent, rotate = closed and 0 or -math.pi / 2 })
+            iconColor = C.accent, rotate = closed and 0 or -math.pi / 2,
+            right = C.weeklyShortTime(resetSec), rightColor = C.weeklyTimerColor(resetSec, weeklyDone),
+            rightPad = IN })
         l.section = "weekly"
+        l.weeklyDone = weeklyDone or nil
+        C.armWeeklyTick(resetSec)
         if closed then
             offerItems(weeklyLog)
         else
@@ -12894,6 +13029,10 @@ ns.QT = {
     groups = function(...) return C.questGroups(...) end,
     -- Is the quest's objective of this name (a mob, an item) finished in the quest log?
     objectiveDone = objectiveDone,
+    weeklyResetSeconds = C.weeklyResetSeconds,
+    weeklyShortTime = C.weeklyShortTime,
+    lookTargets = C.lookTargets,
+    itemSources = C.itemSources,
 }
 -- The setup guide changes the same settings the same way the settings page does.
 ns.QT_SettingChanged = C.settingChanged

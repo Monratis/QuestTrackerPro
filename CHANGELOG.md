@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.97
+
+- **Weekly reset countdown**: the `Weekly · In Demand` header now shows the time left until the weekly reset in the top-right corner (days, hours under 24h, minutes under 1h) both while the quest is active/available and after turn-in, with a tooltip showing the exact reset time.
+- **Quest details for weekly quests**: completed weekly quests now show when the next weekly quest becomes available instead of saying it cannot be taken again, and active weekly quests show the reset countdown.
+- **Fixed duplicate Shade of Eranikus (`Level 9999`)**: quest details and item sources no longer list duplicate spawnless `9999` NPC entries alongside the real boss, and unknown/placeholder levels now display as `??` without formatting errors.
+
 ## 1.0.0.96
 
 - Party members are shown with their full WoW Forever name (first name and surname) in quest tooltips and in the party list of a quest, and keep their class color.
