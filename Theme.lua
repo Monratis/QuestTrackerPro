@@ -310,6 +310,7 @@ local function buildPreset(id)
         t.barBg = { 0.10, 0.12, 0.25, 0.80 }
         t.itemBorder = { 0.20, 0.26, 0.50, 1 }
         t.headerLineAlpha = 0.70
+        t.bar = { style = "gloss", h = 3 }
         return t
     end
 
@@ -329,6 +330,7 @@ local function buildPreset(id)
         t.barBg = { 0.10, 0.07, 0.03, 0.60 }
         t.itemBorder = { 0.55, 0.42, 0.22, 1 }
         t.headerLineAlpha = 0.65
+        t.bar = { style = "status", h = 4, edge = { 0.08, 0.05, 0.02, 0.9 } }
         t.font = { path = "Fonts\\FRIZQT__.TTF", flags = "", shadow = true }
         return t
     end
@@ -348,6 +350,7 @@ local function buildPreset(id)
         t.barBg = { 0.10, 0.20, 0.28, 0.75 }
         t.itemBorder = { 0.30, 0.50, 0.62, 1 }
         t.headerLineAlpha = 0.70
+        t.bar = { style = "gloss", h = 3 }
         return t
     end
 
@@ -366,6 +369,7 @@ local function buildPreset(id)
         t.barBg = { 0.20, 0.05, 0.05, 0.75 }
         t.itemBorder = { 0.45, 0.12, 0.10, 1 }
         t.headerLineAlpha = 0.70
+        t.bar = { style = "gloss", h = 3 }
         return t
     end
 
@@ -385,6 +389,7 @@ local function buildPreset(id)
         t.barBg = { 0.08, 0.16, 0.08, 0.75 }
         t.itemBorder = { 0.22, 0.40, 0.22, 1 }
         t.headerLineAlpha = 0.65
+        t.bar = { style = "gloss", h = 3 }
         return t
     end
 
@@ -414,6 +419,7 @@ local function buildPreset(id)
             headerInset = 0,
         }
         t.font = { path = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", flags = "OUTLINE", shadow = false }
+        t.bar = { style = "flat", h = 2, edge = { 0, 0, 0, 0.9 } }
         return t
     end
 
@@ -436,6 +442,7 @@ local function buildPreset(id)
         t.itemBorder = { 0.55, 0.55, 0.55, 1 }
         t.headerLineAlpha = 0.80
         t.card = { bg = { 1, 1, 1, 0.07 }, border = { 1, 1, 1, 0.30 } }
+        t.bar = { style = "flat", h = 3 }
         return t
     end
 
@@ -455,6 +462,8 @@ local function buildPreset(id)
         t.rule = { 0.70, 0.45, 0.20, 0.40 }
         t.itemBorder = { 0.50, 0.30, 0.14, 1 }
         t.headerLineAlpha = 0.70
+        t.card = { bg = { 0.20, 0.07, 0.04, 0.58 }, border = { 0.70, 0.45, 0.20, 0.38 } }
+        t.bar = { style = "status", h = 4, edge = { 0, 0, 0, 0.85 } }
         t.font = { path = "Fonts\\FRIZQT__.TTF", flags = "", shadow = true }
         return t
     end
@@ -475,19 +484,23 @@ local function buildPreset(id)
         t.rule = { 0.78, 0.64, 0.30, 0.40 }
         t.itemBorder = { 0.55, 0.45, 0.20, 1 }
         t.headerLineAlpha = 0.70
+        t.card = { bg = { 0.06, 0.10, 0.22, 0.58 }, border = { 0.78, 0.64, 0.30, 0.38 } }
+        t.bar = { style = "status", h = 4, edge = { 0, 0, 0, 0.85 } }
         t.font = { path = "Fonts\\FRIZQT__.TTF", flags = "", shadow = true }
         return t
     end
 
     if id == "slate" then
-        return baseTheme(
+        local t = baseTheme(
             { 0.035, 0.04, 0.055, 0.84 },
             { 0.075, 0.085, 0.115, 0.96 },
             { 0.55, 0.62, 0.80, 0.16 },
             { 1.00, 0.78, 0.28, 1.00 },
             { 0.93, 0.93, 0.90 },
-            { 0.93, 0.93, 0.90 }
+            { 1.00, 0.86, 0.55 }
         )
+        t.bar = { style = "gloss", h = 3 }
+        return t
     end
 
     if id == "blizzard" then
@@ -511,7 +524,14 @@ local function buildPreset(id)
         t.objDash = true
         t.trackerBgAlpha = 0
         t.trackerEdge = false
-        t.card = { bg = { 0, 0, 0, 0.50 }, fadeTo = 0.06 }
+        t.card = { bg = { 0, 0, 0, 0.50 }, fadeTo = 0.06, stripe = false }
+        -- The modern client's own tracker art (each falls back when an atlas is missing).
+        t.headerArt = "ui-questtracker-primary-objective-header"
+        t.objNub = "UI-QuestTracker-Objective-Nub"
+        t.checkAtlas = "UI-QuestTracker-Tracker-Check"
+        t.bar = { style = "stat", h = 7, fill = { 0.26, 0.62, 1.00 } }
+        t.levelInTitle = true
+        t.hoverWhite = true
         t.font = { path = "Fonts\\FRIZQT__.TTF", flags = "", shadow = true }
         t.rule = { 1.00, 0.82, 0.00, 0.30 }
         t.itemBorder = { 0.45, 0.38, 0.22, 1 }
@@ -544,6 +564,7 @@ local function buildPreset(id)
         t.rule = { 1.00, 0.82, 0.00, 0.28 }
         t.itemBorder = { 0.15, 0.15, 0.15, 1 }
         t.headerLineAlpha = 0.50
+        t.card = { bg = { 0, 0, 0, 0.30 } }
         t.backdrop = {
             bgFile = "Interface\\Buttons\\WHITE8X8",
             edgeFile = nil,
@@ -836,6 +857,7 @@ function T.Resolve(overrideId, pure)
     local t = buildPreset(id)
     t.id = id
     t.objective = t.objective or { t.text[1], t.text[2], t.text[3] }
+    t.bar = t.bar or { style = "flat", h = 2 }
     if not t.card then
         -- Each quest sits on a card of its own: the title bar's colour, a hairline in the border's colour.
         local b, e = t.band, t.border
@@ -969,6 +991,12 @@ function T.ApplyTo(C)
     C.windowAlpha = t.windowAlpha
     C.hoverFull = t.hoverFull
     C.card = t.card
+    C.bar = t.bar
+    C.headerArt = t.headerArt
+    C.objNub = t.objNub
+    C.checkAtlas = t.checkAtlas
+    C.levelInTitle = t.levelInTitle and true or false
+    C.hoverWhite = t.hoverWhite and true or false
     C.objDash = t.objDash and true or false
     C.trackerBgAlpha = t.trackerBgAlpha
     C.trackerEdge = t.trackerEdge ~= false
@@ -994,9 +1022,81 @@ end
 -- Quest cards: the shade behind one quest in the tracker (and in the options preview)
 ---------------------------------------------------------------------------
 
--- A fill and four 1 px edges, drawn on parent's BACKGROUND layer under its child lines.
+-- An atlas of the client's own art, if this client has it (else false, the texture untouched).
+function T.SetAtlasSafe(tex, atlas)
+    if not (atlas and tex and tex.SetAtlas and C_Texture and C_Texture.GetAtlasInfo) then return false end
+    local okInfo, info = pcall(C_Texture.GetAtlasInfo, atlas)
+    if not (okInfo and info) then return false end
+    return pcall(tex.SetAtlas, tex, atlas) and true or false
+end
+
+local function shade(c, f)
+    return math.min(1, c[1] * f), math.min(1, c[2] * f), math.min(1, c[3] * f)
+end
+
+local function gradient(tex, orient, r1, g1, b1, a1, r2, g2, b2, a2)
+    if tex.SetGradient and CreateColor then
+        if pcall(tex.SetGradient, tex, orient, CreateColor(r1, g1, b1, a1), CreateColor(r2, g2, b2, a2)) then
+            return true
+        end
+    end
+    if tex.SetGradientAlpha then
+        return pcall(tex.SetGradientAlpha, tex, orient, r1, g1, b1, a1, r2, g2, b2, a2) and true or false
+    end
+    return false
+end
+T.Gradient = gradient
+
+-- Paints a progress bar's track and fill (placed by the caller) in the theme's bar style:
+--   flat   - solid colours;
+--   gloss  - the fill lighter at the top;
+--   status - the game's status bar texture, tinted;
+--   stat   - the modern client's stat bar art (falls back to status).
+-- edge (optional): a texture placed 1 px around the track, shown when the style has an edge colour.
+function T.StyleBar(track, fill, edge, bar, color, trackColor)
+    bar = bar or { style = "flat" }
+    local style = bar.style or "flat"
+    local fc = bar.fill or color or { 1, 0.82, 0 }
+    local tc = trackColor or { 0, 0, 0, 0.5 }
+    track:SetVertexColor(1, 1, 1, 1)
+    fill:SetVertexColor(1, 1, 1, 1)
+    track:SetTexCoord(0, 1, 0, 1)
+    fill:SetTexCoord(0, 1, 0, 1)
+    if style == "stat" and T.SetAtlasSafe(track, "common-stat-bar-BG") and T.SetAtlasSafe(fill, "common-stat-bar-white") then
+        fill:SetVertexColor(fc[1], fc[2], fc[3], 1)
+        if edge then edge:Hide() end
+        return
+    end
+    track:SetColorTexture(tc[1], tc[2], tc[3], tc[4] or 1)
+    if style == "status" or style == "stat" then
+        fill:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
+        fill:SetVertexColor(fc[1], fc[2], fc[3], 1)
+    elseif style == "gloss" then
+        fill:SetColorTexture(1, 1, 1, 1)
+        local r1, g1, b1 = shade(fc, 0.72)
+        local r2, g2, b2 = shade(fc, 1.25)
+        if not gradient(fill, "VERTICAL", r1, g1, b1, 0.95, r2, g2, b2, 0.95) then
+            fill:SetColorTexture(fc[1], fc[2], fc[3], 0.9)
+        end
+    else
+        fill:SetColorTexture(fc[1], fc[2], fc[3], 0.9)
+    end
+    if edge then
+        local e = bar.edge or (style == "stat" and { 0, 0, 0, 0.85 })
+        if e then
+            edge:SetColorTexture(e[1], e[2], e[3], e[4] or 1)
+            edge:Show()
+        else
+            edge:Hide()
+        end
+    end
+end
+
+-- A fill, a top sheen, a stripe at the left and four 1 px edges, on parent's BACKGROUND layer under its lines.
 function T.MakeCard(parent)
     local c = { bg = parent:CreateTexture(nil, "BACKGROUND", nil, -6), edges = {} }
+    c.sheen = parent:CreateTexture(nil, "BACKGROUND", nil, -5)
+    c.stripe = parent:CreateTexture(nil, "BACKGROUND", nil, -4)
     for i = 1, 4 do
         c.edges[i] = parent:CreateTexture(nil, "BACKGROUND", nil, -5)
     end
@@ -1004,8 +1104,9 @@ function T.MakeCard(parent)
 end
 
 -- Places card c over left/top (offsets from parent's TOPLEFT, top positive downward) with size w x h, painted
--- from the theme's card { bg, border, fadeTo }; tint (optional) colours the border, e.g. a quest ready to turn in.
-function T.PaintCard(c, parent, left, top, w, h, card, tint)
+-- from the theme's card { bg, border, fadeTo, stripe = false }; tint (optional) colours the border, e.g. a quest
+-- ready to turn in; stripe (optional) colours a 2 px strip at the left, e.g. the quest's level colour.
+function T.PaintCard(c, parent, left, top, w, h, card, tint, stripe)
     card = card or { bg = { 0, 0, 0, 0.4 } }
     local bg, fadeTo = card.bg, card.fadeTo
     c.bg:ClearAllPoints()
@@ -1026,6 +1127,28 @@ function T.PaintCard(c, parent, left, top, w, h, card, tint)
         c.bg:SetColorTexture(bg[1], bg[2], bg[3], fadeTo and ((bg[4] or 0.4) + fadeTo) / 2 or (bg[4] or 0.4))
     end
     c.bg:Show()
+    -- A soft light at the top (not on a card that fades out sideways).
+    c.sheen:ClearAllPoints()
+    if not fadeTo and card.sheen ~= false then
+        c.sheen:SetPoint("TOPLEFT", c.bg, "TOPLEFT", 1, -1)
+        c.sheen:SetPoint("TOPRIGHT", c.bg, "TOPRIGHT", -1, -1)
+        c.sheen:SetHeight(math.max(1, math.min(14, h - 2)))
+        c.sheen:SetColorTexture(1, 1, 1, 1)
+        if not gradient(c.sheen, "VERTICAL", 1, 1, 1, 0, 1, 1, 1, 0.06) then c.sheen:SetColorTexture(1, 1, 1, 0.03) end
+        c.sheen:Show()
+    else
+        c.sheen:Hide()
+    end
+    c.stripe:ClearAllPoints()
+    if stripe and card.stripe ~= false then
+        c.stripe:SetPoint("TOPLEFT", c.bg, "TOPLEFT", 0, 0)
+        c.stripe:SetPoint("BOTTOMLEFT", c.bg, "BOTTOMLEFT", 0, 0)
+        c.stripe:SetWidth(2)
+        c.stripe:SetColorTexture(stripe[1], stripe[2], stripe[3], 0.9)
+        c.stripe:Show()
+    else
+        c.stripe:Hide()
+    end
     local e = tint and { tint[1], tint[2], tint[3], 0.45 } or card.border
     local E = c.edges
     for i = 1, 4 do E[i]:ClearAllPoints() end
@@ -1053,6 +1176,8 @@ end
 
 function T.HideCard(c)
     c.bg:Hide()
+    c.sheen:Hide()
+    c.stripe:Hide()
     for i = 1, 4 do c.edges[i]:Hide() end
 end
 
@@ -2025,17 +2150,21 @@ do
             previewBox.barBg:ClearAllPoints()
             previewBox.barBg:SetPoint("TOPLEFT", previewBox.obj1, "BOTTOMLEFT", 0, -2)
             previewBox.barBg:SetPoint("RIGHT", previewBox, "RIGHT", -pad, 0)
-            previewBox.barBg:SetColorTexture(pt.barBg[1], pt.barBg[2], pt.barBg[3], pt.barBg[4])
+            local pb = pt.bar or {}
+            local bh = math.max(2, math.min(7, pb.h or 3))
+            previewBox.barBg:SetHeight(bh)
+            previewBox.barFill:SetHeight(bh)
 
             local bw = math.max(20, pvW - 2 * pad - 28)
             previewBox.barFill:ClearAllPoints()
             previewBox.barFill:SetPoint("TOPLEFT", previewBox.barBg, "TOPLEFT")
             previewBox.barFill:SetWidth(math.floor(bw * 0.375))
-            previewBox.barFill:SetColorTexture(pt.accent[1], pt.accent[2], pt.accent[3], 0.9)
+            T.StyleBar(previewBox.barBg, previewBox.barFill, nil, pb, pt.accent, pt.barBg)
 
             local q2Y = q1Y - 37
-            T.PaintCard(previewBox.card1, previewBox, pad - 3, -q1Y - 3, pvW - 2 * pad + 6, 36, pt.card)
-            T.PaintCard(previewBox.card2, previewBox, pad - 3, -q2Y - 3, pvW - 2 * pad + 6, 33, pt.card, pt.done)
+            T.PaintCard(previewBox.card1, previewBox, pad - 3, -q1Y - 3, pvW - 2 * pad + 6, 36, pt.card, nil, { 1, 0.82, 0 })
+            T.PaintCard(previewBox.card2, previewBox, pad - 3, -q2Y - 3, pvW - 2 * pad + 6, 33, pt.card, pt.done,
+                { 0.25, 0.9, 0.4 })
             previewBox.chip2Bg:ClearAllPoints()
             previewBox.chip2Bg:SetPoint("TOPLEFT", previewBox, "TOPLEFT", pad, q2Y)
             previewBox.chip2Bg:SetColorTexture(0.25, 0.9, 0.4, 0.16)
