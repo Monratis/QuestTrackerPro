@@ -9894,14 +9894,19 @@ function C.partyOn(questID, progress)
     if not IsInGroup() or IsInRaid() then return nil end
     progress = progress or (ns.PartyProgress and ns.PartyProgress.Get(questID)) or C.none
     local byName = {}
-    for _, p in ipairs(progress) do byName[p.name:match("^[^%-]+") or p.name] = p.objectives end
+    for _, p in ipairs(progress) do byName[p.name:match("^[^%-%s]+") or p.name] = p.objectives end
     local out = {}
     for i = 1, 4 do
         local unit = "party" .. i
         if UnitExists(unit) then
-            local name = UnitName(unit) or "?"
+            -- on WoW Forever UnitName's second return is the character's surname, shown with the name
+            local name, surname = UnitName(unit)
+            name = name or "?"
             local objectives = byName[name]
             local has = objectives and true or unitOnQuest(unit, questID)
+            if type(surname) == "string" and surname ~= "" and not (issecretvalue and issecretvalue(surname)) then
+                name = name .. " " .. surname
+            end
             out[#out + 1] = { name = name, class = select(2, UnitClass(unit)), has = has, objectives = objectives }
         end
     end

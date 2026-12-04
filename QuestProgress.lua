@@ -878,32 +878,42 @@ local function objectiveKey(text)
         :lower())
 end
 
--- The player or a party member by the name the tooltip shows: the full name to colour, or nil.
+-- A unit's whole name: on WoW Forever UnitName's second return is the character's surname, not a realm.
+local function withSurname(n, surname)
+    if type(surname) == "string" and surname ~= "" and not (issecretvalue and issecretvalue(surname)) then
+        return n .. " " .. surname
+    end
+    return n
+end
+
+-- The player or a party member by the name the tooltip shows: the whole name to colour, or nil.
 local function groupMember(name)
     if not (UnitName and UnitExists) then return nil end
-    if name == UnitName("player") then return name end
+    local me, mySurname = UnitName("player")
+    if name == me then return withSurname(me, mySurname) end
     for i = 1, 4 do
         local unit = "party" .. i
         if UnitExists(unit) then
-            local n, realm = UnitName(unit)
-            if n == name then return (realm and realm ~= "") and (n .. "-" .. realm) or n end
+            local n, surname = UnitName(unit)
+            if n == name then return withSurname(n, surname) end
         end
     end
     return nil
 end
 
--- A member's name (without the realm) in their class colour; full is "Name" or "Name-Realm" as the protocol has it.
+-- A member's name (without the realm) in their class colour; full is "Name", "Name Surname" or "Name-Realm".
 local function classColored(full)
     local name = full:match("^[^%-]+") or full
     if not (UnitClass and UnitName and UnitExists) then return name end
+    local first = name:match("^%S+") or name -- UnitName gives the first name only
     local _, class
-    if name == UnitName("player") then _, class = UnitClass("player") end
+    if first == UnitName("player") then _, class = UnitClass("player") end
     if not class then _, class = UnitClass(full) end
-    if not class then _, class = UnitClass(name) end
+    if not class then _, class = UnitClass(first) end
     if not class then
         for i = 1, 4 do
             local unit = "party" .. i
-            if UnitExists(unit) and UnitName(unit) == name then _, class = UnitClass(unit) end
+            if UnitExists(unit) and UnitName(unit) == first then _, class = UnitClass(unit) end
         end
     end
     local c = class and ((CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[class]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]))
