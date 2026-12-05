@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.101
+
+- **Magical Awareness after death**: dying removes the buff, so the tracker now treats it as off after a death and reminds you again (the use tab in dungeons and the notification) until the Elemental Attractor / Arcane Censer is used again.
+
 ## 1.0.0.100
 
 - **Loot reminders for guaranteed quest drops**: unlooted 95%+ quest drops (such as boss heads) in dungeons and raids now show a pulsing gold reminder card, tracker highlight, Dungeon Map boss pin glow, and a light beam on the corpse when Soft Interact is enabled; open-world guaranteed drops show a brief reminder.
