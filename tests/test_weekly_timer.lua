@@ -571,6 +571,8 @@ checkEq(hdr.right:GetText(), "3h", "Available state shows remaining time in head
 check(hdr.rightColor[1] > 0.9 and hdr.rightColor[2] > 0.4, "Available < 24h uses warn color")
 
 -- 5. Done this week (turned in): transition from in-log -> done
+checkEq(ns.InitDB().quests.weeklyHideDone, true, "Hide weekly when done is on by default")
+ns.InitDB().quests.weeklyHideDone = false
 state.inLog = true
 state.done = false
 state.weeklyReset = 1800 -- 30m
@@ -597,6 +599,23 @@ flushDue(1)
 hdr = findWeeklyHeader()
 check(hdr ~= nil, "Collapsed weekly header rendered")
 checkEq(hdr.right:GetText(), "Done this week - again in 30m", "Collapsed weekly header still shows countdown")
+
+-- 6a. "Hide weekly when done till reset": no Weekly section while done this week
+ns.InitDB().quests.weeklyHideDone = true
+ns.QT_Refresh()
+flushDue(1)
+check(findWeeklyHeader() == nil, "Done weekly is hidden with weeklyHideDone")
+state.done = false
+state.inLog = true
+ns.QT_Refresh()
+flushDue(1)
+check(findWeeklyHeader() ~= nil, "Weekly in the log still shows with weeklyHideDone")
+state.done = true
+state.inLog = false
+ns.InitDB().quests.weeklyHideDone = false
+ns.QT_Refresh()
+flushDue(1)
+check(findWeeklyHeader() ~= nil, "Done weekly shows again with weeklyHideDone off")
 
 -- 6b. A click opens it again and it stays open for this week; the reset unfolds it
 ns.InitDB().quests.closed.weekly = nil

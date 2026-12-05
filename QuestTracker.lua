@@ -9857,7 +9857,7 @@ end
 
 -- The tracker's sections, in their default order. The player may reorder and hide them (sectionOrder,
 -- sectionHidden); an order saved before a section existed gets it at its default place.
-C.SECTIONS = { "important", "weekly", "turnin", "missable", "log", "dungeons", "tracked", "shop" }
+C.SECTIONS = { "weekly", "important", "turnin", "missable", "log", "dungeons", "tracked", "shop" }
 
 -- Attunements and keys pinned among the important quests (the Onyxia chain is found by C.chainGroup): Attunement to
 -- the Core, Blackhand's Command, Seal of Ascension, The Dread Citadel - Naxxramas.
@@ -11610,6 +11610,11 @@ function C.renderBody()
         local top = y
         local IN = 8
         local s = settings()
+        -- Done this week and the player asked not to see it: nothing until the reset (the tick redraws then).
+        if s.weeklyHideDone and #weeklyLog == 0 and weeklyNote and weeklyNote.done then
+            C.armWeeklyTick(C.weeklyResetSeconds())
+            return false
+        end
         if C.renderedSections then C.renderedSections[#C.renderedSections + 1] = "weekly" end
         -- Head: the label, folds on click, and the weekly reset countdown on the right.
         local l

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.105
+
+- **Important quests** now sit right under the Weekly section.
+- **Hide weekly when done till reset** (Options > Tracker, on by default): once the weekly quest is turned in, the Weekly section disappears and comes back by itself after the weekly reset.
+
 ## 1.0.0.104
 
 - **Important quests section**: Tier 0.5 gear, attunement (Onyxia, Molten Core, Blackwing Lair, Naxxramas, Upper Blackrock Spire key) and Cozy Sleeping Bag quests are now pinned in their own section at the top of the tracker, shown only while you have one.
