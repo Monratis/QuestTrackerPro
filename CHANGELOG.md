@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.103
+
+- **Auction House hints**: quest items you still need that can be traded now show "Buy ... at the Auction House" under the quest (with Auctionator: its last price), unless a vendor line already says where to buy them.
+
 ## 1.0.0.102
 
 - **Three Kings of Flame**: the tracker now asks for the Ash of Asharell (dropped by Executor Asharell in a cave in the Burning Steppes, near 74, 66) instead of the old Cinder of Cynders, with its drop hint, map marks and quest text.
