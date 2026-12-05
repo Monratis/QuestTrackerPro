@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.111
+
+- **Tier 0.5 cost tag**: the quest details window shows how much gold the Tier 0.5 chain still takes, next to "In your quest log". Hover it for the breakdown per gear upgrade of your class: quest fees, vendor items (Fel Elemental Rod, Hallowed Brazier) and materials with their Auction House price (Auctionator). Items already in your bags or bank are not counted.
+
 ## 1.0.0.110
 
 - **Gray quests tab in `/qtp clean`**: added a second tab listing incomplete gray quests in your quest log, showing how many levels below you they are, objective progress, and how many quest items in your bags they use. Click **Abandon next** (or right-click a quest) to open the game's abandon confirmation, with automatic refresh after abandoning.
