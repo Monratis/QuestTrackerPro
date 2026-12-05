@@ -6447,6 +6447,7 @@ do
     -- { label, names = { [lowercased quest name] = true } }. Any other chain stays among the rest.
     C.ICON_ONYXIA = "Interface/Icons/INV_Misc_Head_Dragon_01"
     C.ICON_TIER05 = "Interface/Icons/INV_Chest_Plate03"
+    C.ICON_SLEEPING_BAG = "Interface/Icons/INV_Misc_Bag_10"
     local function nameSet(...)
         local set = {}
         for _, n in ipairs({ ... }) do set[n:lower()] = true end
@@ -6460,6 +6461,9 @@ do
         -- Tier 0.5 (the dungeon set upgrade): one chain for every class, from An Earnest Proposition to its last quest.
         { label = "Tier 0.5 set", icon = C.ICON_TIER05, tip = L.QT_CHAIN_T05, names = nameSet("An Earnest Proposition", "Saving the Best for Last",
             "Back to the Beginning") },
+        -- The Cozy Sleeping Bag (Forever): from the note found in the Barrens or Westfall to This Must Be The Place.
+        { label = "Sleeping Bag", icon = C.ICON_SLEEPING_BAG, tip = L.QT_CHAIN_SLEEPING_BAG, names = nameSet("Stepping Stones",
+            "This Must Be The Place") },
     }
 
     -- A featured chain: { key, label, icon } - the tracker marks the quest with the icon. nil for any other quest.
@@ -6474,14 +6478,18 @@ do
         if not featuredIndex then
             local index = {}
             local chains = type(fdj.QUEST_PREREQ_CHAINS) == "table" and fdj.QUEST_PREREQ_CHAINS or {}
-            for _, page in ipairs({ fdj.ONYXIA_PAGE or false, fdj.TIER05_PAGE or false }) do
+            for _, page in ipairs({ fdj.ONYXIA_PAGE or false, fdj.TIER05_PAGE or false, fdj.SLEEPING_BAG_PAGE or false }) do
                 local d = page and fdj.DB and fdj.DB[page]
                 if type(d) == "table" and type(d.quests) == "table" then
                     local label = fdj.LocalizeDungeonName and fdj.LocalizeDungeonName(page) or page
-                    local isOnyxia = page == fdj.ONYXIA_PAGE
+                    local icon, tip = C.ICON_TIER05, L.QT_CHAIN_T05
+                    if page == fdj.ONYXIA_PAGE then
+                        icon, tip = C.ICON_ONYXIA, L.QT_CHAIN_ONYXIA
+                    elseif page == fdj.SLEEPING_BAG_PAGE then
+                        icon, tip = C.ICON_SLEEPING_BAG, L.QT_CHAIN_SLEEPING_BAG
+                    end
                     local function entryFor(step, total)
-                        return { key = page, label = label, icon = isOnyxia and C.ICON_ONYXIA or C.ICON_TIER05,
-                            tip = isOnyxia and L.QT_CHAIN_ONYXIA or L.QT_CHAIN_T05, step = step, total = total }
+                        return { key = page, label = label, icon = icon, tip = tip, step = step, total = total }
                     end
                     for _, q in ipairs(d.quests) do
                         if type(q) == "table" and q.id then
@@ -9849,7 +9857,15 @@ end
 
 -- The tracker's sections, in their default order. The player may reorder and hide them (sectionOrder,
 -- sectionHidden); an order saved before a section existed gets it at its default place.
-C.SECTIONS = { "weekly", "turnin", "missable", "log", "dungeons", "tracked", "shop" }
+C.SECTIONS = { "important", "weekly", "turnin", "missable", "log", "dungeons", "tracked", "shop" }
+
+-- Attunements and keys pinned among the important quests (the Onyxia chain is found by C.chainGroup): Attunement to
+-- the Core, Blackhand's Command, Seal of Ascension, The Dread Citadel - Naxxramas.
+C.ATTUNEMENTS = { [7848] = true, [7761] = true, [4743] = true, [9121] = true, [9122] = true, [9123] = true }
+function C.isImportant(id)
+    if C.ATTUNEMENTS[id] then return true end
+    return C.chainGroup ~= nil and C.chainGroup(id) ~= nil
+end
 
 -- Weekly quests at max level: "In Demand - ..." from Pix Xizzix in Booty Bay (neutral: the same for both factions).
 -- There are several variants, each sending the player to other dungeons. In the log one is pinned at the top (the
@@ -10518,7 +10534,7 @@ function C.sectionOrder()
     return out
 end
 function C.sectionLabel(key)
-    local labels = { weekly = L.QT_WEEKLY, turnin = L.QT_TURNIN, missable = L.QT_MISSABLE, log = L.QT_IN_LOG,
+    local labels = { important = L.QT_IMPORTANT, weekly = L.QT_WEEKLY, turnin = L.QT_TURNIN, missable = L.QT_MISSABLE, log = L.QT_IN_LOG,
         dungeons = L.QT_SEC_DUNGEONS, tracked = L.QT_TRACKED, shop = L.QT_SHOP }
     return ((labels[key] or key):gsub("%s*%(%%d%)", ""))
 end
@@ -11495,6 +11511,31 @@ function C.renderBody()
     else
         weeklyNote = nil
     end
+    -- Important quests in the log (Tier 0.5, attunements, the Sleeping Bag): pinned in their own section, shown only
+    -- while there are some.
+    local importantLog = {}
+    if not (s.sectionHidden or {}).important then
+        local pinned = {}
+        for _, e in ipairs(all) do
+            if not pinned[e.id] and not C.isWeekly(e.id, e.info.title) and C.isImportant(e.id) then
+                pinned[e.id] = true
+                e.later = false
+                e.timed = C.hasTimer(e.id)
+                e.dist = e.dist or C.questDistance(e.id, e.complete and "turnin" or "objective", pos)
+                importantLog[#importantLog + 1] = e
+            end
+        end
+        if #importantLog > 0 then
+            local function unpin(list)
+                local keep = {}
+                for _, e in ipairs(list) do
+                    if not pinned[e.id] then keep[#keep + 1] = e end
+                end
+                return keep
+            end
+            mine, tracked = unpin(mine), unpin(tracked)
+        end
+    end
     local hereList = here.dungeon and mine or pullDungeon(mine)
     tracked = pullDungeon(tracked)
     -- Inside a dungeon only what can be done here: quests of the open world and of other dungeons are left out
@@ -11716,6 +11757,11 @@ function C.renderBody()
                 for _, r in ipairs(g.avail) do drawTake(r) end
             end
         end
+        return true
+    end
+    R.important = function()
+        if #importantLog == 0 then return false end
+        questSection("important", L.QT_IMPORTANT, importantLog)
         return true
     end
     R.tracked = function()
@@ -13758,6 +13804,7 @@ ns.QT = {
     lookTargets = C.lookTargets,
     itemSources = C.itemSources,
     auctionSpots = function(...) return C.auctionSpots(...) end,
+    isImportant = function(...) return C.isImportant(...) end,
 }
 -- The setup guide changes the same settings the same way the settings page does.
 ns.QT_SettingChanged = C.settingChanged

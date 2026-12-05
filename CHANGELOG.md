@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.104
+
+- **Important quests section**: Tier 0.5 gear, attunement (Onyxia, Molten Core, Blackwing Lair, Naxxramas, Upper Blackrock Spire key) and Cozy Sleeping Bag quests are now pinned in their own section at the top of the tracker, shown only while you have one.
+- **New options**: "Hide important quests" and "Hide weekly quests" in Options > Tracker.
+
 ## 1.0.0.103
 
 - **Auction House hints**: quest items you still need that can be traded now show "Buy ... at the Auction House" under the quest (with Auctionator: its last price), unless a vendor line already says where to buy them.
