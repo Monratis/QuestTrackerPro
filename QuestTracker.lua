@@ -35,8 +35,9 @@ end
 local function field(entity, id, key)
     if not (entity and id) then return nil end
     local ok, value = pcall(entity.Get, id, key)
-    if ok then return value end
-    return nil
+    if not ok then value = nil end
+    if QDB and entity == QDB.Quest then return ns.FixQuestField(id, key, value) end
+    return value
 end
 
 local function settings()
@@ -405,7 +406,9 @@ local function buildIndex()
     end
     local co = coroutine.create(function()
         local result, unlocks = {}, {}
-        local ids = QDB.Quest.GetAllIds()
+        local ids = {}
+        for i, id in ipairs(QDB.Quest.GetAllIds() or {}) do ids[i] = id end
+        for _, id in ipairs(ns.ExtraQuestIDs or {}) do ids[#ids + 1] = id end
         for i = 1, #ids do
             local id = ids[i]
             -- Which quests each quest opens (the reverse of their prerequisites): the chains.
