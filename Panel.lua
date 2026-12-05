@@ -22,7 +22,7 @@ local DEFAULTS = {
     autoAccept = true, autoTurnIn = true, autoShareDungeon = true,
     partyProgress = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
     linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true, lootReminder = true,
-    easyTank = true, easyTankGPS = true, easyTankOpenMap = true,
+    lootReminderParty = true, easyTank = true, easyTankGPS = true, easyTankOpenMap = true,
 }
 
 -- A toggle changed in the panel: what depends on it follows (conflicts with Questie, the tracker, the maps). The
@@ -380,6 +380,7 @@ function ns.RegisterPanel()
             end)
         end
         AddBool(group, "announceProgress", L.OPT_ANNOUNCE, L.QT_ANNOUNCE_OPT)
+        AddSub(group, party, "partyProgress", "lootReminderParty", L.OPT_LOOT_PARTY, L.QT_LOOT_PARTY_OPT)
         AddBool(group, "questTooltips", L.OPT_TOOLTIPS, L.QT_TOOLTIPS_OPT)
         AddBool(group, "questLinks", L.OPT_LINKS, L.QT_LINKS_OPT)
         AddBool(group, "linkWindow", L.OPT_LINK_WINDOW, L.QT_LINK_WINDOW)
