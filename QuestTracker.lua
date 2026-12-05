@@ -4919,6 +4919,69 @@ function C.auctionPrice(itemID)
     return ok and type(price) == "number" and price > 0 and price or nil
 end
 
+-- The gold the Tier 0.5 chain still takes from this character (Tier05Cost.lua), or nil for a quest outside it.
+-- Prices: a vendor's, else the Auction House's (Auctionator); items already in the bags or bank cost nothing.
+function C.t05Summary(questID)
+    local m = ns.T05Cost
+    if not (m and questID and m.isStep(questID)) then return nil end
+    local _, class = UnitClass("player")
+    return m.summary({
+        faction = UnitFactionGroup("player"), class = class, done = done, onQuest = onQuest,
+        count = function(id) return getCount(id, true) or 0 end,
+        price = function(id) return C.buyPrice(id) or C.auctionPrice(id) end,
+        itemName = function(id, fallback)
+            return (itemInfo and itemInfo(id)) or field(QDB.Item, id, "name") or fallback
+        end,
+    })
+end
+
+-- The tooltip of the Tier 0.5 cost tag: per gear upgrade, what is still to pay and buy.
+function C.t05Tooltip(tip, s)
+    tip:AddLine(L.QT_T05_COST_TITLE, 1, 0.82, 0)
+    for _, g in ipairs(s.groups) do
+        tip:AddLine(" ")
+        local pieces = table.concat(g.pieces or {}, ", ")
+        if g.done then
+            tip:AddDoubleLine(pieces, L.QT_T05_COST_DONE, 0.6, 0.6, 0.6, C.done[1], C.done[2], C.done[3])
+        else
+            tip:AddDoubleLine(pieces, #g.lines > 0 and (ns.FormatMoney(g.cost) .. (g.unknown and " +" or ""))
+                or L.QT_T05_COST_FREE, 1, 1, 1, 1, 1, 1)
+            for _, line in ipairs(g.lines) do
+                local left = line.kind == "money" and L.QT_T05_COST_FEE
+                    or (line.count > 1 and ("%s x%d"):format(line.name, line.count) or line.name)
+                tip:AddDoubleLine("   " .. left, line.cost and ns.FormatMoney(line.cost) or L.QT_T05_COST_NO_PRICE,
+                    0.8, 0.8, 0.8, 0.9, 0.9, 0.9)
+            end
+        end
+    end
+    if s.unknown then
+        tip:AddLine(" ")
+        tip:AddLine(L.QT_T05_COST_UNKNOWN, 0.6, 0.6, 0.6, true)
+    end
+end
+
+-- The cost tag of the quest details window: shown for a Tier 0.5 step in the log while gold is still to spend.
+function C.setT05CostPill(p, questID)
+    if not p then return end
+    local s = questID and C.t05Summary(questID)
+    p.summary = s
+    if not s or (s.total <= 0 and not s.unknown) then
+        p:Hide()
+        return
+    end
+    local col = C.shop
+    p.label:SetFontObject(C.dfont.small)
+    p.label:SetText(L.QT_T05_COST_LEFT:format(ns.FormatMoney(s.total) .. (s.unknown and " +" or "")))
+    p.label:SetTextColor(col[1], col[2], col[3])
+    p:SetSize(math.max(34, math.ceil(p.label:GetStringWidth() or 40)) + 16, 20)
+    if p.SetBackdrop then
+        p:SetBackdrop({ bgFile = C.dot, edgeFile = C.dot, edgeSize = 1 })
+        p:SetBackdropColor(col[1], col[2], col[3], 0.14)
+        p:SetBackdropBorderColor(col[1], col[2], col[3], 0.45)
+    end
+    p:Show()
+end
+
 -- Item objectives still to get that the Auction House sells and no vendor does (a vendor line says it already):
 -- { { itemID, text } } or nil.
 function C.auctionSpots(questID, buys, fetched)
@@ -8325,6 +8388,10 @@ function C.setupDetails()
             win.statusPill:ClearAllPoints()
             win.statusPill:SetPoint("TOPLEFT", win.meta, "BOTTOMLEFT", 0, -7)
             pillH = win.statusPill:GetHeight() + 7
+            if win.costPill and win.costPill:IsShown() then
+                win.costPill:ClearAllPoints()
+                win.costPill:SetPoint("LEFT", win.statusPill, "RIGHT", 6, 0)
+            end
         end
         local bandH = math.max(62, 12 + titleH + 5 + metaH + pillH + 12)
         win.hi, win.bandH = hi, bandH
@@ -8605,6 +8672,7 @@ function C.setupDetails()
         else
             setStatusPill(L.QL_IN_LOG, C.info)
         end
+        C.setT05CostPill(win.costPill, inLog and id)
         updateLayout()
 
         local _, _, cw = metrics()
@@ -9451,6 +9519,22 @@ function C.setupDetails()
         pill.label:SetWordWrap(false)
         pill:Hide()
         win.statusPill = pill
+
+        -- Tier 0.5 chain: the gold still to spend, beside the status; hovering it breaks it down per gear piece.
+        local cost = CreateFrame("Frame", nil, win, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        cost.label = cost:CreateFontString(nil, "OVERLAY", C.dfont.small)
+        cost.label:SetPoint("CENTER", 0, 0)
+        cost.label:SetWordWrap(false)
+        cost:EnableMouse(true)
+        cost:SetScript("OnEnter", function(self)
+            if not self.summary then return end
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+            C.t05Tooltip(GameTooltip, self.summary)
+            GameTooltip:Show()
+        end)
+        cost:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        cost:Hide()
+        win.costPill = cost
 
         sf = CreateFrame("ScrollFrame", nil, win)
         child = CreateFrame("Frame", nil, sf)
