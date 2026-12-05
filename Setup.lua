@@ -1060,8 +1060,8 @@ function Pages.done(p)
     local shortcuts = {
         { minimap = true, title = L.SU_DONE_MINIMAP, sub = L.SU_DONE_MINIMAP_SUB },
         { icon = "Interface\\Icons\\INV_Misc_Gear_01", title = "/qtp", sub = L.SU_DONE_QTP_SUB },
-        { icon = "Interface\\Icons\\INV_Misc_Map_01", title = "/mqt", sub = L.SU_DONE_MQT_SUB },
-        { icon = "Interface\\Icons\\INV_Misc_Bag_08", title = "/mqt clean", sub = L.SU_DONE_CLEAN_SUB },
+        { icon = "Interface\\Icons\\INV_Misc_Map_01", title = "/qtp toggle", sub = L.SU_DONE_MQT_SUB },
+        { icon = "Interface\\Icons\\INV_Misc_Bag_08", title = "/qtp clean", sub = L.SU_DONE_CLEAN_SUB },
         { icon = "Interface\\Icons\\INV_Misc_Map02", title = "/dm", sub = L.SU_DONE_DM_SUB },
         { icon = "Interface\\Icons\\INV_Misc_Book_09", title = "/qtp setup", sub = L.SU_DONE_SETUP_SUB },
     }

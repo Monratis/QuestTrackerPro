@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.109
+
+- **Quest item clean-up (`/qtp clean`)**: each item now shows its related quest(s), zone, where it came from (NPC drop, object, container, vendor, or quest reward), and its vendor sell value (with full details in the tooltip). Items with vendor value are shown unticked so you can sell them instead of destroying them.
+- **Attunement & key item protection**: dungeon/raid keys, attunement items (such as Drakefire Amulet, Medallion of Karabor, Vials of Eternity, Blackened Urn, and Molten Core/BWL/Naxxramas/TBC/WotLK keys), items needed by follow-up quests in a chain, equippable items, and usable/reward key items are protected from deletion; quest rewards, unbound items, and generic key-named drops are never auto-ticked.
+- **`/qtp` shortcuts**: updated UI hints, setup guide, and locales to use `/qtp clean`, `/qtp toggle`, and `/qtp why` (`/mqt` still works as an alias).
+
 ## 1.0.0.108
 
 - **Dungeon Map is now off by default**, and this update switches it off once on every character. Turn it back on in Options > Dungeon Map (or the setup guide) - it then stays on.
