@@ -22,7 +22,7 @@ local DEFAULTS = {
     autoAccept = true, autoTurnIn = true, autoShareDungeon = true,
     partyProgress = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
     linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true, lootReminder = true,
-    lootReminderParty = true, weeklyHideDone = true, easyTank = true, easyTankGPS = true, easyTankOpenMap = true,
+    lootReminderParty = true, weeklyHideDone = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
 }
 
 -- A toggle changed in the panel: what depends on it follows (conflicts with Questie, the tracker, the maps). The

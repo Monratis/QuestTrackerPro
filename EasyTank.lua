@@ -1,5 +1,5 @@
 -- Quest Tracker Pro: EasyTank - dummy-proof dungeon tank routes on OpenMap and in a live GPS window.
--- Enabled by default (QuestTrackerProDB.quests.easyTank = true; /dm off or Options > EasyTank turns it off).
+-- Off by default (QuestTrackerProDB.quests.easyTank; /dm on or Options > Dungeon Map turns it on).
 -- Features:
 --   * Corridor-following routes, numbered boss order, floor transitions, and optional party quest branches
 --   * Automatic kill & instance-copy tracking (ENCOUNTER_END w/ units, BOSS_KILL, target/mouseover/nameplates)

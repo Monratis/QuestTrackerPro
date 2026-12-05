@@ -167,11 +167,12 @@ function ns.InitDB()
     if q.lootReminderParty == nil then q.lootReminderParty = true end
     if q.weeklyHideDone == nil then q.weeklyHideDone = true end
     if type(q.vendorPrices) ~= "table" then q.vendorPrices = {} end
-    if q.easyTank == nil then q.easyTank = true end
-    -- EasyTank became on by default: switch it on once for characters that only ever had the old default (off).
-    if not q.easyTankDefaultOn then
-        q.easyTankDefaultOn = true
-        q.easyTank = true
+    -- Dungeon Map (EasyTank) is off by default. It used to be switched on for everyone: switch it off once for every
+    -- character (1.0.0.108); turned on again after that, it stays on.
+    if q.easyTank == nil then q.easyTank = false end
+    if not q.easyTankDefaultOff then
+        q.easyTankDefaultOff = true
+        q.easyTank = false
     end
     if q.easyTankGPS == nil then q.easyTankGPS = true end
     if q.easyTankOpenMap == nil then q.easyTankOpenMap = true end
