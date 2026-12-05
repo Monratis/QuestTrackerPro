@@ -22,7 +22,7 @@ local DEFAULTS = {
     autoAccept = true, autoTurnIn = true, autoShareDungeon = true,
     partyProgress = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
     linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true, lootReminder = true,
-    lootReminderParty = true, easyTank = true, easyTankGPS = true, easyTankOpenMap = true,
+    lootReminderParty = true, weeklyHideDone = true, easyTank = true, easyTankGPS = true, easyTankOpenMap = true,
 }
 
 -- A toggle changed in the panel: what depends on it follows (conflicts with Questie, the tracker, the maps). The
@@ -344,6 +344,7 @@ function ns.RegisterPanel()
                 Settings.CreateCheckbox(tracker, setting, sec[3])
             end
         end
+        AddBool(tracker, "weeklyHideDone", L.OPT_WEEKLY_HIDE_DONE, L.QT_WEEKLY_HIDE_DONE, sectionsChanged)
         AddButton(tracker, L.OPT_SECTIONS, L.OPT_OPEN, function() ns.OpenSectionsWindow() end, L.OPT_SECTIONS_TIP)
 
         -- ===== Quest items =====
