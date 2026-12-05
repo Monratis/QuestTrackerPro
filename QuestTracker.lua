@@ -3575,6 +3575,24 @@ function C.npcScore(npc)
     if type(z) == "number" and z > 0 then score = score + 1 end
     return score
 end
+-- The vendor to buy from among an item's vendors: one of the player's side, in this zone first; nil if none.
+function C.vendorFor(vendors)
+    local first
+    for i = 1, math.min(#vendors, 60) do
+        local npc = vendors[i]
+        local spawns = C.friendlyNpc and C.friendlyNpc(npc) and field(QDB.Npc, npc, "spawns")
+        if type(spawns) == "table" and next(spawns) then
+            if here.area then
+                for area in pairs(spawns) do
+                    if canon(area) == here.area then return npc end
+                end
+            end
+            first = first or npc
+        end
+    end
+    return first
+end
+
 local lookCache = {}
 function C.lookTargets(questID)
     local cached = lookCache[questID]
@@ -3617,6 +3635,7 @@ function C.lookTargets(questID)
                 end
             end
         end
+        return t
     end
     local function spot(name, spawns)
         if type(spawns) ~= "table" or not next(spawns) or #list >= 4 then return end
@@ -3639,6 +3658,17 @@ function C.lookTargets(questID)
             local objects = field(QDB.Item, e[1], "objectDrops")
             if iname and type(objects) == "table" and #objects > 0 and #objects <= 3 then
                 for _, ob in ipairs(objects) do add("obj", QDB.Object, ob, iname, true, iname) end
+            end
+            -- Bought: the vendor of the player's side (in this zone first), with what it sells and the price.
+            local vendors = iname and not (C.fromContainer and C.fromContainer(e[1])) and field(QDB.Item, e[1], "vendors")
+            local vendor = type(vendors) == "table" and C.vendorFor(vendors)
+            if vendor then
+                local t = add("npc", QDB.Npc, vendor, iname, true, nil, e[1])
+                if t then
+                    t.vendor = true
+                    t.sells = t.sells or {}
+                    t.sells[#t.sells + 1] = e[1]
+                end
             end
         end
     end
@@ -3771,7 +3801,7 @@ function C.rareHints(questID)
     if cached then return cached end
     local list = {}
     for _, t in ipairs(C.lookTargets(questID)) do
-        if t.kind == "npc" and #t.items > 0 and C.isNotable(t.id) then
+        if t.kind == "npc" and #t.items > 0 and C.isNotable(t.id) and not t.vendor then
             local rank = field(QDB.Npc, t.id, "rank")
             local fmt = (rank == 2 or rank == 4) and L.QT_HINT_DROPPED_RARE or L.QT_HINT_DROPPED
             if C.friendlyOnly(t.id) then fmt = L.QT_HINT_GIVEN end
@@ -4744,7 +4774,7 @@ function buyText(b)
         return L.QT_PICK:format(b.name, place)
     end
     if other then where = ", " .. areaName(canon(v.area)) .. where end
-    return L.QT_BUY:format(b.name, v.name .. where)
+    return L.QT_BUY:format(b.name, v.name .. where) .. (b.itemID and C.buyPriceText(b.itemID) or "")
 end
 
 -- An NPC the player can deal with: not one friendly only to the other faction.
@@ -4856,6 +4886,25 @@ do
         end
         return false
     end
+end
+
+-- What a vendor asks for one of the item, in copper: the price seen at a vendor (exact = true), else four times
+-- what a vendor pays for it (the game's usual ratio; about = estimate), or nil.
+function C.buyPrice(itemID)
+    local seen = settings().vendorPrices
+    seen = type(seen) == "table" and seen[itemID]
+    if type(seen) == "number" and seen > 0 then return seen, true end
+    if not itemInfo then return nil end
+    local sell = select(11, itemInfo(itemID))
+    if type(sell) == "number" and sell > 0 then return sell * 4, false end
+    return nil
+end
+
+-- " - 7g 50s" (seen at a vendor) or " - about 7g 50s" (estimated), "" when unknown.
+function C.buyPriceText(itemID)
+    local price, exact = C.buyPrice(itemID)
+    if not price then return "" end
+    return " - " .. (exact and ns.FormatMoney(price) or L.QT_PRICE_ABOUT:format(ns.FormatMoney(price)))
 end
 
 -- The Auction House price of an item from Auctionator, in copper, or nil.
@@ -5105,6 +5154,19 @@ function C.setupMerchant()
         end
         local _, _, price, quantity, numAvailable, _, _, extendedCost = GetMerchantItemInfo(index)
         return price, quantity, numAvailable, extendedCost
+    end
+
+    -- What this vendor asks for each item (per piece, money only): remembered for the price hints.
+    local function recordPrices()
+        local prices = settings().vendorPrices
+        if type(prices) ~= "table" or not GetMerchantNumItems then return end
+        for index = 1, GetMerchantNumItems() or 0 do
+            local id = itemIDAt(index)
+            local price, lot, _, extended = infoAt(index)
+            if id and not extended and type(price) == "number" and price > 0 then
+                prices[id] = math.floor(price / math.max(1, lot or 1) + 0.5)
+            end
+        end
     end
 
     -- How many more of the item the quest needs: an item objective by its log progress, any other item 1 if not
@@ -5389,6 +5451,7 @@ function C.setupMerchant()
             -- The window and its items are there a moment after the event.
             C_Timer.After(0.3, function()
                 if tok ~= showToken or not MerchantFrame:IsShown() then return end
+                recordPrices()
                 local isSelling = sellJunk()
                 repair()
                 refresh()
@@ -5396,6 +5459,7 @@ function C.setupMerchant()
             end)
             return
         end
+        if event == "MERCHANT_UPDATE" and MerchantFrame:IsShown() then recordPrices() end
         C.shopRefresh()
     end)
 end
@@ -8338,6 +8402,17 @@ function C.setupDetails()
                             if trade then head[#head + 1] = "|cffffd100" .. trade .. "|r" end
                         end
                     end
+                end
+                -- A vendor: what it sells for the quest and the price (seen at a vendor, else estimated).
+                if t.sells and #t.sells > 0 then
+                    local parts = {}
+                    for _, itemID in ipairs(t.sells) do
+                        local price, exact = C.buyPrice(itemID)
+                        local money = price and (exact and ns.FormatMoney(price)
+                            or L.QT_PRICE_ABOUT:format(ns.FormatMoney(price)))
+                        parts[#parts + 1] = itemLabel(itemID) .. (money and (" (" .. money .. ")") or "")
+                    end
+                    head[#head + 1] = "|cffffd100" .. L.QT_D_SELLS:format(table.concat(parts, ", ")) .. "|r"
                 end
                 usedMob = usedMob + 1
                 if usedMob == 1 then y = section(y, L.QT_D_LOOK) end
@@ -13810,6 +13885,7 @@ ns.QT = {
     itemSources = C.itemSources,
     auctionSpots = function(...) return C.auctionSpots(...) end,
     isImportant = function(...) return C.isImportant(...) end,
+    buyPrice = function(...) return C.buyPrice(...) end,
 }
 -- The setup guide changes the same settings the same way the settings page does.
 ns.QT_SettingChanged = C.settingChanged

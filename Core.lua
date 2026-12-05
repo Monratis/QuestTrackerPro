@@ -152,6 +152,7 @@ function ns.InitDB()
     if q.lootReminder == nil then q.lootReminder = true end
     if q.lootReminderParty == nil then q.lootReminderParty = true end
     if q.weeklyHideDone == nil then q.weeklyHideDone = true end
+    if type(q.vendorPrices) ~= "table" then q.vendorPrices = {} end
     if q.easyTank == nil then q.easyTank = true end
     -- EasyTank became on by default: switch it on once for characters that only ever had the old default (off).
     if not q.easyTankDefaultOn then
