@@ -64,5 +64,13 @@ local listed = false
 for _, id in ipairs(ns.ExtraQuestIDs) do listed = listed or id == 84185 end
 check(listed, "84185 is in the quest list")
 
+-- Magister's Mantle: QuestieDB has no drop for it; Ras Frostwhisper drops it.
+check(ns.FixItemField(16689, "npcDrops", nil)[1] == 10508, "Magister's Mantle drops from Ras Frostwhisper")
+check(ns.FixItemField(16689, "npcDrops", {})[1] == 10508, "an empty drop list is filled too")
+local own = { 1234 }
+check(ns.FixItemField(16689, "npcDrops", own) == own, "QuestieDB data, when there, is kept")
+check(ns.FixItemField(16689, "name", "Magister's Mantle") == "Magister's Mantle", "other item fields untouched")
+check(ns.FixItemField(1, "npcDrops", nil) == nil, "other items untouched")
+
 print(("Quest Fix Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

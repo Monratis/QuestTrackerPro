@@ -844,15 +844,15 @@ check(not QT.isImportant(91685), "an ordinary quest is not important")
 check(ns_ref.QT_Sections.defaults[2] == "important", "Important quests section comes right under Weekly")
 check(ns_ref.QT_Sections.label("important") == "Important quests", "Important quests section label")
 
--- Vendor prices: the price seen at a vendor wins; else four times the sell price, as an estimate.
+-- Vendor prices: only sure ones - the price seen at a vendor, else a known Forever price; never a guess.
 local brazier = bindInfo("Hallowed Brazier", 0)
 brazier[11] = 18750
 state.itemInfo[22014] = brazier
-local price, exact = QT.buyPrice(22014)
-check(price == 75000 and exact == false, "estimated vendor price is four times the sell price")
+check(QT.buyPrice(22014) == 1333333, "Hallowed Brazier: Wowhead Forever price before it was seen at a vendor")
 ns_ref.InitDB().quests.vendorPrices[22014] = 70000
-price, exact = QT.buyPrice(22014)
-check(price == 70000 and exact == true, "price seen at a vendor is used")
+check(QT.buyPrice(22014) == 70000, "price seen at a vendor is used")
+check(QT.buyPrice(21939) == 400000, "Fel Elemental Rod: 40 gold (Wowhead Forever)")
+check(QT.buyPrice(12810) == 2000, "Enchanted Leather: 20 silver (Wowhead Forever)")
 
 -- What to look for: an item sold by a vendor lists the vendor with what it sells.
 state.items[22014] = { name = "Hallowed Brazier", vendors = { 70001 } }

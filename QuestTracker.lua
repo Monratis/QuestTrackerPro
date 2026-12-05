@@ -37,6 +37,7 @@ local function field(entity, id, key)
     local ok, value = pcall(entity.Get, id, key)
     if not ok then value = nil end
     if QDB and entity == QDB.Quest then return ns.FixQuestField(id, key, value) end
+    if QDB and entity == QDB.Item then return ns.FixItemField(id, key, value) end
     return value
 end
 
@@ -4888,23 +4889,26 @@ do
     end
 end
 
--- What a vendor asks for one of the item, in copper: the price seen at a vendor (exact = true), else four times
--- what a vendor pays for it (the game's usual ratio; about = estimate), or nil.
+-- Vendor prices on WoW Forever (Wowhead Forever "buyprice", before reputation discounts), in copper: itemID -> price.
+C.KNOWN_PRICES = {
+    [12810] = 2000,    -- Enchanted Leather (Lhara, Darkmoon Faire): 20 silver
+    [21939] = 400000,  -- Fel Elemental Rod (Vi'el, Winterspring): 40 gold
+    [22014] = 1333333, -- Hallowed Brazier (Argent Dawn quartermasters, Honored): 133g 33s 33c
+}
+
+-- What a vendor asks for one of the item, in copper: the price this character saw at a vendor, else a known Forever
+-- price, or nil. Never a guess.
 function C.buyPrice(itemID)
     local seen = settings().vendorPrices
     seen = type(seen) == "table" and seen[itemID]
-    if type(seen) == "number" and seen > 0 then return seen, true end
-    if not itemInfo then return nil end
-    local sell = select(11, itemInfo(itemID))
-    if type(sell) == "number" and sell > 0 then return sell * 4, false end
-    return nil
+    if type(seen) == "number" and seen > 0 then return seen end
+    return C.KNOWN_PRICES[itemID]
 end
 
--- " - 7g 50s" (seen at a vendor) or " - about 7g 50s" (estimated), "" when unknown.
+-- " - 40g" when the price is known, else "".
 function C.buyPriceText(itemID)
-    local price, exact = C.buyPrice(itemID)
-    if not price then return "" end
-    return " - " .. (exact and ns.FormatMoney(price) or L.QT_PRICE_ABOUT:format(ns.FormatMoney(price)))
+    local price = C.buyPrice(itemID)
+    return price and (" - " .. ns.FormatMoney(price)) or ""
 end
 
 -- The Auction House price of an item from Auctionator, in copper, or nil.
@@ -8403,13 +8407,12 @@ function C.setupDetails()
                         end
                     end
                 end
-                -- A vendor: what it sells for the quest and the price (seen at a vendor, else estimated).
+                -- A vendor: what it sells for the quest and the price (when known for sure).
                 if t.sells and #t.sells > 0 then
                     local parts = {}
                     for _, itemID in ipairs(t.sells) do
-                        local price, exact = C.buyPrice(itemID)
-                        local money = price and (exact and ns.FormatMoney(price)
-                            or L.QT_PRICE_ABOUT:format(ns.FormatMoney(price)))
+                        local price = C.buyPrice(itemID)
+                        local money = price and ns.FormatMoney(price)
                         parts[#parts + 1] = itemLabel(itemID) .. (money and (" (" .. money .. ")") or "")
                     end
                     head[#head + 1] = "|cffffd100" .. L.QT_D_SELLS:format(table.concat(parts, ", ")) .. "|r"

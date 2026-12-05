@@ -77,6 +77,20 @@ local function rawQuestField(questID, key)
     return nil
 end
 
+-- QuestieDB item data missing on WoW Forever: itemID -> key -> value, used when QuestieDB has nothing (nil or empty).
+local ITEM_FILL = {
+    -- Magister's Mantle (Tier 0 mage shoulders): dropped by Ras Frostwhisper, Scholomance.
+    [16689] = { npcDrops = { 10508 } },
+}
+
+function ns.FixItemField(itemID, key, value)
+    local fill = ITEM_FILL[itemID]
+    local v = fill and fill[key]
+    if v == nil then return value end
+    if value == nil or (type(value) == "table" and next(value) == nil) then return v end
+    return value
+end
+
 function ns.FixQuestField(questID, key, value)
     local fill = value == nil and QUEST_FILL[questID]
     if fill then
