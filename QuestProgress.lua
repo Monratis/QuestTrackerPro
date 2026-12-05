@@ -368,7 +368,9 @@ local function dbField(entity, id, key)
     local QDB = _G.LibQuestieDB
     if not (QDB and QDB[entity] and id) then return nil end
     local ok, v = pcall(QDB[entity].Get, id, key)
-    return ok and v or nil
+    if entity == "Quest" then return ns.FixQuestField(id, key, ok and v or nil) end
+    if not ok then return nil end
+    return v or nil
 end
 
 -- What each log objective of a quest is about, by its index: { id, npcs = {}, objects = {}, items = {} }. The k-th

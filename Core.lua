@@ -12,6 +12,89 @@ function ns.AddPage(spec)
     settingsSpec = spec
 end
 
+-- QuestieDB quest data that WoW Forever changed: questID -> key -> fix(value), applied by every QuestieDB reader.
+-- Swaps one item objective for another (keeps the count and the rest of the entry).
+local function swapItem(from, to)
+    return function(o)
+        if type(o) ~= "table" or type(o[3]) ~= "table" then return o end
+        local copy, items = {}, {}
+        for k, v in pairs(o) do copy[k] = v end
+        for i, e in ipairs(o[3]) do
+            if type(e) == "table" and e[1] == from then
+                local n = {}
+                for k, v in pairs(e) do n[k] = v end
+                n[1] = to
+                e = n
+            end
+            items[i] = e
+        end
+        copy[3] = items
+        return copy
+    end
+end
+
+-- Replaces a text in every line of a text field (objectivesText: a list of lines).
+local function swapText(from, to)
+    return function(t)
+        if type(t) ~= "table" then return t end
+        local copy = {}
+        for i, line in ipairs(t) do
+            copy[i] = type(line) == "string" and line:gsub(from, to) or line
+        end
+        return copy
+    end
+end
+
+local QUEST_FIXES = {
+    -- Three Kings of Flame: Forever asks for the Ash of Asharell (Executor Asharell, Burning Steppes), not the
+    -- Cinder of Cynders.
+    [8961] = {
+        objectives = swapItem(21989, 279415),
+        objectivesText = swapText("Cinder of Cynders", "Ash of Asharell"),
+    },
+}
+
+-- Forever quests QuestieDB does not have at all: each field from the quest `base`, or from the quest named for that
+-- field, or the value given.
+local QUEST_FILL = {
+    -- Anthion's Parting Words, Alliance warlock: the Alliance quest (Deliana) with the warlock's Tier 0 pieces.
+    [84185] = {
+        base = 84181, objectives = 84193, requiredClasses = 84193,
+        objectivesText = {
+            "Return to Deliana in Ironforge with a set of Dreadmist Sandals, Dreadmist Leggings and Dreadmist Mantle.",
+        },
+    },
+}
+ns.ExtraQuestIDs = { 84185 }
+
+local questFixCache = {}
+
+local function rawQuestField(questID, key)
+    local QDB = _G.LibQuestieDB
+    if not (QDB and QDB.Quest and QDB.Quest.Get) then return nil end
+    local ok, v = pcall(QDB.Quest.Get, questID, key)
+    if ok then return v end
+    return nil
+end
+
+function ns.FixQuestField(questID, key, value)
+    local fill = value == nil and QUEST_FILL[questID]
+    if fill then
+        local from = fill[key]
+        if from == nil then from = fill.base end
+        if type(from) ~= "number" then return from end
+        return ns.FixQuestField(from, key, rawQuestField(from, key))
+    end
+    local fixes = QUEST_FIXES[questID]
+    local fix = fixes and fixes[key]
+    if not fix or value == nil then return value end
+    local c = questFixCache[questID .. ":" .. key]
+    if c and c.from == value then return c.to end
+    local fixed = fix(value)
+    questFixCache[questID .. ":" .. key] = { from = value, to = fixed }
+    return fixed
+end
+
 function ns.say(msg)
     print("|cff66ccffQTP:|r " .. msg)
 end

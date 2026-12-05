@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.102
+
+- **Three Kings of Flame**: the tracker now asks for the Ash of Asharell (dropped by Executor Asharell in a cave in the Burning Steppes, near 74, 66) instead of the old Cinder of Cynders, with its drop hint, map marks and quest text.
+- **Anthion's Parting Words (Alliance warlock)**: the quest was missing from the quest data; the tracker now knows it needs the Dreadmist Sandals, Leggings and Mantle and is turned in to Deliana in Ironforge.
+
 ## 1.0.0.101
 
 - **Magical Awareness after death**: dying removes the buff, so the tracker now treats it as off after a death and reminds you again (the use tab in dungeons and the notification) until the Elemental Attractor / Arcane Censer is used again.
