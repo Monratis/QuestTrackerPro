@@ -227,6 +227,7 @@ local function fireEvent(ev, ...)
     flushTimers()
 end
 
+local ns_ref
 local function setupAddon()
     eventFrames, timers, tickers = {}, {}, {}
     resetState()
@@ -343,7 +344,11 @@ local function setupAddon()
     _G.GetItemIcon = function() return 134400 end
     _G.GetItemCount = function(id) return state.itemCounts[id] or 0 end
     _G.GetItemSpell = function(id) return state.itemSpells[id] end
-    _G.GetItemInfo = function(id) return state.itemNames[id] end
+    _G.GetItemInfo = function(id)
+        local t = state.itemInfo and state.itemInfo[id]
+        if t then return table.unpack(t, 1, 14) end
+        return state.itemNames[id]
+    end
     _G.GetItemCooldown = function() return 0, 0, 1 end
     _G.IsUsableItem = function(id) return state.itemUsable[id], false end
     _G.IsItemInRange = function(id, unit)
@@ -531,6 +536,7 @@ local function setupAddon()
     }
 
     local ns = {}
+    ns_ref = ns
     local function load(file)
         local chunk, err = loadfile(ROOT .. "/" .. file)
         assert(chunk, err)
@@ -812,6 +818,25 @@ state.mapType = 4
 fireEvent("ZONE_CHANGED_NEW_AREA")
 check(not af:IsShown() and not big:IsShown(),
     "Outdoor quest alert and big button clear when entering a dungeon instance")
+
+-- Auction House hints: tradeable item objectives say they can be bought there (Auctionator: with its price);
+-- bound or quest items and items a vendor line covers do not.
+local function bindInfo(name, bind)
+    local t = { name }
+    t[14] = bind
+    return t
+end
+state.quests[50010] = { name = "Cloth Collection", objectives = { [3] = { { 4306 }, { 21987 }, { 22014 } } } }
+state.itemInfo = { [4306] = bindInfo("Silk Cloth", 0), [21987] = bindInfo("Incendicite of Incendius", 1),
+    [22014] = bindInfo("Hallowed Brazier", 0) }
+local QT = ns_ref.QT
+local ah = QT.auctionSpots(50010, nil, { { itemID = 22014 } })
+check(ah and #ah == 1 and ah[1].itemID == 4306, "only the tradeable item without a vendor line gets an AH hint")
+check(ah and ah[1].text == "Buy Silk Cloth at the Auction House", "AH hint text without Auctionator")
+_G.Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function(_, id) return id == 4306 and 12345 or nil end } } }
+ah = QT.auctionSpots(50010, nil, { { itemID = 22014 } })
+check(ah and ah[1].text:find("Auction House (about ", 1, true), "AH hint shows the Auctionator price")
+_G.Auctionator = nil
 
 print(("Item Alert Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

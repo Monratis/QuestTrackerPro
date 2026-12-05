@@ -4831,6 +4831,68 @@ function C.fetchSpots(questID, buys)
     return out
 end
 
+-- Items the Auction House can sell: not bound when picked up, not quest-bound (bind 0 none, 2 on equip, 3 on use).
+-- nil while the client has not loaded the item yet (asked for; GET_ITEM_INFO_RECEIVED renders again).
+do
+    local ahCache, ahWaiting = {}, {}
+    function C.auctionable(itemID)
+        local v = ahCache[itemID]
+        if v ~= nil then return v end
+        if not itemInfo then return false end
+        local name, _, _, _, _, _, _, _, _, _, _, _, _, bind = itemInfo(itemID)
+        if not name then
+            ahWaiting[itemID] = true
+            if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemID) end
+            return nil
+        end
+        v = bind == 0 or bind == 2 or bind == 3
+        ahCache[itemID] = v
+        return v
+    end
+    function C.auctionArrived(itemID)
+        if itemID and ahWaiting[itemID] then
+            ahWaiting[itemID] = nil
+            return true
+        end
+        return false
+    end
+end
+
+-- The Auction House price of an item from Auctionator, in copper, or nil.
+function C.auctionPrice(itemID)
+    local api = _G.Auctionator and _G.Auctionator.API and _G.Auctionator.API.v1
+    if not (api and api.GetAuctionPriceByItemID) then return nil end
+    local ok, price = pcall(api.GetAuctionPriceByItemID, "QuestTrackerPro", itemID)
+    return ok and type(price) == "number" and price > 0 and price or nil
+end
+
+-- Item objectives still to get that the Auction House sells and no vendor does (a vendor line says it already):
+-- { { itemID, text } } or nil.
+function C.auctionSpots(questID, buys, fetched)
+    local o = field(QDB.Quest, questID, "objectives")
+    if type(o) ~= "table" then return nil end
+    local out
+    for _, e in ipairs(o[3] or {}) do
+        local id = e[1]
+        local covered = type(id) ~= "number"
+        for _, list in ipairs({ buys or C.none, fetched or C.none }) do
+            for _, b in ipairs(list) do
+                if b.itemID == id and not b.pick then covered = true end
+            end
+        end
+        if not covered and C.auctionable(id) then
+            local name = itemLabel(id)
+            if not objectiveDone(questID, name) then
+                local price = C.auctionPrice(id)
+                out = out or {}
+                out[#out + 1] = { itemID = id, text = price and L.QT_BUY_AH_PRICE:format(name, ns.FormatMoney(price))
+                    or L.QT_BUY_AH:format(name) }
+            end
+        end
+    end
+    return out
+end
+
 -- Moves a window that would cover another addon's open window (Who Won That's Loot Book) beside it: on the side
 -- with more room. Only for this opening; a position the player dragged it to stays saved.
 function C.besideOtherWindow(win, other)
@@ -10544,10 +10606,15 @@ function C.logQuestBody(y, e)
     end
     -- Item objectives no mob drops: the vendor to buy them from (any zone) or the spot to pick them up.
     if not e.complete and not here.inInstance then
-        for _, b in ipairs(C.fetchSpots(id, e.buys) or {}) do
+        local fetched = C.fetchSpots(id, e.buys)
+        for _, b in ipairs(fetched or {}) do
             local bl = b.pick and sub(buyText(b), C.info, { icon = C.dot, iconSize = 5, iconColor = C.info })
                 or sub(buyText(b), C.shop, { icon = C.coin, iconSize = 11 })
             bl.kind, bl.buy = "buy", b
+        end
+        -- Sold at the Auction House (with Auctionator: its last price).
+        for _, a in ipairs(C.auctionSpots(id, e.buys, fetched) or {}) do
+            sub(a.text, C.shop, { icon = C.coin, iconSize = 11 })
         end
     end
     -- The journal's guide: what exactly to do here, its note and warning.
@@ -13690,6 +13757,7 @@ ns.QT = {
     weeklyShortTime = C.weeklyShortTime,
     lookTargets = C.lookTargets,
     itemSources = C.itemSources,
+    auctionSpots = function(...) return C.auctionSpots(...) end,
 }
 -- The setup guide changes the same settings the same way the settings page does.
 ns.QT_SettingChanged = C.settingChanged
@@ -14417,6 +14485,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
     end
     if event == "GET_ITEM_INFO_RECEIVED" then
         if C.invalidateWishlist then C.invalidateWishlist() end
+        if C.auctionArrived(arg1) then queueRender() end
         if C.itemArrived(arg1) then
             C.forgetChains()
             queueRender()
