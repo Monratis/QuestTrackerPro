@@ -1145,6 +1145,22 @@ local function getOrMakePin(pool, idx, onPinClick)
     p.badge:SetPoint("CENTER", p, "TOPRIGHT", -2, -2)
     p.badge:Hide()
 
+    p.lootGlow = p:CreateTexture(nil, "OVERLAY", nil, 4)
+    p.lootGlow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+    p.lootGlow:SetBlendMode("ADD")
+    p.lootGlow:SetVertexColor(1.0, 0.82, 0.12, 1)
+    p.lootGlow:SetPoint("CENTER")
+    p.lootGlow:Hide()
+    p.lootPulse = p.lootGlow:CreateAnimationGroup()
+    p.lootPulse:SetLooping("BOUNCE")
+    local lp = p.lootPulse:CreateAnimation("Alpha")
+    lp:SetFromAlpha(0.35)
+    lp:SetToAlpha(1)
+    lp:SetDuration(0.55)
+    p:HookScript("OnHide", function(self)
+        if self.lootPulse then self.lootPulse:Stop() end
+    end)
+
     p:SetScript("OnEnter", function(self)
         local d = self.data
         if not d then return end
@@ -1160,6 +1176,11 @@ local function getOrMakePin(pool, idx, onPinClick)
                 GameTooltip:AddLine(L.ET_TIP_KILLED, 0.3, 1, 0.35)
             elseif d.isNext then
                 GameTooltip:AddLine(L.ET_TIP_NEXT, 0.2, 0.95, 1)
+            end
+            if type(d.unlootedDrops) == "table" then
+                for _, drop in ipairs(d.unlootedDrops) do
+                    GameTooltip:AddLine(L.ET_TIP_FORGOT_LOOT:format(drop.itemName or "?"), 1.0, 0.82, 0.12)
+                end
             end
             GameTooltip:AddLine(L.ET_TIP_CLICK_BOSS, 0.65, 0.65, 0.65)
         elseif d.kind == "stairs" and d.toFloor then
@@ -1308,6 +1329,8 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
             p.label:SetTextColor(0.08, 0.05, 0.0)
             p.label:Show()
             badge(p, nil)
+            if p.lootPulse then p.lootPulse:Stop() end
+            if p.lootGlow then p.lootGlow:Hide() end
             p.data = {
                 instID = instID, kind = "quest", name = br.name, tip = br.tip,
                 npcID = br.npcID, questID = br.questID, questActive = qActive, quests = quests,
@@ -1336,6 +1359,8 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
                 p.label:SetText("S")
                 p.label:SetTextColor(1, 1, 1)
                 p.label:Show()
+                if p.lootPulse then p.lootPulse:Stop() end
+                if p.lootGlow then p.lootGlow:Hide() end
             elseif st.kind == "stairs" or st.kind == "jump" then
                 p.ring:SetVertexColor(isNext and 0.15 or 0.2, isNext and 0.92 or 0.15, isNext and 1.0 or 0.3, 0.95)
                 p.fill:SetSize(sz * 0.78, sz * 0.78)
@@ -1345,6 +1370,8 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
                 p.label:SetText(arrow .. (st.toFloor or ""))
                 p.label:SetTextColor(1, 1, 1)
                 p.label:Show()
+                if p.lootPulse then p.lootPulse:Stop() end
+                if p.lootGlow then p.lootGlow:Hide() end
             else
                 if isNext and not killed then
                     p.ring:SetVertexColor(0.15, 0.95, 1.0, 1)
@@ -1367,10 +1394,30 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
 
             local quests = st.npcID and needs[st.npcID] or nil
             badge(p, quests, sz)
+            local unlooted = (st.kind == "boss" and ns.LootReminder and ns.LootReminder.BossAlert)
+                and ns.LootReminder.BossAlert(st.npcID, st.name) or nil
+            if unlooted then
+                p.ring:SetVertexColor(1.0, 0.82, 0.12, 1)
+                p.fill:SetSize(sz * 0.78, sz * 0.78)
+                p.fill:SetVertexColor(0.95, 0.68, 0.10, 0.95)
+                if p.lootGlow then
+                    p.lootGlow:SetSize(sz * 1.9, sz * 1.9)
+                    p.lootGlow:Show()
+                    p.lootPulse:Play()
+                end
+                local bs = math.max(11, math.floor(sz * 0.75))
+                p.badge:SetSize(bs, bs)
+                p.badge:SetTexture("Interface\\GossipFrame\\BankerGossipIcon")
+                p.badge:Show()
+            else
+                if p.lootPulse then p.lootPulse:Stop() end
+                if p.lootGlow then p.lootGlow:Hide() end
+            end
             p.data = {
                 instID = instID, index = i, order = (st.kind == "boss") and bossOrder or nil,
                 kind = st.kind, name = st.name, tip = st.tip, npcID = st.npcID,
                 toFloor = st.toFloor, killed = killed, isNext = isNext, step = st, quests = quests,
+                unlootedDrops = unlooted,
             }
             p:Show()
         end
@@ -1399,6 +1446,8 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
             p.label:SetTextColor(0.08, 0.05, 0.0)
             p.label:Show()
             badge(p, nil)
+            if p.lootPulse then p.lootPulse:Stop() end
+            if p.lootGlow then p.lootGlow:Hide() end
             local QT = ns.QT
             local name = sp.name or (QT and QT.field and QT.field(QT.db.Npc, sp.npcID, "name")) or ("#" .. sp.npcID)
             p.data = { instID = instID, kind = "spot", name = name, npcID = sp.npcID, learned = sp.learned,

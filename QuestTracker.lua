@@ -1198,7 +1198,79 @@ local function allObjectivesDone(objs)
     return true
 end
 
-local activeExplicit, activeMob = {}, {}
+local activeExplicit, activeMob, starterCache = {}, {}, {}
+
+local function isStarterOrFinisher(questID, npcID)
+    if not npcID then return false end
+    local set = starterCache[questID]
+    if not set then
+        set = {}
+        for _, key in ipairs({ "startedBy", "finishedBy" }) do
+            local by = field(QDB.Quest, questID, key)
+            if type(by) == "table" then
+                for _, id in ipairs(by[1] or {}) do set[id] = true end
+            end
+        end
+        starterCache[questID] = set
+    end
+    return set[npcID] == true
+end
+
+local function questObjectiveHere(questID, w)
+    if not zone.ready then loadZones() end
+    local areas = objectiveAreas(questID)
+    local hasAreas = next(areas) ~= nil
+    if here.area then
+        if hasAreas then
+            if areas[here.area] then return true end
+            if here.inInstance and C.currentJournalDungeon and C.journalQuest then
+                local cur = C.currentJournalDungeon()
+                local entry = cur and C.journalQuest(questID)
+                if entry and entry.dungeon == cur then return true end
+            end
+            return false
+        end
+        local qz = questZone(questID)
+        if qz then return qz == here.area end
+    end
+    if here.inInstance then
+        if C.currentJournalDungeon and C.journalQuest then
+            local cur = C.currentJournalDungeon()
+            local entry = cur and C.journalQuest(questID)
+            if entry and entry.dungeon == cur then return true end
+        end
+        if hasAreas or questZone(questID) then return false end
+    end
+    local header = w and w.header
+    if here.area and type(header) == "string" and header ~= "" and C_Map and C_Map.GetAreaInfo then
+        local ha = areaByName(header)
+        if ha and canon(ha) ~= here.area then return false end
+    end
+    if IsResting and IsResting() and not here.inInstance then
+        local onMap = w and w.isOnMap == true
+        if not onMap and header ~= here.zoneText then return false end
+    end
+    return true
+end
+C.questObjectiveHere = questObjectiveHere
+
+local function specialTargetOk(questID, w)
+    if not questObjectiveHere(questID, w) then return false end
+    if not (UnitExists and UnitExists("target")) then return false end
+    if UnitIsPlayer and known(UnitIsPlayer("target")) then return false end
+    if UnitPlayerControlled and known(UnitPlayerControlled("target")) then return false end
+    if UnitIsOtherPlayersPet and known(UnitIsOtherPlayersPet("target")) then return false end
+    local tid = npcIdOf("target")
+    if not tid or isStarterOrFinisher(questID, tid) then return false end
+    if UnitIsFriend and known(UnitIsFriend("player", "target")) then return false end
+    if C.friendlyOnly and C.friendlyOnly(tid) then return false end
+    local canAttack = not UnitCanAttack or known(UnitCanAttack("player", "target"))
+    local dead = UnitIsDead and known(UnitIsDead("target"))
+    if not (canAttack or dead) then return false end
+    local inCombat = UnitAffectingCombat and known(UnitAffectingCombat("target"))
+    if inCombat and canAttack and not dead then return false end
+    return true
+end
 
 -- True when the quest's item should be used right now; then the mob to use it on, or the distance to the spot.
 function isNow(w, getNpcs, getPos)
@@ -1213,6 +1285,7 @@ function isNow(w, getNpcs, getPos)
     end
     local objs = C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(w.questID)
     if allObjectivesDone(objs) then return false end
+    if here.inInstance and not questObjectiveHere(w.questID, w) then return false end
 
     local use = useData(w.questID)
     -- Passive item-collection objectives (o[3]) that happen to have a click spell should not prompt unless
@@ -1250,6 +1323,7 @@ function isNow(w, getNpcs, getPos)
         end
     end
 
+    local hasSpots = #use.extraSpots > 0 or use.trigger ~= nil or (not use.hasExplicitSpot and #use.objSpots > 0)
     -- Blizzard's own range check: only when the target is actually close (not 30-40 yd away) and usable. It only
     -- measures range, not whether the target is the right one, so the target must be one of the quest's mobs when
     -- the quest names any; a quest used at a spot is left to the spot check below.
@@ -1262,9 +1336,9 @@ function isNow(w, getNpcs, getPos)
             local tid = npcIdOf("target")
             targetOk = tid ~= nil and (activeExplicit[tid] or activeMob[tid]) and true or false
         else
-            -- Nothing known to aim at: not on a live mob the player is fighting (any target is "in range").
-            targetOk = not use.hasExplicitSpot
-                and not (known(UnitAffectingCombat("target")) and known(UnitCanAttack("player", "target")) and not known(UnitIsDead("target")))
+            -- Nothing known to aim at: never guess outside the quest's area or when spots exist, and never prompt
+            -- on players, pets, friendly/service NPCs, quest givers, or a live mob the player is fighting.
+            targetOk = not hasSpots and specialTargetOk(w.questID, w)
         end
         if targetOk and (specialRange == 1 or specialRange == true) and unitClose("target", 3) ~= false
             and (mounted or itemUsable() ~= false) then
@@ -1294,7 +1368,6 @@ function isNow(w, getNpcs, getPos)
         end
     end
 
-    local hasSpots = #use.extraSpots > 0 or use.trigger ~= nil or (not use.hasExplicitSpot and #use.objSpots > 0)
     local pos = hasSpots and getPos()
     if pos and (mounted or hasMobTargets or itemUsable() ~= false) then
         local maxYards = nowState[w.questID] and (NEAR_YARDS + 2) or NEAR_YARDS
@@ -2140,8 +2213,516 @@ function C.testNotifications()
             toast("test:failed", { title = "Rescue OOX-17/TN!", sub = FAILED or "Failed",
                 right = FAILED or "Failed", color = C.warn })
         end },
+        { 7.2, function()
+            if C.previewLootReminder then C.previewLootReminder(true, 6) end
+        end },
     }
     for _, st in ipairs(steps) do C_Timer.After(st[1], st[2]) end
+end
+
+---------------------------------------------------------------------------
+-- Dungeon loot reminder visuals: top-edge flash, persistent pulsing gold card,
+-- passive Soft Interact light beam on the corpse, and tracker highlight.
+---------------------------------------------------------------------------
+do
+local BORDER_GLOW_TEX = "Interface\\Buttons\\UI-ActionButton-Border"
+local RING_GLOW_TEX = "Interface\\AddOns\\QuestTrackerPro\\Media\\DotRing"
+local BANNER_W = 396
+local BANNER_W_SUBTLE = 336
+local GOLD = { 1.0, 0.82, 0.12 }
+local GOLD_SUBTLE = { 0.88, 0.72, 0.25 }
+
+local lootBanner, screenFlash, corpseOverlay
+local lastTopKey
+local previewActive = false
+local previewTimer
+
+local function placeLootBanner()
+    if not lootBanner then return end
+    local pos = settings().lootReminderPos
+    lootBanner:ClearAllPoints()
+    if type(pos) == "table" and pos[1] and pos[2] then
+        lootBanner:SetPoint(pos[1], UIParent, pos[2], pos[3] or 0, pos[4] or 0)
+    else
+        lootBanner:SetPoint("TOP", UIParent, "TOP", 0, -96)
+    end
+end
+
+local function triggerScreenFlash()
+    if not screenFlash then
+        local sf = CreateFrame("Frame", nil, UIParent)
+        sf:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
+        sf:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", 0, 0)
+        sf:SetHeight(110)
+        sf:SetFrameStrata("LOW")
+        sf:EnableMouse(false)
+        local tex = sf:CreateTexture(nil, "OVERLAY")
+        tex:SetAllPoints()
+        tex:SetBlendMode("ADD")
+        tex:SetColorTexture(1, 1, 1, 1)
+        if tex.SetGradient and CreateColor then
+            tex:SetGradient("VERTICAL", CreateColor(GOLD[1], GOLD[2], GOLD[3], 0), CreateColor(GOLD[1], GOLD[2], GOLD[3], 0.34))
+        else
+            tex:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 0.22)
+        end
+        sf.tex = tex
+        sf.t = 0
+        sf:SetScript("OnUpdate", function(self, elapsed)
+            self.t = self.t + elapsed
+            local dur = 0.95
+            if self.t >= dur then
+                self:Hide()
+                return
+            end
+            local p = self.t / dur
+            local a = p < 0.2 and (p / 0.2) or (1 - (p - 0.2) / 0.8)
+            self:SetAlpha(math.max(0, math.min(1, a)))
+        end)
+        sf:Hide()
+        screenFlash = sf
+    end
+    screenFlash.t = 0
+    screenFlash:SetAlpha(0)
+    screenFlash:Show()
+end
+
+local function makeLootBanner()
+    if lootBanner then return lootBanner end
+    if not _G[C.nfont.alert] then applyFonts() end
+    local f = CreateFrame("Frame", "QuestTrackerProLootReminderFrame", UIParent,
+        BackdropTemplateMixin and "BackdropTemplate" or nil)
+    f:SetSize(BANNER_W, 74)
+    f:SetFrameStrata("HIGH")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+
+    -- Outer soft aura behind the card
+    f.aura = f:CreateTexture(nil, "BACKGROUND", nil, -1)
+    f.aura:SetPoint("TOPLEFT", -8, 8)
+    f.aura:SetPoint("BOTTOMRIGHT", 8, -8)
+    f.aura:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.14)
+    f.aura:SetBlendMode("ADD")
+    f.auraPulse = f.aura:CreateAnimationGroup()
+    f.auraPulse:SetLooping("BOUNCE")
+    local af = f.auraPulse:CreateAnimation("Alpha")
+    af:SetFromAlpha(0.25)
+    af:SetToAlpha(0.9)
+    af:SetDuration(0.75)
+
+    -- Top sheen + left edge shade + accent bar (matches QTP alertFrame, toasts & useTab)
+    f.sheen = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+    f.sheen:SetHeight(28)
+    f.sheen:SetColorTexture(1, 1, 1, 1)
+    if f.sheen.SetGradient and CreateColor then
+        f.sheen:SetGradient("VERTICAL", CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, 0.06))
+    else
+        f.sheen:SetAlpha(0.03)
+    end
+    f.shade = f:CreateTexture(nil, "BACKGROUND", nil, 2)
+    f.shade:SetWidth(96)
+    f.shade:SetColorTexture(1, 1, 1, 1)
+    if f.shade.SetGradient and CreateColor then
+        f.shade:SetGradient("HORIZONTAL", CreateColor(GOLD[1], GOLD[2], GOLD[3], 0.14), CreateColor(GOLD[1], GOLD[2], GOLD[3], 0))
+    else
+        f.shade:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 0.08)
+    end
+    f.stripe = f:CreateTexture(nil, "BORDER")
+    f.stripe:SetWidth(3)
+    f.stripe:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1)
+
+    -- Card sweep flash on new drop (same style as toast row glow)
+    f.flash = f:CreateTexture(nil, "OVERLAY", nil, 4)
+    f.flash:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.35)
+    f.flash:SetBlendMode("ADD")
+    f.flash:SetAlpha(0)
+
+    -- Framed item icon with QTP's own pulsing ActionButton border + DotRing halo
+    f.iconFrame = f:CreateTexture(nil, "BORDER")
+    f.iconFrame:SetSize(44, 44)
+    f.iconFrame:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.90)
+    f.icon = f:CreateTexture(nil, "ARTWORK")
+    f.icon:SetSize(40, 40)
+    f.icon:SetPoint("CENTER", f.iconFrame, "CENTER")
+    f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+    f.iconGlow = f:CreateTexture(nil, "OVERLAY", nil, 5)
+    f.iconGlow:SetTexture(BORDER_GLOW_TEX)
+    f.iconGlow:SetBlendMode("ADD")
+    f.iconGlow:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 1)
+    f.iconGlow:SetPoint("CENTER", f.icon, "CENTER")
+    f.iconGlow:SetSize(74, 74)
+    f.iconPulse = f.iconGlow:CreateAnimationGroup()
+    f.iconPulse:SetLooping("BOUNCE")
+    local ip = f.iconPulse:CreateAnimation("Alpha")
+    ip:SetFromAlpha(0.30)
+    ip:SetToAlpha(1)
+    ip:SetDuration(0.55)
+
+    f.ring = f:CreateTexture(nil, "OVERLAY", nil, 6)
+    f.ring:SetTexture(RING_GLOW_TEX)
+    f.ring:SetBlendMode("ADD")
+    f.ring:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 0.75)
+    f.ring:SetPoint("CENTER", f.icon, "CENTER")
+    f.ring:SetSize(62, 62)
+    f.ringPulse = f.ring:CreateAnimationGroup()
+    f.ringPulse:SetLooping("BOUNCE")
+    local rp = f.ringPulse:CreateAnimation("Alpha")
+    rp:SetFromAlpha(0.15)
+    rp:SetToAlpha(0.85)
+    rp:SetDuration(0.75)
+
+    f.title = f:CreateFontString(nil, "OVERLAY", C.nfont.alert)
+    f.title:SetPoint("TOPLEFT", f.iconFrame, "TOPRIGHT", 11, -1)
+    f.title:SetPoint("RIGHT", -12, 0)
+    f.title:SetJustifyH("LEFT")
+    f.title:SetWordWrap(true)
+    f.title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+
+    f.sub = f:CreateFontString(nil, "OVERLAY", C.nfont.text)
+    f.sub:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -3)
+    f.sub:SetPoint("RIGHT", -12, 0)
+    f.sub:SetJustifyH("LEFT")
+    f.sub:SetWordWrap(true)
+
+    f.extra = f:CreateFontString(nil, "OVERLAY", C.nfont.text)
+    f.extra:SetPoint("TOPLEFT", f.sub, "BOTTOMLEFT", 0, -3)
+    f.extra:SetPoint("RIGHT", -12, 0)
+    f.extra:SetJustifyH("LEFT")
+    f.extra:SetWordWrap(true)
+    f.extra:Hide()
+
+    f.hint = f:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+    f.hint:SetPoint("BOTTOMRIGHT", -10, 6)
+    f.hint:SetText(L.QP_LOOT_REMIND_DISMISS)
+
+    f:SetScript("OnDragStart", function(self)
+        self.held = true
+        self:StartMoving()
+    end)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        self.held = false
+        local point, _, relativePoint, x, y = self:GetPoint()
+        settings().lootReminderPos = { point, relativePoint, x, y }
+    end)
+    f:SetScript("OnMouseUp", function(self, btn)
+        if btn == "RightButton" then
+            if previewActive then
+                C.previewLootReminder(false)
+            elseif self.primaryKey and ns.LootReminder and ns.LootReminder.Dismiss then
+                ns.LootReminder.Dismiss(self.primaryKey)
+            end
+        end
+    end)
+    f:SetScript("OnUpdate", function(self, elapsed)
+        if self.flashAt then
+            local dt = GetTime() - self.flashAt
+            if dt >= 0.85 then
+                self.flashAt = nil
+                self.flash:SetAlpha(0)
+            else
+                self.flash:SetAlpha(0.45 * (1 - dt / 0.85))
+            end
+        end
+    end)
+    f:SetScript("OnHide", function(self)
+        self.auraPulse:Stop()
+        self.iconPulse:Stop()
+        self.ringPulse:Stop()
+    end)
+    f:Hide()
+    lootBanner = f
+    function C.skinLootBanner()
+        if not lootBanner then return end
+        local hi = (C.backdrop and C.backdrop.headerInset) or 1
+        local subtle = lootBanner.subtle
+        local c = subtle and (C.accent or GOLD_SUBTLE) or GOLD
+        local brdAlpha = subtle and 0.48 or 0.82
+        C.setBackdrop(lootBanner, math.max(0.88, C.bg[4] or 0.94), { c[1], c[2], c[3], brdAlpha })
+        lootBanner.sheen:ClearAllPoints()
+        lootBanner.sheen:SetPoint("TOPLEFT", hi, -hi)
+        lootBanner.sheen:SetPoint("TOPRIGHT", -hi, -hi)
+        lootBanner.shade:ClearAllPoints()
+        lootBanner.shade:SetPoint("TOPLEFT", hi, -hi)
+        lootBanner.shade:SetPoint("BOTTOMLEFT", hi, hi)
+        if lootBanner.shade.SetGradient and CreateColor then
+            lootBanner.shade:SetGradient("HORIZONTAL",
+                CreateColor(c[1], c[2], c[3], subtle and 0.07 or 0.15),
+                CreateColor(c[1], c[2], c[3], 0))
+        else
+            lootBanner.shade:SetVertexColor(c[1], c[2], c[3], subtle and 0.04 or 0.09)
+        end
+        lootBanner.stripe:ClearAllPoints()
+        lootBanner.stripe:SetPoint("TOPLEFT", hi, -hi)
+        lootBanner.stripe:SetPoint("BOTTOMLEFT", hi, hi)
+        lootBanner.stripe:SetColorTexture(c[1], c[2], c[3], subtle and 0.70 or 0.98)
+        lootBanner.flash:ClearAllPoints()
+        lootBanner.flash:SetPoint("TOPLEFT", hi, -hi)
+        lootBanner.flash:SetPoint("BOTTOMRIGHT", -hi, hi)
+        lootBanner.iconFrame:ClearAllPoints()
+        lootBanner.iconFrame:SetPoint("TOPLEFT", 10 + hi, -(10 + hi))
+        lootBanner.iconFrame:SetColorTexture(c[1], c[2], c[3], subtle and 0.65 or 0.90)
+        lootBanner.hint:ClearAllPoints()
+        lootBanner.hint:SetPoint("BOTTOMRIGHT", -(9 + hi), 5 + hi)
+        lootBanner.title:SetTextColor(c[1], c[2], c[3])
+        lootBanner.sub:SetTextColor(C.text[1], C.text[2], C.text[3])
+        lootBanner.extra:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+        lootBanner.hint:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+    end
+    C.skinLootBanner()
+    placeLootBanner()
+    return f
+end
+
+-- Parented to UIParent (never to a Blizzard nameplate) so we never taint nameplate layout or inherit IsForbidden.
+local function makeCorpseOverlay()
+    if corpseOverlay then return corpseOverlay end
+    local f = CreateFrame("Frame", nil, UIParent)
+    f:SetSize(48, 48)
+    f:SetFrameStrata("HIGH")
+    f:SetFrameLevel(20)
+    f:EnableMouse(false)
+
+    f.beam = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+    f.beam:SetSize(28, 124)
+    f.beam:SetPoint("BOTTOM", f, "CENTER", 0, -6)
+    f.beam:SetBlendMode("ADD")
+    f.beam:SetColorTexture(1, 1, 1, 1)
+    if f.beam.SetGradient and CreateColor then
+        f.beam:SetGradient("VERTICAL", CreateColor(GOLD[1], GOLD[2], GOLD[3], 0.85), CreateColor(GOLD[1], GOLD[2], GOLD[3], 0))
+    else
+        f.beam:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 0.5)
+    end
+    f.beamPulse = f.beam:CreateAnimationGroup()
+    f.beamPulse:SetLooping("BOUNCE")
+    local ba = f.beamPulse:CreateAnimation("Alpha")
+    ba:SetFromAlpha(0.45)
+    ba:SetToAlpha(1)
+    ba:SetDuration(0.6)
+
+    f.glow = f:CreateTexture(nil, "OVERLAY", nil, 4)
+    f.glow:SetTexture(BORDER_GLOW_TEX)
+    f.glow:SetBlendMode("ADD")
+    f.glow:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 1)
+    f.glow:SetSize(48, 48)
+    f.glow:SetPoint("CENTER")
+
+    f.icon = f:CreateTexture(nil, "ARTWORK")
+    f.icon:SetSize(24, 24)
+    f.icon:SetPoint("CENTER")
+    f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+    f.label = f:CreateFontString(nil, "OVERLAY", FONT_TITLE)
+    f.label:SetPoint("BOTTOM", f, "TOP", 0, 4)
+    f.label:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+    f.label:SetShadowOffset(1, -1)
+    f.label:SetShadowColor(0, 0, 0, 1)
+    f:SetScript("OnHide", function(self)
+        if self.beamPulse then self.beamPulse:Stop() end
+        self:ClearAllPoints()
+    end)
+    f:Hide()
+    corpseOverlay = f
+    return f
+end
+
+local function updateCorpseOverlays()
+    local LR = ns.LootReminder
+    if not (LR and C_NamePlate and C_NamePlate.GetNamePlateForUnit and UnitGUID) then
+        if corpseOverlay then corpseOverlay:Hide() end
+        return
+    end
+    local plate = C_NamePlate.GetNamePlateForUnit("softinteract")
+    if not plate or (plate.IsForbidden and plate:IsForbidden()) or (plate.IsVisible and not plate:IsVisible()) then
+        if corpseOverlay then corpseOverlay:Hide() end
+        return
+    end
+    local guid = UnitGUID("softinteract")
+    if not guid or (issecretvalue and issecretvalue(guid)) then
+        if corpseOverlay then corpseOverlay:Hide() end
+        return
+    end
+    local drop, entry = LR.ShouldMarkCorpse(guid, "softinteract")
+    if not drop then
+        if corpseOverlay then corpseOverlay:Hide() end
+        return
+    end
+    local ov = makeCorpseOverlay()
+    local ok = pcall(function()
+        ov:ClearAllPoints()
+        ov:SetPoint("BOTTOM", plate, "TOP", 0, 4)
+    end)
+    if not ok then
+        ov:Hide()
+        return
+    end
+    local subtle = entry and entry.subtle and true or false
+    ov.beam:SetSize(subtle and 16 or 28, subtle and 68 or 124)
+    ov.beam:SetAlpha(subtle and 0.42 or 0.9)
+    ov.glow:SetAlpha(subtle and 0.45 or 1.0)
+    ov:SetAlpha(subtle and 0.85 or 1.0)
+    ov.icon:SetTexture(drop.icon or "Interface\\GossipFrame\\BankerGossipIcon")
+    ov.label:SetText(L.QP_CORPSE_PICKUP:format(drop.itemName or "?"))
+    ov:Show()
+    if subtle then
+        ov.beamPulse:Stop()
+    else
+        ov.beamPulse:Play()
+    end
+end
+
+local function updateLootBanner(entries)
+    if previewActive then return end
+    entries = entries or {}
+    if #entries == 0 then
+        lastTopKey = nil
+        if lootBanner then lootBanner:Hide() end
+        if C.setLootGlow then C.setLootGlow(nil) end
+        updateCorpseOverlays()
+        return
+    end
+    local f = makeLootBanner()
+    local first = entries[1]
+    local drop = first.drops and first.drops[1]
+    if not drop then
+        f:Hide()
+        return
+    end
+    local subtle = true
+    local questIDs = {}
+    local lines = {}
+    local totalExtra = 0
+    for idx, e in ipairs(entries) do
+        if not e.subtle then subtle = false end
+        for dIdx, d in ipairs(e.drops or {}) do
+            questIDs[d.questID] = subtle and "subtle" or true
+            if not (idx == 1 and dIdx == 1) then
+                totalExtra = totalExtra + 1
+                if #lines < 2 then
+                    lines[#lines + 1] = ("• %s — %s"):format(d.itemName or "?", e.name or "?")
+                end
+            end
+        end
+    end
+    if not subtle then
+        for q in pairs(questIDs) do questIDs[q] = true end
+    end
+    if C.setLootGlow then C.setLootGlow(questIDs) end
+
+    f.subtle = subtle
+    f:SetWidth(subtle and BANNER_W_SUBTLE or BANNER_W)
+    f:SetAlpha(subtle and 0.86 or 1.0)
+    f.iconFrame:SetSize(subtle and 36 or 44, subtle and 36 or 44)
+    f.icon:SetSize(subtle and 32 or 40, subtle and 32 or 40)
+    C.skinLootBanner()
+
+    f.primaryKey = first.key
+    local hi = (C.backdrop and C.backdrop.headerInset) or 1
+    local textW = (subtle and BANNER_W_SUBTLE or BANNER_W) - (subtle and 72 or 80) - hi
+    f.title:SetWidth(textW)
+    f.sub:SetWidth(textW)
+    f.extra:SetWidth(textW)
+    f.icon:SetTexture(drop.icon or "Interface\\GossipFrame\\BankerGossipIcon")
+    f.title:SetText(L.QP_LOOT_REMIND_TITLE:format(drop.itemName or "?"))
+    f.sub:SetText(L.QP_LOOT_REMIND_FROM:format(first.name or "?", drop.title or "?"))
+    if #lines > 0 then
+        if totalExtra > #lines then
+            lines[#lines + 1] = L.QP_LOOT_REMIND_MORE:format(totalExtra - #lines)
+        end
+        f.extra:SetText(table.concat(lines, "\n"))
+        f.extra:Show()
+    else
+        f.extra:SetText("")
+        f.extra:Hide()
+    end
+    local h = 14 + hi * 2 + math.max(14, math.ceil(f.title:GetStringHeight() or 14)) + 3
+        + math.max(12, math.ceil(f.sub:GetStringHeight() or 12)) + 18
+    if f.extra:IsShown() then
+        h = h + 4 + math.max(12, math.ceil(f.extra:GetStringHeight() or 12))
+    end
+    f:SetHeight(math.max(subtle and 58 or 68, h))
+
+    local topKey = tostring(first.key) .. ":" .. tostring(drop.item)
+    if topKey ~= lastTopKey then
+        lastTopKey = topKey
+        if not subtle then
+            f.flashAt = GetTime()
+            triggerScreenFlash()
+        else
+            f.flashAt = nil
+            f.flash:SetAlpha(0)
+        end
+    end
+    f.aura:SetShown(not subtle)
+    f.iconGlow:SetShown(not subtle)
+    f.ring:SetShown(not subtle)
+    f:Show()
+    if subtle then
+        f.auraPulse:Stop()
+        f.iconPulse:Stop()
+        f.ringPulse:Stop()
+    else
+        f.auraPulse:Play()
+        f.iconPulse:Play()
+        f.ringPulse:Play()
+    end
+    updateCorpseOverlays()
+end
+
+function C.previewLootReminder(show, autoHideSec)
+    if previewTimer then previewTimer:Cancel(); previewTimer = nil end
+    if not show then
+        previewActive = false
+        updateLootBanner(ns.LootReminder and ns.LootReminder.Entries() or {})
+        return
+    end
+    previewActive = true
+    local f = makeLootBanner()
+    f.subtle = false
+    f:SetWidth(BANNER_W)
+    f:SetAlpha(1)
+    f.iconFrame:SetSize(44, 44)
+    f.icon:SetSize(40, 40)
+    C.skinLootBanner()
+    f.primaryKey = nil
+    local hi = (C.backdrop and C.backdrop.headerInset) or 1
+    f.title:SetWidth(BANNER_W - 80 - hi)
+    f.sub:SetWidth(BANNER_W - 80 - hi)
+    f.extra:SetWidth(BANNER_W - 80 - hi)
+    f.icon:SetTexture("Interface\\Icons\\INV_Misc_Head_Human_01")
+    f.title:SetText(L.QP_LOOT_REMIND_TITLE:format("Head of VanCleef"))
+    f.sub:SetText(L.QP_LOOT_REMIND_FROM:format("Edwin VanCleef", "The Defias Brotherhood"))
+    f.extra:SetText("")
+    f.extra:Hide()
+    f:SetHeight(72)
+    f.flashAt = GetTime()
+    triggerScreenFlash()
+    f.aura:Show()
+    f.iconGlow:Show()
+    f.ring:Show()
+    f:Show()
+    f.auraPulse:Play()
+    f.iconPulse:Play()
+    f.ringPulse:Play()
+    if PlaySound then pcall(PlaySound, 8959, "Master") end
+    if autoHideSec and C_Timer and C_Timer.NewTimer then
+        previewTimer = C_Timer.NewTimer(autoHideSec, function()
+            previewTimer = nil
+            C.previewLootReminder(false)
+        end)
+    end
+end
+
+function C.placeLootBanner(reset)
+    if reset then placeLootBanner() end
+end
+
+ns.QT_UpdateLootReminder = updateLootBanner
+if ns.LootReminder and ns.LootReminder.RegisterVisualRefresh then
+    ns.LootReminder.RegisterVisualRefresh(updateCorpseOverlays)
+end
 end
 
 -- The icon of the item an objective names (the quest's item objectives, matched by name).
@@ -2792,6 +3373,11 @@ do
                     changed = true
                 end
             end
+        end
+        if alertFrame and alertFrame:IsShown() and not alertFrame.pinned
+            and type(alertFrame.questID) == "number" and alertFrame.questID > 0
+            and not nowState[alertFrame.questID] and not C.questObjectiveHere(alertFrame.questID) then
+            alertFrame:Hide()
         end
         if changed then
             refreshGlows()
@@ -9102,16 +9688,25 @@ end
 do
 local SPOT_GLOW = 8 -- seconds
 local glowUntil = {} -- questID -> time
+local lootQuests = {} -- questID -> true while an unlooted 100% drop sits on a corpse
 local driver
 local function glowTick()
     local now, any = GetTime(), false
     for q, untilT in pairs(glowUntil) do
         if now >= untilT then glowUntil[q] = nil else any = true end
     end
+    if next(lootQuests) then any = true end
     for i = 1, used do
         local l = lines[i]
+        local hasLoot = l.head and lootQuests[l.questID]
         local untilT = l.head and glowUntil[l.questID]
-        if untilT then
+        if hasLoot then
+            local a = hasLoot == "subtle"
+                and (0.07 + 0.05 * (0.5 + 0.5 * math.sin(now * 3.5)))
+                or (0.16 + 0.14 * (0.5 + 0.5 * math.sin(now * 5.5)))
+            l.spot:SetColorTexture(1.0, 0.82, 0.12, a)
+            l.spot:Show()
+        elseif untilT then
             local left = untilT - now
             local fade = math.min(1, left / 1.5, (SPOT_GLOW - left) / 0.3)
             local a = (0.14 + 0.12 * (0.5 + 0.5 * math.sin(now * 5))) * math.max(0, fade)
@@ -9129,6 +9724,20 @@ function C.spotGlow(questIDs)
     for _, q in ipairs(questIDs) do glowUntil[q] = untilT end
     driver = driver or CreateFrame("Frame")
     driver:SetScript("OnUpdate", glowTick)
+end
+function C.setLootGlow(questMap)
+    wipe(lootQuests)
+    if type(questMap) == "table" then
+        for q, v in pairs(questMap) do
+            if v then lootQuests[q] = v end
+        end
+    end
+    if next(lootQuests) or next(glowUntil) then
+        driver = driver or CreateFrame("Frame")
+        driver:SetScript("OnUpdate", glowTick)
+    elseif driver then
+        glowTick()
+    end
 end
 end
 
@@ -9883,7 +10492,7 @@ function C.logQuestBody(y, e)
         e.complete and C.done or ((failed and C.warn) or (e.later and C.dim) or C.questTitle), o)
     l.kind, l.questID, l.title, l.head = "quest", id, info.title, level or true
     if item then
-        wants[#wants + 1] = { questID = id, item = item, line = l }
+        wants[#wants + 1] = { questID = id, item = item, line = l, header = e.header, isOnMap = info.isOnMap }
         y = math.max(y, top + ITEM_SIZE + LINE_GAP)
     end
     local ind = OBJ_INDENT -- sub lines start indented beneath the quest header
@@ -10577,7 +11186,7 @@ function C.renderBody()
         dungeonReminders(checklist, mine)
         for _, e in ipairs(mine) do
             local item = questItem(e.id, e.complete)
-            if item then wants[#wants + 1] = { questID = e.id, item = item } end
+            if item then wants[#wants + 1] = { questID = e.id, item = item, header = e.header, isOnMap = e.info and e.info.isOnMap } end
         end
         if collapsingNow then
             C.animateTrackerFold(true, fold.fromH, HEADER_H, fold.fromRot or (-math.pi / 2), 0)
@@ -10808,7 +11417,7 @@ function C.renderBody()
     local function offerItems(list)
         for _, e in ipairs(list) do
             local item = questItem(e.id, e.complete)
-            if item then wants[#wants + 1] = { questID = e.id, item = item } end
+            if item then wants[#wants + 1] = { questID = e.id, item = item, header = e.header, isOnMap = e.info and e.info.isOnMap } end
         end
     end
     local function questSection(key, label, list)
@@ -12706,6 +13315,7 @@ function C.refreshTheme()
     if C.skinTracker then C.skinTracker() end
     if C.skinAlert then C.skinAlert() end
     if C.skinToasts then C.skinToasts() end
+    if C.skinLootBanner then C.skinLootBanner() end
     if C.skinItemButtons then C.skinItemButtons() end
     if C.skinDetails then C.skinDetails() end
     if frame then
@@ -12730,6 +13340,9 @@ function C.settingsChanged(changes)
     local s = settings()
     for key, value in pairs(changes) do s[key] = value end
     if changes.itemAlert == false and alertFrame and alertFrame.questID then alertFrame:Hide() end
+    if changes.lootReminder == false and ns.LootReminder and ns.LootReminder.Reset then
+        ns.LootReminder.Reset()
+    end
     if changes.itemAlert ~= nil or changes.itemButton ~= nil then checkNow() end
     if changes.plater ~= nil and ns.Plater_Refresh then ns.Plater_Refresh() end
     if (changes.plateIcons ~= nil or changes.plater ~= nil) and ns.PlateIcons_Refresh then
@@ -12771,8 +13384,10 @@ function C.resetPositions()
     settings().itemPos = nil
     settings().alertPos = nil
     settings().toastPos = nil
+    settings().lootReminderPos = nil
     C.applySize()
     C.placeToasts(true)
+    if C.placeLootBanner then C.placeLootBanner(true) end
     if frame then
         frame:SetWidth(WIDTH)
         scroll:SetWidth(WIDTH - 2 * PAD)
@@ -12871,6 +13486,8 @@ local function build(p, width)
     check("questGiversProf", L.QT_GIVERS_PROF)
     check("escortAlert", L.QT_ESCORT_OPT)
     check("rareAlert", L.QT_RARE_OPT)
+    check("lootReminder", L.QT_LOOT_REMIND_OPT)
+    check("lootReminderParty", L.QT_LOOT_PARTY_OPT)
     check("easyTank", L.OPT_ET_ENABLE)
     check("easyTankGPS", L.OPT_ET_GPS)
     check("easyTankOpenMap", L.OPT_ET_OPENMAP)
@@ -13815,6 +14432,13 @@ events:SetScript("OnEvent", function(self, event, arg1)
         return
     end
     if event == "PLAYER_ENTERING_WORLD" or event == "LOADING_SCREEN_DISABLED"
+        or event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" then
+        if not dbError then
+            readHere()
+            checkNow()
+        end
+    end
+    if event == "PLAYER_ENTERING_WORLD" or event == "LOADING_SCREEN_DISABLED"
         or event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then
         if event == "PLAYER_ENTERING_WORLD" then
             progressQuiet = GetTime() + 3
@@ -13890,6 +14514,8 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
         if ns.ShowSetup then ns.ShowSetup() end
     elseif word == "test" or word == "demo" then
         if not dbError then C.toggleDemo() end
+    elseif word == "loot" then
+        if not dbError and C.previewLootReminder then C.previewLootReminder(true, 10) end
     elseif word == "errors" or word == "error" or word == "err" then
         if ns.ShowErrors then ns.ShowErrors() end
     else
@@ -13941,6 +14567,10 @@ SlashCmdList.MONRAQUESTTRACKER = function(msg)
     -- /mqt test: sample notifications only (/qtp test: the tracker showcase too).
     if (msg or ""):lower():match("^%s*test") then
         if not dbError and C.testNotifications then C.testNotifications() end
+        return
+    end
+    if (msg or ""):lower():match("^%s*loot") then
+        if not dbError and C.previewLootReminder then C.previewLootReminder(true, 10) end
         return
     end
     toggleTracker()

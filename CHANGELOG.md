@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.100
+
+- **Loot reminders for guaranteed quest drops**: unlooted 95%+ quest drops (such as boss heads) in dungeons and raids now show a pulsing gold reminder card, tracker highlight, Dungeon Map boss pin glow, and a light beam on the corpse when Soft Interact is enabled; open-world guaranteed drops show a brief reminder.
+- **Party drop reminders**: in 5-player dungeons, if a party member with Questie or Quest Tracker Pro still has not looted a guaranteed boss drop 30 seconds after the kill, a single party-chat reminder is sent (toggle in Options > Group).
+- **Quest item "use now" alerts**: no longer fire outside the quest's zone or instance (such as in Orgrimmar for a quest elsewhere), or when targeting players, pets, quest givers, friendly/service NPCs, or quests with object/location spots.
+
 ## 1.0.0.99
 
 - **Turn-ins on the map**: a finished quest now shows a yellow `?` where it is turned in, on the world map and the minimap. Before, with quest objectives left to Quest Tracker Pro (instead of Questie), finished quests had no map mark at all.
