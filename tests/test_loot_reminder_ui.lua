@@ -199,7 +199,8 @@ local softPlate
 local nowTime = 500
 local SOFT_GUID = "Creature-0-1-36-1-639-1"
 
-_G.QuestTrackerProDB = nil
+-- Dungeon Map (EasyTank) is off by default: these tests draw its boss pins, so it is switched on.
+_G.QuestTrackerProDB = { quests = { easyTank = true, easyTankDefaultOff = true } }
 _G.QuestTrackerProAPI = nil
 _G.WhoWonThatAPI = nil
 _G.ForeverDungeonJournal_NS = nil

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.108
+
+- **Dungeon Map is now off by default**, and this update switches it off once on every character. Turn it back on in Options > Dungeon Map (or the setup guide) - it then stays on.
+
 ## 1.0.0.107
 
 - **Real vendor prices only**: no more estimated prices. A quest item shows the price you saw at a vendor, or its WoW Forever price (Hallowed Brazier 133g 33s 33c, Fel Elemental Rod 40g, Enchanted Leather 20s); otherwise just where to buy it.

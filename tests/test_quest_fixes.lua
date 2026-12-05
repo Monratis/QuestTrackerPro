@@ -72,5 +72,16 @@ check(ns.FixItemField(16689, "npcDrops", own) == own, "QuestieDB data, when ther
 check(ns.FixItemField(16689, "name", "Magister's Mantle") == "Magister's Mantle", "other item fields untouched")
 check(ns.FixItemField(1, "npcDrops", nil) == nil, "other items untouched")
 
+-- Dungeon Map (EasyTank) is off by default for a new character.
+_G.QuestTrackerProDB = nil
+ns.db = nil
+check(ns.InitDB().quests.easyTank == false, "Dungeon Map is off by default")
+_G.QuestTrackerProDB = { quests = { easyTank = true, easyTankDefaultOn = true } }
+ns.db = nil
+check(ns.InitDB().quests.easyTank == false, "Dungeon Map is switched off once for an existing character")
+_G.QuestTrackerProDB.quests.easyTank = true
+ns.db = nil
+check(ns.InitDB().quests.easyTank == true, "Dungeon Map switched on again stays on")
+
 print(("Quest Fix Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
