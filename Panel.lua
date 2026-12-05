@@ -154,7 +154,7 @@ local function buildSectionsWindow()
     reset:SetScript("OnClick", function()
         local s = S()
         s.sectionOrder = nil
-        s.sectionHidden = {}
+        wipe(s.sectionHidden)
         s.groupDungeons = true
         sectionsChanged()
         f:Refresh()
@@ -334,6 +334,16 @@ function ns.RegisterPanel()
         AddBool(tracker, "turnInAdvice", L.OPT_TURNIN, L.QT_TURNIN_OPT)
         AddBool(tracker, "reminders", L.OPT_REMINDERS, L.QT_REMINDERS)
         AddBool(tracker, "mapAreas", L.OPT_MAP_AREAS, L.QT_MAP_AREAS)
+        -- Sections that come and go (important quests, weekly): a switch each, the same as the sections window's.
+        for _, sec in ipairs({ { "important", L.OPT_HIDE_IMPORTANT, L.QT_HIDE_IMPORTANT },
+            { "weekly", L.OPT_HIDE_WEEKLY, L.QT_HIDE_WEEKLY } }) do
+            local ok, setting = pcall(Settings.RegisterAddOnSetting, tracker, "QTP_HIDE_" .. sec[1]:upper(), sec[1],
+                S().sectionHidden, Settings.VarType.Boolean, sec[2], false)
+            if ok and setting then
+                setting:SetValueChangedCallback(sectionsChanged)
+                Settings.CreateCheckbox(tracker, setting, sec[3])
+            end
+        end
         AddButton(tracker, L.OPT_SECTIONS, L.OPT_OPEN, function() ns.OpenSectionsWindow() end, L.OPT_SECTIONS_TIP)
 
         -- ===== Quest items =====
