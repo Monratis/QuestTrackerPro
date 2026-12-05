@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.110
+
+- **Gray quests tab in `/qtp clean`**: added a second tab listing incomplete gray quests in your quest log, showing how many levels below you they are, objective progress, and how many quest items in your bags they use. Click **Abandon next** (or right-click a quest) to open the game's abandon confirmation, with automatic refresh after abandoning.
+- **Clean-up quality of life**: tab buttons show item/quest counts and auto-switch to **Gray quests** when you have no leftover items to clean, plus an **All / None** toggle button for quick selection.
+
 ## 1.0.0.109
 
 - **Quest item clean-up (`/qtp clean`)**: each item now shows its related quest(s), zone, where it came from (NPC drop, object, container, vendor, or quest reward), and its vendor sell value (with full details in the tooltip). Items with vendor value are shown unticked so you can sell them instead of destroying them.

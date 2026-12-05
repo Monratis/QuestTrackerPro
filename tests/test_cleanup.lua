@@ -204,6 +204,8 @@ local state = {
     npcs = {},
     objects = {},
     completed = {},
+    questComplete = {},
+    questObjectives = {},
     activeQuests = {},
     questLog = {},
     tooltipLines = {},
@@ -265,9 +267,16 @@ _G.C_QuestLog = {
     GetInfo = function(i) return state.questLog[i] end,
     IsQuestFlaggedCompleted = function(id) return state.completed[id] == true end,
     IsOnQuest = function(id) return state.activeQuests[id] == true end,
-    IsComplete = function() return false end,
-    GetQuestObjectives = function() return {} end,
+    IsComplete = function(id) return state.questComplete[id] == true end,
+    GetQuestObjectives = function(id) return state.questObjectives[id] or {} end,
 }
+
+_G.GetQuestDifficultyColor = function(lvl)
+    if lvl and lvl <= 50 then
+        return { r = 0.5, g = 0.5, b = 0.5, font = "QuestDifficulty_Trivial" }
+    end
+    return { r = 1, g = 1, b = 0, font = "QuestDifficulty_Standard" }
+end
 
 _G.C_Container = {
     GetContainerNumSlots = function(bag) return #(state.bags[bag] or {}) end,
@@ -533,6 +542,45 @@ if firstRow then
     check(joined:find("Kobold Camp Cleanup", 1, true) ~= nil, "Tooltip includes quest name")
     check(joined:find("Kobold Vermin", 1, true) ~= nil, "Tooltip includes drop source")
     check(joined:find("No vendor value", 1, true) ~= nil, "Tooltip includes vendor value")
+end
+
+-- Test Gray quests tab ("sprzatanie swiata"): only incomplete gray quests
+state.quests[201] = { name = "Old Elwynn Task", zoneOrSort = 12, questLevel = 8 }
+state.quests[202] = { name = "Finished Gray Quest", zoneOrSort = 12, questLevel = 10 }
+state.quests[203] = { name = "Current Level Quest", zoneOrSort = 12, questLevel = 58 }
+state.quests[204] = { name = "Low Dungeon Quest", zoneOrSort = 12, questLevel = 20 }
+state.questComplete[202] = true
+state.questObjectives[201] = {
+    { finished = true },
+    { finished = false },
+}
+state.questLog = {
+    { questID = 201, title = "Old Elwynn Task", level = 8, isHeader = false },
+    { questID = 202, title = "Finished Gray Quest", level = 10, isHeader = false, isComplete = true },
+    { questID = 203, title = "Current Level Quest", level = 58, isHeader = false },
+    { questID = 204, title = "Low Dungeon Quest", level = 20, isHeader = false, suggestedGroup = 5 },
+}
+
+local gray = ns.QT_GrayQuests()
+local grayById = {}
+for _, g in ipairs(gray) do grayById[g.id] = g end
+check(grayById[201] ~= nil, "Incomplete gray quest is listed")
+check(grayById[201].checked == true and grayById[201].sure == true, "Incomplete outdoor gray quest is auto-ticked")
+check(grayById[201].progText:find("1/2", 1, true) ~= nil, "Shows objective progress for gray quest")
+check(grayById[202] == nil, "Completed gray quest is excluded")
+check(grayById[203] == nil, "Non-gray current level quest is excluded")
+check(grayById[204] ~= nil and grayById[204].checked == false, "Group/dungeon gray quest is listed unticked")
+
+if cf and cf.tabQuests then
+    cf.tabQuests:FireScript("OnClick")
+    check(cf.delete:GetText():find("1", 1, true) ~= nil, "Switching to Gray quests tab updates action button count")
+    check(cf.tabQuests:GetText():find("(2)", 1, true) ~= nil, "Gray quests tab shows count badge")
+    if cf.toggleAll then
+        cf.toggleAll:FireScript("OnClick")
+        check(cf.delete:GetText():find("2", 1, true) ~= nil, "All button ticks all gray quests")
+        cf.toggleAll:FireScript("OnClick")
+        check(cf.delete:GetText():find("0", 1, true) ~= nil, "None button unticks all gray quests")
+    end
 end
 
 print(("Cleanup Tests finished: %d passed, %d failed"):format(passed, failed))

@@ -5579,7 +5579,7 @@ end
 -- sure = every quest the database ties the item to is done (or not for this character); otherwise the use is
 -- unknown and the player decides.
 local cleanFrame, refreshCleanup, openCleanup
-do
+do (function()
 -- Dungeon/raid keys, attunements, boss-summoning items, and permanent quest tools that must never be deleted.
 local PROTECTED_KEY_ITEMS = {
     [5396] = true,  -- Key to Searing Gorge
@@ -5937,23 +5937,115 @@ local function cleanupCandidates()
 end
 C.cleanupCandidates = cleanupCandidates
 
-local cleanRows, cleanList = {}, {}
--- The player's own ticks, by item: a new scan (after each delete) keeps them.
-local cleanTicks = {}
+local cleanRows, cleanList, questList = {}, {}, {}
+-- The player's own ticks, by item / quest: a new scan (after each delete/abandon) keeps them.
+local cleanTicks, questTicks = {}, {}
+local cleanTab = "items"
+
+local function isGrayQuest(qLevel, playerLevel)
+    if type(qLevel) ~= "number" or qLevel <= 0 then return false end
+    if GetQuestDifficultyColor then
+        local c = GetQuestDifficultyColor(qLevel)
+        if c then
+            if c.font == "QuestDifficulty_Trivial" then return true end
+            if c.r and c.g and c.b and c.r <= 0.55 and c.g <= 0.55 and c.b <= 0.55 and math.abs(c.r - c.g) < 0.05 then
+                return true
+            end
+        end
+    end
+    return (playerLevel - qLevel) >= 9
+end
+
+local function lowLevelQuestCandidates()
+    local playerLevel = UnitLevel("player") or 1
+    local bagItems = {}
+    for _, bag in ipairs(playerBags()) do
+        for slot = 1, getNumSlots(bag) or 0 do
+            local id, count = slotInfo(bag, slot)
+            if id then bagItems[#bagItems + 1] = { id = id, count = count or 1, name = itemLabel(id) } end
+        end
+    end
+    local out = {}
+    local n = C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetNumQuestLogEntries() or 0
+    for i = 1, n do
+        local info = C_QuestLog.GetInfo(i)
+        if info and not info.isHeader and info.questID then
+            local qID = info.questID
+            local complete = (C_QuestLog.IsComplete and C_QuestLog.IsComplete(qID)) or info.isComplete
+            local qLevel = info.level or field(QDB.Quest, qID, "questLevel") or 0
+            if not complete and isGrayQuest(qLevel, playerLevel) then
+                local title = info.title or field(QDB.Quest, qID, "name") or ("#" .. qID)
+                local z = questZone(qID)
+                local zName = z and areaName(z) or L.QC_QUEST_UNKNOWN
+                local objs = C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(qID) or {}
+                local doneCount, totalCount = 0, #objs
+                for _, o in ipairs(objs) do
+                    if o.finished then doneCount = doneCount + 1 end
+                end
+                local progText = totalCount > 0 and L.QC_OBJ_PROG:format(doneCount, totalCount) or L.QC_OBJ_NONE
+                local qBags, qBagCount = {}, 0
+                for _, bi in ipairs(bagItems) do
+                    if questUsesItem(qID, bi.id) then
+                        qBagCount = qBagCount + 1
+                        qBags[#qBags + 1] = bi.name .. (bi.count > 1 and (" x" .. bi.count) or "")
+                    end
+                end
+                local special = (info.frequency and info.frequency > 0) or (info.suggestedGroup and info.suggestedGroup > 0)
+                local sure = not special
+                local reason = sure and L.QC_GRAY_SAFE or L.QC_KEEP_SPECIAL
+                local diff = math.max(1, playerLevel - qLevel)
+                out[#out + 1] = {
+                    id = qID,
+                    level = qLevel,
+                    title = title,
+                    zone = zName,
+                    diff = diff,
+                    progText = progText,
+                    bagCount = qBagCount,
+                    bagNames = qBags,
+                    sure = sure,
+                    checked = sure,
+                    reason = reason,
+                }
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.level ~= b.level then return a.level < b.level end
+        return a.title < b.title
+    end)
+    return out
+end
+C.lowLevelQuestCandidates = lowLevelQuestCandidates
+
+local function activeList()
+    return cleanTab == "quests" and questList or cleanList
+end
 
 local function cleanChecked()
     local n = 0
-    for _, r in ipairs(cleanList) do
+    for _, r in ipairs(activeList()) do
         if r.checked then n = n + 1 end
     end
     return n
 end
 
--- The next item the Delete button takes: the first ticked one (highlighted in the list).
+-- The next entry the action button takes: the first ticked one (highlighted in the list).
 local function cleanNext()
-    for _, r in ipairs(cleanList) do
+    for _, r in ipairs(activeList()) do
         if r.checked then return r end
     end
+end
+
+local function abandonNext()
+    if InCombatLockdown() then
+        ns.say(L.QC_COMBAT)
+        return
+    end
+    local r = cleanNext()
+    if not r then return end
+    C.abandonQuest(r.id)
+    C_Timer.After(0.5, function() refreshCleanup() end)
 end
 
 -- The game deletes an item only inside the player's own click (a hardware event), one per click: not from a timer,
@@ -5998,7 +6090,7 @@ local function cleanRow(i)
     r = CreateFrame("Button", nil, cleanFrame.content)
     r:SetSize(380, CLEAN_ROW_H)
     r:SetPoint("TOPLEFT", 0, -(i - 1) * CLEAN_ROW_H)
-    r:RegisterForClicks("LeftButtonUp")
+    r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     r.hl = r:CreateTexture(nil, "HIGHLIGHT")
     r.hl:SetAllPoints()
     r.hl:SetColorTexture(1, 1, 1, 0.06)
@@ -6009,7 +6101,11 @@ local function cleanRow(i)
     r.check:SetScript("OnClick", function(self)
         if r.entry then
             r.entry.checked = self:GetChecked() and true or false
-            cleanTicks[r.entry.id] = r.entry.checked
+            if cleanTab == "quests" then
+                questTicks[r.entry.id] = r.entry.checked
+            else
+                cleanTicks[r.entry.id] = r.entry.checked
+            end
         end
         refreshCleanup(true)
     end)
@@ -6050,7 +6146,12 @@ local function cleanRow(i)
     r.reason:SetPoint("RIGHT", -6, 0)
     r.reason:SetJustifyH("LEFT")
     r.reason:SetWordWrap(false)
-    r:SetScript("OnClick", function(self)
+    r:SetScript("OnClick", function(self, btn)
+        if btn == "RightButton" and cleanTab == "quests" and self.entry then
+            C.abandonQuest(self.entry.id)
+            C_Timer.After(0.5, function() refreshCleanup() end)
+            return
+        end
         if not self.check then return end
         self.check:SetChecked(not self.check:GetChecked())
         local fn = self.check:GetScript("OnClick")
@@ -6060,6 +6161,19 @@ local function cleanRow(i)
         if not self.entry then return end
         local e = self.entry
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if cleanTab == "quests" then
+            GameTooltip:SetText(("[%d] %s"):format(e.level, e.title), 0.7, 0.7, 0.7)
+            GameTooltip:AddLine(L.QC_BELOW_LVL:format(e.diff) .. " - " .. e.zone, 0.9, 0.9, 0.9)
+            GameTooltip:AddLine(e.progText, 0.9, 0.9, 0.9)
+            if e.bagCount and e.bagCount > 0 then
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine(L.QC_BAG_ITEMS:format(e.bagCount) .. ": " .. table.concat(e.bagNames, ", "), 1, 0.82, 0, true)
+            end
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(e.reason, 0.85, 0.75, 0.45, true)
+            GameTooltip:Show()
+            return
+        end
         GameTooltip:SetBagItem(e.bag, e.slot)
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine(L.QC_TIP_QUESTS, 1, 0.82, 0)
@@ -6091,45 +6205,74 @@ local function cleanRow(i)
     return r
 end
 
--- keep: only repaint (a tick changed), do not scan the bags again.
-function refreshCleanup(keep)
+-- keep: only repaint (a tick changed), do not scan the bags/log again.
+function refreshCleanup(keep, autoPick)
     if not (cleanFrame and cleanFrame:IsShown()) then return end
     if not keep then
         cleanList = cleanupCandidates()
         for _, e in ipairs(cleanList) do
             if cleanTicks[e.id] ~= nil then e.checked = cleanTicks[e.id] end
         end
+        questList = lowLevelQuestCandidates()
+        for _, e in ipairs(questList) do
+            if questTicks[e.id] ~= nil then e.checked = questTicks[e.id] end
+        end
+        if autoPick and #cleanList == 0 and #questList > 0 then
+            cleanTab = "quests"
+        end
     end
+    local isQuests = (cleanTab == "quests")
+    local list = activeList()
     local nextEntry = cleanNext()
-    for i, e in ipairs(cleanList) do
+    for i, e in ipairs(list) do
         local r = cleanRow(i)
         r.entry = e
         r.check:SetChecked(e.checked)
-        r.icon:SetTexture(e.icon or (getIcon and getIcon(e.id)) or 134400)
-        r.name:SetText((e.link or e.name) .. (e.count > 1 and (" x" .. e.count) or ""))
-        r.value:SetText((e.totalPrice and e.totalPrice > 0) and e.valueText or "|cff8f949e0c|r")
-        r.quest:SetText(e.questSummary or L.QC_QUEST_UNKNOWN)
-        r.reason:SetText((e.shortSource or L.QC_SRC_UNKNOWN) .. " - " .. (e.reason or ""))
+        if isQuests then
+            r.icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+            r.name:SetText(("|cff9d9d9d[%d]|r %s"):format(e.level, e.title))
+            r.value:SetText("|cff8f949e" .. e.zone .. "|r")
+            local bagTag = (e.bagCount and e.bagCount > 0) and (" - |cffffd100" .. L.QC_BAG_ITEMS:format(e.bagCount) .. "|r") or ""
+            r.quest:SetText(L.QC_BELOW_LVL:format(e.diff) .. " - " .. e.progText .. bagTag)
+            r.reason:SetText(e.reason or "")
+        else
+            r.icon:SetTexture(e.icon or (getIcon and getIcon(e.id)) or 134400)
+            r.name:SetText((e.link or e.name) .. (e.count > 1 and (" x" .. e.count) or ""))
+            r.value:SetText((e.totalPrice and e.totalPrice > 0) and e.valueText or "|cff8f949e0c|r")
+            r.quest:SetText(e.questSummary or L.QC_QUEST_UNKNOWN)
+            r.reason:SetText((e.shortSource or L.QC_SRC_UNKNOWN) .. " - " .. (e.reason or ""))
+        end
         local isNext = (e == nextEntry)
         r.next:SetShown(isNext)
         r.nextBar:SetShown(isNext)
         r:Show()
     end
-    for i = #cleanList + 1, #cleanRows do
+    for i = #list + 1, #cleanRows do
         cleanRows[i]:Hide()
         cleanRows[i].entry = nil
     end
-    cleanFrame.content:SetHeight(math.max(1, #cleanList * CLEAN_ROW_H))
-    cleanFrame.empty:SetShown(#cleanList == 0)
+    cleanFrame.content:SetHeight(math.max(1, #list * CLEAN_ROW_H))
+    cleanFrame.hint:SetText(isQuests and L.QC_QUEST_HINT or L.QC_HINT)
+    cleanFrame.empty:SetText(isQuests and L.QC_QUEST_EMPTY or L.QC_EMPTY)
+    cleanFrame.empty:SetShown(#list == 0)
+    cleanFrame.tabItems:SetText(("%s (%d)"):format(L.QC_TAB_ITEMS, #cleanList))
+    cleanFrame.tabQuests:SetText(("%s (%d)"):format(L.QC_TAB_QUESTS, #questList))
+    cleanFrame.tabItems:SetEnabled(isQuests)
+    cleanFrame.tabQuests:SetEnabled(not isQuests)
     local n = cleanChecked()
-    cleanFrame.delete:SetText(L.QC_DELETE_NEXT:format(n))
+    cleanFrame.toggleAll:SetText((#list > 0 and n == #list) and L.QC_NONE or L.QC_ALL)
+    cleanFrame.toggleAll:SetEnabled(#list > 0)
+    cleanFrame.delete:SetText((isQuests and L.QC_ABANDON_NEXT or L.QC_DELETE_NEXT):format(n))
     cleanFrame.delete:SetEnabled(n > 0)
+end
+C.refreshCleanupIfOpen = function()
+    if cleanFrame and cleanFrame:IsShown() then refreshCleanup() end
 end
 
 function openCleanup()
     if not cleanFrame then
         local f = CreateFrame("Frame", "QuestTrackerProCleanupFrame", UIParent, "BasicFrameTemplateWithInset")
-        f:SetSize(430, 470)
+        f:SetSize(430, 490)
         f:SetFrameStrata("HIGH")
         f:SetClampedToScreen(true)
         f:SetMovable(true)
@@ -6147,11 +6290,24 @@ function openCleanup()
         local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         title:SetPoint("TOP", 0, -5)
         title:SetText(L.QC_TITLE)
+        f.tabItems = ns.MakeButton(f, L.QC_TAB_ITEMS, 130)
+        f.tabItems:SetPoint("TOPLEFT", 14, -30)
+        f.tabItems:SetScript("OnClick", function()
+            cleanTab = "items"
+            refreshCleanup()
+        end)
+        f.tabQuests = ns.MakeButton(f, L.QC_TAB_QUESTS, 130)
+        f.tabQuests:SetPoint("LEFT", f.tabItems, "RIGHT", 6, 0)
+        f.tabQuests:SetScript("OnClick", function()
+            cleanTab = "quests"
+            refreshCleanup()
+        end)
         local hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        hint:SetPoint("TOPLEFT", 14, -34)
+        hint:SetPoint("TOPLEFT", 14, -58)
         hint:SetPoint("RIGHT", -14, 0)
         hint:SetJustifyH("LEFT")
         hint:SetText(L.QC_HINT)
+        f.hint = hint
         local scrollFrame = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
         scrollFrame:SetPoint("TOPLEFT", hint, "BOTTOMLEFT", -2, -10)
         scrollFrame:SetPoint("BOTTOMRIGHT", -32, 46)
@@ -6161,32 +6317,54 @@ function openCleanup()
         f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
         f.empty:SetPoint("CENTER", scrollFrame, "CENTER")
         f.empty:SetText(L.QC_EMPTY)
-        f.delete = ns.MakeButton(f, "", 170)
+        f.delete = ns.MakeButton(f, "", 185)
         f.delete:SetPoint("BOTTOMRIGHT", -12, 12)
-        f.delete:SetScript("OnClick", deleteNext)
-        -- The button names the item its next click destroys.
+        f.delete:SetScript("OnClick", function()
+            if cleanTab == "quests" then abandonNext() else deleteNext() end
+        end)
+        -- The button names the item/quest its next click acts on.
         f.delete:SetScript("OnEnter", function(self)
             local r = cleanNext()
             if not r then return end
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:SetText(L.QC_NEXT_TIP:format(r.link or r.name), 1, 1, 1, 1, true)
+            local tip = cleanTab == "quests"
+                and L.QC_ABANDON_TIP:format(r.title)
+                or L.QC_NEXT_TIP:format(r.link or r.name)
+            GameTooltip:SetText(tip, 1, 1, 1, 1, true)
             GameTooltip:Show()
         end)
         f.delete:SetScript("OnLeave", ns.HideTooltip)
-        local again = ns.MakeButton(f, L.QC_REFRESH, 100)
+        local again = ns.MakeButton(f, L.QC_REFRESH, 84)
         again:SetPoint("BOTTOMLEFT", 12, 12)
         again:SetScript("OnClick", function() refreshCleanup() end)
-        f:SetScript("OnShow", function() refreshCleanup() end)
+        f.toggleAll = ns.MakeButton(f, L.QC_ALL, 64)
+        f.toggleAll:SetPoint("LEFT", again, "RIGHT", 6, 0)
+        f.toggleAll:SetScript("OnClick", function()
+            local list = activeList()
+            local target = (cleanChecked() < #list)
+            local ticks = (cleanTab == "quests") and questTicks or cleanTicks
+            for _, e in ipairs(list) do
+                e.checked = target
+                ticks[e.id] = target
+            end
+            refreshCleanup(true)
+        end)
+        f:SetScript("OnShow", function() refreshCleanup(false, true) end)
         f:Hide()
         if ns.Theme and ns.Theme.RegisterDialog then
-            ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset, scrollBars = { scrollFrame.ScrollBar } })
+            ns.Theme.RegisterDialog(f, {
+                close = f.CloseButton,
+                inset = f.Inset,
+                scrollBars = { scrollFrame.ScrollBar },
+                buttons = { f.tabItems, f.tabQuests, f.delete, again, f.toggleAll },
+            })
         end
         cleanFrame = f
     end
     cleanFrame:Show()
 end
 
-end -- clean-up
+end)() end -- clean-up
 
 local function hintFor(sources, text)
     local lower = text:lower()
@@ -14200,6 +14378,10 @@ ns.QT_CleanupCandidates = function()
     if dbError then return {} end
     return C.cleanupCandidates()
 end
+ns.QT_GrayQuests = function()
+    if dbError then return {} end
+    return C.lowLevelQuestCandidates()
+end
 -- QuestLinks.lua: a clicked quest link opens the quest window (the same quest again closes it).
 ns.QT_ShowDetails = function(questID)
     if dbError or type(questID) ~= "number" then return false end
@@ -15003,6 +15185,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
     elseif event == "QUEST_LOG_UPDATE" then
         if C.forgetPlan then C.forgetPlan() end
         if C.notifyQuestLogListeners then C.notifyQuestLogListeners() end
+        if C.refreshCleanupIfOpen then C.refreshCleanupIfOpen() end
     end
     queueRender()
     refreshPage()
