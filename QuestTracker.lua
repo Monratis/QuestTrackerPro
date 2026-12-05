@@ -5580,11 +5580,114 @@ end
 -- unknown and the player decides.
 local cleanFrame, refreshCleanup, openCleanup
 do
+-- Dungeon/raid keys, attunements, boss-summoning items, and permanent quest tools that must never be deleted.
+local PROTECTED_KEY_ITEMS = {
+    [5396] = true,  -- Key to Searing Gorge
+    [6893] = true,  -- Workshop Key (Gnomeregan)
+    [7146] = true,  -- The Scarlet Key
+    [9240] = true,  -- Mallet of Zul'Farrak
+    [11000] = true, -- Shadowforge Key
+    [12219] = true, -- Unadorned Seal of Ascension (UBRS pre-quest)
+    [12344] = true, -- Seal of Ascension (UBRS)
+    [12382] = true, -- Key to the City (Stratholme)
+    [12846] = true, -- Argent Dawn Commission
+    [13544] = true, -- Spectral Essence (Scholomance)
+    [13704] = true, -- Skeleton Key (Scholomance)
+    [16309] = true, -- Drakefire Amulet (Onyxia)
+    [17191] = true, -- Scepter of Celebras (Maraudon)
+    [17203] = true, -- Sulfuron Ingot
+    [17333] = true, -- Aqual Quintessence (Molten Core)
+    [18249] = true, -- Crescent Key (Dire Maul)
+    [18250] = true, -- Gordok Shackle Key
+    [18266] = true, -- Gordok Courtyard Key
+    [18268] = true, -- Gordok Inner Door Key
+    [18562] = true, -- Elementium Ore
+    [18563] = true, -- Bindings of the Windseeker (Left)
+    [18564] = true, -- Bindings of the Windseeker (Right)
+    [18987] = true, -- Blackhand's Command (BWL attunement)
+    [19974] = true, -- Mudskunk Lure (ZG)
+    [20402] = true, -- Agent of Nozdormu
+    [21176] = true, -- Black Qiraji Resonating Crystal
+    [21229] = true, -- Qiraji Lord's Insignia
+    [21986] = true, -- Banner of Provocation (T0.5)
+    [22057] = true, -- Brazier of Invocation (T0.5)
+    [22520] = true, -- Phylactery of Kel'Thuzad
+    [22754] = true, -- Eternal Quintessence (Molten Core)
+    [24140] = true, -- Blackened Urn (Nightbane, Karazhan)
+    [24490] = true, -- The Master's Key (Karazhan)
+    [27991] = true, -- Shadow Labyrinth Key
+    [28395] = true, -- Shattered Halls Key
+    [29905] = true, -- Kael's Vial Remnant (Hyjal attunement)
+    [29906] = true, -- Vashj's Vial Remnant (Hyjal attunement)
+    [30622] = true, -- Flamewrought Key (Alliance)
+    [30623] = true, -- Reservoir Key
+    [30633] = true, -- Auchenai Key
+    [30634] = true, -- Warpforged Key
+    [30635] = true, -- Key of Time
+    [30637] = true, -- Flamewrought Key (Horde)
+    [31084] = true, -- Key to the Arcatraz
+    [31241] = true, -- Primed Key Mold (Shattered Halls)
+    [31704] = true, -- The Tempest Key
+    [32405] = true, -- Verdant Sphere
+    [32449] = true, -- Essence-Infused Moonstone (Anzu)
+    [32649] = true, -- Medallion of Karabor (Black Temple)
+    [32757] = true, -- Blessed Medallion of Karabor
+    [44581] = true, -- Heroic Key to the Focusing Iris
+    [44582] = true, -- Key to the Focusing Iris
+    [45796] = true, -- Celestial Planetarium Key
+    [45798] = true, -- Heroic Celestial Planetarium Key
+}
+
+local function isKeyOrAttunementName(name)
+    if type(name) ~= "string" or name == "" then return false end
+    local lo = name:lower()
+    for _, pat in ipairs({
+        "attun", "medallion", "quintessence", "scepter", "mallet", "brazier",
+        "seal of ", "amulet", "moonstone", "vial remnant", "blackened urn", "key",
+    }) do
+        if lo:find(pat, 1, true) then return true end
+    end
+    return false
+end
+
+local function formatMoney(copper)
+    copper = tonumber(copper) or 0
+    if copper <= 0 then return nil end
+    if GetCoinTextureString then return GetCoinTextureString(copper) end
+    local g = math.floor(copper / 10000)
+    local s = math.floor((copper % 10000) / 100)
+    local c = copper % 100
+    local parts = {}
+    if g > 0 then parts[#parts + 1] = g .. "g" end
+    if s > 0 then parts[#parts + 1] = s .. "s" end
+    if c > 0 or #parts == 0 then parts[#parts + 1] = c .. "c" end
+    return table.concat(parts, " ")
+end
+
 local function fitsPlayer(questID)
     return hasFlag(field(QDB.Quest, questID, "requiredRaces"), raceFlag)
         and hasFlag(field(QDB.Quest, questID, "requiredClasses"), classFlag)
 end
 C.fitsPlayer = fitsPlayer
+
+local function questUsesItem(questID, itemID)
+    if field(QDB.Quest, questID, "sourceItemId") == itemID then return true end
+    for _, id in ipairs(field(QDB.Quest, questID, "requiredSourceItems") or {}) do
+        if id == itemID then return true end
+    end
+    local o = field(QDB.Quest, questID, "objectives")
+    if type(o) == "table" then
+        for _, e in ipairs(o[3] or {}) do if e[1] == itemID then return true end end
+        for _, e in ipairs(o[6] or {}) do if e[3] == itemID then return true end end
+    end
+    local entry = journalQuest(questID)
+    if entry then
+        for _, key in ipairs({ "requiredItem", "startItem", "noteItem" }) do
+            if type(entry.q[key]) == "table" and entry.q[key][1] == itemID then return true end
+        end
+    end
+    return false
+end
 
 local function neededItems()
     local need = {}
@@ -5636,6 +5739,116 @@ local function closedForGood(q, level)
     return false
 end
 
+local function isProtectedItem(id, equipLoc, bindType)
+    if PROTECTED_KEY_ITEMS[id] then return true end
+    if type(equipLoc) == "string" and equipLoc ~= "" then return true end
+    if type(bindType) == "number" and bindType >= 7 then return true end
+    return false
+end
+
+local function chainNeedsItem(questID, itemID, level)
+    local seen = { [questID] = true }
+    local cur = field(QDB.Quest, questID, "nextQuestInChain")
+    for _ = 1, 5 do
+        if type(cur) ~= "number" or cur <= 0 or seen[cur] then break end
+        seen[cur] = true
+        if (onQuest(cur) or (not done(cur) and fitsPlayer(cur) and not closedForGood(cur, level)))
+            and questUsesItem(cur, itemID) then
+            return true
+        end
+        cur = field(QDB.Quest, cur, "nextQuestInChain")
+    end
+    return false
+end
+
+local function entityNames(entity, ids)
+    local out, seen = {}, {}
+    for _, eid in ipairs(ids or {}) do
+        local n = field(entity, eid, "name")
+        if n and not seen[n] then
+            seen[n] = true
+            out[#out + 1] = n
+            if #out == 3 then break end
+        end
+    end
+    return #out > 0 and table.concat(out, ", ") or nil
+end
+
+local function describeItemSources(id, related, rewardQuests)
+    local sources = {}
+    local npcs = field(QDB.Item, id, "npcDrops")
+    if type(npcs) == "table" and #npcs > 0 then
+        local s = entityNames(QDB.Npc, npcs)
+        if s then sources[#sources + 1] = L.QC_SRC_NPC:format(s) end
+    end
+    local objs = field(QDB.Item, id, "objectDrops")
+    if type(objs) == "table" and #objs > 0 then
+        local s = entityNames(QDB.Object, objs)
+        if s then sources[#sources + 1] = L.QC_SRC_OBJ:format(s) end
+    end
+    local items = field(QDB.Item, id, "itemDrops")
+    if type(items) == "table" and #items > 0 then
+        local s = entityNames(QDB.Item, items)
+        if s then sources[#sources + 1] = L.QC_SRC_ITEM:format(s) end
+    end
+    local vendors = field(QDB.Item, id, "vendors")
+    if type(vendors) == "table" and #vendors > 0 then
+        local s = entityNames(QDB.Npc, vendors)
+        if s then sources[#sources + 1] = L.QC_SRC_VENDOR:format(s) end
+    end
+    if type(rewardQuests) == "table" and #rewardQuests > 0 then
+        local s = entityNames(QDB.Quest, rewardQuests)
+        if s then sources[#sources + 1] = L.QC_SRC_REWARD:format(s) end
+    end
+    if #sources == 0 then
+        for _, q in ipairs(related) do
+            if field(QDB.Quest, q, "sourceItemId") == id then
+                sources[#sources + 1] = L.QC_SRC_QUEST
+                break
+            end
+        end
+    end
+    return sources, sources[1] or L.QC_SRC_UNKNOWN
+end
+
+local function describeQuests(related, rewardQuests, startId, slotStartId, level)
+    local quests, seen, rewardSet = {}, {}, {}
+    for _, q in ipairs(rewardQuests or {}) do rewardSet[q] = true end
+    local function addQ(q)
+        if type(q) ~= "number" or q <= 0 or seen[q] then return end
+        seen[q] = true
+        local qName = field(QDB.Quest, q, "name") or ("#" .. q)
+        local z = questZone(q)
+        local zName = z and areaName(z)
+        local tag
+        if rewardSet[q] then
+            tag = L.QC_QUEST_REWARD
+        elseif q == startId or q == slotStartId then
+            tag = L.QC_QUEST_STARTS
+        elseif done(q) then
+            tag = L.QC_QUEST_DONE
+        elseif not fitsPlayer(q) then
+            tag = L.QC_QUEST_WRONG
+        elseif closedForGood(q, level) then
+            tag = L.QC_QUEST_CLOSED
+        else
+            tag = L.QC_QUEST_DONE
+        end
+        quests[#quests + 1] = { id = q, name = qName, zone = zName, tag = tag }
+    end
+    for _, q in ipairs(related) do addQ(q) end
+    for _, q in ipairs(rewardQuests or {}) do addQ(q) end
+    local summary
+    if #quests > 0 then
+        local first = quests[1]
+        summary = first.name .. " (" .. first.tag .. ")" .. (first.zone and (" - " .. first.zone) or "")
+        if #quests > 1 then summary = summary .. " +" .. (#quests - 1) end
+    else
+        summary = L.QC_QUEST_UNKNOWN
+    end
+    return quests, summary
+end
+
 local function cleanupCandidates()
     local need = neededItems()
     local level = UnitLevel("player") or 1
@@ -5644,29 +5857,74 @@ local function cleanupCandidates()
         for slot = 1, getNumSlots(bag) or 0 do
             local id, count, link, icon, locked = slotInfo(bag, slot)
             local classID = id and itemInfoInstant and select(6, itemInfoInstant(id))
-            local sellPrice = id and itemInfo and select(11, itemInfo(id))
-            -- Quest items with no vendor value only; an item not loaded yet is left for the next look.
-            if classID == QUEST_CLASS and sellPrice == 0 and not locked and not need[id] then
-                local keep, sure, reason = false, false, nil
+            local equipLoc, sellPrice, bindType
+            if id and itemInfo then
+                local _, _, _, _, _, _, _, _, eq, _, sp, _, _, bt = itemInfo(id)
+                equipLoc, sellPrice, bindType = eq, sp, bt
+            end
+            -- Quest items with cached itemInfo only; protected keys/equippables/needed items are never listed.
+            if classID == QUEST_CLASS and sellPrice ~= nil and not locked and not need[id]
+                and not isProtectedItem(id, equipLoc, bindType) then
+                local keep = false
                 local startsID, active = slotQuest(bag, slot)
                 local related = {}
                 for _, q in ipairs(field(QDB.Item, id, "relatedQuests") or {}) do related[#related + 1] = q end
                 local starts = field(QDB.Item, id, "startQuest")
                 if type(starts) == "number" and starts > 0 then related[#related + 1] = starts end
                 if startsID and startsID > 0 then related[#related + 1] = startsID end
+                local rewardQuests = field(QDB.Item, id, "questRewards") or {}
+                local itemName = itemLabel(id)
+                local keyLike = isKeyOrAttunementName(itemName)
+                local hasOnUse = (GetItemSpell and GetItemSpell(id) ~= nil) or false
+                if keyLike and (#rewardQuests > 0 or hasOnUse) then keep = true end
                 if active then keep = true end
                 for _, q in ipairs(related) do
-                    -- On it, or still to do: keep. (Repeatable quests never count as done, so they keep theirs.)
-                    if onQuest(q) or (not done(q) and fitsPlayer(q) and not closedForGood(q, level)) then keep = true end
+                    -- On it, still to do, or needed by a follow-up quest in the chain: keep.
+                    if onQuest(q) or (not done(q) and fitsPlayer(q) and not closedForGood(q, level))
+                        or chainNeedsItem(q, id, level) then
+                        keep = true
+                    end
                 end
                 if not keep then
-                    if #related > 0 then
+                    local qty = count or 1
+                    local totalPrice = sellPrice * qty
+                    local valueText = totalPrice > 0 and formatMoney(totalPrice) or L.QC_VAL_NONE
+                    local valueTip
+                    if totalPrice > 0 then
+                        valueTip = qty > 1
+                            and L.QC_VAL_EACH:format(formatMoney(totalPrice), formatMoney(sellPrice))
+                            or L.QC_VAL_SELL:format(formatMoney(totalPrice))
+                    else
+                        valueTip = L.QC_VAL_NONE
+                    end
+                    local hasReward = (#rewardQuests > 0)
+                    local hasValue = (sellPrice > 0)
+                    local isUnbound = (bindType == 0)
+                    local sure, reason = false, nil
+                    if #related > 0 and not hasValue and not hasReward and not isUnbound and not keyLike and not hasOnUse then
                         sure, reason = true, L.QC_DONE
+                    elseif keyLike then
+                        reason = L.QC_REASON_KEY
+                    elseif hasValue then
+                        reason = L.QC_REASON_SELL
+                    elseif hasReward then
+                        reason = L.QC_REASON_REWARD
+                    elseif #related == 0 then
+                        reason = L.QC_UNKNOWN
+                    elseif isUnbound then
+                        reason = L.QC_REASON_UNBOUND
                     else
                         reason = L.QC_UNKNOWN
                     end
-                    out[#out + 1] = { bag = bag, slot = slot, id = id, count = count or 1, link = link, icon = icon,
-                        name = itemLabel(id), sure = sure, reason = reason, checked = sure }
+                    local sources, shortSource = describeItemSources(id, related, rewardQuests)
+                    local quests, questSummary = describeQuests(related, rewardQuests, starts, startsID, level)
+                    out[#out + 1] = {
+                        bag = bag, slot = slot, id = id, count = qty, link = link, icon = icon,
+                        name = itemName, sure = sure, reason = reason, checked = sure,
+                        sellPrice = sellPrice, totalPrice = totalPrice, valueText = valueText, valueTip = valueTip,
+                        sources = sources, shortSource = shortSource,
+                        quests = quests, questSummary = questSummary,
+                    }
                 end
             end
         end
@@ -5677,6 +5935,7 @@ local function cleanupCandidates()
     end)
     return out
 end
+C.cleanupCandidates = cleanupCandidates
 
 local cleanRows, cleanList = {}, {}
 -- The player's own ticks, by item: a new scan (after each delete) keeps them.
@@ -5708,9 +5967,9 @@ local function deleteNext()
     if GetCursorInfo() then return end
     local r = cleanNext()
     if not r then return end
-    -- Still the same item in the same slot (the bags may have changed since the list was made).
+    -- Still the same item in the same slot (the bags may have changed since the list was made) and still not protected/needed.
     local id, _, _, _, locked = slotInfo(r.bag, r.slot)
-    if id == r.id and not locked then
+    if id == r.id and not locked and not isProtectedItem(id) and not neededItems()[id] then
         pickupItem(r.bag, r.slot)
         local kind, cursorID = GetCursorInfo()
         if kind == "item" and cursorID == r.id then
@@ -5731,13 +5990,13 @@ local function deleteNext()
     C_Timer.After(0.5, function() refreshCleanup() end)
 end
 
-local CLEAN_ROW_H = 34
+local CLEAN_ROW_H = 48
 
 local function cleanRow(i)
     local r = cleanRows[i]
     if r then return r end
     r = CreateFrame("Button", nil, cleanFrame.content)
-    r:SetSize(330, CLEAN_ROW_H)
+    r:SetSize(380, CLEAN_ROW_H)
     r:SetPoint("TOPLEFT", 0, -(i - 1) * CLEAN_ROW_H)
     r:RegisterForClicks("LeftButtonUp")
     r.hl = r:CreateTexture(nil, "HIGHLIGHT")
@@ -5772,13 +6031,22 @@ local function cleanRow(i)
     r.icon:SetSize(24, 24)
     r.icon:SetPoint("CENTER", r.iconBrd, "CENTER")
     r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    r.value = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.value:SetPoint("TOPRIGHT", -6, -3)
+    r.value:SetJustifyH("RIGHT")
+    r.value:SetWordWrap(false)
     r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.name:SetPoint("TOPLEFT", r.iconBrd, "TOPRIGHT", 7, 1)
-    r.name:SetPoint("RIGHT", -6, 0)
+    r.name:SetPoint("TOPLEFT", r.iconBrd, "TOPRIGHT", 7, 5)
+    r.name:SetPoint("RIGHT", r.value, "LEFT", -6, 0)
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
+    r.quest = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    r.quest:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -2)
+    r.quest:SetPoint("RIGHT", -6, 0)
+    r.quest:SetJustifyH("LEFT")
+    r.quest:SetWordWrap(false)
     r.reason = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    r.reason:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -2)
+    r.reason:SetPoint("TOPLEFT", r.quest, "BOTTOMLEFT", 0, -2)
     r.reason:SetPoint("RIGHT", -6, 0)
     r.reason:SetJustifyH("LEFT")
     r.reason:SetWordWrap(false)
@@ -5790,11 +6058,31 @@ local function cleanRow(i)
     end)
     r:SetScript("OnEnter", function(self)
         if not self.entry then return end
+        local e = self.entry
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetBagItem(self.entry.bag, self.entry.slot)
-        if self.entry.reason and self.entry.reason ~= "" then
+        GameTooltip:SetBagItem(e.bag, e.slot)
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L.QC_TIP_QUESTS, 1, 0.82, 0)
+        if e.quests and #e.quests > 0 then
+            for _, q in ipairs(e.quests) do
+                local z = q.zone and (" (" .. q.zone .. ")") or ""
+                GameTooltip:AddLine(("  %s (#%d) - %s%s"):format(q.name, q.id, q.tag, z), 0.9, 0.9, 0.9, true)
+            end
+        else
+            GameTooltip:AddLine("  " .. L.QC_QUEST_UNKNOWN, 0.7, 0.7, 0.7)
+        end
+        GameTooltip:AddLine(L.QC_TIP_SOURCE, 1, 0.82, 0)
+        if e.sources and #e.sources > 0 then
+            for _, src in ipairs(e.sources) do
+                GameTooltip:AddLine("  " .. src, 0.9, 0.9, 0.9, true)
+            end
+        else
+            GameTooltip:AddLine("  " .. L.QC_SRC_UNKNOWN, 0.7, 0.7, 0.7)
+        end
+        GameTooltip:AddLine(L.QC_TIP_VALUE .. " " .. (e.valueTip or L.QC_VAL_NONE), 1, 0.82, 0)
+        if e.reason and e.reason ~= "" then
             GameTooltip:AddLine(" ")
-            GameTooltip:AddLine(self.entry.reason, 0.85, 0.75, 0.45, true)
+            GameTooltip:AddLine(e.reason, 0.85, 0.75, 0.45, true)
         end
         GameTooltip:Show()
     end)
@@ -5819,7 +6107,9 @@ function refreshCleanup(keep)
         r.check:SetChecked(e.checked)
         r.icon:SetTexture(e.icon or (getIcon and getIcon(e.id)) or 134400)
         r.name:SetText((e.link or e.name) .. (e.count > 1 and (" x" .. e.count) or ""))
-        r.reason:SetText(e.reason or "")
+        r.value:SetText((e.totalPrice and e.totalPrice > 0) and e.valueText or "|cff8f949e0c|r")
+        r.quest:SetText(e.questSummary or L.QC_QUEST_UNKNOWN)
+        r.reason:SetText((e.shortSource or L.QC_SRC_UNKNOWN) .. " - " .. (e.reason or ""))
         local isNext = (e == nextEntry)
         r.next:SetShown(isNext)
         r.nextBar:SetShown(isNext)
@@ -5839,7 +6129,7 @@ end
 function openCleanup()
     if not cleanFrame then
         local f = CreateFrame("Frame", "QuestTrackerProCleanupFrame", UIParent, "BasicFrameTemplateWithInset")
-        f:SetSize(380, 450)
+        f:SetSize(430, 470)
         f:SetFrameStrata("HIGH")
         f:SetClampedToScreen(true)
         f:SetMovable(true)
@@ -5866,7 +6156,7 @@ function openCleanup()
         scrollFrame:SetPoint("TOPLEFT", hint, "BOTTOMLEFT", -2, -10)
         scrollFrame:SetPoint("BOTTOMRIGHT", -32, 46)
         f.content = CreateFrame("Frame", nil, scrollFrame)
-        f.content:SetSize(330, 1)
+        f.content:SetSize(380, 1)
         scrollFrame:SetScrollChild(f.content)
         f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
         f.empty:SetPoint("CENTER", scrollFrame, "CENTER")
@@ -13906,6 +14196,10 @@ ns.QT_Sections = {
 }
 ns.QT_MoveAlert = function() C.moveAlert() end
 ns.QT_OpenCleanup = function() C.openCleanup() end
+ns.QT_CleanupCandidates = function()
+    if dbError then return {} end
+    return C.cleanupCandidates()
+end
 -- QuestLinks.lua: a clicked quest link opens the quest window (the same quest again closes it).
 ns.QT_ShowDetails = function(questID)
     if dbError or type(questID) ~= "number" then return false end
@@ -14746,6 +15040,8 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
         if not dbError and C.previewLootReminder then C.previewLootReminder(true, 10) end
     elseif word == "errors" or word == "error" or word == "err" then
         if ns.ShowErrors then ns.ShowErrors() end
+    elseif word == "why" then
+        C.explainHere()
     else
         if ns.OpenWindow then ns.OpenWindow() end
     end
