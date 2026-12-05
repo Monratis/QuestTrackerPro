@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.106
+
+- **Vendor prices**: quest items you have to buy now show their price - in the tracker's "Buy ..." line and in the quest window's "What to look for", which now also lists the vendor that sells the item. The price is the one you saw at a vendor; before that, an estimate ("about ...").
+
 ## 1.0.0.105
 
 - **Important quests** now sit right under the Weekly section.

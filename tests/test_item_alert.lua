@@ -844,5 +844,25 @@ check(not QT.isImportant(91685), "an ordinary quest is not important")
 check(ns_ref.QT_Sections.defaults[2] == "important", "Important quests section comes right under Weekly")
 check(ns_ref.QT_Sections.label("important") == "Important quests", "Important quests section label")
 
+-- Vendor prices: the price seen at a vendor wins; else four times the sell price, as an estimate.
+local brazier = bindInfo("Hallowed Brazier", 0)
+brazier[11] = 18750
+state.itemInfo[22014] = brazier
+local price, exact = QT.buyPrice(22014)
+check(price == 75000 and exact == false, "estimated vendor price is four times the sell price")
+ns_ref.InitDB().quests.vendorPrices[22014] = 70000
+price, exact = QT.buyPrice(22014)
+check(price == 70000 and exact == true, "price seen at a vendor is used")
+
+-- What to look for: an item sold by a vendor lists the vendor with what it sells.
+state.items[22014] = { name = "Hallowed Brazier", vendors = { 70001 } }
+state.npcs[70001] = { name = "Quartermaster Test", spawns = { [1637] = { { 50, 50 } } } }
+state.quests[50011] = { name = "Brazier Quest", objectives = { [3] = { { 22014 } } } }
+local found
+for _, t in ipairs(QT.lookTargets(50011)) do
+    if t.vendor then found = t end
+end
+check(found and found.id == 70001 and found.sells and found.sells[1] == 22014, "vendor listed in What to look for with the item it sells")
+
 print(("Item Alert Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
