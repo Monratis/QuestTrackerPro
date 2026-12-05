@@ -29,6 +29,7 @@ local function dbField(entity, id, key)
     if not (QDB and QDB[entity] and id) then return nil end
     local ok, v = pcall(QDB[entity].Get, id, key)
     if entity == "Quest" then return ns.FixQuestField(id, key, ok and v or nil) end
+    if entity == "Item" then return ns.FixItemField(id, key, ok and v or nil) end
     if not ok then return nil end
     return v or nil
 end

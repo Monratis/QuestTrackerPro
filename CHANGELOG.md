@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.107
+
+- **Real vendor prices only**: no more estimated prices. A quest item shows the price you saw at a vendor, or its WoW Forever price (Hallowed Brazier 133g 33s 33c, Fel Elemental Rod 40g, Enchanted Leather 20s); otherwise just where to buy it.
+- **Magister's Mantle**: the quest data had no source for the Tier 0 mage shoulders (needed for Anthion's Parting Words); the tracker now shows they drop from Ras Frostwhisper in Scholomance.
+
 ## 1.0.0.106
 
 - **Vendor prices**: quest items you have to buy now show their price - in the tracker's "Buy ..." line and in the quest window's "What to look for", which now also lists the vendor that sells the item. The price is the one you saw at a vendor; before that, an estimate ("about ...").
