@@ -10240,6 +10240,21 @@ function C.buffStarted(k, ago)
     local s = settings()
     if type(s.buffUntil) ~= "table" then s.buffUntil = {} end
     s.buffUntil[k.item] = C.buffNow() - (ago or 0) + C.BUFF_TIME
+    if type(s.buffDied) == "table" and (ago or 0) == 0 then s.buffDied[k.item] = nil end
+end
+-- Dying takes the buff off: it is off until the item is used again (a cooldown started before the death no
+-- longer counts as the buff), and the reminder is told again.
+function C.buffLost()
+    local s = settings()
+    if type(s.buffUntil) ~= "table" then s.buffUntil = {} end
+    if type(s.buffDied) ~= "table" then s.buffDied = {} end
+    local now = C.buffNow()
+    for _, k in ipairs(C.KEEP_USED) do
+        s.buffUntil[k.item] = 0
+        s.buffDied[k.item] = now
+        if C.buffLow then C.buffLow[k.item] = nil end
+        if C.keepUsedTold then C.keepUsedTold[k.item] = nil end
+    end
 end
 -- From the kept end time only (no aura read): read once on a loading screen and when the item is used. The end not
 -- known: taken as off (better one click too many than a run without it). Returns up, unknown.
@@ -10277,7 +10292,9 @@ function C.hasBuff(k)
         if ok and type(start) == "number" and start > 0 and type(duration) == "number" and duration > 1.5
             and not C.isSecret(start) then
             local ago = GetTime() - start
-            if ago < C.BUFF_TIME and (s.buffUntil[k.item] or 0) < now + C.BUFF_TIME - ago - 5 then
+            local died = type(s.buffDied) == "table" and s.buffDied[k.item] or nil
+            if ago < C.BUFF_TIME and (s.buffUntil[k.item] or 0) < now + C.BUFF_TIME - ago - 5
+                and not (type(died) == "number" and now - ago <= died + 1) then
                 C.buffStarted(k, ago)
             end
         end
@@ -10349,13 +10366,21 @@ end
 do
     local f = CreateFrame("Frame")
     f:RegisterEvent("PLAYER_ENTERING_WORLD")
+    f:RegisterEvent("PLAYER_DEAD")
+    f:RegisterEvent("PLAYER_ALIVE")
+    f:RegisterEvent("PLAYER_UNGHOST")
     if f.RegisterUnitEvent then
         f:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
     else
         f:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
     end
     f:SetScript("OnEvent", function(_, event, unit, _, spellID)
-        if event == "PLAYER_ENTERING_WORLD" then
+        if event == "PLAYER_DEAD" then
+            C.buffLost()
+        elseif event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
+            -- Back alive: the reminder (held while dead) can show now.
+            if UnitIsDeadOrGhost("player") then return end
+        elseif event == "PLAYER_ENTERING_WORLD" then
             -- Entering a dungeon with the buff running out within the hour: refresh it (the end time, or nil).
             local inside = IsInInstance and IsInInstance()
             local s = settings()
