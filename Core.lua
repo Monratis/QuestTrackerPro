@@ -651,36 +651,36 @@ do
     end
 
     local function makeWindow()
-        win = CreateFrame("Frame", "QuestTrackerProErrors", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        win:SetSize(560, 320)
-        win:SetPoint("CENTER")
-        win:SetFrameStrata("DIALOG")
-        win:SetClampedToScreen(true)
-        win:SetMovable(true)
-        win:EnableMouse(true)
-        win:RegisterForDrag("LeftButton")
-        win:SetScript("OnDragStart", win.StartMoving)
-        win:SetScript("OnDragStop", win.StopMovingOrSizing)
-        if win.SetBackdrop then
-            win:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8",
+        local w = CreateFrame("Frame", "QuestTrackerProErrors", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        w:SetSize(560, 320)
+        w:SetPoint("CENTER")
+        w:SetFrameStrata("DIALOG")
+        w:SetClampedToScreen(true)
+        w:SetMovable(true)
+        w:EnableMouse(true)
+        w:RegisterForDrag("LeftButton")
+        w:SetScript("OnDragStart", w.StartMoving)
+        w:SetScript("OnDragStop", w.StopMovingOrSizing)
+        if w.SetBackdrop then
+            w:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8",
                 edgeSize = 1 })
-            win:SetBackdropColor(0.05, 0.05, 0.07, 0.96)
-            win:SetBackdropBorderColor(0.85, 0.3, 0.3, 1)
+            w:SetBackdropColor(0.05, 0.05, 0.07, 0.96)
+            w:SetBackdropBorderColor(0.85, 0.3, 0.3, 1)
         end
         if type(UISpecialFrames) == "table" then tinsert(UISpecialFrames, "QuestTrackerProErrors") end
-        local title = win:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local title = w:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         title:SetPoint("TOPLEFT", 10, -9)
         title:SetText("Quest Tracker Pro - Lua errors")
-        local hint = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        local hint = w:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         hint:SetPoint("LEFT", title, "RIGHT", 10, 0)
         hint:SetText("Ctrl+A, then Ctrl+C to copy")
-        local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
+        local close = CreateFrame("Button", nil, w, "UIPanelCloseButton")
         close:SetPoint("TOPRIGHT", 2, 2)
-        local clear = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
+        local clear = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
         clear:SetSize(80, 22)
         clear:SetPoint("BOTTOMRIGHT", -10, 8)
         clear:SetText("Clear")
-        local sf = CreateFrame("ScrollFrame", nil, win, "UIPanelScrollFrameTemplate")
+        local sf = CreateFrame("ScrollFrame", nil, w, "UIPanelScrollFrameTemplate")
         sf:SetPoint("TOPLEFT", 10, -30)
         sf:SetPoint("BOTTOMRIGHT", -30, 36)
         local edit = CreateFrame("EditBox", nil, sf)
@@ -688,24 +688,26 @@ do
         edit:SetAutoFocus(false)
         edit:SetFontObject(ChatFontNormal)
         edit:SetWidth(510)
-        edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() win:Hide() end)
+        edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() w:Hide() end)
         -- Read only: typing puts the report back (selecting and copying still work).
         edit:SetScript("OnTextChanged", function(self, userInput)
-            if userInput then self:SetText(win.text or "") end
+            if userInput then self:SetText(w.text or "") end
         end)
         sf:SetScrollChild(edit)
-        win.edit = edit
+        w.edit = edit
         clear:SetScript("OnClick", function()
             wipe(errors)
             wipe(byKey)
-            win.text = errorText()
-            edit:SetText(win.text)
+            w.text = errorText()
+            edit:SetText(w.text)
         end)
-        win:Hide()
+        w:Hide()
+        win = w -- published only once fully built, so a failure part-way (e.g. "script ran too long") retries next time
     end
 
     function ns.ShowErrors()
-        if not win then makeWindow() end
+        if not win then pcall(makeWindow) end
+        if not win then return end
         win.text = errorText()
         win.edit:SetText(win.text)
         win:Show()

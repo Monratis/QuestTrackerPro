@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.112
+
+- Fixed the Lua error window (`/qtp errors`) failing to open after a script timeout, which hid the real error.
+
 ## 1.0.0.111
 
 - **Tier 0.5 cost tag**: the quest details window shows how much gold the Tier 0.5 chain still takes, next to "In your quest log". Hover it for the breakdown per gear upgrade of your class: quest fees, vendor items (Fel Elemental Rod, Hallowed Brazier) and materials with their Auction House price (Auctionator). Items already in your bags or bank are not counted.
