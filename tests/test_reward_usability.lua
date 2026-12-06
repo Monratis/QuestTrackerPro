@@ -495,12 +495,22 @@ local q = getQuestInfo()
 checkEq(q.rewards[1].upgrade, true, "lvl 15 Hunter 1H Sword is a trainable upgrade")
 check(q.rewards[1].upgradeText and q.rewards[1].upgradeText:find("train", 1, true) ~= nil, "lvl 15 Hunter 1H Sword tag mentions train")
 
+-- The "why do it" lines are in the tooltip of the tag beside the status.
+local function worthTip()
+    local pill = _G.QuestTrackerProDetailsFrame and _G.QuestTrackerProDetailsFrame.worthPill
+    if not (pill and pill:IsShown()) then return "" end
+    _G.GameTooltip._lines = {}
+    pill:GetScript("OnEnter")(pill)
+    return table.concat(_G.GameTooltip._lines or {}, "\n")
+end
+
 -- Details window shows training info and clicking sets waypoint to Woo Ping
 _G.QuestTrackerProAPI.OpenQuestDetails(500)
 local detailsWin = _G.QuestTrackerProDetailsFrame
 local sc = detailsScrollChild()
 check(detailsWin and detailsWin:IsShown(), "Details window opened")
-check(detailsHasText(sc, "Woo Ping", "Stormwind City"), "Details Why-do-it mentions Woo Ping (Stormwind City)")
+local wt = worthTip()
+check(wt:find("Woo Ping", 1, true) ~= nil and wt:find("Stormwind City", 1, true) ~= nil, "Why-do-it tag tooltip mentions Woo Ping (Stormwind City)")
 
 -- Hover and click reward row
 local rewardBtn
@@ -623,7 +633,7 @@ loadAddon()
 q = getQuestInfo()
 checkEq(q.rewards[1].upgrade, true, "lvl 15 Rogue 1H Axe is trainable in Forever")
 _G.QuestTrackerProAPI.OpenQuestDetails(500)
-check(detailsHasText(detailsScrollChild(), "Buliwyf Stonehand"), "Alliance Rogue 1H Axe suggests Buliwyf Stonehand (Ironforge)")
+check(worthTip():find("Buliwyf Stonehand", 1, true) ~= nil, "Alliance Rogue 1H Axe suggests Buliwyf Stonehand (Ironforge)")
 
 -- 10. Horde distance sorting: on Kalimdor, Hanashi (Orgrimmar) comes before Archibald (Undercity)
 setupEnv()
@@ -632,7 +642,7 @@ state.playerPos = { cont = 1, wx = 60, wy = 60 }
 state.choices = { 1001 }
 loadAddon()
 _G.QuestTrackerProAPI.OpenQuestDetails(500)
-check(detailsHasText(detailsScrollChild(), "Hanashi (Orgrimmar)"), "Horde on Kalimdor lists Hanashi (Orgrimmar)")
+check(worthTip():find("Hanashi (Orgrimmar)", 1, true) ~= nil, "Horde on Kalimdor lists Hanashi (Orgrimmar)")
 
 -- 11. Level 15 Mage + Leather armor -> NEVER wearable
 setupEnv()

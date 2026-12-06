@@ -149,6 +149,50 @@ for _, path in ipairs(addonFiles) do
     if sources[path] then scan51(path, sources[path]) end
 end
 
+-- Lua 5.1 (the game) allows at most 60 upvalues per function; luac 5.4 allows 255, so a function that grew past 60
+-- compiles here and then fails to load in game. Read them from the luac listing (5.4 counts _ENV, 5.1 does not).
+do
+    local luacPath = LUA:gsub("lua$", "luac"):gsub("lua%.exe$", "luac.exe")
+    local probe = luacPath ~= LUA and io.popen('"' .. luacPath .. '" -v 2>&1')
+    local ver = probe and probe:read("a") or ""
+    if probe then probe:close() end
+    if not ver:find("Lua", 1, true) then
+        print("  (luac not found next to lua: upvalue limit not checked)")
+    else
+        for _, path in ipairs(addonFiles) do
+            local cmd = '"' .. luacPath .. '" -l -l -p "' .. path .. '" 2>&1'
+            if package.config:sub(1, 1) == "\\" then cmd = '"' .. cmd .. '"' end -- (cmd.exe strips one outer pair)
+            local p = io.popen(cmd)
+            if p then
+                local where, count
+                local function flush()
+                    if where and count and count > 60 then
+                        bad(("%s: function %s has %d upvalues (Lua 5.1 allows 60; the game fails to load the file)"):format(path, where, count))
+                    end
+                    where, count = nil, nil
+                end
+                local lastFn
+                for line in p:lines() do
+                    local fn = line:match("^function <([^>]*)>") or line:match("^main <([^>]*)>")
+                    if fn then lastFn = fn end
+                    local n = line:match("^upvalues %((%d+)%)")
+                    if n then
+                        count = tonumber(n)
+                        where = lastFn
+                        -- the next lines list the names; _ENV is not an upvalue in 5.1
+                    elseif where and line:match("^%s+%d+%s+_ENV%s") then
+                        count = count - 1
+                    elseif where and not line:match("^%s+%d+%s") then
+                        flush()
+                    end
+                end
+                flush()
+                p:close()
+            end
+        end
+    end
+end
+
 ---------------------------------------------------------------------------------------------------
 -- 3. Locale keys and format placeholders
 print("[3/4] Locale keys and format placeholders")
