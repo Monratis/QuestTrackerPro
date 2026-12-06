@@ -12475,6 +12475,7 @@ end
 -- is set last), with nothing said when Lua errors are hidden. Report it in the error window, and still open the
 -- tracker over what was drawn.
 local function render()
+    if C.warming then return end -- QuestieDB data is still being read, a frame at a time (C.warmThenRefresh)
     local stack
     local ok, err = xpcall(C.renderBody, function(e)
         stack = debugstack and debugstack(2, 20, 0) or nil
@@ -14109,6 +14110,55 @@ function C.refreshTheme()
     refreshPage()
 end
 
+-- The first render after login read the QuestieDB data of every quest in the log in one frame (its first read of a quest
+-- is the slow one) and hit the game's "script ran too long". Read it a few ms per frame first, then draw.
+function C.warmThenRefresh()
+    local keys = { "name", "objectives", "sourceItemId", "requiredSourceItems", "startedBy", "finishedBy", "zoneOrSort",
+        "preQuestSingle", "preQuestGroup" }
+    local ids = {}
+    if QDB and C_QuestLog and C_QuestLog.GetNumQuestLogEntries then
+        for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+            local info = C_QuestLog.GetInfo(i)
+            if info and not info.isHeader and info.questID then ids[#ids + 1] = info.questID end
+        end
+    end
+    local clock = debugprofilestop
+    if #ids == 0 or not clock then
+        C.refreshTheme()
+        return
+    end
+    local n = -1
+    local deadline = GetTime() + 15 -- never leave the tracker undrawn, whatever goes wrong below
+    C.warming = true
+    -- Blizzard's tracker is muted by the render, which waits: mute it now so it never shows meanwhile.
+    if settings().enabled and not dbError then setBlizzardMuted(true) end
+    -- Skins, fonts and the settings page do not need the data: apply them now (the render itself waits).
+    C.refreshTheme()
+    local waiter = CreateFrame("Frame")
+    waiter:SetScript("OnUpdate", function(self)
+        local ok, done = pcall(function()
+            -- The first read of a field a quest lacks makes QuestieDB list every quest ID: a frame of its own.
+            if n < 0 then
+                n = 0
+                pcall(QDB.Quest.GetAllIds)
+                return false
+            end
+            local start = clock()
+            while n < #ids and clock() - start < 5 do
+                n = n + 1
+                for _, key in ipairs(keys) do field(QDB.Quest, ids[n], key) end
+            end
+            return n >= #ids
+        end)
+        if done or not ok or GetTime() > deadline then
+            self:SetScript("OnUpdate", nil)
+            self:Hide()
+            C.warming = nil
+            C.refreshTheme()
+        end
+    end)
+end
+
 -- A true / false setting changed (the settings page or the setup guide): everything that depends on it follows.
 function C.settingChanged(key, value)
     settings()[key] = value
@@ -15084,7 +15134,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
         C.hookWWT()
         C_Timer.After(0, function()
             C.hookWWT()
-            C.refreshTheme()
+            C.warmThenRefresh()
         end)
         progressQuiet = GetTime() + 5
         for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "LOADING_SCREEN_DISABLED", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED",
