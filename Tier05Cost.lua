@@ -107,6 +107,26 @@ function M.owner(questID)
     if o then return o[1], o[2] end
 end
 
+-- The same step under its other IDs (the old 89xx quest and the new 84xxx one): id -> { ids }.
+local SAME = {}
+for _, group in ipairs({ EP, JC, PW, SB }) do
+    for faction, list in pairs(group) do
+        for class, id in pairs(list) do
+            local n = (group == EP and 1) or (group == JC and 2) or (group == PW and 3) or 4
+            local old = OLD[n][faction][class]
+            if old then
+                SAME[id] = { old }
+                SAME[old] = { id }
+            end
+        end
+    end
+end
+
+-- Other IDs of the same step, or nil.
+function M.sameStep(questID)
+    return SAME[questID]
+end
+
 function M.isStep(questID)
     return ALL[questID] == true
 end

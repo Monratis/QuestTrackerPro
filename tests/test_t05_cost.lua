@@ -83,6 +83,9 @@ do
     checkEq(f, "Horde", "8923 (Horde summons) is Horde")
     checkEq(c, nil, "8923 has no class")
     checkEq(M.owner(8921), nil, "a shared step has no owner")
+    checkEq(M.sameStep(84147)[1], 8905, "new EP (Alliance druid) = old 8905")
+    checkEq(M.sameStep(8905)[1], 84147, "old EP = new one")
+    checkEq(M.sameStep(8921), nil, "a shared step has no twin")
 end
 
 print(("Tier 0.5 Cost Tests finished: %d passed, %d failed"):format(passed, failed))
