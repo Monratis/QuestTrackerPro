@@ -488,6 +488,25 @@ local function hasFlag(mask, flag)
     return (mask % (2 * flag)) >= flag
 end
 
+-- Does the quest belong to this character's side (race mask, and the Tier 0.5 steps the database has no mask for)
+-- and class? Chains must never show the other faction's variant.
+function C.ownSide(id)
+    local m = ns.T05Cost
+    if m and m.owner then
+        local faction, class = m.owner(id)
+        if faction then
+            local mine = UnitFactionGroup and UnitFactionGroup("player")
+            if mine and faction ~= mine then return false end
+            if class then
+                local _, token = UnitClass("player")
+                if token and class ~= token then return false end
+            end
+        end
+    end
+    return hasFlag(field(QDB.Quest, id, "requiredRaces"), raceFlag)
+        and hasFlag(field(QDB.Quest, id, "requiredClasses"), classFlag)
+end
+
 local function done(id)
     if turnedIn[id] then return true end
     return C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(id) or false
@@ -520,8 +539,7 @@ local function canTake(id, level, hidden, allowSkill)
     if onQuest(id) or done(id) then return false end
     if hidden and hidden[id] then return false end
     local Q = QDB.Quest
-    if not hasFlag(field(Q, id, "requiredRaces"), raceFlag) then return false end
-    if not hasFlag(field(Q, id, "requiredClasses"), classFlag) then return false end
+    if not C.ownSide(id) then return false end
     local minLevel = field(Q, id, "requiredLevel")
     if minLevel and minLevel > level then return false end
     local maxLevel = field(Q, id, "requiredMaxLevel")
@@ -5756,8 +5774,7 @@ local function formatMoney(copper)
 end
 
 local function fitsPlayer(questID)
-    return hasFlag(field(QDB.Quest, questID, "requiredRaces"), raceFlag)
-        and hasFlag(field(QDB.Quest, questID, "requiredClasses"), classFlag)
+    return C.ownSide(questID)
 end
 C.fitsPlayer = fitsPlayer
 
@@ -6965,9 +6982,17 @@ do
 
     -- Chains, from QuestieDB: nextQuestInChain plus the quests that need this one done (built with the index).
     local chainCache = {}
-    local function fits(id)
-        return hasFlag(field(QDB.Quest, id, "requiredRaces"), raceFlag)
-            and hasFlag(field(QDB.Quest, id, "requiredClasses"), classFlag)
+    local fits = C.ownSide
+
+    -- The step before one: the first prerequisite that is for this character (not the other faction's variant).
+    local function prevOf(id)
+        local pre = field(QDB.Quest, id, "preQuestSingle")
+        local group = field(QDB.Quest, id, "preQuestGroup")
+        for _, list in ipairs({ type(pre) == "table" and pre or {}, type(group) == "table" and group or {} }) do
+            for _, p in ipairs(list) do
+                if type(p) == "number" and fits(p) then return p end
+            end
+        end
     end
 
     local function nextOf(id)
@@ -6996,12 +7021,7 @@ do
         local seen = { [id] = true }
         local cur = id
         for _ = 1, 25 do
-            local pre = field(QDB.Quest, cur, "preQuestSingle")
-            local p = type(pre) == "table" and pre[1]
-            if not p then
-                local group = field(QDB.Quest, cur, "preQuestGroup")
-                p = type(group) == "table" and group[1]
-            end
+            local p = prevOf(cur)
             if not p or seen[p] then break end
             seen[p] = true
             c.before = c.before + 1
@@ -7040,12 +7060,7 @@ do
         local list, back, seen = {}, {}, { [id] = true }
         local cur = id
         for _ = 1, 25 do
-            local pre = field(QDB.Quest, cur, "preQuestSingle")
-            local p = type(pre) == "table" and pre[1]
-            if not p then
-                local group = field(QDB.Quest, cur, "preQuestGroup")
-                p = type(group) == "table" and group[1]
-            end
+            local p = prevOf(cur)
             if not p or seen[p] then break end
             seen[p] = true
             table.insert(back, 1, p)
@@ -7159,12 +7174,7 @@ do
         if cached ~= nil then return cached or nil end
         local seen, root, cur = { [id] = true }, id, id
         for _ = 1, 40 do
-            local pre = field(QDB.Quest, cur, "preQuestSingle")
-            local p = type(pre) == "table" and pre[1]
-            if not p then
-                local group = field(QDB.Quest, cur, "preQuestGroup")
-                p = type(group) == "table" and group[1]
-            end
+            local p = prevOf(cur)
             if not p or seen[p] then break end
             seen[p] = true
             root, cur = p, p
@@ -14867,8 +14877,7 @@ function C.setupWWTBridge()
         local sq = findStartQuest(itemID)
         if sq and sq > 0 then
             local Q = QDB.Quest
-            local fits = hasFlag(field(Q, sq, "requiredRaces"), raceFlag)
-                and hasFlag(field(Q, sq, "requiredClasses"), classFlag)
+            local fits = C.ownSide(sq)
             local entry = journalQuest(sq)
             if fits and entry and entry.q then
                 if entry.q.faction and entry.q.faction ~= "Both" and playerFaction and entry.q.faction ~= playerFaction then
@@ -15039,8 +15048,7 @@ function C.setupWWTBridge()
         for _, qid in ipairs(ids) do
             local meta = fdjMeta[qid]
             local qdata = meta and meta.q
-            local fits = hasFlag(field(Q, qid, "requiredRaces"), raceFlag)
-                and hasFlag(field(Q, qid, "requiredClasses"), classFlag)
+            local fits = C.ownSide(qid)
             if fits and qdata then
                 if qdata.faction and qdata.faction ~= "Both" and playerFaction and qdata.faction ~= playerFaction then
                     fits = false
