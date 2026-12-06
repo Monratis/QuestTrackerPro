@@ -1843,6 +1843,7 @@ local function placeToasts()
     end
 end
 C.repositionToasts = placeToasts
+C.hasToast = function() return toastFrame ~= nil end
 C.isToastShown = function() return toastFrame ~= nil and toastFrame:IsShown() == true end
 
 -- A card's layout, worked out once per notification (not every frame): the picture on the left, the title on the
@@ -10087,8 +10088,10 @@ local function lineClick(self, mouse)
 end
 
 local function acquire()
-    used = used + 1
-    local l = lines[used]
+    -- `used` only counts lines that exist: a build cut short (the game's "script ran too long") must not leave
+    -- it ahead of `lines`, or every later pass crashes on lines[i]:Hide().
+    local n = used + 1
+    local l = lines[n]
     if not l then
         l = CreateFrame("Button", nil, content)
         l:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -10160,8 +10163,9 @@ local function acquire()
             end
             C.hideTips()
         end)
-        lines[used] = l
+        lines[n] = l
     end
+    used = n
     l:SetAlpha(1)
     l.kind, l.questID, l.section, l.title, l.buy, l.advice, l.wwtWish, l.dropItem = nil, nil, nil, nil, nil, nil, nil, nil
     l.take, l.head, l.rightColor, l.weeklyDone = nil, nil, nil, nil
@@ -10722,7 +10726,7 @@ function C.weeklyCheck(all)
         resetIn = isDone and C.weeklyTimeText(math.max(s.weeklyDoneUntil - now, 60)) or nil }
     -- Once per session (and right after the reset), while it can be taken.
     C.weeklyTold = C.weeklyTold or false
-    if not isDone and s.reminders and toastFrame and (again or not C.weeklyTold) then
+    if not isDone and s.reminders and C.hasToast() and (again or not C.weeklyTold) then
         C.weeklyTold = true
         toast("weekly", { title = again and L.QT_TOAST_WEEKLY_AGAIN or L.QT_TOAST_WEEKLY,
             sub = L.QT_WEEKLY_FROM:format(giver), color = C.accent, hold = 10 })
@@ -10842,7 +10846,7 @@ function C.sleepBagCheck(s)
         C.bigUse = { questID = "use:" .. k.item, item = { itemID = k.item }, keepUsed = true, name = name, keep = k,
             sub = sub }
     end
-    if s.reminders and toastFrame and not C.sleepTold and not UnitIsDeadOrGhost("player")
+    if s.reminders and C.hasToast() and not C.sleepTold and not UnitIsDeadOrGhost("player")
         and not InCombatLockdown() then
         C.sleepTold = true
         toast("use:" .. k.item, { title = L.QT_USE_ITEM:format(name),
@@ -11042,7 +11046,7 @@ function C.keepUsedCheck()
                         keep = k, sub = sub }
                 end
                 -- Told once each time the buff runs out, in a dungeon (where the motes are).
-                if here.inInstance and s.reminders and toastFrame and not C.keepUsedTold[k.item]
+                if here.inInstance and s.reminders and C.hasToast() and not C.keepUsedTold[k.item]
                     and not UnitIsDeadOrGhost("player") then
                     C.keepUsedTold[k.item] = true
                     toast("use:" .. k.item, { title = L.QT_USE_ITEM:format(name), sub = (low or unknown) and sub or L.QT_USE_ITEM_WHY,
@@ -11060,7 +11064,7 @@ function C.keepUsedCheck()
     out.npcName = type(npcName) == "string" and npcName or "Nuara Tremorhoof"
     -- Ten gathered: told once (again after the next turn-in brings the count under ten).
     if out.turnIns > 0 then
-        if s.reminders and toastFrame and not C.motesTold then
+        if s.reminders and C.hasToast() and not C.motesTold then
             C.motesTold = true
             toast("motes", { title = L.QT_MOTES_READY:format(out.motes), sub = L.QT_MOTES_TURNIN:format(out.npcName),
                 color = C.done, hold = 10 })
@@ -11836,6 +11840,7 @@ function C.renderBody()
     if not frame then return end
     local fold = C.pendingFold
     C.pendingFold = nil
+    if used > #lines then used = #lines end -- a pass cut short earlier must not leave `used` past the pool
     local s = settings()
     wipe(wants)
     C.hideBlizzQuestMessages(not dbError and s.enabled and s.lootToast and s.hideBlizzMsgs)
@@ -13667,8 +13672,8 @@ function C.setupMapAreas()
     end
 
     local function circle()
-        used = used + 1
-        local f = pool[used]
+        local n = used + 1
+        local f = pool[n]
         if not f then
             f = CreateFrame("Frame", nil, map:GetCanvas())
             f.tex = f:CreateTexture(nil, "BACKGROUND")
@@ -13703,8 +13708,9 @@ function C.setupMapAreas()
                 if hover == self then hover = nil end
                 if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
             end)
-            pool[used] = f
+            pool[n] = f
         end
+        used = n
         return f
     end
 
