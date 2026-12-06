@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.119
+
+- **Tier 0.5 steps done under old IDs count as done**: the chain panel no longer shows the first steps as not done when you finished them as the older version of the quest.
+- Reminder: 1.0.0.118 fixed Horde characters being offered the Alliance variant of a chain (An Earnest Proposition from Deliana in Ironforge) and the other way round.
+
 ## 1.0.0.118
 
 - **Chains follow your faction**: quest chains (the chain panel, "why do it", tracker) no longer show the other faction's variant of a step. The Tier 0.5 steps (An Earnest Proposition ... Saving the Best for Last, the summons, the report) are matched to your faction and class, and a step's prerequisites skip quests that are not for you.

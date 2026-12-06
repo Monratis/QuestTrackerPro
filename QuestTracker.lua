@@ -507,9 +507,22 @@ function C.ownSide(id)
         and hasFlag(field(QDB.Quest, id, "requiredClasses"), classFlag)
 end
 
-local function done(id)
+function C.doneRaw(id)
     if turnedIn[id] then return true end
     return C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(id) or false
+end
+
+-- A Tier 0.5 step done under its old or new ID counts as done.
+local function done(id)
+    if C.doneRaw(id) then return true end
+    local m = ns.T05Cost
+    local same = m and m.sameStep and m.sameStep(id)
+    if same then
+        for _, other in ipairs(same) do
+            if C.doneRaw(other) then return true end
+        end
+    end
+    return false
 end
 
 local function onQuest(id)
