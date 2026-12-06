@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.113
+
+- The Lua error reporter can no longer raise errors itself, so a failure while reporting never hides the original error.
+
 ## 1.0.0.112
 
 - Fixed the Lua error window (`/qtp errors`) failing to open after a script timeout, which hid the real error.
