@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.115
+
+- Fixed "script ran too long" when logging in: quest data is now read a few milliseconds per frame before the tracker is first drawn, and the default Blizzard tracker is hidden right away meanwhile.
+
 ## 1.0.0.114
 
 - Fixed the weekly, sleep, keep-used and Motes reminders never showing (they read a toast frame that was out of scope).
