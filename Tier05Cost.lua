@@ -84,6 +84,29 @@ for _, id in ipairs({ 8921, 8924, 8925, 8928, 8945, 8946, 8947, 8948, 8949, 8950
     ALL[id] = true
 end
 
+-- Who a step is for: id -> { faction, class or nil }. Faction-only steps (the summons, the report) have no class.
+local OWNER = {}
+for _, t in ipairs({ EP, JC, PW, SB }) do
+    for faction, list in pairs(t) do
+        for class, id in pairs(list) do OWNER[id] = { faction, class } end
+    end
+end
+for _, t in ipairs(OLD) do
+    for faction, list in pairs(t) do
+        for class, id in pairs(list) do OWNER[id] = { faction, class } end
+    end
+end
+for faction, f in pairs(FACTION_STEPS) do
+    for _, id in pairs(f) do OWNER[id] = { faction } end
+end
+
+-- "Alliance" / "Horde" and the class token a Tier 0.5 step belongs to (nil, nil for a step of the other kind).
+-- The quest database has no race mask for these, so the tracker asks here.
+function M.owner(questID)
+    local o = OWNER[questID]
+    if o then return o[1], o[2] end
+end
+
 function M.isStep(questID)
     return ALL[questID] == true
 end

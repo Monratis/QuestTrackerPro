@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.118
+
+- **Chains follow your faction**: quest chains (the chain panel, "why do it", tracker) no longer show the other faction's variant of a step. The Tier 0.5 steps (An Earnest Proposition ... Saving the Best for Last, the summons, the report) are matched to your faction and class, and a step's prerequisites skip quests that are not for you.
+
 ## 1.0.0.117
 
 - **Quest chain panel**: the quest chain moved out of the quest details into its own panel on the right (shown for every quest that is part of a chain), and the details column is wider. It shows a progress bar and "X / Y steps done", the zone each step is done in, the step to do next, and marks quests that hand out one random follow-up as "one of N (random)". Click a step to open it.

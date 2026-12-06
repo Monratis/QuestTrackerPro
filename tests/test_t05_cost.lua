@@ -74,5 +74,16 @@ checkEq(s.groups[1].cost, 20 * G, "Horde shaman fee")
 -- Unknown class: nothing.
 checkEq(M.summary(api({ class = "DEATHKNIGHT" })), nil, "unknown class gives nil")
 
+-- Owner of a step (the chain must never show the other faction's variant).
+do
+    local f, c = M.owner(84147)
+    checkEq(f, "Alliance", "84147 is Alliance")
+    checkEq(c, "DRUID", "84147 is a druid step")
+    f, c = M.owner(8923)
+    checkEq(f, "Horde", "8923 (Horde summons) is Horde")
+    checkEq(c, nil, "8923 has no class")
+    checkEq(M.owner(8921), nil, "a shared step has no owner")
+end
+
 print(("Tier 0.5 Cost Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
