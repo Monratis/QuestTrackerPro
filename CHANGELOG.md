@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.116
+
+- The boss in the "Unlooted quest drop" reminder is now clickable: click the toast (or the boss link in the chat line) to see where it is - the Dungeon Map opens on the boss's floor, or in the open world a waypoint is set to its spawn.
+- Items that go to a loot roll no longer trigger the unlooted-drop reminder or the "forgot to pick up" party chat line: whoever wins the roll has the item.
+
 ## 1.0.0.115
 
 - Fixed "script ran too long" when logging in: quest data is now read a few milliseconds per frame before the tracker is first drawn, and the default Blizzard tracker is hidden right away meanwhile.

@@ -467,6 +467,21 @@ check(state.chatSent[1] and state.chatSent[1].channel == "INSTANCE_CHAT", "Uses 
 check(state.chatSent[1] and state.chatSent[1].msg:find("Alice forgot", 1, true) ~= nil
     and not state.chatSent[1].msg:find("Bob", 1, true), "Omits Bob after Bob looted")
 
+-- 6b. A loot roll decides who gets the item: nobody "forgot" it, so no party chat line
+resetState()
+fireEvent("PLAYER_ENTERING_WORLD")
+_G.GetLootRollItemLink = function(rollID) return state.items[3637].link end
+remote = ns.PartyProgress.All()
+remote[166] = {
+    Alice = { [1] = { ful = 0, req = 1, fin = false, id = 3637, typ = "i" } },
+}
+fireEvent("BOSS_KILL", 1, "Edwin VanCleef")
+advanceTime(2)
+fireEvent("START_LOOT_ROLL", 77)
+advanceTime(35)
+check(#state.chatSent == 0, "No 'forgot to pick up' for an item that went to a loot roll")
+_G.GetLootRollItemLink = nil
+
 -- 7. Duplicate prevention across multiple QTP users via QTPLoot addon claim
 resetState()
 fireEvent("PLAYER_ENTERING_WORLD")
