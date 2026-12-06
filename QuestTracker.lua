@@ -7060,7 +7060,8 @@ do
                 if #list >= 60 then return end
                 if not seen[n] then
                     seen[n] = true
-                    list[#list + 1] = { id = n, depth = depth + step }
+                    list[#list + 1] = { id = n, depth = depth + step, group = step > 0 and q or nil,
+                        alt = step > 0 and #following or nil }
                     walk(n, depth + step)
                 end
             end
@@ -7202,7 +7203,7 @@ do
     end
 
     -- The tag beside a quest's title, most important first: text, color.
-    function C.tag(id)
+    function C.tag(id, noChain)
         local own = C.bestUpgrade(id)
         local c = C.chain(id)
         -- Bright green when GearQuest agrees (or is not there to ask); paler when only Pawn calls it an upgrade;
@@ -7217,7 +7218,7 @@ do
             return L.QT_TAG_CHAIN_UP:format(C.upgradeText(c.best)), c.best.needsTrain and C.shop or C.purple
         end
         if own then return C.upgradeText(own), own.needsTrain and C.shop or { 0.55, 0.75, 0.55 } end
-        if c.before + c.after > 0 then
+        if not noChain and c.before + c.after > 0 then
             return L.QT_TAG_CHAIN:format(c.before + 1, c.before + c.after + 1), { 0.6, 0.55, 0.8 }
         end
         if c.breadcrumbTo then return L.QT_TAG_CRUMB, C.dim end
@@ -7225,7 +7226,7 @@ do
     end
 
     -- The details window's "why do it" lines: { text, color }.
-    function C.worth(id)
+    function C.worth(id, noChain)
         local out = {}
         local own, r = C.bestUpgrade(id)
         if own then
@@ -7245,7 +7246,7 @@ do
             end
         end
         local c = C.chain(id)
-        if c.before + c.after > 0 then
+        if not noChain and c.before + c.after > 0 then
             local text = L.QT_WORTH_STEP:format(c.before + 1, c.before + c.after + 1)
             if c.last then text = text .. " " .. L.QT_WORTH_LEADS:format(field(QDB.Quest, c.last, "name") or ("#" .. c.last)) end
             out[#out + 1] = { text, C.purple }
@@ -7262,7 +7263,7 @@ do
                 end
             end
         end
-        if #c.next > 1 then
+        if not noChain and #c.next > 1 then
             local n = {}
             for i = 1, math.min(4, #c.next) do n[i] = field(QDB.Quest, c.next[i], "name") or ("#" .. c.next[i]) end
             out[#out + 1] = { L.QT_WORTH_OPENS:format(table.concat(n, ", ")), C.info }
@@ -7972,7 +7973,8 @@ end
 
 local showDetails
 function C.setupDetails()
-    local DW, DH = 440, 560
+    local DW, DH = 500, 560
+    local SIDE_W = 270 -- the quest chain panel, to the right of the window's main column
     local win, sf, child, scrollBar
     local texts, rows, marks, callouts, cards = {}, {}, {}, {}, {}
     local usedT, usedR, usedM, usedCal, usedCard = 0, 0, 0, 0, 0
@@ -8100,32 +8102,57 @@ function C.setupDetails()
         local iconGap = hasIcon and 20 or 0
         local leftPad = (opts.bar and (padX + 2) or padX) + iconGap
         local font = opts.font or C.dfont.body
+        local shown, place = s or "", nil
+        if opts.questID and not opts.done then shown, place = C.placeLink(opts.questID, shown) end
+        local clickable = place ~= nil or (opts.go and opts.questID ~= nil)
         box.fs:SetFontObject(font)
         if box.fs.SetSpacing then box.fs:SetSpacing(opts.spacing or 2) end
         box.fs:ClearAllPoints()
         box.fs:SetPoint("TOPLEFT", box, "TOPLEFT", leftPad, -padY)
-        box.fs:SetWidth(math.max(40, cw - leftPad - padX))
-        local shown, place = s or "", nil
-        if opts.questID and not opts.done then shown, place = C.placeLink(opts.questID, shown) end
+        box.fs:SetWidth(math.max(40, cw - leftPad - padX - (clickable and 20 or 0)))
         box.fs:SetText(shown)
         local c = opts.color or C.text
         box.fs:SetTextColor(c[1], c[2], c[3])
         box.place = place
+        box.goQuest = opts.go and opts.questID or nil
         if not box.placeInit then
             box.placeInit = true
             box:SetScript("OnMouseUp", function(self, button)
                 local pl = self.place
-                if pl and button == "LeftButton" then C.waypoint(pl.map, pl.x, pl.y, pl.name) end
+                if button ~= "LeftButton" then return end
+                if pl then
+                    C.waypoint(pl.map, pl.x, pl.y, pl.name)
+                elseif self.goQuest then
+                    goThere(self.goQuest, win.mode, win.title:GetText())
+                end
             end)
             box:SetScript("OnEnter", function(self)
-                if not self.place then return end
+                if not (self.place or self.goQuest) then return end
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:SetText(L.QT_CLICK_PLACE:format(self.place.name), 0.3, 0.72, 1)
+                if self.place then
+                    GameTooltip:SetText(L.QT_CLICK_PLACE:format(self.place.name), 0.3, 0.72, 1)
+                else
+                    GameTooltip:SetText(win.mode == "giver" and L.QT_CLICK_GO_GIVER or L.QT_CLICK_GO, 0.4, 1, 0.4)
+                end
                 GameTooltip:Show()
             end)
             box:SetScript("OnLeave", function() GameTooltip:Hide() end)
         end
-        box:EnableMouse(place ~= nil)
+        box:EnableMouse(clickable)
+        if clickable and not box.goIcon then
+            box.goIcon = box:CreateTexture(nil, "ARTWORK")
+            box.goIcon:SetSize(12, 12)
+            box.goIcon:SetPoint("RIGHT", box, "RIGHT", -8, 0)
+            box.goIcon:SetTexture(C.arrow)
+            box.hl = box:CreateTexture(nil, "HIGHLIGHT")
+            box.hl:SetAllPoints()
+        end
+        if box.goIcon then
+            box.goIcon:SetShown(clickable)
+            box.goIcon:SetVertexColor(C.accent[1], C.accent[2], C.accent[3], 0.95)
+            box.hl:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.16)
+            box.hl:SetShown(clickable)
+        end
 
         local th = math.max(hasIcon and (opts.iconSize or 12) or 12, math.ceil(box.fs:GetStringHeight() or 12))
         local h = th + padY * 2
@@ -8420,6 +8447,11 @@ function C.setupDetails()
                 win.costPill:ClearAllPoints()
                 win.costPill:SetPoint("LEFT", win.statusPill, "RIGHT", 6, 0)
             end
+            if win.worthPill and win.worthPill:IsShown() then
+                win.worthPill:ClearAllPoints()
+                local after = (win.costPill and win.costPill:IsShown()) and win.costPill or win.statusPill
+                win.worthPill:SetPoint("LEFT", after, "RIGHT", 6, 0)
+            end
         end
         local bandH = math.max(62, 12 + titleH + 5 + metaH + pillH + 12)
         win.hi, win.bandH = hi, bandH
@@ -8427,7 +8459,7 @@ function C.setupDetails()
 
         sf:ClearAllPoints()
         sf:SetPoint("TOPLEFT", win, "TOPLEFT", pad, -(hi + bandH + 6))
-        sf:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -(pad + 8), 52)
+        sf:SetPoint("BOTTOMRIGHT", win, "BOTTOMLEFT", DW - pad - 8, 52)
         child:SetWidth(cw)
 
         if win.topFade then
@@ -8445,12 +8477,12 @@ function C.setupDetails()
         end
 
         scrollBar:ClearAllPoints()
-        scrollBar:SetPoint("TOPRIGHT", win, "TOPRIGHT", -(pad - 2), -(hi + bandH + 6))
-        scrollBar:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -(pad - 2), 52)
+        scrollBar:SetPoint("TOPRIGHT", win, "TOPLEFT", DW - (pad - 2), -(hi + bandH + 6))
+        scrollBar:SetPoint("BOTTOMRIGHT", win, "BOTTOMLEFT", DW - (pad - 2), 52)
 
         win.foot:ClearAllPoints()
         win.foot:SetPoint("BOTTOMLEFT", hi, 44)
-        win.foot:SetPoint("BOTTOMRIGHT", -hi, 44)
+        win.foot:SetPoint("BOTTOMRIGHT", win, "BOTTOMLEFT", DW - hi, 44)
 
         local innerW = DW - 2 * pad
         local goW = math.max(106, math.floor(innerW * 0.28))
@@ -8467,7 +8499,12 @@ function C.setupDetails()
         win.link:SetPoint("LEFT", win.map, "RIGHT", 8, 0)
         win.abandon:SetWidth(abW)
         win.abandon:ClearAllPoints()
-        win.abandon:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -pad, 10)
+        win.abandon:SetPoint("BOTTOMRIGHT", win, "BOTTOMLEFT", DW - pad, 10)
+        if win.side then
+            win.side:ClearAllPoints()
+            win.side:SetPoint("TOPLEFT", win, "TOPLEFT", DW, -(hi + bandH + 6))
+            win.side:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -pad, 10)
+        end
     end
 
     local function makeDetailButton(parent, label, width, kind)
@@ -8625,9 +8662,9 @@ function C.setupDetails()
         return b
     end
 
-    local function setStatusPill(label, col)
-        if not (win and win.statusPill) then return end
-        local p = win.statusPill
+    local function setStatusPill(label, col, p)
+        p = p or (win and win.statusPill)
+        if not p then return end
         if not label or not col then
             p:Hide()
             return
@@ -8645,230 +8682,8 @@ function C.setupDetails()
         p:Show()
     end
 
-    local function refresh()
-        if not (win and win:IsShown() and current) then return end
-        usedT, usedR, usedM, usedCal, usedCard = 0, 0, 0, 0, 0
-        local id = current
-        local logIndex = C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(id)
-        local inLog = logIndex and logIndex > 0 and onQuest(id)
-        local complete = inLog and C_QuestLog.IsComplete(id)
-        local failed = inLog and C_QuestLog.IsFailed and C_QuestLog.IsFailed(id)
-        -- Turned in already (not in the log): the player cannot take it again, and must see that at once.
-        local alreadyDone = not inLog and done(id)
-        if inLog and not failed and not (frame and frame:IsShown()) then C.refreshTimers() end
-        local left, total
-        if inLog and not failed then left, total = C.timeLeft(id) end
-        local level = field(QDB.Quest, id, "questLevel")
-        if inLog then
-            local info = C_QuestLog.GetInfo(logIndex)
-            level = info and (info.level or info.difficultyLevel) or level
-        end
-        local title = (inLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id))
-            or field(QDB.Quest, id, "name") or ("#" .. id)
-        win.title:SetFontObject(C.dfont.title)
-        win.title:SetText(title)
-        win.title:SetTextColor(titleColor(level))
-        local meta = {}
-        meta[#meta + 1] = L.QT_D_LEVEL:format(level or 0)
-        local z = questZone(id)
-        if z then meta[#meta + 1] = areaName(z) end
-        win.metaBase = table.concat(meta, "  ·  ")
-        win.timedQuest = left and id or nil
-        if left then
-            local col = C.timerColor(left, total)
-            meta[#meta + 1] = ("|cff%02x%02x%02x%s|r"):format(math.floor(col[1] * 255), math.floor(col[2] * 255), math.floor(col[3] * 255), C.timerText(left))
-        elseif C.isWeekly(id, title) and not alreadyDone then
-            local sec = C.weeklyResetSeconds()
-            if sec then
-                meta[#meta + 1] = ("|cff%02x%02x%02x%s|r"):format(math.floor(C.accent[1] * 255),
-                    math.floor(C.accent[2] * 255), math.floor(C.accent[3] * 255),
-                    L.QT_WEEKLY_RESETS:format(C.weeklyTimeText(sec)))
-            end
-        end
-        win.meta:SetFontObject(C.dfont.small)
-        win.meta:SetText(table.concat(meta, "  ·  "))
-        local pc = proseColor()
-        win.meta:SetTextColor(pc[1], pc[2], pc[3])
-        if failed then
-            setStatusPill(FAILED or "Failed", C.warn)
-        elseif complete then
-            setStatusPill(L.QT_COMPLETE, C.done)
-        elseif alreadyDone then
-            setStatusPill(L.QT_D_ALREADY_DONE, C.done)
-        elseif not inLog then
-            setStatusPill(L.QT_D_NOT_TAKEN, C.shop)
-        else
-            setStatusPill(L.QL_IN_LOG, C.info)
-        end
-        C.setT05CostPill(win.costPill, inLog and id)
-        updateLayout()
-
-        local _, _, cw = metrics()
-        local y = 2
-        if alreadyDone then
-            local note = L.QT_D_ALREADY_DONE_NOTE
-            if C.isWeekly(id, title) then
-                local label = C.weeklyResetLabel(C.weeklyResetSeconds())
-                note = label and L.QT_D_WEEKLY_DONE_NOTE:format(label) or L.QT_D_WEEKLY_DONE_NOTE_PLAIN
-            end
-            y = cardText(y, "|T" .. C.check .. ":14:14|t  " .. note, {
-                bg = surfaceBg(C.done, 0.22, 0.80),
-                border = cardBorder(C.done, 0.60),
-                bar = C.done,
-                barA = 1,
-                color = C.done,
-                padY = 8,
-                gap = 6,
-            })
-        end
-        -- Why it matters, first: upgrades and the chain.
-        local worth = C.worth(id)
-        if #worth > 0 then
-            y = section(y, L.QT_D_WORTH)
-            for _, w in ipairs(worth) do
-                y = cardText(y, w[1], {
-                    bg = surfaceBg(w[2], 0.16, 0.72),
-                    border = cardBorder(w[2], 0.36),
-                    bar = w[2],
-                    barA = 0.85,
-                    icon = C.dot,
-                    iconSize = 5,
-                    iconColor = w[2],
-                    color = w[2],
-                    padY = 6,
-                    gap = 4,
-                })
-            end
-        end
-
-        y = section(y, L.QT_D_OBJECTIVES)
-        -- A finished quest has nothing left to do here: its objectives fold into one line (click to open them).
-        C.objOpen = C.objOpen or {}
-        local showObj = not complete or C.objOpen[id] == true
-        local tg = win.objToggle
-        if complete then
-            if not tg then
-                tg = CreateFrame("Button", nil, child, BackdropTemplateMixin and "BackdropTemplate" or nil)
-                tg.fs = tg:CreateFontString(nil, "OVERLAY")
-                tg.fs:SetPoint("LEFT", 12, 0)
-                tg.fs:SetPoint("RIGHT", -12, 0)
-                tg.fs:SetJustifyH("LEFT")
-                tg.fs:SetWordWrap(false)
-                tg.hl = tg:CreateTexture(nil, "HIGHLIGHT")
-                tg.hl:SetAllPoints()
-                tg:RegisterForClicks("LeftButtonUp")
-                tg:SetScript("OnClick", function(self)
-                    if self.questID then
-                        C.objOpen[self.questID] = not C.objOpen[self.questID]
-                        refresh()
-                    end
-                end)
-                win.objToggle = tg
-            end
-            tg.questID = id
-            local bg = surfaceBg(C.done, 0.15, 0.68)
-            local br = cardBorder(C.done, 0.34)
-            if tg.SetBackdrop then
-                tg:SetBackdrop({ bgFile = C.dot, edgeFile = C.dot, edgeSize = 1 })
-                tg:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 0.7)
-                tg:SetBackdropBorderColor(br[1], br[2], br[3], br[4] or 0.3)
-            end
-            tg.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
-            tg.fs:SetFontObject(C.dfont.body)
-            tg.fs:SetText((showObj and L.QT_D_OBJ_HIDE or L.QT_D_OBJ_DONE))
-            tg.fs:SetTextColor(C.done[1], C.done[2], C.done[3])
-            tg:ClearAllPoints()
-            tg:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
-            tg:SetSize(cw, 28)
-            tg:Show()
-            y = y + 32
-        elseif tg then
-            tg:Hide()
-        end
-        local description, objectivesText
-        if inLog and GetQuestLogQuestText then
-            local ok, d, o = pcall(GetQuestLogQuestText, logIndex)
-            if ok then description, objectivesText = d, o end
-        end
-        local hadLiveObj = false
-        if inLog and showObj then
-            for _, o in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
-                if o.text and o.text ~= "" then
-                    hadLiveObj = true
-                    if o.finished then
-                        y = cardText(y, o.text, {
-                            bg = surfaceBg(C.done, 0.15, 0.68),
-                            border = cardBorder(C.done, 0.34),
-                            bar = C.done,
-                            barA = 0.75,
-                            icon = C.check,
-                            iconSize = 14,
-                            color = { C.done[1] * 0.55 + C.dim[1] * 0.45, C.done[2] * 0.55 + C.dim[2] * 0.45, C.done[3] * 0.55 + C.dim[3] * 0.45 },
-                            padY = 7,
-                            gap = 5,
-                        })
-                    else
-                        y = cardText(y, o.text, {
-                            bg = surfaceBg(nil, 0, 0.74),
-                            border = cardBorder(nil),
-                            bar = C.accent,
-                            barA = 0.85,
-                            icon = C.dot,
-                            iconSize = 6,
-                            iconColor = C.accent,
-                            color = C.text,
-                            padY = 7,
-                            gap = 5,
-                            questID = id,
-                        })
-                    end
-                end
-            end
-        end
-        if not (objectivesText and objectivesText ~= "") then
-            local t = field(QDB.Quest, id, "objectivesText")
-            if type(t) == "table" then objectivesText = table.concat(t, "\n") end
-        end
-        if showObj and objectivesText and objectivesText ~= "" then
-            if hadLiveObj then
-                y = cardText(y + 1, objectivesText, {
-                    bg = sunkenBg(),
-                    border = cardBorder(nil),
-                    font = C.dfont.small,
-                    color = pc,
-                    spacing = 3,
-                    padY = 7,
-                    gap = 5,
-                    questID = id,
-                })
-            else
-                y = cardText(y, objectivesText, {
-                    bg = surfaceBg(nil, 0, 0.74),
-                    border = cardBorder(nil),
-                    bar = C.accent,
-                    barA = 0.65,
-                    color = C.text,
-                    spacing = 3,
-                    padY = 8,
-                    gap = 5,
-                    questID = id,
-                })
-            end
-        end
-
-        -- The Dungeon Journal's guide, when it has this quest.
-        local entry = journalQuest(id)
-        if entry then
-            local firstNote = true
-            for _, key in ipairs({ "objective", "note", "warning" }) do
-                local s = (showObj or key ~= "objective") and journalText(id, entry, key)
-                if s then
-                    if firstNote then y = y + 3; firstNote = false end
-                    y = callout(y, s, key == "warning" and C.warn or C.info)
-                end
-            end
-        end
-
+    -- The "where to look" cards of the quest (split from refresh: Lua 5.1 allows 60 upvalues per function).
+    local function renderLook(y, id, complete, pc, cw)
         -- Where to look: the mobs, objects and places the objectives name (and the few that drop a quest item), each
         -- with its model, rank, level and the places it is at. Every place is a button: it puts a waypoint there, so
         -- the player can run from one to the next. The player's own zone comes first, the nearest place first.
@@ -9170,6 +8985,228 @@ function C.setupDetails()
             end
         end
         for i = usedMob + 1, #win.mobRows do win.mobRows[i]:Hide() end
+        return y
+    end
+
+    local function refresh()
+        if not (win and win:IsShown() and current) then return end
+        usedT, usedR, usedM, usedCal, usedCard = 0, 0, 0, 0, 0
+        local id = current
+        local logIndex = C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(id)
+        local inLog = logIndex and logIndex > 0 and onQuest(id)
+        local complete = inLog and C_QuestLog.IsComplete(id)
+        local failed = inLog and C_QuestLog.IsFailed and C_QuestLog.IsFailed(id)
+        -- Turned in already (not in the log): the player cannot take it again, and must see that at once.
+        local alreadyDone = not inLog and done(id)
+        if inLog and not failed and not (frame and frame:IsShown()) then C.refreshTimers() end
+        local left, total
+        if inLog and not failed then left, total = C.timeLeft(id) end
+        local level = field(QDB.Quest, id, "questLevel")
+        if inLog then
+            local info = C_QuestLog.GetInfo(logIndex)
+            level = info and (info.level or info.difficultyLevel) or level
+        end
+        local title = (inLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id))
+            or field(QDB.Quest, id, "name") or ("#" .. id)
+        win.title:SetFontObject(C.dfont.title)
+        win.title:SetText(title)
+        win.title:SetTextColor(titleColor(level))
+        local meta = {}
+        meta[#meta + 1] = L.QT_D_LEVEL:format(level or 0)
+        local z = questZone(id)
+        if z then meta[#meta + 1] = areaName(z) end
+        win.metaBase = table.concat(meta, "  ·  ")
+        win.timedQuest = left and id or nil
+        if left then
+            local col = C.timerColor(left, total)
+            meta[#meta + 1] = ("|cff%02x%02x%02x%s|r"):format(math.floor(col[1] * 255), math.floor(col[2] * 255), math.floor(col[3] * 255), C.timerText(left))
+        elseif C.isWeekly(id, title) and not alreadyDone then
+            local sec = C.weeklyResetSeconds()
+            if sec then
+                meta[#meta + 1] = ("|cff%02x%02x%02x%s|r"):format(math.floor(C.accent[1] * 255),
+                    math.floor(C.accent[2] * 255), math.floor(C.accent[3] * 255),
+                    L.QT_WEEKLY_RESETS:format(C.weeklyTimeText(sec)))
+            end
+        end
+        win.meta:SetFontObject(C.dfont.small)
+        win.meta:SetText(table.concat(meta, "  ·  "))
+        local pc = proseColor()
+        win.meta:SetTextColor(pc[1], pc[2], pc[3])
+        if failed then
+            setStatusPill(FAILED or "Failed", C.warn)
+        elseif complete then
+            setStatusPill(L.QT_COMPLETE, C.done)
+        elseif alreadyDone then
+            setStatusPill(L.QT_D_ALREADY_DONE, C.done)
+        elseif not inLog then
+            setStatusPill(L.QT_D_NOT_TAKEN, C.shop)
+        else
+            setStatusPill(L.QL_IN_LOG, C.info)
+        end
+        C.setT05CostPill(win.costPill, inLog and id)
+        -- Why it is worth doing (an upgrade, a breadcrumb): a tag beside the status, the details on hover.
+        win.worthLines = C.worth(id, true)
+        local wtag, wcol = C.tag(id, true)
+        if #win.worthLines > 0 and wtag then
+            setStatusPill(wtag, wcol, win.worthPill)
+        else
+            setStatusPill(nil, nil, win.worthPill)
+        end
+        win.tree = C.chainTree(id)
+        win.side:SetShown(win.tree ~= nil)
+        win:SetWidth(win.tree and DW + win.sideW or DW)
+        updateLayout()
+
+        local _, _, cw = metrics()
+        local y = 2
+        if alreadyDone then
+            local note = L.QT_D_ALREADY_DONE_NOTE
+            if C.isWeekly(id, title) then
+                local label = C.weeklyResetLabel(C.weeklyResetSeconds())
+                note = label and L.QT_D_WEEKLY_DONE_NOTE:format(label) or L.QT_D_WEEKLY_DONE_NOTE_PLAIN
+            end
+            y = cardText(y, "|T" .. C.check .. ":14:14|t  " .. note, {
+                bg = surfaceBg(C.done, 0.22, 0.80),
+                border = cardBorder(C.done, 0.60),
+                bar = C.done,
+                barA = 1,
+                color = C.done,
+                padY = 8,
+                gap = 6,
+            })
+        end
+        y = section(y, L.QT_D_OBJECTIVES)
+        -- A finished quest has nothing left to do here: its objectives fold into one line (click to open them).
+        C.objOpen = C.objOpen or {}
+        local showObj = not complete or C.objOpen[id] == true
+        local tg = win.objToggle
+        if complete then
+            if not tg then
+                tg = CreateFrame("Button", nil, child, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                tg.fs = tg:CreateFontString(nil, "OVERLAY")
+                tg.fs:SetPoint("LEFT", 12, 0)
+                tg.fs:SetPoint("RIGHT", -12, 0)
+                tg.fs:SetJustifyH("LEFT")
+                tg.fs:SetWordWrap(false)
+                tg.hl = tg:CreateTexture(nil, "HIGHLIGHT")
+                tg.hl:SetAllPoints()
+                tg:RegisterForClicks("LeftButtonUp")
+                tg:SetScript("OnClick", function(self)
+                    if self.questID then
+                        C.objOpen[self.questID] = not C.objOpen[self.questID]
+                        refresh()
+                    end
+                end)
+                win.objToggle = tg
+            end
+            tg.questID = id
+            local bg = surfaceBg(C.done, 0.15, 0.68)
+            local br = cardBorder(C.done, 0.34)
+            if tg.SetBackdrop then
+                tg:SetBackdrop({ bgFile = C.dot, edgeFile = C.dot, edgeSize = 1 })
+                tg:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 0.7)
+                tg:SetBackdropBorderColor(br[1], br[2], br[3], br[4] or 0.3)
+            end
+            tg.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
+            tg.fs:SetFontObject(C.dfont.body)
+            tg.fs:SetText((showObj and L.QT_D_OBJ_HIDE or L.QT_D_OBJ_DONE))
+            tg.fs:SetTextColor(C.done[1], C.done[2], C.done[3])
+            tg:ClearAllPoints()
+            tg:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
+            tg:SetSize(cw, 28)
+            tg:Show()
+            y = y + 32
+        elseif tg then
+            tg:Hide()
+        end
+        local description, objectivesText
+        if inLog and GetQuestLogQuestText then
+            local ok, d, o = pcall(GetQuestLogQuestText, logIndex)
+            if ok then description, objectivesText = d, o end
+        end
+        local hadLiveObj = false
+        if inLog and showObj then
+            for _, o in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
+                if o.text and o.text ~= "" then
+                    hadLiveObj = true
+                    if o.finished then
+                        y = cardText(y, o.text, {
+                            bg = surfaceBg(C.done, 0.15, 0.68),
+                            border = cardBorder(C.done, 0.34),
+                            bar = C.done,
+                            barA = 0.75,
+                            icon = C.check,
+                            iconSize = 14,
+                            color = { C.done[1] * 0.55 + C.dim[1] * 0.45, C.done[2] * 0.55 + C.dim[2] * 0.45, C.done[3] * 0.55 + C.dim[3] * 0.45 },
+                            padY = 7,
+                            gap = 5,
+                        })
+                    else
+                        y = cardText(y, o.text, {
+                            bg = surfaceBg(nil, 0, 0.74),
+                            border = cardBorder(nil),
+                            bar = C.accent,
+                            barA = 0.85,
+                            icon = C.dot,
+                            iconSize = 6,
+                            iconColor = C.accent,
+                            color = C.text,
+                            padY = 7,
+                            gap = 5,
+                            questID = id,
+                            go = true,
+                        })
+                    end
+                end
+            end
+        end
+        if not (objectivesText and objectivesText ~= "") then
+            local t = field(QDB.Quest, id, "objectivesText")
+            if type(t) == "table" then objectivesText = table.concat(t, "\n") end
+        end
+        if showObj and objectivesText and objectivesText ~= "" then
+            if hadLiveObj then
+                y = cardText(y + 1, objectivesText, {
+                    bg = sunkenBg(),
+                    border = cardBorder(nil),
+                    font = C.dfont.small,
+                    color = pc,
+                    spacing = 3,
+                    padY = 7,
+                    gap = 5,
+                    questID = id,
+                    go = true,
+                })
+            else
+                y = cardText(y, objectivesText, {
+                    bg = surfaceBg(nil, 0, 0.74),
+                    border = cardBorder(nil),
+                    bar = C.accent,
+                    barA = 0.65,
+                    color = C.text,
+                    spacing = 3,
+                    padY = 8,
+                    gap = 5,
+                    questID = id,
+                    go = true,
+                })
+            end
+        end
+
+        -- The Dungeon Journal's guide, when it has this quest.
+        local entry = journalQuest(id)
+        if entry then
+            local firstNote = true
+            for _, key in ipairs({ "objective", "warning" }) do
+                local s = (showObj or key ~= "objective") and journalText(id, entry, key)
+                if s then
+                    if firstNote then y = y + 3; firstNote = false end
+                    y = callout(y, s, key == "warning" and C.warn or C.info)
+                end
+            end
+        end
+
+        y = renderLook(y, id, complete, pc, cw)
 
         local whereLines = {}
         local whereGo = {} -- { ent, id } the start / turn-in NPCs and objects, each a button that marks it on the map
@@ -9325,25 +9362,55 @@ function C.setupDetails()
                 end
                 y = reward(y, r)
             end
-            if not inLog and #rewards > 0 then y = text(y, 0, L.QT_D_DB_REWARDS, C.dfont.small, C.dim) end
         end
 
-        -- The quest chain as a tree: done steps ticked, this one marked, the ones in the log blue, the rest by
-        -- level colour; branches stepped in. A click opens that step here.
+        -- The quest chain, in the panel on the right: a progress bar, then every step with the zone it is done in;
+        -- done steps ticked, the one shown marked, the ones in the log blue, the next one tagged. A click opens it.
         win.chainRows = win.chainRows or {}
         local usedC = 0
-        local tree = C.chainTree(id)
+        local tree = win.tree
         if tree then
-            local pos = 1
+            local side = win.side
+            local _, sidePad = metrics()
+            local sideCw = win.sideW - sidePad - 14
+            side.child:SetWidth(sideCw)
+            local hb = cardBorder(nil)
+            side.line:SetColorTexture(hb[1], hb[2], hb[3], hb[4])
+            side.title:SetFontObject(C.dfont.small)
+            side.title:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
+            side.title:SetText(L.QT_D_CHAIN:upper())
+            side.count:SetFontObject(C.dfont.small)
+            side.count:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+            -- Steps: the alternatives of one step (a quest handing out a random one) count once.
+            local order, stepOf, stepDone, stepLog = {}, {}, {}, {}
             for i, n in ipairs(tree) do
-                if n.current then pos = i end
+                local key = n.group and ("g" .. n.group) or ("q" .. n.id)
+                stepOf[i] = key
+                if stepDone[key] == nil then
+                    order[#order + 1] = key
+                    stepDone[key] = false
+                end
+                if done(n.id) then stepDone[key] = true end
+                if onQuest(n.id) then stepLog[key] = true end
             end
-            y = section(y, L.QT_D_CHAIN:format(pos, #tree))
-            for _, n in ipairs(tree) do
+            local doneCount, nextKey = 0, nil
+            for _, key in ipairs(order) do
+                if stepDone[key] then
+                    doneCount = doneCount + 1
+                elseif not nextKey then
+                    nextKey = key
+                end
+            end
+            side.count:SetText(L.QT_D_CHAIN_DONE:format(doneCount, #order))
+            side.barBg:SetColorTexture(C.barBg[1], C.barBg[2], C.barBg[3], math.max(0.35, C.barBg[4] or 0.4))
+            side.barFill:SetColorTexture(C.done[1], C.done[2], C.done[3], 0.95)
+            side.barFill:SetWidth(math.max(0.01, (sideCw - 2) * doneCount / math.max(1, #order)))
+            local sy, curY = 0, 0
+            for i, n in ipairs(tree) do
                 usedC = usedC + 1
                 local b = win.chainRows[usedC]
                 if not b then
-                    b = CreateFrame("Button", nil, child)
+                    b = CreateFrame("Button", nil, side.child)
                     b.curBg = b:CreateTexture(nil, "BACKGROUND")
                     b.curBg:SetAllPoints()
                     b.curBg:Hide()
@@ -9353,12 +9420,14 @@ function C.setupDetails()
                     b.curBar:SetWidth(3)
                     b.curBar:Hide()
                     b.icon = b:CreateTexture(nil, "ARTWORK")
-                    b.icon:SetPoint("LEFT", 0, 0)
+                    b.tag = b:CreateFontString(nil, "OVERLAY")
+                    b.tag:SetPoint("TOPRIGHT", -6, -5)
                     b.label = b:CreateFontString(nil, "OVERLAY")
-                    b.label:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
-                    b.label:SetPoint("RIGHT", -6, 0)
                     b.label:SetJustifyH("LEFT")
                     b.label:SetWordWrap(false)
+                    b.zone = b:CreateFontString(nil, "OVERLAY")
+                    b.zone:SetJustifyH("LEFT")
+                    b.zone:SetWordWrap(false)
                     b.hl = b:CreateTexture(nil, "HIGHLIGHT")
                     b.hl:SetAllPoints()
                     b:RegisterForClicks("LeftButtonUp")
@@ -9367,7 +9436,7 @@ function C.setupDetails()
                     end)
                     b:SetScript("OnEnter", function(self)
                         if self.questID == current then return end
-                        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
                         GameTooltip:AddLine(self.label:GetText() or "", 1, 1, 1)
                         GameTooltip:AddLine(L.QT_CLICK_DETAILS, 0.4, 1, 0.4)
                         GameTooltip:Show()
@@ -9379,13 +9448,23 @@ function C.setupDetails()
                 local q = n.id
                 local lvl = field(QDB.Quest, q, "questLevel")
                 local name = field(QDB.Quest, q, "name") or ("#" .. q)
-                local x = math.min(n.depth, 5) * 14
+                local z = questZone(q)
+                local zoneText = z and areaName(z) or nil
+                if n.alt then
+                    local one = L.QT_D_CHAIN_ONEOF:format(n.alt)
+                    zoneText = zoneText and (one .. "  ·  " .. zoneText) or one
+                end
+                local x = math.min(n.depth, 3) * 10
+                local h = zoneText and 36 or 24
                 b.questID = q
                 b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", child, "TOPLEFT", x, -y)
-                b:SetSize(cw - x, 24)
+                b:SetPoint("TOPLEFT", side.child, "TOPLEFT", x, -sy)
+                b:SetSize(sideCw - x, h)
                 b.label:SetFontObject(C.dfont.body)
                 b.label:SetText(("[%s] %s"):format(lvl and lvl > 0 and lvl or "?", name))
+                b.zone:SetFontObject(C.dfont.small)
+                b.zone:SetText(zoneText or "")
+                b.zone:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
                 local col, tex, size, tint
                 if n.current then
                     col, tex, size, tint = C.accent, C.arrow, 13, C.accent
@@ -9393,6 +9472,7 @@ function C.setupDetails()
                     b.curBg:Show()
                     b.curBar:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.90)
                     b.curBar:Show()
+                    curY = sy
                 else
                     b.curBg:Hide()
                     b.curBar:Hide()
@@ -9405,18 +9485,32 @@ function C.setupDetails()
                         col, tex, size, tint = { r, g, bl }, C.dot, 6, C.dim
                     end
                 end
+                local isNext = stepOf[i] == nextKey and not stepLog[nextKey] and not done(q)
+                b.tag:SetFontObject(C.dfont.small)
+                b.tag:SetText(isNext and L.QT_D_CHAIN_NEXT or "")
+                b.tag:SetTextColor(C.shop[1], C.shop[2], C.shop[3])
                 b.icon:SetTexture(tex)
                 b.icon:SetSize(size, size)
                 b.icon:ClearAllPoints()
-                b.icon:SetPoint("LEFT", (14 - size) / 2 + 5, 0)
+                b.icon:SetPoint("TOPLEFT", (14 - size) / 2 + 5, -(5 + (13 - math.min(size, 13)) / 2))
                 b.label:ClearAllPoints()
-                b.label:SetPoint("LEFT", 24, 0)
-                b.label:SetPoint("RIGHT", -6, 0)
+                b.label:SetPoint("TOPLEFT", 24, -4)
+                b.label:SetPoint("RIGHT", b.tag, "LEFT", -4, 0)
+                b.zone:ClearAllPoints()
+                b.zone:SetPoint("TOPLEFT", 24, -20)
+                b.zone:SetPoint("RIGHT", -6, 0)
                 local t = tint or { 1, 1, 1 }
                 b.icon:SetVertexColor(t[1], t[2], t[3])
                 b.label:SetTextColor(col[1], col[2], col[3])
                 b:Show()
-                y = y + 26
+                sy = sy + h + 2
+            end
+            side.child:SetHeight(math.max(1, sy))
+            if win.sideFor ~= id then
+                win.sideFor = id
+                local sfH = side.sf:GetHeight()
+                if not sfH or sfH < 10 then sfH = 400 end
+                side.sf:SetVerticalScroll(math.max(0, math.min(math.max(0, sy - sfH), curY - 70)))
             end
         end
         for i = usedC + 1, #win.chainRows do win.chainRows[i]:Hide() end
@@ -9564,6 +9658,23 @@ function C.setupDetails()
         cost:Hide()
         win.costPill = cost
 
+        local worthPill = CreateFrame("Frame", nil, win, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        worthPill.label = worthPill:CreateFontString(nil, "OVERLAY")
+        worthPill.label:SetPoint("CENTER", 0, 0)
+        worthPill.label:SetWordWrap(false)
+        worthPill:EnableMouse(true)
+        worthPill:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+            GameTooltip:SetText(L.QT_D_WORTH, 1, 1, 1)
+            for _, w in ipairs(win.worthLines or {}) do
+                GameTooltip:AddLine(w[1], w[2][1], w[2][2], w[2][3], true)
+            end
+            GameTooltip:Show()
+        end)
+        worthPill:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        worthPill:Hide()
+        win.worthPill = worthPill
+
         sf = CreateFrame("ScrollFrame", nil, win)
         child = CreateFrame("Frame", nil, sf)
         child:SetSize(DW - 40, 1)
@@ -9679,6 +9790,40 @@ function C.setupDetails()
         end)
         scrollBar:SetScript("OnMouseWheel", function(_, delta) scrollBy(delta) end)
         scrollBar:Hide()
+
+        -- The quest chain, beside the main column.
+        local side = CreateFrame("Frame", nil, win)
+        win.side = side
+        win.sideW = SIDE_W
+        side:Hide()
+        side.line = side:CreateTexture(nil, "BORDER")
+        side.line:SetPoint("TOPLEFT", 0, 0)
+        side.line:SetPoint("BOTTOMLEFT", 0, 0)
+        side.line:SetWidth(1)
+        side.title = side:CreateFontString(nil, "OVERLAY")
+        side.title:SetPoint("TOPLEFT", 12, -2)
+        side.title:SetJustifyH("LEFT")
+        side.count = side:CreateFontString(nil, "OVERLAY")
+        side.count:SetPoint("TOPRIGHT", -2, -2)
+        side.count:SetJustifyH("RIGHT")
+        side.barBg = side:CreateTexture(nil, "ARTWORK")
+        side.barBg:SetPoint("TOPLEFT", 12, -22)
+        side.barBg:SetPoint("TOPRIGHT", -2, -22)
+        side.barBg:SetHeight(5)
+        side.barFill = side:CreateTexture(nil, "OVERLAY")
+        side.barFill:SetPoint("TOPLEFT", side.barBg, "TOPLEFT", 0, 0)
+        side.barFill:SetHeight(5)
+        side.sf = CreateFrame("ScrollFrame", nil, side)
+        side.sf:SetPoint("TOPLEFT", 12, -36)
+        side.sf:SetPoint("BOTTOMRIGHT", -2, 0)
+        side.child = CreateFrame("Frame", nil, side.sf)
+        side.child:SetSize(SIDE_W - 30, 1)
+        side.sf:SetScrollChild(side.child)
+        side.sf:EnableMouseWheel(true)
+        side.sf:SetScript("OnMouseWheel", function(self, delta)
+            local maxScroll = math.max(0, side.child:GetHeight() - self:GetHeight())
+            self:SetVerticalScroll(math.min(maxScroll, math.max(0, self:GetVerticalScroll() - delta * 40)))
+        end)
 
         local foot = win:CreateTexture(nil, "BORDER")
         foot:SetHeight(1)
@@ -11294,10 +11439,10 @@ function C.logQuestBody(y, e)
             sub(a.text, C.shop, { icon = C.coin, iconSize = 11 })
         end
     end
-    -- The journal's guide: what exactly to do here, its note and warning.
+    -- The journal's guide: what exactly to do here, and its warning.
     local entry = (here.dungeon or settings().hintsEverywhere) and journalQuest(id)
     if entry and not e.complete then
-        for _, key in ipairs({ "objective", "note", "warning" }) do
+        for _, key in ipairs({ "objective", "warning" }) do
             local s = journalText(id, entry, key)
             if s then sub(s, key == "warning" and C.warn or C.info, { icon = C.dot, iconSize = 4, iconColor = C.info }) end
         end

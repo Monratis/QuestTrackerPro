@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.117
+
+- **Quest chain panel**: the quest chain moved out of the quest details into its own panel on the right (shown for every quest that is part of a chain), and the details column is wider. It shows a progress bar and "X / Y steps done", the zone each step is done in, the step to do next, and marks quests that hand out one random follow-up as "one of N (random)". Click a step to open it.
+- **"Why do it" is a tag**: the upgrade / breadcrumb info is now a tag beside "In your quest log"; hover it for the details (training, GearQuest). Lines that only repeated the chain panel are gone.
+- **Clickable objectives**: an objective in the quest details has an arrow and highlights on hover; click it to set a waypoint to where it is done (or to the quest giver before you take it).
+- Removed the Dungeon Journal "note" lines (kept its objective and warning) and the "equipment from the quest database" hint.
+
 ## 1.0.0.116
 
 - The boss in the "Unlooted quest drop" reminder is now clickable: click the toast (or the boss link in the chat line) to see where it is - the Dungeon Map opens on the boss's floor, or in the open world a waypoint is set to its spawn.
