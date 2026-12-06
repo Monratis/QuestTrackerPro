@@ -503,8 +503,25 @@ function C.ownSide(id)
             end
         end
     end
-    return hasFlag(field(QDB.Quest, id, "requiredRaces"), raceFlag)
-        and hasFlag(field(QDB.Quest, id, "requiredClasses"), classFlag)
+    if not (hasFlag(field(QDB.Quest, id, "requiredRaces"), raceFlag)
+        and hasFlag(field(QDB.Quest, id, "requiredClasses"), classFlag)) then
+        return false
+    end
+    -- Like Questie: a quest only handed out by NPCs that are friendly to the other faction is not for this side
+    -- (a quest the race mask does not cover).
+    local starters = field(QDB.Quest, id, "startedBy")
+    local npcs = type(starters) == "table" and starters[1]
+    if type(npcs) == "table" and next(npcs) and not next(starters[2] or {}) and not next(starters[3] or {}) then
+        local mine = UnitFactionGroup and UnitFactionGroup("player")
+        local hostile = mine == "Alliance" and "H" or mine == "Horde" and "A" or nil
+        if hostile then
+            for _, npc in ipairs(npcs) do
+                if field(QDB.Npc, npc, "friendlyToFaction") ~= hostile then return true end
+            end
+            return false
+        end
+    end
+    return true
 end
 
 function C.doneRaw(id)
@@ -15309,6 +15326,9 @@ events:SetScript("OnEvent", function(self, event, arg1)
         end
         local raceID = select(3, UnitRace("player"))
         raceFlag = QDB.Enum and QDB.Enum.raceMaskById and QDB.Enum.raceMaskById[raceID]
+        -- Without the database's table an empty flag would let every quest through (the other faction's too): the
+        -- race mask is one bit per race ID.
+        if not raceFlag and type(raceID) == "number" and raceID > 0 then raceFlag = 2 ^ (raceID - 1) end
         local classID = select(3, UnitClass("player"))
         classFlag = classID and 2 ^ (classID - 1)
         playerFaction = UnitFactionGroup("player")

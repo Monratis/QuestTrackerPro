@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.120
+
+- **Race filter safety net**: if the quest database does not provide its race table, the character's race is worked out directly, so quests of the other faction are not let through.
+- **Quest givers of the other faction**: like Questie, a quest that is only handed out by NPCs friendly to the other faction is no longer offered, even when the database has no race mask for it.
+
 ## 1.0.0.119
 
 - **Tier 0.5 steps done under old IDs count as done**: the chain panel no longer shows the first steps as not done when you finished them as the older version of the quest.
