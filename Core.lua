@@ -716,7 +716,7 @@ do
     end
 
     -- One entry per message (repeats are counted); the window opens on each new one.
-    function ns.ReportError(msg, stack)
+    local function report(msg, stack)
         msg = tostring(msg)
         local e = byKey[msg]
         if e then
@@ -733,6 +733,11 @@ do
         errors[#errors + 1] = e
         print("|cffff5050Quest Tracker Pro: Lua error|r " .. msg .. "  |cff8f949e(/qtp errors)|r")
         ns.ShowErrors()
+    end
+
+    -- The error reporter itself must never raise: it runs inside error handlers and render recovery.
+    function ns.ReportError(msg, stack)
+        pcall(report, msg, stack)
     end
 
     -- Chained in front of the game's (or another error addon's) handler, which still runs as before.
