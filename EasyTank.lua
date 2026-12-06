@@ -2690,6 +2690,39 @@ function ET.RefreshAll(forceShowGPS)
     refreshEditorToolbar()
 end
 
+-- Shows a dungeon boss on the Dungeon Map: opens it on the boss's floor with the boss as the next target. True when
+-- the route of the dungeon you are in knows that boss (by NPC id, else by name).
+function ET.ShowBoss(npcID, name)
+    if not (hereID and gpsEnabled()) then return false end
+    local base = getBaseRoute(hereID)
+    if not base then return false end
+    local wanted = name and normName(name) or nil
+    local function find(route)
+        for i, st in ipairs(route and route.steps or {}) do
+            if st.kind == "boss" and ((npcID and st.npcID == npcID)
+                or (wanted and st.name and normName(st.name) == wanted)) then
+                return i, st
+            end
+        end
+    end
+    local route = getActiveRoute(hereID, activeWingId, manualFloor or currentFloor)
+    local idx, step = find(route)
+    if not idx then
+        for _, w in ipairs(base.wings or {}) do
+            idx, step = find(getActiveRoute(hereID, w.id))
+            if idx then
+                activeWingId = w.id
+                break
+            end
+        end
+    end
+    if not idx then return false end
+    manualFloor = step.floor or manualFloor
+    getRun().stepOverride = idx
+    ET.RefreshAll(true)
+    return true
+end
+
 function ET.ToggleGPS()
     local s = S()
     if not s.easyTank then

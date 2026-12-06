@@ -2404,6 +2404,7 @@ local function makeLootBanner()
 
     f:SetScript("OnDragStart", function(self)
         self.held = true
+        self.dragged = true
         self:StartMoving()
     end)
     f:SetScript("OnDragStop", function(self)
@@ -2412,8 +2413,14 @@ local function makeLootBanner()
         local point, _, relativePoint, x, y = self:GetPoint()
         settings().lootReminderPos = { point, relativePoint, x, y }
     end)
+    f:SetScript("OnMouseDown", function(self) self.dragged = nil end)
     f:SetScript("OnMouseUp", function(self, btn)
-        if btn == "RightButton" then
+        if btn == "LeftButton" then
+            -- A plain click (not the end of a drag) shows where the boss is.
+            if not self.dragged and self.primaryNpc and C.showBoss then
+                C.showBoss(self.primaryNpc, self.primaryName)
+            end
+        elseif btn == "RightButton" then
             if previewActive then
                 C.previewLootReminder(false)
             elseif self.primaryKey and ns.LootReminder and ns.LootReminder.Dismiss then
@@ -2624,6 +2631,7 @@ local function updateLootBanner(entries)
     C.skinLootBanner()
 
     f.primaryKey = first.key
+    f.primaryNpc, f.primaryName = first.npcID, first.name
     local hi = (C.backdrop and C.backdrop.headerInset) or 1
     local textW = (subtle and BANNER_W_SUBTLE or BANNER_W) - (subtle and 72 or 80) - hi
     f.title:SetWidth(textW)
@@ -2692,6 +2700,7 @@ function C.previewLootReminder(show, autoHideSec)
     f.icon:SetSize(40, 40)
     C.skinLootBanner()
     f.primaryKey = nil
+    f.primaryNpc, f.primaryName = nil, nil
     local hi = (C.backdrop and C.backdrop.headerInset) or 1
     f.title:SetWidth(BANNER_W - 80 - hi)
     f.sub:SetWidth(BANNER_W - 80 - hi)
@@ -4504,6 +4513,24 @@ function C.waypoint(mapID, x, y, title)
     if C.mapBeacon then C.mapBeacon(mapID, x, y, title) end
     ns.say(L.QT_PIN_FALLBACK:format(title or "?", x, y))
 end
+
+-- Where a boss is: on the Dungeon Map when it knows the boss (a dungeon route), else a waypoint to the boss's spawn
+-- in the open world. Used by the loot reminder (toast and chat link).
+function C.showBoss(npcID, name)
+    local ET = ns.EasyTank
+    if ET and ET.ShowBoss and ET.ShowBoss(npcID, name) then return true end
+    local spawns = npcID and field(QDB.Npc, npcID, "spawns")
+    for area, coords in pairs(type(spawns) == "table" and spawns or {}) do
+        local c = type(coords) == "table" and coords[1]
+        if type(c) == "table" and type(c[1]) == "number" and c[1] >= 0 and type(c[2]) == "number" then
+            pointTo(area, c[1], c[2], name)
+            return true
+        end
+    end
+    ns.say(L.QP_BOSS_UNKNOWN:format(name or "?"))
+    return false
+end
+ns.QT_ShowBoss = function(npcID, name) return C.showBoss(npcID, name) end
 
 -- The place C.waypoint was asked for is kept in memory (the "focus"): every time the world map shows, it draws a
 -- gold beacon with the name there (pulsing for a few seconds after the map opens, then a steady dot), on Blizzard's

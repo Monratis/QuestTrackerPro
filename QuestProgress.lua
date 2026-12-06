@@ -1618,6 +1618,7 @@ local seenByGuid = {}           -- guid -> { guid, npcID, name, at, isBoss }
 local seenByName = {}           -- lowerName -> entry
 local seenByNpc = {}            -- npcID -> entry
 local observedLootedItems = {}  -- itemID -> timestamp seen looted in group/self
+local handledAt = {}             -- itemID -> time a loot roll started for it
 local partyClaims = {}          -- "npcID:itemID" -> timestamp claimed by another QTP peer
 local partyChatAnnounced = {}   -- "npcID:itemID" -> timestamp already announced in party chat
 local openedLootGuids = {}      -- guid -> true during current loot window
@@ -1722,6 +1723,14 @@ local function itemDropsFromNpc(itemID, npcID)
     return map[npcID] == true
 end
 
+-- An item a loot roll decided is not on the corpse for anyone to forget: whoever won it has it (a quest item that
+-- drops for each player separately never rolls). True when a roll started at or after `since` (a few seconds of
+-- slack: the roll can start just before the death is noticed).
+local function handledSince(itemID, since)
+    local t = handledAt[itemID]
+    return t ~= nil and t >= (since or 0) - 5
+end
+
 local function isGuaranteedDrop(itemID, npcID, req, fromBossEvent, confirmedDropped, inInstance)
     local rate = ns.DropRate and ns.DropRate(itemID, npcID)
     if type(rate) == "number" then
@@ -1766,7 +1775,7 @@ local function neededSelfDrops(npcID, fromBossEvent, inInstance)
     for _, r in ipairs(refs or {}) do
         if r[3] then
             local o = (C_QuestLog.GetQuestObjectives(r[1]) or {})[r[2]]
-            if o and not o.finished then
+            if o and not o.finished and not handledSince(r[3], GetTime()) then
                 local seen = observedLootedItems[r[3]] ~= nil
                 local ok, rate = isGuaranteedDrop(r[3], npcID, o.numRequired, fromBossEvent, seen, inInstance)
                 if ok then
@@ -1776,6 +1785,7 @@ local function neededSelfDrops(npcID, fromBossEvent, inInstance)
                         questID = r[1],
                         objIdx = r[2],
                         rate = rate,
+                        at = GetTime(),
                         req = o.numRequired or 1,
                         itemName = iname,
                         itemLink = ilink,
@@ -1795,7 +1805,7 @@ local function filterActiveDrops(drops)
         local inLog = not C_QuestLog.GetLogIndexForQuestID or C_QuestLog.GetLogIndexForQuestID(d.questID)
         if inLog then
             local o = (C_QuestLog.GetQuestObjectives(d.questID) or {})[d.objIdx]
-            if o and not o.finished then
+            if o and not o.finished and not handledSince(d.item, d.at) then
                 local iname, ilink, title, icon = dropDisplayInfo(d.item, d.questID)
                 d.itemName, d.itemLink, d.title, d.icon = iname, ilink, title, icon
                 kept[#kept + 1] = d
@@ -2035,9 +2045,12 @@ local function verifySelfEntry(key, tries)
         if not e.subtle then
             local first = e.drops[1]
             local L = ns.L
+            -- The boss is a link: a click shows where it is (see the SetItemRef hook below).
+            local boss = e.name or "?"
+            if e.npcID then boss = ("|cff33ccff|Hqtpboss:%d|h[%s]|h|r"):format(e.npcID, boss) end
             DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99Quest Tracker Pro|r: "
                 .. L.QP_LOOT_REMIND_TITLE:format(first.itemName or "?") .. " — "
-                .. L.QP_LOOT_REMIND_FROM:format(e.name or "?", first.title or "?"))
+                .. L.QP_LOOT_REMIND_FROM:format(boss, first.title or "?"))
             if PlaySound then pcall(PlaySound, 8959, "Master") end
         end
     end
@@ -2144,7 +2157,8 @@ local function checkPartyReminder(key)
     end
     local byItem, itemOrder = {}, {}
     for _, c in ipairs(entry.candidates) do
-        if not c.looted and inGroup(c.player) and isMemberConnected(c.player) then
+        if not c.looted and not handledSince(c.itemID, entry.diedAt)
+            and inGroup(c.player) and isMemberConnected(c.player) then
             local pMap = remote[c.questID]
             local objs = pMap and pMap[c.player]
             local po = objs and objs[c.objIdx]
@@ -2358,6 +2372,16 @@ local function onChatLoot(msg, arg2, _, _, arg5, _, _, _, _, _, _, arg12)
     end
 end
 
+-- A loot roll started for an item: the roll decides who gets it, so it is never "left on the corpse".
+local function onLootRollStart(rollID)
+    if not rollID or secret(rollID) then return end
+    local link = GetLootRollItemLink and GetLootRollItemLink(rollID)
+    local itemID = type(link) == "string" and not secret(link) and tonumber(link:match("item:(%d+)"))
+    if not itemID then return end
+    handledAt[itemID] = GetTime()
+    pushVisualUpdate()
+end
+
 local function onPartyChatMsg(msg)
     if type(msg) ~= "string" or secret(msg) then return end
     if msg:sub(1, 4) ~= "QTP:" then return end
@@ -2467,6 +2491,7 @@ local function resetLootWatch()
     wipe(seenByName)
     wipe(seenByNpc)
     wipe(observedLootedItems)
+    wipe(handledAt)
     wipe(partyClaims)
     wipe(partyChatAnnounced)
     wipe(openedLootGuids)
@@ -2495,6 +2520,16 @@ lootEvents:RegisterEvent("LOOT_CLOSED")
 lootEvents:RegisterEvent("CHAT_MSG_LOOT")
 lootEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
 lootEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
+-- Chat link of the reminder ("|Hqtpboss:npcID|h"): a click shows the boss on the Dungeon Map / the world map.
+if hooksecurefunc then
+    pcall(hooksecurefunc, "SetItemRef", function(link)
+        local id = type(link) == "string" and not secret(link) and link:match("^qtpboss:(%d+)")
+        if not id then return end
+        local npcID = tonumber(id)
+        if ns.QT_ShowBoss then pcall(ns.QT_ShowBoss, npcID, dbField("Npc", npcID, "name")) end
+    end)
+end
+pcall(lootEvents.RegisterEvent, lootEvents, "START_LOOT_ROLL")
 pcall(lootEvents.RegisterEvent, lootEvents, "BOSS_KILL")
 pcall(lootEvents.RegisterEvent, lootEvents, "ENCOUNTER_END")
 pcall(lootEvents.RegisterEvent, lootEvents, "PLAYER_SOFT_INTERACT_CHANGED")
@@ -2538,6 +2573,8 @@ lootEvents:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5,
         else
             verifyOpenedCorpses()
         end
+    elseif event == "START_LOOT_ROLL" then
+        onLootRollStart(arg1)
     elseif event == "CHAT_MSG_LOOT" then
         onChatLoot(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12)
     elseif event == "CHAT_MSG_PARTY" or event == "CHAT_MSG_PARTY_LEADER"
