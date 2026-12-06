@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.114
+
+- Fixed the weekly, sleep, keep-used and Motes reminders never showing (they read a toast frame that was out of scope).
+- Fixed the tracker staying empty after a /reload when the game cut the first draw short ("script ran too long"): later refreshes crashed on a half-built line pool.
+
 ## 1.0.0.113
 
 - The Lua error reporter can no longer raise errors itself, so a failure while reporting never hides the original error.
