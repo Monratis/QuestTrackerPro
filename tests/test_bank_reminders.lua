@@ -213,6 +213,7 @@ local function setupAddon(preDB)
     _G.QuestTrackerProDB = preDB
     _G.QuestTrackerProAPI = nil
     _G.WhoWonThatAPI = nil
+    _G.MonraBagSystemAPI = nil
     _G.ForeverDungeonJournal_NS = nil
     _G.Plater = nil
     _G.EllesmereUI, _G.ElvUI, _G.Tukui, _G.NDui, _G.GW = nil, nil, nil, nil, nil
@@ -549,6 +550,23 @@ check(not af:IsShown(), "No turn-in alert when IsQuestCompletable() is true")
 local ns2 = setupAddon({ bank = { [4589] = 6 }, setupDone = true })
 check(ns2.InitDB().bank == nil and ns2.InitDB().bankVer == 2,
     "InitDB clears legacy v1 bank cache on upgrade to bankVer 2")
+
+-- Case 9: never at the bank with Quest Tracker Pro yet, but Monra Bag System has a bank snapshot -> its counts are used.
+local ns3 = setupAddon({ setupDone = true })
+_G.MonraBagSystemAPI = { GetBankCounts = function() return { [4306] = 23 } end }
+local db3 = ns3.InitDB()
+check(db3.bank == nil, "No own bank record before the first bank visit")
+state.bags[4306] = 20
+state.progressQuestID = 7820
+state.progressTitle = "Waylaid Crate: Journeyman Textiles"
+state.progressCompletable = false
+state.progressRequired = { { itemID = 4306, name = "Silk Cloth", numItems = 40 } }
+fireEvent("QUEST_PROGRESS")
+local af3 = findAlertFrame()
+check(af3 and af3:IsShown(), "Turn-in bank alert uses Monra Bag System's bank snapshot when we have no record")
+check(af3 and af3.text:GetText() == "Take from bank to turn in: Silk Cloth x20",
+    "Snapshot-based turn-in alert names the count: got " .. tostring(af3 and af3.text:GetText()))
+_G.MonraBagSystemAPI = nil
 
 print(("Bank Reminder Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

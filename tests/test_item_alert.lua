@@ -819,6 +819,104 @@ fireEvent("ZONE_CHANGED_NEW_AREA")
 check(not af:IsShown() and not big:IsShown(),
     "Outdoor quest alert and big button clear when entering a dungeon instance")
 
+-- 8. An item to use before meeting the quest's NPC (In Search of Anthion: the Ghost Revealer shows his ghost).
+--    The quest has no objectives; the item shows on the tracker and the alert fires near where the NPC stands.
+setupAddon()
+state.zoneText = "Azshara"
+state.mapID = 1447
+state.resting = false
+state.playerPos = { x = 0.10, y = 0.10 }
+state.quests[50003] = {
+    name = "In Search of Anthion", finishedBy = { { 70100 } }, sourceItemId = 22115, zoneOrSort = 16,
+    objectivesText = { "Use the Extra-Dimensional Ghost Revealer at the entrance to Stratholme and speak with the ghost of Anthion Harmon." },
+}
+state.npcs[70100] = { name = "Anthion Harmon", spawns = { [16] = { { 50, 50 } } } }
+state.itemCounts[22115] = 1
+state.itemSpells[22115] = "Ghost Sight"
+state.itemNames[22115] = "Extra-Dimensional Ghost Revealer"
+state.itemUsable[22115] = true
+state.logEntries = {
+    { title = "Azshara", isHeader = true },
+    { questID = 50003, title = "In Search of Anthion", level = 60, isHeader = false, isOnMap = true },
+}
+state.tracked = { [50003] = true }
+state.objectives[50003] = {}
+state.specialItems = {}
+state.specialRange = {}
+fireEvent("PLAYER_ENTERING_WORLD", true, false)
+runCheckNow()
+af = _G.QuestTrackerProAlertFrame
+big = _G.QuestTrackerProItemNow
+check(not af:IsShown(), "talk item: no alert far from the NPC")
+state.playerPos = { x = 0.505, y = 0.50 } -- 20 yd away
+runCheckNow()
+check(af:IsShown() and af.text:GetText():find("Extra-Dimensional Ghost Revealer", 1, true) ~= nil
+    and af.text:GetText():find("then talk to Anthion Harmon", 1, true) ~= nil,
+    "talk item: alert near the NPC names the item and the NPC")
+local pending = timers
+timers = {}
+for _, t in ipairs(pending) do t.fn() end -- the render the alert asked for, which arms the big button
+check(big:IsShown() and big.itemID == 22115, "talk item: big button carries the item")
+-- With the item's effect already on, it is not asked for again.
+_G.C_UnitAuras = { GetAuraDataBySpellName = function(unit, name) if unit == "player" and name == "Ghost Sight" then return {} end end }
+resetAlert()
+state.time = state.time + 60
+runCheckNow()
+check(not af:IsShown(), "talk item: no alert while the item's effect is on")
+_G.C_UnitAuras = nil
+-- A turn-in quest whose text never says to use the item it gave gets no talk alert.
+setupAddon()
+state.quests[50003] = { name = "Delivery", finishedBy = { { 70100 } }, sourceItemId = 22115,
+    objectivesText = { "Bring the Extra-Dimensional Ghost Revealer to Anthion Harmon." } }
+state.npcs[70100] = { name = "Anthion Harmon", spawns = { [16] = { { 50, 50 } } } }
+state.itemCounts[22115], state.itemSpells[22115], state.itemNames[22115] = 1, "Ghost Sight", "Extra-Dimensional Ghost Revealer"
+state.itemUsable[22115] = true
+state.zoneText, state.mapID, state.resting = "Azshara", 1447, false
+state.playerPos = { x = 0.505, y = 0.50 }
+state.logEntries = {
+    { title = "Azshara", isHeader = true },
+    { questID = 50003, title = "Delivery", level = 60, isHeader = false, isOnMap = true },
+}
+state.tracked = { [50003] = true }
+state.objectives[50003] = {}
+fireEvent("PLAYER_ENTERING_WORLD", true, false)
+runCheckNow()
+af = _G.QuestTrackerProAlertFrame
+check(not af:IsShown() or not af.text:GetText():find("then talk to", 1, true), "talk item: no alert without a use/wear instruction")
+
+-- 9. Every quest turned in to a ghost (Anthion Harmon, 16016) wants the Ghost Revealer once it is ready to turn in.
+setupAddon()
+state.quests[50004] = { name = "Anthion's Strange Request", finishedBy = { { 16016 } },
+    objectives = { [3] = { { 12810 } } }, objectivesText = { "Bring the items to Anthion Harmon." } }
+state.npcs[16016] = { name = "Anthion Harmon", spawns = { [16] = { { 50, 50 } } } }
+state.itemCounts[22115], state.itemSpells[22115], state.itemNames[22115] = 1, "Ghost Sight", "Extra-Dimensional Ghost Revealer"
+state.itemUsable[22115] = true
+state.zoneText, state.mapID, state.resting = "Azshara", 1447, false
+state.playerPos = { x = 0.505, y = 0.50 }
+state.logEntries = {
+    { title = "Azshara", isHeader = true },
+    { questID = 50004, title = "Anthion's Strange Request", level = 60, isHeader = false, isOnMap = true },
+}
+state.tracked = { [50004] = true }
+state.objectives[50004] = { { text = "Enchanted Leather: 0/20", finished = false } }
+fireEvent("PLAYER_ENTERING_WORLD", true, false)
+runCheckNow()
+af = _G.QuestTrackerProAlertFrame
+check(not af:IsShown(), "ghost NPC: no alert while the quest is not ready to turn in")
+local isComplete = _G.C_QuestLog.IsComplete
+_G.C_QuestLog.IsComplete = function(id) return id == 50004 end
+state.objectives[50004] = { { text = "Enchanted Leather: 20/20", finished = true } }
+_G.UnitXP = _G.UnitXP or function() return 0 end
+_G.UnitXPMax = _G.UnitXPMax or function() return 1000 end
+fireEvent("QUEST_LOG_UPDATE")
+local pending9 = timers
+timers = {}
+for _, t in ipairs(pending9) do t.fn() end -- the render that rebuilds the quest's item
+runCheckNow()
+check(af:IsShown() and af.text:GetText():find("then talk to Anthion Harmon", 1, true) ~= nil,
+    "ghost NPC: alert to use the Ghost Revealer once the quest is ready to turn in")
+_G.C_QuestLog.IsComplete = isComplete
+
 -- Auction House hints: tradeable item objectives say they can be bought there (Auctionator: with its price);
 -- bound or quest items and items a vendor line covers do not.
 local function bindInfo(name, bind)

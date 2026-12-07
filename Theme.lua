@@ -47,6 +47,7 @@ T.ACCENT_OPTIONS = {
     { id = "theme",  labelKey = "THEME_DEFAULT" },
     { id = "class",  labelKey = "THEME_ACCENT_CLASS" },
     { id = "wwt",    labelKey = "THEME_ACCENT_WWT" },
+    { id = "mbs",    labelKey = "THEME_ACCENT_MBS" },
     { id = "custom", labelKey = "THEME_ACCENT_CUSTOM" },
 }
 
@@ -134,6 +135,8 @@ local listeners = {}
 local elvHooked = false
 local wwtHooked = false
 local resolvingWWT = false
+local mbsHooked = false
+local resolvingMBS = false
 local notifying = false
 local dialogRegistry = setmetatable({}, { __mode = "k" })
 local buttonRegistry = setmetatable({}, { __mode = "k" })
@@ -248,6 +251,15 @@ function T.HookExternalEvents()
         wwtHooked = true
         pcall(wwt.OnThemeChanged, function()
             if settings().themeAccentMode == "wwt" then
+                T.NotifyChange()
+            end
+        end)
+    end
+    local mbs = _G.MonraBagSystemAPI
+    if not mbsHooked and type(mbs) == "table" and type(mbs.OnThemeChanged) == "function" then
+        mbsHooked = true
+        pcall(mbs.OnThemeChanged, function()
+            if settings().themeAccentMode == "mbs" then
                 T.NotifyChange()
             end
         end)
@@ -883,6 +895,19 @@ function T.Resolve(overrideId, pure)
             local ok, wt = pcall(wwt.GetTheme)
             resolvingWWT = false
             local a = ok and type(wt) == "table" and wt.accent
+            if type(a) == "table" and type(a[1]) == "number" and type(a[2]) == "number" and type(a[3]) == "number" then
+                t.accent = { clamp01(a[1], 1), clamp01(a[2], 0.82), clamp01(a[3], 0), 1 }
+                t.rule = { t.accent[1], t.accent[2], t.accent[3], t.rule[4] or 0.25 }
+            end
+        end
+    elseif accMode == "mbs" and not resolvingMBS then
+        -- Monra Bag System's accent. It can follow ours in turn: while we ask, a call back here keeps the default.
+        local mbs = _G.MonraBagSystemAPI
+        if type(mbs) == "table" and type(mbs.GetTheme) == "function" then
+            resolvingMBS = true
+            local ok, mt = pcall(mbs.GetTheme)
+            resolvingMBS = false
+            local a = ok and type(mt) == "table" and mt.accent
             if type(a) == "table" and type(a[1]) == "number" and type(a[2]) == "number" and type(a[3]) == "number" then
                 t.accent = { clamp01(a[1], 1), clamp01(a[2], 0.82), clamp01(a[3], 0), 1 }
                 t.rule = { t.accent[1], t.accent[2], t.accent[3], t.rule[4] or 0.25 }
@@ -2236,8 +2261,10 @@ do
         local function accentMenuItems()
             local out = {}
             local hasWWT = type(_G.WhoWonThatAPI) == "table"
+            -- Monra Bag System's accent: offered with it installed (or still picked from before).
+            local hasMBS = type(_G.MonraBagSystemAPI) == "table" or settings().themeAccentMode == "mbs"
             for _, entry in ipairs(T.ACCENT_OPTIONS) do
-                if entry.id ~= "wwt" or hasWWT then
+                if (entry.id ~= "wwt" or hasWWT) and (entry.id ~= "mbs" or hasMBS) then
                     out[#out + 1] = { id = entry.id, label = L[entry.labelKey] or entry.label or entry.id }
                 end
             end

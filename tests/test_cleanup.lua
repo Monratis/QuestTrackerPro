@@ -514,6 +514,84 @@ check(byId[1004] ~= nil and byId[1004].checked == false, "Quest reward item is N
 check(byId[1005] ~= nil and byId[1005].checked == false, "Unbound/tradeable item is NOT auto-ticked")
 check(byId[1005].shortSource:find("Quartermaster", 1, true) ~= nil, "Shows vendor source")
 
+-- QuestTrackerProAPI.IsObsoleteQuestItem gives the same answer as the window's ticked ("safe to delete") rows.
+local api = _G.QuestTrackerProAPI
+check(type(api.IsObsoleteQuestItem) == "function" and type(api.OpenCleanup) == "function",
+    "API publishes IsObsoleteQuestItem and OpenCleanup")
+for _, slot in ipairs(state.bags[0]) do
+    local c = byId[slot.id]
+    local expected = (c ~= nil and c.checked == true)
+    check(api.IsObsoleteQuestItem(slot.id) == expected,
+        "IsObsoleteQuestItem(" .. slot.id .. ") matches the clean-up window (" .. tostring(expected) .. ")")
+end
+check(api.IsObsoleteQuestItem(1001) == true, "IsObsoleteQuestItem: the done quest's item is obsolete")
+check(api.IsObsoleteQuestItem(1002) == false, "IsObsoleteQuestItem: an item with vendor value is not")
+check(api.IsObsoleteQuestItem(424242) == false, "IsObsoleteQuestItem: an unknown item is not")
+check(api.IsObsoleteQuestItem("x") == false and api.IsObsoleteQuestItem(nil) == false,
+    "IsObsoleteQuestItem: bad input is not")
+-- An item the slot says starts a quest the player is on: kept by the window, so not obsolete either.
+state.bags[0][1].slotQuest = { id = 7, active = true }
+check(api.IsObsoleteQuestItem(1001) == false, "IsObsoleteQuestItem: an item whose quest is active is not obsolete")
+state.bags[0][1].slotQuest = nil
+check(api.IsObsoleteQuestItem(1001) == true, "IsObsoleteQuestItem: obsolete again without the active quest")
+
+-- Monra Bag System asks IsObsoleteQuestItem for every slot it draws: the bags and the quest log are read once per
+-- frame (and again after a change), and items that are not quest items need no scan at all.
+local function fire(ev, ...)
+    for _, f in ipairs(eventFrames[ev] or {}) do f:FireScript("OnEvent", ev, ...) end
+end
+state.items[2001] = { name = "Linen Cloth", classID = 7, sellPrice = 10, bindType = 0 }
+local slotReads, logReads = 0, 0
+local realSlotInfo, realLogInfo = _G.C_Container.GetContainerItemInfo, _G.C_QuestLog.GetInfo
+_G.C_Container.GetContainerItemInfo = function(...) slotReads = slotReads + 1; return realSlotInfo(...) end
+_G.C_QuestLog.GetInfo = function(...) logReads = logReads + 1; return realLogInfo(...) end
+state.quests[99] = { name = "Candle Collector", zoneOrSort = 12, requiredSourceItems = { 1001 } }
+state.questLog = { { questID = 99, title = "Candle Collector", isHeader = false } }
+fire("BAG_UPDATE_DELAYED")
+slotReads, logReads = 0, 0
+check(api.IsObsoleteQuestItem(2001) == false and slotReads == 0 and logReads == 0,
+    "IsObsoleteQuestItem: a non-quest item is answered without reading the bags or the quest log")
+for _, slot in ipairs(state.bags[0]) do
+    local c = byId[slot.id]
+    if slot.id ~= 1001 then
+        check(api.IsObsoleteQuestItem(slot.id) == (c ~= nil and c.checked == true),
+            "IsObsoleteQuestItem(" .. slot.id .. ") with the shared reads: same answer as the window")
+    end
+end
+check(api.IsObsoleteQuestItem(1001) == false, "IsObsoleteQuestItem: an item a quest in the log needs is not obsolete")
+check(slotReads == #state.bags[0], "IsObsoleteQuestItem: the bags are read once for every item asked in a frame ("
+    .. slotReads .. " slot reads)")
+check(logReads == 1, "IsObsoleteQuestItem: the quest log is read once for every item asked in a frame ("
+    .. logReads .. " reads)")
+-- The quest leaves the log: QUEST_LOG_UPDATE makes the next answer read it again.
+state.questLog = {}
+fire("QUEST_LOG_UPDATE")
+check(api.IsObsoleteQuestItem(1001) == true, "IsObsoleteQuestItem: obsolete again after QUEST_LOG_UPDATE")
+-- A new frame reads everything again even without an event.
+state.questLog = { { questID = 99, title = "Candle Collector", isHeader = false } }
+_G.GetTime = function() return 1001 end
+check(api.IsObsoleteQuestItem(1001) == false, "IsObsoleteQuestItem: a new frame sees the quest log change")
+state.questLog = {}
+_G.GetTime = function() return 1002 end
+check(api.IsObsoleteQuestItem(1001) == true, "IsObsoleteQuestItem: and back on the next frame")
+-- The item moves to a slot whose quest the player is on: BAG_UPDATE_DELAYED reads the slots again.
+local moved = state.bags[0][1]
+state.bags[0][1] = { id = 2001, count = 1 }
+state.bags[0][11] = { id = 1001, count = 3, slotQuest = { id = 7, active = true } }
+fire("BAG_UPDATE_DELAYED")
+check(api.IsObsoleteQuestItem(1001) == false, "IsObsoleteQuestItem: follows the item to its new slot after BAG_UPDATE_DELAYED")
+state.bags[0][1], state.bags[0][11] = moved, nil
+fire("BAG_UPDATE_DELAYED")
+check(api.IsObsoleteQuestItem(1001) == true, "IsObsoleteQuestItem: and back to the first slot")
+_G.C_Container.GetContainerItemInfo, _G.C_QuestLog.GetInfo = realSlotInfo, realLogInfo
+_G.GetTime = function() return 1000 end
+
+-- QuestTrackerProAPI.OpenCleanup opens the same window as /qtp clean.
+api.OpenCleanup()
+local cfApi = _G["QuestTrackerProCleanupFrame"]
+check(cfApi ~= nil and cfApi:IsShown(), "OpenCleanup opens QuestTrackerProCleanupFrame")
+if cfApi then cfApi:Hide() end
+
 -- Test /qtp clean opens CleanupFrame and renders row details + tooltip
 _G.SlashCmdList.QUESTTRACKERPRO("clean")
 local cf = _G["QuestTrackerProCleanupFrame"]
