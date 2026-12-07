@@ -383,7 +383,7 @@ function ns.DropRate(itemID, npcID)
             idx = {}
             for i = 1, #row - 2, 3 do
                 -- (0%: seen killed often, never dropping it - not a source)
-                if (row[i + 2] or 0) >= MIN_DROP_SAMPLE and (row[i + 1] or 0) > 0 then idx[row[i]] = row[i + 1] end
+                if (row[i + 2] or 0) >= MIN_DROP_SAMPLE and (row[i + 1] or 0) > 0 then idx[row[i]] = math.min(row[i + 1], 100) end
             end
         end
         dropIndex[itemID] = idx

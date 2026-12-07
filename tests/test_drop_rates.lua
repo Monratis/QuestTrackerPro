@@ -45,6 +45,8 @@ check(ns.DropRate(725, 98) == nil, "NPC without Forever data: unknown, no Classi
 check(ns.DropRate(999999, 117) == nil, "item without Forever data: unknown")
 check(ns.DropRate(nil, 117) == nil and ns.DropRate(725, nil) == nil, "missing IDs")
 check(ns.FormatDropRate(ns.DropRate(725, 117)) == "30%", "formatted")
+ns.ForeverDrops[17422] = { 14763, 200, 60 }
+check(ns.DropRate(17422, 14763) == 100, "more drops than kills: capped at 100%")
 
 print(("Drop Rate Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

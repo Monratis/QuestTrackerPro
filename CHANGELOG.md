@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.125
+
+- **Drop chances are back, from WoW Forever**: the Forever drop table is now filled in (about 1,450 quest items and 10,000 mobs, counted on Wowhead's WoW Forever database). Since 1.0.0.121 the tracker, the quest details and mob tooltips showed no drop chances at all; now they show Forever's real numbers (for example Gnoll Paw from Riverpaw Gnolls: 30%, where the old Classic data said 80%). A chance is shown only when at least 50 kills are behind it.
+
 ## 1.0.0.124
 
 - **One "Who does what" window for all of Monratis' addons**: Quest Tracker Pro, Monra Bag System and Who Won That now share one window with one look. It lists, per addon, what waits for your answer (another addon does the same thing), your choices (each one can be changed or asked again), and what our addons settled automatically between themselves. Open it with `/qtp conflicts`, the "Who does what..." buttons in the options, the setup guide or the Integrations page; `/qtp conflicts list` still prints the list in chat.
