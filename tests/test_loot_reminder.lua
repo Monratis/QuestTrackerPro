@@ -74,6 +74,7 @@ resetState()
 _G.GetLocale = function() return "enUS" end
 _G.GetTime = function() return state.time end
 _G.InCombatLockdown = function() return false end
+_G.UnitAffectingCombat = function(u) return u == "player" and state.inCombat or false end
 _G.IsInInstance = function() return state.inInstance, state.instType end
 _G.GetInstanceInfo = function() return "The Deadmines", state.instType, 1, "Normal", 5, 0, false, state.instID end
 _G.IsInGroup = function(cat)
@@ -305,7 +306,7 @@ local TRASH_GUID = "Creature-0-1-36-1-639-2"
 local OPEN_MOB_GUID = "Creature-0-1-0-1-639-99"
 local OPEN_CUSTOM_GUID = "Creature-0-1-0-1-9001-99"
 
--- 1. Open world: 100% drop waits 4.5s, triggers gentle (subtle) reminder with no sound/chat, expires in 20s
+-- 1. Open world: 100% drop waits 10s, triggers gentle (subtle) reminder with no sound/chat, expires in 15s
 resetState()
 state.inInstance = false
 state.instType = "none"
@@ -319,9 +320,9 @@ state.canLoot[OPEN_MOB_GUID] = true
 fireEvent("PLAYER_ENTERING_WORLD")
 syncTestQuestLog()
 fireEvent("PLAYER_TARGET_CHANGED")
+advanceTime(8)
+check(#ns.LootReminder.Entries() == 0, "Open world waits 10s before showing gentle reminder")
 advanceTime(3)
-check(#ns.LootReminder.Entries() == 0, "Open world waits longer (4.5s) before showing gentle reminder")
-advanceTime(2)
 local openEntries = ns.LootReminder.Entries()
 check(#openEntries == 1 and openEntries[1].subtle == true, "Open world 100% drop shows subtle reminder")
 check(#state.sounds == 0, "Open world subtle reminder plays no alarm sound")
@@ -329,8 +330,92 @@ check(#state.chatSent == 0, "Open world never sends party chat")
 check(ns.LootReminder.BossAlert(639, "Edwin VanCleef") == nil, "Open world does not light up EasyTank dungeon pins")
 local _, openCorpse = ns.LootReminder.ShouldMarkCorpse(OPEN_MOB_GUID, "target")
 check(openCorpse and openCorpse.subtle == true, "Open world corpse overlay stays subtle")
-advanceTime(22)
-check(#ns.LootReminder.Entries() == 0, "Open world subtle reminder auto-expires after 20s")
+advanceTime(16)
+check(#ns.LootReminder.Entries() == 0, "Open world subtle reminder auto-expires after 15s")
+
+-- 1a. Open world: waits while the player fights or loots, then shows; a new fight takes it away; the same item
+-- is not shown again right away (farming).
+local function openWorldKill(guid)
+    state.units.target = { guid = guid, name = "Edwin VanCleef", dead = true, cls = "elite" }
+    state.canLoot[guid] = true
+    fireEvent("PLAYER_TARGET_CHANGED")
+end
+resetState()
+state.inInstance = false
+state.instType = "none"
+state.inGroup = false
+state.questLog[166] = {
+    title = "The Defias Brotherhood",
+    objectives = { { type = "item", finished = false, numFulfilled = 0, numRequired = 1, text = "Head of VanCleef: 0/1" } },
+}
+fireEvent("PLAYER_ENTERING_WORLD")
+syncTestQuestLog()
+state.inCombat = true
+openWorldKill("Creature-0-1-0-1-639-201")
+advanceTime(30)
+check(#ns.LootReminder.Entries() == 0, "Open world: no reminder while the player is still in combat")
+state.inCombat = false
+fireEvent("PLAYER_REGEN_ENABLED")
+advanceTime(3)
+check(#ns.LootReminder.Entries() == 0, "Open world: no reminder right after combat ends")
+fireEvent("LOOT_OPENED")
+advanceTime(2)
+check(#ns.LootReminder.Entries() == 0, "Open world: no reminder while a loot window is open")
+fireEvent("LOOT_CLOSED")
+advanceTime(4)
+check(#ns.LootReminder.Entries() == 0, "Open world: no reminder right after looting something else")
+advanceTime(4)
+check(#ns.LootReminder.Entries() == 1, "Open world: reminder shows once the player is calm")
+state.inCombat = true
+fireEvent("PLAYER_REGEN_DISABLED")
+check(#ns.LootReminder.Entries() == 0, "Open world: a new fight takes the shown reminder away")
+state.inCombat = false
+fireEvent("PLAYER_REGEN_ENABLED")
+openWorldKill("Creature-0-1-0-1-639-202")
+advanceTime(20)
+check(#ns.LootReminder.Entries() == 0, "Open world: the same item is not shown again within the cooldown")
+advanceTime(200)
+openWorldKill("Creature-0-1-0-1-639-203")
+advanceTime(12)
+check(#ns.LootReminder.Entries() == 1, "Open world: the item can be shown again after the cooldown")
+
+-- 1b2. Open world: an ordinary (non-boss) mob never gets a reminder or a corpse beam
+resetState()
+state.inInstance = false
+state.instType = "none"
+state.inGroup = false
+state.questLog[166] = {
+    title = "The Defias Brotherhood",
+    objectives = { { type = "item", finished = false, numFulfilled = 0, numRequired = 1, text = "Head of VanCleef: 0/1" } },
+}
+fireEvent("PLAYER_ENTERING_WORLD")
+syncTestQuestLog()
+state.units.target = { guid = "Creature-0-1-0-1-639-401", name = "Edwin VanCleef", dead = true, cls = "normal" }
+state.canLoot["Creature-0-1-0-1-639-401"] = true
+fireEvent("PLAYER_TARGET_CHANGED")
+advanceTime(30)
+check(#ns.LootReminder.Entries() == 0, "Open world: an ordinary mob gets no loot reminder")
+check(ns.LootReminder.ShouldMarkCorpse("Creature-0-1-0-1-639-401", "target") == nil,
+    "Open world: an ordinary mob's corpse gets no beam")
+
+-- 1c. Open world: a player busy for too long after the kill gets no late reminder
+resetState()
+state.inInstance = false
+state.instType = "none"
+state.inGroup = false
+state.questLog[166] = {
+    title = "The Defias Brotherhood",
+    objectives = { { type = "item", finished = false, numFulfilled = 0, numRequired = 1, text = "Head of VanCleef: 0/1" } },
+}
+fireEvent("PLAYER_ENTERING_WORLD")
+syncTestQuestLog()
+state.inCombat = true
+openWorldKill("Creature-0-1-0-1-639-301")
+advanceTime(80)
+state.inCombat = false
+fireEvent("PLAYER_REGEN_ENABLED")
+advanceTime(20)
+check(#ns.LootReminder.Entries() == 0, "Open world: gives up after a long fight instead of nagging late")
 
 -- 1b. Open world: unknown drop rate (nil) with req==1 triggers subtle only if CanLootUnit==true; req>1 skipped
 resetState()
@@ -340,12 +425,12 @@ state.questLog[900] = {
     title = "Custom Boss Quest",
     objectives = { { type = "item", finished = false, numFulfilled = 0, numRequired = 1, text = "Forever Boss Relic: 0/1" } },
 }
-state.units.target = { guid = OPEN_CUSTOM_GUID, name = "Custom Forever Boss", dead = true }
+state.units.target = { guid = OPEN_CUSTOM_GUID, name = "Custom Forever Boss", dead = true, cls = "rareelite" }
 state.canLoot[OPEN_CUSTOM_GUID] = true
 fireEvent("PLAYER_ENTERING_WORLD")
 syncTestQuestLog()
 fireEvent("PLAYER_TARGET_CHANGED")
-advanceTime(5)
+advanceTime(11)
 check(#ns.LootReminder.Entries() == 1 and ns.LootReminder.Entries()[1].subtle == true,
     "Open world unknown-rate 1-item drop with CanLootUnit==true triggers subtle reminder")
 
@@ -361,7 +446,7 @@ state.canLoot[OPEN_CUSTOM_GUID] = true
 fireEvent("PLAYER_ENTERING_WORLD")
 syncTestQuestLog()
 fireEvent("PLAYER_TARGET_CHANGED")
-advanceTime(6)
+advanceTime(12)
 check(#ns.LootReminder.Entries() == 0, "Open world unknown-rate multi-item drop does not spam")
 
 -- 2. Low drop-rate item inside dungeon does not trigger spam

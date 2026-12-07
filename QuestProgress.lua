@@ -1595,16 +1595,23 @@ end)
 
 ---------------------------------------------------------------------------
 -- Loot reminder: watches guaranteed quest drops (95%+, such as boss heads) inside instances with full
--- alerts + party 30s chat reminders, and shows a gentle, brief reminder in the open world for 100% or
--- single-item unknown-rate drops when the corpse still holds loot.
+-- alerts + party 30s chat reminders. In the open world only a boss (elite, rare elite or world boss) gets a
+-- gentle, brief reminder, for 100% or single-item unknown-rate drops when the corpse still holds loot; ordinary
+-- mobs get nothing (it only nagged a player about to loot anyway). The open-world one is patient: it waits
+-- until the player is out of combat and done looting for a few seconds, shows once per item per few minutes,
+-- and goes away when a new fight starts.
 ---------------------------------------------------------------------------
 
 do
 local MIN_DROP_RATE = 95        -- only guaranteed / near-guaranteed quest drops
 local LOOT_DELAY_INST = 2.5     -- seconds after death in dungeons/raids before verifying corpse loot
-local LOOT_DELAY_OPEN = 4.5     -- longer delay in open world so normal looting finishes first
+local LOOT_DELAY_OPEN = 10      -- open world: seconds after death before the first check (time to loot it)
 local LOOT_EXPIRE_INST = 120    -- max seconds a dungeon/raid self reminder stays active
-local LOOT_EXPIRE_OPEN = 20     -- short life for gentle open-world reminders
+local LOOT_EXPIRE_OPEN = 15     -- short life for gentle open-world reminders, counted from when shown
+local OPEN_CALM = 5             -- open world: seconds out of combat and away from a loot window before showing
+local OPEN_RECHECK = 2          -- open world: seconds between checks while the player is still busy
+local OPEN_WAIT_MAX = 75        -- open world: give up silently when the player stays busy this long after the kill
+local OPEN_ITEM_COOLDOWN = 180  -- open world: seconds before the same quest item can be shown again
 local LOOT_POLL_EVERY = 1.5     -- seconds between liveness checks while a reminder is active
 local PARTY_REMIND_DELAY = 30   -- seconds after kill before reminding party members in chat
 local PARTY_LOCKDOWN_MAX = 90   -- max seconds to wait when chat messaging is locked down
@@ -1624,6 +1631,11 @@ local partyChatAnnounced = {}   -- "npcID:itemID" -> timestamp already announced
 local openedLootGuids = {}      -- guid -> true during current loot window
 local itemNpcCache = {}         -- itemID -> { [npcID] = true }
 local recentBossKill            -- { name = string, at = number }
+local openShownAt = {}          -- itemID -> time an open-world reminder last showed it
+local openWatched = {}          -- guid -> true: open-world corpse already watched once (never again)
+local combatEndedAt = -1000     -- last PLAYER_REGEN_ENABLED
+local lootActivityAt = -1000    -- last LOOT_OPENED / LOOT_CLOSED
+local lootWindowOpen = false
 local pollTicker
 local lootVisualRefresh         -- optional hook set by QuestTracker.lua
 
@@ -1645,6 +1657,30 @@ local function isPartyDungeon()
     if not inGroup then return false end
     local n = GetNumGroupMembers and GetNumGroupMembers() or 0
     return n >= 2 and n <= MAX_GROUP
+end
+
+local function playerInCombat()
+    if not UnitAffectingCombat then return false end
+    local ok, c = pcall(UnitAffectingCombat, "player")
+    return ok and not secret(c) and c and true or false
+end
+
+-- Open world: the player is still fighting or looting (or just was), so a reminder now would only nag.
+local function openWorldBusy(now)
+    return playerInCombat() or lootWindowOpen
+        or now - combatEndedAt < OPEN_CALM or now - lootActivityAt < OPEN_CALM
+end
+
+local OPEN_BOSS_CLS = { worldboss = true, elite = true, rareelite = true }
+local OPEN_BOSS_RANK = { [1] = true, [2] = true, [3] = true } -- QuestieDB rank: elite, rare elite, boss
+
+-- Open world: only a boss kill is worth a loot reminder.
+local function isOpenWorldBoss(unit, npcID)
+    if unit and UnitClassification then
+        local ok, cls = pcall(UnitClassification, unit)
+        if ok and type(cls) == "string" and not secret(cls) then return OPEN_BOSS_CLS[cls] == true end
+    end
+    return npcID ~= nil and OPEN_BOSS_RANK[dbField("Npc", npcID, "rank")] == true
 end
 
 local function lootReminderOn()
@@ -2039,6 +2075,31 @@ local function verifySelfEntry(key, tries)
             return
         end
     end
+    if e.subtle and not e.notified then
+        local now = GetTime()
+        local readyAt = (e.diedAt or now) + LOOT_DELAY_OPEN
+        if now < readyAt or openWorldBusy(now) then
+            if now - (e.diedAt or now) >= OPEN_WAIT_MAX then
+                pendingSelf[key] = nil
+                stopPollIfIdle()
+            else
+                C_Timer.After(math.max(OPEN_RECHECK, readyAt - now), function() verifySelfEntry(key, 1) end)
+            end
+            return
+        end
+        -- The same item was already shown a moment ago (farming several mobs): do not show it again.
+        for i = #e.drops, 1, -1 do
+            local t = openShownAt[e.drops[i].item]
+            if t and now - t < OPEN_ITEM_COOLDOWN then table.remove(e.drops, i) end
+        end
+        if #e.drops == 0 then
+            pendingSelf[key] = nil
+            stopPollIfIdle()
+            return
+        end
+        for _, d in ipairs(e.drops) do openShownAt[d.item] = now end
+        e.expiresAt = now + LOOT_EXPIRE_OPEN
+    end
     e.verified = true
     if not e.notified then
         e.notified = true
@@ -2058,16 +2119,21 @@ local function verifySelfEntry(key, tries)
     pushVisualUpdate()
 end
 
-local function recordSelfWatch(guid, npcID, name, fromBossEvent)
+local function recordSelfWatch(guid, npcID, name, fromBossEvent, openBoss)
     if not lootReminderOn() or not npcID then return end
     if guid and lootDone[guid] then return end
     local inInst = isLootInstance()
-    if not inInst and not guid then return end
+    if not inInst and not (guid and openBoss) then return end
     local key = guid or ("npc:" .. tostring(npcID))
     if dismissedKeys[key] then return end
     if pendingSelf[key] then
         if fromBossEvent then pendingSelf[key].fromBossEvent = true end
         return
+    end
+    if not inInst then
+        -- Seeing the same corpse again later (after a fight, on retarget) must not start a new reminder.
+        if openWatched[guid] then return end
+        openWatched[guid] = true
     end
     if guid and pendingSelf["npc:" .. tostring(npcID)] then
         local old = pendingSelf["npc:" .. tostring(npcID)]
@@ -2080,7 +2146,8 @@ local function recordSelfWatch(guid, npcID, name, fromBossEvent)
     local drops = neededSelfDrops(npcID, fromBossEvent, inInst)
     if #drops == 0 then return end
     local delay = inInst and LOOT_DELAY_INST or LOOT_DELAY_OPEN
-    local expire = inInst and LOOT_EXPIRE_INST or LOOT_EXPIRE_OPEN
+    -- Open world: the real life starts when the card is shown (verifySelfEntry); until then it may wait.
+    local expire = inInst and LOOT_EXPIRE_INST or (OPEN_WAIT_MAX + LOOT_EXPIRE_OPEN)
     pendingSelf[key] = {
         key = key,
         guid = guid,
@@ -2228,10 +2295,10 @@ local function isRecentBossName(name)
     return normName(name) == normName(recentBossKill.name)
 end
 
-local function onMobDied(guid, npcID, name, fromBossEvent)
+local function onMobDied(guid, npcID, name, fromBossEvent, openBoss)
     if not npcID then return end
     if not fromBossEvent and isRecentBossName(name) then fromBossEvent = true end
-    recordSelfWatch(guid, npcID, name, fromBossEvent)
+    recordSelfWatch(guid, npcID, name, fromBossEvent, openBoss)
     recordPartyWatch(guid, npcID, name, fromBossEvent)
 end
 
@@ -2248,7 +2315,8 @@ local function watchDeath(unit, fromBossEvent)
     local name = (rec and rec.name) or UnitName(unit)
     if name and secret(name) then name = nil end
     local bossFlag = fromBossEvent or (rec and rec.isBoss) or isRecentBossName(name)
-    onMobDied(guid, npcID, name, bossFlag)
+    local openBoss = not isLootInstance() and isOpenWorldBoss(unit, npcID)
+    onMobDied(guid, npcID, name, bossFlag, openBoss)
 end
 
 onLootProgressUpdate = function()
@@ -2451,6 +2519,7 @@ local function shouldMarkCorpse(guid, unit)
         local npcID = guidNpcId(guid)
         if not npcID then return nil end
         local inInst = isLootInstance()
+        if not inInst and not isOpenWorldBoss(unit, npcID) then return nil end
         local drops = neededSelfDrops(npcID, false, inInst)
         if #drops > 0 and canPlayerLootGuid(guid) == true then
             return drops[1], { subtle = not inInst }
@@ -2495,6 +2564,9 @@ local function resetLootWatch()
     wipe(partyClaims)
     wipe(partyChatAnnounced)
     wipe(openedLootGuids)
+    wipe(openShownAt)
+    wipe(openWatched)
+    combatEndedAt, lootActivityAt, lootWindowOpen = -1000, -1000, false
     recentBossKill = nil
     stopPollIfIdle()
     pushVisualUpdate()
@@ -2520,6 +2592,7 @@ lootEvents:RegisterEvent("LOOT_CLOSED")
 lootEvents:RegisterEvent("CHAT_MSG_LOOT")
 lootEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
 lootEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
+lootEvents:RegisterEvent("PLAYER_REGEN_DISABLED")
 -- Chat link of the reminder ("|Hqtpboss:npcID|h"): a click shows the boss on the Dungeon Map / the world map.
 if hooksecurefunc then
     pcall(hooksecurefunc, "SetItemRef", function(link)
@@ -2564,10 +2637,28 @@ lootEvents:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5,
             onBossKill(arg2)
         end
     elseif event == "PLAYER_REGEN_ENABLED" then
+        combatEndedAt = GetTime()
         scanVisibleUnits(false)
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        -- A new fight: an open-world card already shown has had its moment, take it away.
+        local changedAny = false
+        for key, e in pairs(pendingSelf) do
+            if e.subtle and e.notified then
+                pendingSelf[key] = nil
+                changedAny = true
+            end
+        end
+        if changedAny then
+            pushVisualUpdate()
+            stopPollIfIdle()
+        end
     elseif event == "LOOT_OPENED" then
+        lootWindowOpen = true
+        lootActivityAt = GetTime()
         onLootOpened()
     elseif event == "LOOT_CLOSED" then
+        lootWindowOpen = false
+        lootActivityAt = GetTime()
         if C_Timer and C_Timer.After then
             C_Timer.After(0.25, verifyOpenedCorpses)
         else
