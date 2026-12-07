@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0.123
+
+- **One bank record, not two**: with Monra Bag System keeping its bank snapshot, Quest Tracker Pro no longer saves its own copy of your bank. It still reads the open bank live for its reminders and uses Monra Bag System's snapshot after you leave.
+- **Nothing done twice by two addons**: `/qtp conflicts` now also lists in chat which features are done by one addon only right now, who does each, and whether that was automatic or your choice (or says that nothing is in conflict). The same list is on the Integrations settings page, under "Handled conflicts".
+- **Monra Bag System**: while its own auto sell or auto repair is on, Quest Tracker Pro's copy stays off and is back on by itself when it is off again. You are told once per character in chat.
+- **More addons in the "who does what" window**: auto sell junk and auto repair of EllesmereUI, Mastercraft, ElvUI and Leatrix Plus, quest automation of Leatrix Plus and AutoTurnIn, and Kaliel's Tracker. You pick who does each one; until you do, nothing is turned off. For Leatrix Plus, switch it off in its own options when you pick Quest Tracker Pro (you are reminded).
+- For addon authors and conflict checkers: `QuestTrackerProAPI.GetHandledConflicts()` and `conflictProtocol = 1`, and the `X-Conflict-Handling` / `X-Handles-Conflicts-With` lines in the .toc.
+
 ## 1.0.0.122
 
 - **Quieter quest loot reminder in the open world**: ordinary mobs no longer trigger it at all. Only a boss (elite, rare elite or world boss) does, and only once you have been out of combat and away from looting for a few seconds, so it no longer pops up before you had a chance to loot. It disappears when a new fight starts, the same item is shown at most once every 3 minutes, and after a long fight it is skipped instead of showing up late. Dungeons and raids are unchanged.

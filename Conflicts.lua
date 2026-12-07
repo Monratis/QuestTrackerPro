@@ -67,6 +67,59 @@ local function nduiProfile()
     return ok and type(p) == "table" and p or nil
 end
 
+-- EllesmereUI's framework settings: EllesmereUIQoL reads autoSellJunk / autoRepair from them at every vendor visit.
+local function euiDB()
+    local db = _G.EllesmereUIDB
+    return type(db) == "table" and db or nil
+end
+
+-- Mastercraft: its account-wide settings (autoJunk / autoRepair, read at every vendor visit).
+local function mastercraftProfile()
+    local ok, p = pcall(function() return _G.MastercraftDB.settings end)
+    return ok and type(p) == "table" and p or nil
+end
+
+-- ElvUI: the general settings of its current profile (vendorGrays, autoRepair "NONE" / "PLAYER" / "GUILD").
+local function elvGeneral()
+    local ok, p = pcall(function() return _G.ElvUI[1].db.general end)
+    return ok and type(p) == "table" and p or nil
+end
+
+-- Leatrix Plus: its saved options ("On" / "Off"), read only: it works from its own copy and writes that back at
+-- logout, so a change from here would not hold. Picking us asks the player to switch it off there (manual).
+local function leatrixDB()
+    local db = _G.LeaPlusDB
+    return type(db) == "table" and db or nil
+end
+
+local function leaGet(key)
+    return function(p) return p[key] == "On" end
+end
+
+-- AutoTurnIn: one switch per character for accepting and turning in.
+local function autoTurnInDB()
+    local db = _G.AutoTurnInCharacterDB
+    return type(db) == "table" and db or nil
+end
+
+-- An addon without a setting of its own for the feature (a whole other quest tracker): the profile is an empty
+-- table, so the entry counts while the addon is loaded.
+local function present()
+    return {}
+end
+
+-- The player picked us over a whole addon: it is turned off for this character from the next /reload on (the
+-- choice window reloads). The choice is forgotten, so turning it on again in the AddOns list asks again.
+local function disableForCharacter(key, folder)
+    return function(off)
+        if not off then return end
+        local disable = (C_AddOns and C_AddOns.DisableAddOn) or DisableAddOn
+        if disable then pcall(disable, folder, UnitName("player")) end
+        local db = ns.InitDB()
+        if type(db.conflicts) == "table" then db.conflicts[key] = nil end
+    end
+end
+
 -- Its auto accept / turn in listens to the dialogs only while one of them is on.
 local function euiSync()
     local q = _G.EllesmereUIQuestTracker
@@ -232,7 +285,108 @@ local LIST = {
         get = function(p) return p.autoTurnIn end,
         set = function(p, v) p.autoTurnIn = v and true or false end,
     },
+    -- Below: other addons found since 1.0.0.123. Until the player picks, both keep running (undecided = "both"):
+    -- we never turn a feature off on our own guess.
+    {
+        -- Kaliel's Tracker: a whole quest tracker, no switch to turn it off. Picking us turns it off for this
+        -- character (AddOns list); picking it turns our tracker off.
+        key = "tracker_kt", feature = "tracker", addon = "!KalielsTracker", name = "Kaliel's Tracker", profile = present,
+        label = "CF_TRACKER", ours = "enabled", reload = true, undecided = "both",
+        get = function() return true end,
+        enforce = disableForCharacter("tracker_kt", "!KalielsTracker"),
+    },
+    {
+        -- Leatrix Plus: one switch (Automation > Automate quests) for both accepting and turning in.
+        key = "autoQuest_leatrix", feature = { "autoAccept", "autoTurnIn" }, addon = "Leatrix_Plus", name = "Leatrix Plus",
+        profile = leatrixDB, label = "CF_AUTO_QUESTS", ours = { "autoAccept", "autoTurnIn" }, undecided = "both",
+        get = leaGet("AutomateQuests"), manual = true,
+    },
+    {
+        key = "autoSell_leatrix", feature = "autoSell", addon = "Leatrix_Plus", name = "Leatrix Plus", profile = leatrixDB,
+        label = "CF_AUTO_SELL", ours = "autoSellJunk", undecided = "both",
+        get = leaGet("AutoSellJunk"), manual = true,
+    },
+    {
+        key = "autoRepair_leatrix", feature = "autoRepair", addon = "Leatrix_Plus", name = "Leatrix Plus", profile = leatrixDB,
+        label = "CF_AUTO_REPAIR", ours = "autoRepair", undecided = "both",
+        get = leaGet("AutoRepairGear"), manual = true,
+    },
+    {
+        -- AutoTurnIn: one switch per character for both.
+        key = "autoQuest_ati", feature = { "autoAccept", "autoTurnIn" }, addon = "AutoTurnIn", name = "AutoTurnIn",
+        profile = autoTurnInDB, label = "CF_AUTO_QUESTS", ours = { "autoAccept", "autoTurnIn" }, undecided = "both",
+        get = function(p) return p.enabled end,
+        set = function(p, v) p.enabled = v and true or false end,
+    },
+    {
+        -- EllesmereUI Quality of Life: sells junk and repairs at vendors (on unless switched off).
+        key = "autoSell_euiqol", feature = "autoSell", addon = "EllesmereUIQoL", name = "EllesmereUI", profile = euiDB,
+        label = "CF_AUTO_SELL", ours = "autoSellJunk", undecided = "both",
+        get = function(p) return p.autoSellJunk ~= false end,
+        set = function(p, v) p.autoSellJunk = v and true or false end,
+    },
+    {
+        key = "autoRepair_euiqol", feature = "autoRepair", addon = "EllesmereUIQoL", name = "EllesmereUI", profile = euiDB,
+        label = "CF_AUTO_REPAIR", ours = "autoRepair", undecided = "both",
+        get = function(p) return p.autoRepair ~= false end,
+        set = function(p, v) p.autoRepair = v and true or false end,
+    },
+    {
+        key = "autoSell_mastercraft", feature = "autoSell", addon = "Mastercraft", name = "Mastercraft",
+        profile = mastercraftProfile, label = "CF_AUTO_SELL", ours = "autoSellJunk", undecided = "both",
+        get = function(p) return p.autoJunk end,
+        set = function(p, v) p.autoJunk = v and true or false end,
+    },
+    {
+        key = "autoRepair_mastercraft", feature = "autoRepair", addon = "Mastercraft", name = "Mastercraft",
+        profile = mastercraftProfile, label = "CF_AUTO_REPAIR", ours = "autoRepair", undecided = "both",
+        get = function(p) return p.autoRepair end,
+        set = function(p, v) p.autoRepair = v and true or false end,
+    },
+    {
+        -- ElvUI: General > Vendor Grays and Auto Repair (who pays: kept when given back).
+        key = "autoSell_elvui", feature = "autoSell", addon = "ElvUI", name = "ElvUI", profile = elvGeneral,
+        label = "CF_AUTO_SELL", ours = "autoSellJunk", undecided = "both",
+        get = function(p) return p.vendorGrays end,
+        set = function(p, v) p.vendorGrays = v and true or false end,
+    },
+    {
+        key = "autoRepair_elvui", feature = "autoRepair", addon = "ElvUI", name = "ElvUI", profile = elvGeneral,
+        label = "CF_AUTO_REPAIR", ours = "autoRepair", undecided = "both",
+        get = function(p)
+            local v = p.autoRepair
+            return type(v) == "string" and v ~= "NONE" and v or false
+        end,
+        set = function(p, v)
+            if type(v) == "string" then p.autoRepair = v elseif v then p.autoRepair = "PLAYER" else p.autoRepair = "NONE" end
+        end,
+    },
 }
+
+-- Our sibling addons (Monra Bag System, Who Won That): never asked about. The owner list of the shared integration
+-- contract decides, and our copy follows their option live (back on as soon as theirs is off or the addon is gone).
+local SIBLINGS = {
+    { id = "vendor.autoSell", feature = "autoSell", owner = "MonraBagSystem", name = "Monra Bag System",
+        api = "MonraBagSystemAPI", ask = "SellsJunk", note = "Monra Bag System's auto sell is on: it sells the junk" },
+    { id = "vendor.autoRepair", feature = "autoRepair", owner = "MonraBagSystem", name = "Monra Bag System",
+        api = "MonraBagSystemAPI", ask = "Repairs", note = "Monra Bag System's auto repair is on: it repairs" },
+}
+
+-- Stable feature ids (the same names in all three addons' GetHandledConflicts) and their labels.
+local FEATURE_ID = {
+    tracker = "quest.tracker", tooltips = "tooltip.questProgress", announce = "chat.questAnnounce",
+    autoAccept = "quest.autoAccept", autoTurnIn = "quest.autoTurnIn", givers = "map.questGivers",
+    partyMap = "map.partyObjectives", objectives = "map.questObjectives", nameplates = "nameplate.questIcons",
+    linkWindow = "quest.linkWindow", chatLinks = "chat.questLinks", autoSell = "vendor.autoSell",
+    autoRepair = "vendor.autoRepair",
+}
+local FEATURE_LABEL = {
+    tracker = "CF_TRACKER", tooltips = "CF_TOOLTIPS", announce = "CF_ANNOUNCE", autoAccept = "CF_AUTO_ACCEPT",
+    autoTurnIn = "CF_AUTO_TURNIN", givers = "CF_GIVERS", partyMap = "CF_PARTY_MAP", objectives = "CF_OBJECTIVES",
+    nameplates = "CF_NAMEPLATES", linkWindow = "CF_LINK_WINDOW", chatLinks = "CF_CHAT_LINKS",
+    autoSell = "CF_AUTO_SELL", autoRepair = "CF_AUTO_REPAIR",
+}
+C.FEATURE_ID, C.SIBLINGS = FEATURE_ID, SIBLINGS
 local byKey = {}
 for _, e in ipairs(LIST) do byKey[e.key] = e end
 
@@ -336,6 +490,10 @@ function C.Choose(key, who, quiet)
         settings()[k] = ours
     end
     local changed = applyOne(e, p)
+    -- Ours, but their switch cannot be reached from here: the player switches it off there.
+    if who == "monra" and e.manual and theirsActive(e, p) then
+        ns.say(L.CF_MANUAL:format(L[e.label] or e.key, e.name or e.addon))
+    end
     -- Left to them while their side is off: turn it on.
     if who ~= "monra" and e.set and not theirsActive(e, p) then
         local ok, before = pcall(e.get, p)
@@ -360,12 +518,38 @@ function C.OurSettingOn(settingKey)
     if reload then needReload() end
 end
 
+-- A sibling addon (Monra Bag System) does the feature now, by the shared owner list. Our copy is off then, so
+-- there is nothing to ask about it: that sibling settles it with the other addon.
+local function siblingOwner(feature)
+    for _, s in ipairs(SIBLINGS) do
+        if s.feature == feature then
+            local api = _G[s.api]
+            if type(api) == "table" and type(api[s.ask]) == "function" then
+                local ok, yes = pcall(api[s.ask])
+                if ok and yes == true then return s end
+            end
+        end
+    end
+    return nil
+end
+
+function C.SiblingOwns(feature)
+    return siblingOwner(feature) ~= nil
+end
+
+local function siblingSettled(e)
+    for _, f in ipairs(names(e.feature or e.key)) do
+        if not siblingOwner(f) then return false end
+    end
+    return true
+end
+
 -- Features another loaded addon does too. undecidedOnly: only those not picked yet where both sides are on.
 local function open(undecidedOnly)
     local list = {}
     for _, e in ipairs(LIST) do
         local p = profileOf(e)
-        if p then
+        if p and not siblingSettled(e) then
             local mine = false
             for _, k in ipairs(names(e.ours)) do mine = mine or settings()[k] end
             local both = mine and theirsActive(e, p)
@@ -382,6 +566,108 @@ end
 -- How many shared features are on in both addons and not picked yet on this character.
 function C.Undecided()
     return #open(true)
+end
+
+---------------------------------------------------------------------------
+-- Handled conflicts: what is in effect now (QuestTrackerProAPI.GetHandledConflicts, /qtp conflicts, the
+-- Integrations page, the once-per-character chat line). Protocol 1 of the shared integration contract.
+---------------------------------------------------------------------------
+
+C.PROTOCOL = 1
+local ME = "QuestTrackerPro"
+local NAMES = { [ME] = "Quest Tracker Pro" }
+for _, s in ipairs(SIBLINGS) do NAMES[s.owner] = s.name end
+for _, e in ipairs(LIST) do NAMES[e.addon] = NAMES[e.addon] or e.name end
+
+-- A new array of { feature, owner, off, auto, note }, plus label (our locale key) for our own lists.
+function C.Handled()
+    local out = {}
+    for _, s in ipairs(SIBLINGS) do
+        if siblingOwner(s.feature) == s then
+            out[#out + 1] = { feature = s.id, owner = s.owner, off = ME, auto = true, note = s.note,
+                label = FEATURE_LABEL[s.feature], sibling = true }
+        end
+    end
+    for _, e in ipairs(LIST) do
+        local p = profileOf(e)
+        if p and not siblingSettled(e) then
+            local choice = choices()[e.key]
+            local owner, off, auto, note
+            if choice == "monra" then
+                -- A switch we cannot reach still on: not settled, both still do it.
+                if not (e.manual and theirsActive(e, p)) then
+                    owner, off, auto, note = ME, e.addon, false, "The player picked Quest Tracker Pro"
+                end
+            elseif choice then
+                owner, off, auto, note = e.addon, ME, false, "The player picked " .. (e.name or e.addon)
+            elseif e.undecided == "yield" and theirsActive(e, p) then
+                owner, off, auto, note = e.addon, ME, true, "Left to " .. (e.name or e.addon) .. " until the player picks"
+            end
+            if owner then
+                for _, f in ipairs(names(e.feature or e.key)) do
+                    out[#out + 1] = { feature = FEATURE_ID[f] or f, owner = owner, off = off, auto = auto, note = note,
+                        label = FEATURE_LABEL[f] }
+                end
+            end
+        end
+    end
+    return out
+end
+
+-- The public copy: only the fields of the contract.
+function C.PublicHandled()
+    local out = {}
+    for i, h in ipairs(C.Handled()) do
+        out[i] = { feature = h.feature, owner = h.owner, off = h.off, auto = h.auto, note = h.note }
+    end
+    return out
+end
+
+function C.AddonName(folder)
+    return NAMES[folder] or folder
+end
+
+-- One line of text for an entry: "Auto sell junk: Monra Bag System does it, Quest Tracker Pro's is off (automatic)".
+function C.Describe(h)
+    local label = h.label and L[h.label] or h.feature
+    return L.CF_LINE:format(label, C.AddonName(h.owner), C.AddonName(h.off), h.auto and L.CF_HOW_AUTO or L.CF_HOW_CHOICE)
+end
+
+-- /qtp conflicts: the list in chat, also when nothing is in conflict.
+function C.PrintList()
+    local list = C.Handled()
+    if #list == 0 then
+        ns.say(C.Any() and L.CF_LIST_UNDECIDED or L.CF_LIST_NONE)
+        return
+    end
+    ns.say(L.CF_LIST_HEAD)
+    for _, h in ipairs(list) do ns.say("  - " .. C.Describe(h)) end
+end
+
+-- One chat line per new sibling hand-over, once per character: the signature of the ones already told is kept in
+-- QuestTrackerProDB.conflictNotice ("feature>owner" joined with ","). External addons get the choice window instead.
+function C.NotifyNew()
+    local db = ns.InitDB()
+    local seen = {}
+    for sig in tostring(db.conflictNotice or ""):gmatch("[^,]+") do seen[sig] = true end
+    local told = false
+    for _, h in ipairs(C.Handled()) do
+        if h.sibling then
+            local sig = h.feature .. ">" .. h.owner
+            if not seen[sig] then
+                seen[sig] = true
+                told = true
+                ns.say(L.CF_NOTICE:format(h.label and L[h.label] or h.feature, C.AddonName(h.owner)))
+            end
+        end
+    end
+    if told then
+        local sigs = {}
+        for sig in pairs(seen) do sigs[#sigs + 1] = sig end
+        table.sort(sigs)
+        db.conflictNotice = table.concat(sigs, ",")
+    end
+    return told
 end
 
 ---------------------------------------------------------------------------
@@ -528,7 +814,9 @@ local warned = false
 
 -- Ask about every shared feature not picked yet. Waits for the setup guide and for combat to end.
 function C.AskUndecided()
-    if not (loaded("Questie") or loaded("EllesmereUIQuestTracker")) then return end
+    local any = false
+    for _, e in ipairs(LIST) do any = any or loaded(e.addon) end
+    if not any then return end
     if loaded("Questie") and not questieProfile() then
         -- Questie is here but its settings cannot be read: say so once, so the player is not left with doubles unexplained.
         if not warned and not setupBusy() then
@@ -563,5 +851,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         C.Apply()
         -- Ask once the loading screen and the login spam are over.
         C_Timer.After(6, C.AskUndecided)
+        -- Siblings publish their API at their own login: look a moment later.
+        C_Timer.After(8, function() pcall(C.NotifyNew) end)
     end
 end)

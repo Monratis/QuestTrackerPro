@@ -1,0 +1,737 @@
+-- Unit tests for conflict handling (protocol 1 of the MBS / QTP / WWT integration contract): the automatic hand-over
+-- to Monra Bag System (auto sell, auto repair) on and off, the player's choice with external addons (EllesmereUI QoL,
+-- Leatrix Plus, Kaliel's Tracker), QuestTrackerProAPI.GetHandledConflicts / conflictProtocol, /qtp conflicts in chat,
+-- the Integrations page section, and the once-per-character chat line that does not repeat.
+-- Run with: lua.exe tests/test_conflicts.lua
+
+local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
+local ROOT = LUA_DIR:gsub("[/\\]tests[/\\]?$", ""):gsub("^tests[/\\]?$", ".")
+if ROOT == "" then ROOT = "." end
+
+local passed, failed = 0, 0
+local function check(cond, msg)
+    if cond then
+        passed = passed + 1
+    else
+        failed = failed + 1
+        io.stderr:write("FAIL: " .. tostring(msg) .. "\n")
+    end
+end
+
+local function makeRegion(kind)
+    local r = {
+        _kind = kind, _shown = true, _alpha = 1, _points = {}, _text = "",
+        _width = 120, _height = 14, _font = { "Fonts\\FRIZQT__.TTF", 12, "" },
+    }
+    function r:IsObjectType(t) return self._kind == t end
+    function r:GetObjectType() return self._kind end
+    function r:Show() self._shown = true end
+    function r:Hide() self._shown = false end
+    function r:SetShown(v) self._shown = v and true or false end
+    function r:IsShown() return self._shown end
+    function r:IsVisible() return self._shown end
+    function r:SetAlpha(a) self._alpha = a end
+    function r:GetAlpha() return self._alpha end
+    function r:ClearAllPoints() self._points = {} end
+    function r:SetPoint(...) self._points[#self._points + 1] = { ... } end
+    function r:GetPoint(i)
+        local p = self._points[i or 1]
+        if p then return p[1], p[2], p[3], p[4] or 0, p[5] or 0 end
+        return "TOPLEFT", nil, "TOPLEFT", 0, 0
+    end
+    function r:SetAllPoints() end
+    function r:SetSize(w, h) self._width, self._height = w, h end
+    function r:SetWidth(w) self._width = w end
+    function r:SetHeight(h) self._height = h end
+    function r:GetWidth() return self._width end
+    function r:GetHeight() return self._height end
+    function r:SetTexture(tex) self._texture = tex end
+    function r:SetTexCoord(...) self._texCoord = { ... } end
+    function r:SetColorTexture(r1, g1, b1, a1) self._color = { r1, g1, b1, a1 or 1 } end
+    function r:SetVertexColor(r1, g1, b1, a1) self._vertexColor = { r1, g1, b1, a1 or 1 } end
+    function r:SetGradient() end
+    function r:SetBlendMode() end
+    function r:SetRotation() end
+    function r:SetJustifyH() end
+    function r:SetJustifyV() end
+    function r:SetWordWrap() end
+    function r:SetFontObject(fo)
+        local obj = type(fo) == "string" and _G[fo] or fo
+        if obj and obj.GetFont then
+            local p, s, f = obj:GetFont()
+            self._font = { p, s, f }
+        end
+    end
+    function r:SetFont(p, s, f) self._font = { p, s, f or "" } end
+    function r:GetFont() return self._font[1], self._font[2], self._font[3] end
+    function r:SetShadowOffset() end
+    function r:SetShadowColor() end
+    function r:CopyFontObject(src)
+        local obj = type(src) == "string" and _G[src] or src
+        if obj and obj.GetFont then
+            local p, s, f = obj:GetFont()
+            self._font = { p, s, f }
+        end
+    end
+    function r:SetText(t) self._text = tostring(t or "") end
+    function r:GetText() return self._text end
+    function r:SetTextColor(r1, g1, b1, a1) self._textColor = { r1, g1, b1, a1 or 1 } end
+    function r:GetStringWidth() return #self._text * 6 end
+    function r:GetStringHeight() return (self._font[2] or 12) + 2 end
+    function r:CreateAnimationGroup()
+        return {
+            SetLooping = function() end,
+            CreateAnimation = function() return { SetFromAlpha = function() end, SetToAlpha = function() end, SetDuration = function() end } end,
+            Play = function() end,
+            Stop = function() end,
+        }
+    end
+    return r
+end
+
+local eventFrames, timers, allFrames = {}, {}, {}
+
+local function makeFrame(ftype, name, parent, template)
+    local f = makeRegion(ftype)
+    allFrames[#allFrames + 1] = f
+    f._name = name
+    f._scripts, f._hooks, f._events = {}, {}, {}
+    f._lines = {}
+    f._width, f._height = 300, 200
+    if name then _G[name] = f end
+    function f:RegisterEvent(ev)
+        self._events[ev] = true
+        eventFrames[ev] = eventFrames[ev] or {}
+        eventFrames[ev][#eventFrames[ev] + 1] = self
+    end
+    function f:UnregisterEvent(ev) self._events[ev] = nil end
+    function f:UnregisterAllEvents() self._events = {} end
+    function f:SetScript(ev, fn) self._scripts[ev] = fn end
+    function f:GetScript(ev) return self._scripts[ev] end
+    function f:HookScript(ev, fn)
+        self._hooks[ev] = self._hooks[ev] or {}
+        self._hooks[ev][#self._hooks[ev] + 1] = fn
+    end
+    function f:FireScript(ev, ...)
+        if self._scripts[ev] then self._scripts[ev](self, ...) end
+        if self._hooks[ev] then for _, fn in ipairs(self._hooks[ev]) do fn(self, ...) end end
+    end
+    function f:SetFrameStrata() end
+    function f:SetFrameLevel(l) self._level = l end
+    function f:GetFrameLevel() return self._level or 1 end
+    function f:SetClampedToScreen() end
+    function f:SetMovable() end
+    function f:SetResizable() end
+    function f:SetResizeBounds() end
+    function f:EnableMouse() end
+    function f:EnableMouseWheel() end
+    function f:RegisterForDrag() end
+    function f:RegisterForClicks() end
+    function f:SetAttribute() end
+    function f:SetHighlightTexture() end
+    function f:SetNormalTexture() end
+    function f:SetPushedTexture() end
+    function f:SetDisabledTexture() end
+    function f:LockHighlight() end
+    function f:UnlockHighlight() end
+    function f:SetChecked(v) self._checked = v and true or false end
+    function f:GetChecked() return self._checked end
+    function f:SetEnabled(v) self._enabled = v and true or false end
+    function f:IsEnabled() return self._enabled end
+    function f:SetMotionScriptsWhileDisabled() end
+    function f:GetEffectiveScale() return 1 end
+    function f:GetCenter() return 250, 600 end
+    function f:GetLeft() return 100 end
+    function f:GetTop() return 700 end
+    function f:GetRight() return 400 end
+    function f:GetBottom() return 500 end
+    function f:GetSize() return self._width, self._height end
+    function f:IsMouseOver() return false end
+    function f:IsForbidden() return false end
+    function f:SetScrollChild() end
+    function f:SetVerticalScroll(v) self._scroll = v end
+    function f:GetVerticalScroll() return self._scroll or 0 end
+    function f:SetBackdrop(bd) self._backdrop = bd end
+    function f:GetBackdrop() return self._backdrop end
+    function f:SetBackdropColor() end
+    function f:SetBackdropBorderColor() end
+    function f:CreateTexture(_, layer) local t = makeRegion("Texture"); t._layer = layer; return t end
+    function f:CreateFontString(_, layer, fo) local fs = makeRegion("FontString"); if fo then fs:SetFontObject(fo) end; return fs end
+    function f:SetOwner() self._lines = {} end
+    function f:SetText(t) self._text = tostring(t or ""); self._lines = { tostring(t or "") } end
+    function f:AddLine(t) self._lines[#self._lines + 1] = tostring(t or "") end
+    function f:NumLines() return #self._lines end
+    function f:SetCooldown() end
+    function f:SetPortraitTexture() end
+    function f:SetUnit() end
+    if template == "BasicFrameTemplateWithInset" then
+        f.CloseButton = makeFrame("Button", nil, f)
+        f.Inset = makeFrame("Frame", nil, f)
+    elseif template == "UIPanelScrollFrameTemplate" then
+        f.ScrollBar = makeFrame("Slider", nil, f)
+    end
+    if ftype == "Button" then
+        f.Text = makeRegion("FontString")
+        function f:GetFontString() return self.Text end
+        function f:SetText(t) self._text = tostring(t or ""); self.Text:SetText(t) end
+    end
+    return f
+end
+
+local LOADED = {}
+local state = {
+    disabled = {},
+    said = {},
+    items = {},
+    sold = {},
+    tickers = {},
+    repairCost = 0,
+    repairs = 0,
+    bags = {},
+    bankContainers = {},
+    characterTabs = { 6, 7, 8, 9 },
+    useModernBank = true,
+    questLog = {},
+    questObjectives = {},
+    progressQuestID = 0,
+    progressTitle = "",
+    progressCompletable = false,
+    progressRequired = {},
+}
+
+local function findAlertFrame()
+    for _, f in ipairs(allFrames) do
+        if f.stripe and f.text and f.sub then return f end
+    end
+end
+
+local function setupAddon(preDB)
+    eventFrames, timers, allFrames = {}, {}, {}
+    state.said = {}
+    state.disabled = {}
+    state.sold = {}
+    state.tickers = {}
+    state.repairs = 0
+    state.bags = {}
+    state.bankContainers = {}
+    state.characterTabs = { 6, 7, 8, 9 }
+    state.useModernBank = true
+    state.questLog = {}
+    state.questObjectives = {}
+    state.progressQuestID = 0
+    state.progressTitle = ""
+    state.progressCompletable = false
+    state.progressRequired = {}
+
+    _G.QuestTrackerProDB = preDB
+    _G.QuestTrackerProAPI = nil
+    _G.WhoWonThatAPI = nil
+    _G.MonraBagSystemAPI = nil
+    _G.ForeverDungeonJournal_NS = nil
+    _G.Plater = nil
+    _G.EllesmereUI, _G.ElvUI, _G.Tukui, _G.NDui, _G.GW = nil, nil, nil, nil, nil
+    _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
+    _G.UNIT_NAME_FONT = "Fonts\\FRIZQT__.TTF"
+    _G.UISpecialFrames = {}
+    _G.StaticPopupDialogs = {}
+    _G.SlashCmdList = {}
+    _G.BackdropTemplateMixin = {}
+    _G.BANK_CONTAINER = -1
+    _G.NUM_BAG_SLOTS = 4
+    _G.NUM_TOTAL_EQUIPPED_BAG_SLOTS = 5
+    _G.NUM_BANKBAGSLOTS = 0
+    _G.Enum = {
+        UIMapType = { Continent = 2, Zone = 3, Dungeon = 4 },
+        BankType = { Character = 0, Account = 2 },
+        BagIndex = {
+            Backpack = 0,
+            Bag_1 = 1,
+            Bag_2 = 2,
+            Bag_3 = 3,
+            Bag_4 = 4,
+            ReagentBag = 5,
+            CharacterBankTab_1 = 6,
+            CharacterBankTab_2 = 7,
+            CharacterBankTab_3 = 8,
+            CharacterBankTab_4 = 9,
+            CharacterBankTab_5 = 10,
+            CharacterBankTab_6 = 11,
+            AccountBankTab_1 = 12,
+            AccountBankTab_2 = 13,
+            AccountBankTab_3 = 14,
+            AccountBankTab_4 = 15,
+            AccountBankTab_5 = 16,
+            Bank = -1,
+        },
+        ItemClass = { Questitem = 12 },
+    }
+    _G.C_Bank = state.useModernBank and {
+        FetchPurchasedBankTabIDs = function(bankType)
+            if bankType == 0 then return state.characterTabs end
+            return {}
+        end,
+    } or nil
+    _G.tinsert = table.insert
+    _G.unpack = _G.unpack or table.unpack
+    _G.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
+    _G.strsplit = function(sep, str)
+        local out = {}
+        for part in (str .. sep):gmatch("(.-)" .. sep) do out[#out + 1] = part end
+        return (table.unpack or unpack)(out)
+    end
+    _G.GetLocale = function() return "enUS" end
+    _G.GetTime = function() return 100 end
+    _G.UnitRace = function() return "Tauren", "Tauren", 6 end
+    _G.UnitClass = function() return "Hunter", "HUNTER", 3 end
+    _G.UnitFactionGroup = function() return "Horde" end
+    _G.UnitLevel = function() return 60 end
+    _G.UnitIsDeadOrGhost = function() return false end
+    _G.UnitIsPlayer = function() return false end
+    _G.UnitExists = function() return false end
+    _G.UnitOnTaxi = function() return false end
+    _G.InCombatLockdown = function() return false end
+    _G.IsShiftKeyDown = function() return false end
+    _G.IsControlKeyDown = function() return false end
+    _G.IsAltKeyDown = function() return false end
+    _G.IsInGroup = function() return false end
+    _G.IsInRaid = function() return false end
+    _G.GetNumGroupMembers = function() return 0 end
+    _G.IsInInstance = function() return false, "none" end
+    _G.GetInstanceInfo = function() return "Kalimdor", "none", 0, "", 0, 0, false, 0 end
+    _G.GetRealZoneText = function() return "Thunder Bluff" end
+    _G.PlaySound = function() end
+    _G.SOUNDKIT = { MAP_PING = 1, IG_QUEST_LIST_COMPLETE = 2, RAID_WARNING = 8959 }
+    _G.GetQuestDifficultyColor = function() return { r = 1, g = 0.82, b = 0 } end
+    _G.GetItemIcon = function() return 134400 end
+    _G.GetItemCount = function(id) return state.bags[id] or 0 end
+    _G.GetItemSpell = function() return nil end
+    _G.GetItemCooldown = function() return 0, 0, 1 end
+    _G.GetItemInfo = function(id)
+        local item = state.items[id]
+        if item then return item.name, nil, item.quality, nil, nil, nil, nil, nil, nil, nil, item.price end
+    end
+    _G.GetItemInfoInstant = function(id) return id, nil, nil, nil, 134400, 0 end
+    _G.C_Item = {
+        GetItemCount = function(id) return state.bags[id] or 0 end,
+        GetItemIconByID = function() return 134400 end,
+        GetItemInfo = _G.GetItemInfo,
+        GetItemInfoInstant = _G.GetItemInfoInstant,
+        GetItemCooldown = function() return 0, 0, 1 end,
+    }
+    _G.C_Container = {
+        GetItemCooldown = function() return 0, 0, 1 end,
+        GetContainerNumSlots = function(bag)
+            local slots = state.bankContainers[bag]
+            return slots and #slots or 0
+        end,
+        GetContainerItemInfo = function(bag, slot)
+            local slots = state.bankContainers[bag]
+            local entry = slots and slots[slot]
+            if not entry then return nil end
+            local item = state.items[entry.id] or {}
+            return { itemID = entry.id, stackCount = entry.count, quality = item.quality,
+                hyperlink = "|Hitem:" .. entry.id .. "|h[" .. tostring(item.name) .. "]|h" }
+        end,
+        UseContainerItem = function(bag, slot)
+            local entry = state.bankContainers[bag] and state.bankContainers[bag][slot]
+            if entry then
+                state.sold[#state.sold + 1] = entry.id
+                state.bankContainers[bag][slot] = false
+            end
+        end,
+    }
+    _G.CreateColor = function(r1, g1, b1, a1) return { r = r1, g = g1, b = b1, a = a1 } end
+    _G.CreateFont = function(name) local fo = makeRegion("Font"); _G[name] = fo; return fo end
+    _G.CreateFrame = makeFrame
+    _G.hooksecurefunc = function() end
+    _G.RAID_CLASS_COLORS = { HUNTER = { r = 0.67, g = 0.83, b = 0.45 } }
+    _G.C_Timer = {
+        After = function(_, fn) timers[#timers + 1] = { fn = fn } end,
+        NewTicker = function(_, fn)
+            local t = { Cancel = function(self) self.cancelled = true end }
+            state.tickers[#state.tickers + 1] = { t = t, fn = fn }
+            return t
+        end,
+    }
+    _G.C_Map = {
+        GetBestMapForUnit = function() return 1456 end,
+        GetMapInfo = function() return { name = "Thunder Bluff", mapID = 1456, mapType = 3 } end,
+        GetAreaInfo = function() return "Thunder Bluff" end,
+        GetPlayerMapPosition = function() return nil end,
+    }
+    _G.C_QuestLog = {
+        GetNumQuestLogEntries = function() return #state.questLog end,
+        GetInfo = function(i) return state.questLog[i] end,
+        IsOnQuest = function(id)
+            for _, e in ipairs(state.questLog) do if e.questID == id then return true end end
+            return false
+        end,
+        IsQuestFlaggedCompleted = function() return false end,
+        IsComplete = function() return false end,
+        IsFailed = function() return false end,
+        GetQuestObjectives = function(id) return state.questObjectives[id] or {} end,
+        GetTitleForQuestID = function(id)
+            for _, e in ipairs(state.questLog) do if e.questID == id then return e.title end end
+        end,
+        GetNumQuestLogRewards = function() return 0 end,
+        GetNumQuestLogChoices = function() return 0 end,
+    }
+    _G.GetNumQuestLogRewards = _G.C_QuestLog.GetNumQuestLogRewards
+    _G.GetNumQuestLogChoices = _G.C_QuestLog.GetNumQuestLogChoices
+    _G.GetQuestID = function() return state.progressQuestID end
+    _G.GetTitleText = function() return state.progressTitle end
+    _G.IsQuestCompletable = function() return state.progressCompletable end
+    _G.CompleteQuest = function() end
+    _G.GetQuestMoneyToGet = function() return 0 end
+    _G.GetNumQuestItems = function() return #state.progressRequired end
+    _G.GetQuestItemInfo = function(kind, i)
+        if kind ~= "required" then return nil end
+        local e = state.progressRequired[i]
+        if not e then return nil end
+        return e.name, 134400, e.numItems, 1, false, e.itemID
+    end
+    _G.C_AddOns = {
+        IsAddOnLoaded = function(name) return LOADED[name] == true end,
+        GetAddOnMetadata = function() return "1.0.0.81" end,
+        DisableAddOn = function(name, who) state.disabled[#state.disabled + 1] = name .. "@" .. tostring(who) end,
+    }
+    _G.UnitName = function() return "Tester" end
+    _G.GetRealmName = function() return "Realm" end
+    _G.IsAddOnLoaded = _G.C_AddOns.IsAddOnLoaded
+    _G.GetAddOnMetadata = _G.C_AddOns.GetAddOnMetadata
+    _G.C_ChatInfo = { RegisterAddonMessagePrefix = function() end }
+    _G.ChatFrame_AddMessageEventFilter = function() end
+    _G.Settings = {
+        RegisterCanvasLayoutCategory = function(p, t) return { panel = p, title = t } end,
+        RegisterAddOnCategory = function() end,
+    }
+    _G.UIParent = makeFrame("Frame", "UIParent")
+    _G.MerchantFrame = makeFrame("Frame", "MerchantFrame")
+    _G.MerchantFrame._shown = false
+    _G.CanMerchantRepair = function() return true end
+    _G.GetRepairAllCost = function() return state.repairCost, state.repairCost > 0 end
+    _G.GetMoney = function() return 1000000 end
+    _G.RepairAllItems = function() state.repairs = state.repairs + 1; state.repairCost = 0 end
+    _G.GetMerchantNumItems = function() return 0 end
+    _G.Minimap = makeFrame("Frame", "Minimap")
+    _G.GameTooltip = makeFrame("GameTooltip", "GameTooltip")
+    _G.WorldMapFrame = makeFrame("Frame", "WorldMapFrame")
+    _G.WorldMapFrame.GetMapID = function() return 1456 end
+    _G.WorldMapFrame.GetCanvas = function() return makeFrame("Frame") end
+    _G.ObjectiveTrackerFrame = makeFrame("Frame", "ObjectiveTrackerFrame")
+    for _, fnName in ipairs({ "GameFontHighlightSmall", "GameFontHighlight", "GameFontNormal", "GameFontNormalLarge" }) do
+        local fo = makeRegion("Font"); fo:SetFont("Fonts\\FRIZQT__.TTF", 12, ""); _G[fnName] = fo
+    end
+
+    _G.LibQuestieDB = {
+        RequireContract = function() return true end,
+        Enum = { raceMaskById = { [6] = 32 }, classMaskById = { [3] = 4 } },
+        Quest = {
+            Get = function(id, key)
+                if id == 2935 and key == "zoneOrSort" then return 47 end
+                if id == 2935 and key == "name" then return "Another Message to the Wildhammer" end
+                if id == 2935 and key == "objectives" then
+                    return { nil, nil, { { 4589, "Long Elegant Feather" } } }
+                end
+                if id == 7820 and key == "name" then return "A Donation of Silk" end
+                if id == 7820 and key == "objectives" then
+                    return { nil, nil, { { 4306, "Silk Cloth" } } }
+                end
+            end,
+            GetAllIds = function() return { 2935, 7820 } end,
+        },
+        Npc = { Get = function() return nil end },
+        Object = { Get = function() return nil end },
+        Item = {
+            Get = function(id, key)
+                if id == 4589 and key == "name" then return "Long Elegant Feather" end
+                if id == 4306 and key == "name" then return "Silk Cloth" end
+            end,
+        },
+        Support = {
+            Get = function(name)
+                if name == "ZoneDB" then
+                    return {
+                        private = {
+                            areaIdToUiMapId = { [47] = 1425 },
+                            uiMapIdToAreaId = { [1425] = 47, [1456] = 1638 },
+                            subZoneToParentZone = {},
+                            dungeons = {},
+                        },
+                        instanceIdToAreaId = {},
+                    }
+                end
+                return {}
+            end,
+        },
+    }
+
+    local ns = {}
+    local function load(file)
+        local chunk, err = loadfile(ROOT .. "/" .. file)
+        assert(chunk, err)
+        chunk("QuestTrackerPro", ns)
+    end
+    load("Locales.lua")
+    load("Core.lua")
+    ns.say = function(msg) state.said[#state.said + 1] = msg end
+    load("Conflicts.lua")
+    load("Theme.lua")
+    load("QuestTracker.lua")
+    load("Integrations.lua")
+    load("QuestTracker.lua")
+
+    for _, f in ipairs(eventFrames["PLAYER_LOGIN"] or {}) do
+        f:FireScript("OnEvent", "PLAYER_LOGIN")
+    end
+    return ns
+end
+
+local function flushTimers()
+    local batch = timers
+    timers = {}
+    for _, t in ipairs(batch) do t.fn() end
+end
+
+local function fireEvent(ev, ...)
+    for _, f in ipairs(eventFrames[ev] or {}) do
+        f:FireScript("OnEvent", ev, ...)
+    end
+    flushTimers()
+    flushTimers()
+end
+
+-- Runs the sale ticker until it stops (the slot list ends or the vendor closes).
+local function runTickers()
+    for _ = 1, 50 do
+        local any = false
+        for _, tk in ipairs(state.tickers) do
+            if not tk.t.cancelled then any = true; tk.fn() end
+        end
+        if not any then return end
+    end
+end
+
+local function visitVendor()
+    state.sold = {}
+    state.repairCost = 5000
+    state.repairs = 0
+    MerchantFrame._shown = true
+    fireEvent("MERCHANT_SHOW")
+    runTickers()
+    MerchantFrame._shown = false
+    fireEvent("MERCHANT_CLOSED")
+end
+
+local function has(list, v)
+    for _, x in ipairs(list) do if x == v then return true end end
+    return false
+end
+
+local function fillBags()
+    state.bankContainers[0] = { { id = 100, count = 1 }, { id = 101, count = 1 }, { id = 102, count = 1 } }
+end
+
+state.items = {
+    [100] = { name = "Ruined Pelt", quality = 0, price = 150 },
+    [101] = { name = "Pinned Grey Charm", quality = 0, price = 500 },
+    [102] = { name = "Linen Cloth", quality = 1, price = 10 },
+}
+
+
+local function saidCount(text)
+    local n = 0
+    for _, m in ipairs(state.said) do
+        if m:find(text, 1, true) then n = n + 1 end
+    end
+    return n
+end
+
+local function findEntry(list, feature, owner)
+    for _, h in ipairs(list) do
+        if h.feature == feature and (not owner or h.owner == owner) then return h end
+    end
+end
+
+local function mbsApi(sells, repairs)
+    return {
+        SellsJunk = function() return sells end,
+        Repairs = function() return repairs end,
+        IsItemPinned = function() return false end,
+    }
+end
+
+local function resetExternal()
+    for k in pairs(LOADED) do LOADED[k] = nil end
+    _G.EllesmereUIDB, _G.LeaPlusDB, _G.MastercraftDB, _G.AutoTurnInCharacterDB = nil, nil, nil, nil
+end
+
+-- 1. Standalone: no conflict, the API says so, /qtp conflicts says nothing is in conflict.
+resetExternal()
+local ns = setupAddon({ setupDone = true })
+local api = _G.QuestTrackerProAPI
+check(api.conflictProtocol == 1, "API publishes conflictProtocol = 1")
+check(type(api.GetHandledConflicts) == "function", "API publishes GetHandledConflicts")
+check(#api.GetHandledConflicts() == 0, "Standalone: no handled conflicts")
+check(api.GetHandledConflicts() ~= api.GetHandledConflicts(), "GetHandledConflicts returns a new array each call")
+state.said = {}
+_G.SlashCmdList.QUESTTRACKERPRO("conflicts")
+check(saidCount(ns.L.CF_LIST_NONE) == 1, "/qtp conflicts says nothing is in conflict when there is none")
+fillBags()
+visitVendor()
+check(#state.sold > 0 and state.repairs == 1, "Standalone: our auto sell and repair run")
+
+-- 2. Monra Bag System's auto sell and repair on: our copies yield, reported as automatic entries.
+resetExternal()
+ns = setupAddon({ setupDone = true })
+_G.MonraBagSystemAPI = mbsApi(true, true)
+api = _G.QuestTrackerProAPI
+local list = api.GetHandledConflicts()
+local sell = findEntry(list, "vendor.autoSell", "MonraBagSystem")
+local repair = findEntry(list, "vendor.autoRepair", "MonraBagSystem")
+check(sell and sell.off == "QuestTrackerPro" and sell.auto == true and type(sell.note) == "string" and sell.note ~= "",
+    "MBS auto sell on: entry { vendor.autoSell, MonraBagSystem, QuestTrackerPro, auto }")
+check(repair and repair.off == "QuestTrackerPro" and repair.auto == true, "MBS auto repair on: entry vendor.autoRepair")
+check(sell and sell.label == nil and sell.sibling == nil, "Public entries carry only the contract fields")
+fillBags()
+visitVendor()
+check(#state.sold == 0 and state.repairs == 0, "MBS on: we neither sell nor repair")
+state.said = {}
+_G.SlashCmdList.QUESTTRACKERPRO("conflicts")
+check(saidCount("Monra Bag System does it") == 2, "/qtp conflicts lists both hand-overs in chat")
+
+-- 2b. Only auto sell on: repair is back with us, at once.
+_G.MonraBagSystemAPI = mbsApi(true, false)
+list = api.GetHandledConflicts()
+check(findEntry(list, "vendor.autoSell") ~= nil and findEntry(list, "vendor.autoRepair") == nil,
+    "MBS repair off: only the auto sell entry remains")
+fillBags()
+visitVendor()
+check(#state.sold == 0 and state.repairs == 1, "MBS repair off: we repair, still no sale")
+
+-- 2c. MBS gone: everything ours again.
+_G.MonraBagSystemAPI = nil
+check(#api.GetHandledConflicts() == 0, "MBS gone: no entries")
+fillBags()
+visitVendor()
+check(#state.sold > 0 and state.repairs == 1, "MBS gone: our auto sell and repair run again")
+
+-- 3. The once-per-character chat line: said once, the signature kept, not again on the next login.
+resetExternal()
+local db = { setupDone = true }
+ns = setupAddon(db)
+_G.MonraBagSystemAPI = mbsApi(true, true)
+state.said = {}
+check(ns.Conflicts.NotifyNew() == true, "First hand-over: told")
+check(saidCount("Quest Tracker Pro's copy is off") == 2, "One chat line per hand-over")
+check(type(db.conflictNotice) == "string" and db.conflictNotice:find("vendor.autoSell>MonraBagSystem", 1, true) ~= nil,
+    "Signature stored in QuestTrackerProDB")
+state.said = {}
+check(ns.Conflicts.NotifyNew() == false and saidCount("copy is off") == 0, "Same session: not repeated")
+ns = setupAddon(db) -- next login, same character
+_G.MonraBagSystemAPI = mbsApi(true, true)
+state.said = {}
+fireEvent("PLAYER_LOGIN")
+check(saidCount("copy is off") == 0, "Next login: not repeated")
+_G.MonraBagSystemAPI = nil
+ns.Conflicts.NotifyNew()
+_G.MonraBagSystemAPI = mbsApi(true, true)
+state.said = {}
+check(ns.Conflicts.NotifyNew() == false, "MBS off and on again: the known hand-over is not told again")
+
+-- 4. External junk seller (EllesmereUI QoL): asked, nothing turned off before the player picks.
+resetExternal()
+LOADED.EllesmereUIQoL = true
+_G.EllesmereUIDB = {}
+ns = setupAddon({ setupDone = true })
+api = _G.QuestTrackerProAPI
+check(ns.Conflicts.Yields("autoSell") == false and ns.Conflicts.Yields("autoRepair") == false,
+    "EllesmereUI QoL undecided: we do not yield")
+check(ns.Conflicts.Undecided() == 2, "EllesmereUI QoL: two features to ask about")
+check(#api.GetHandledConflicts() == 0, "Undecided: no entry (nothing handled yet)")
+check(_G.EllesmereUIDB.autoSellJunk == nil, "Undecided: their setting untouched")
+fillBags()
+visitVendor()
+check(#state.sold > 0 and state.repairs == 1, "Undecided: our default stays (we sell and repair)")
+state.said = {}
+_G.SlashCmdList.QUESTTRACKERPRO("conflicts")
+check(saidCount(ns.L.CF_LIST_UNDECIDED) == 1, "/qtp conflicts: says a choice is open")
+
+-- 4b. The player leaves auto sell to EllesmereUI: ours off, reported with auto = false.
+ns.Conflicts.Choose("autoSell_euiqol", "other", true)
+check(ns.Conflicts.Yields("autoSell") == true and ns.InitDB().quests.autoSellJunk == false, "Left to EllesmereUI: ours off")
+sell = findEntry(api.GetHandledConflicts(), "vendor.autoSell")
+check(sell and sell.owner == "EllesmereUIQoL" and sell.off == "QuestTrackerPro" and sell.auto == false,
+    "Player's choice reported with auto = false")
+fillBags()
+visitVendor()
+check(#state.sold == 0 and state.repairs == 1, "Left to EllesmereUI: no sale by us, repair still ours")
+
+-- 4c. The player picks us for repair: their switch goes off, given back when the choice changes.
+ns.Conflicts.Choose("autoRepair_euiqol", "monra", true)
+check(_G.EllesmereUIDB.autoRepair == false, "Picked us: EllesmereUI auto repair switched off")
+repair = findEntry(api.GetHandledConflicts(), "vendor.autoRepair")
+check(repair and repair.owner == "QuestTrackerPro" and repair.off == "EllesmereUIQoL" and repair.auto == false,
+    "Picked us: reported, their copy off")
+ns.Conflicts.Choose("autoRepair_euiqol", "other", true)
+check(_G.EllesmereUIDB.autoRepair == true, "Picked them again: their switch is back on")
+
+-- 4d. Monra Bag System sells junk: no question about EllesmereUI's auto sell (MBS settles it).
+_G.MonraBagSystemAPI = mbsApi(true, false)
+ns.InitDB().conflicts = {}
+ns.InitDB().quests.autoSellJunk, ns.InitDB().quests.autoRepair = true, true
+check(ns.Conflicts.Undecided() == 1, "MBS sells junk: only the repair question is left")
+_G.MonraBagSystemAPI = nil
+
+-- 5. Leatrix Plus: read only. Picking us asks the player to switch it off there; not reported as handled.
+resetExternal()
+LOADED.Leatrix_Plus = true
+_G.LeaPlusDB = { AutomateQuests = "On", AutoSellJunk = "Off", AutoRepairGear = "On" }
+ns = setupAddon({ setupDone = true })
+api = _G.QuestTrackerProAPI
+check(ns.Conflicts.Undecided() == 2, "Leatrix Plus: quests and repair asked, sale (off there) not")
+state.said = {}
+ns.Conflicts.Choose("autoRepair_leatrix", "monra", true)
+check(_G.LeaPlusDB.AutoRepairGear == "On", "Leatrix Plus setting never written")
+check(saidCount("Leatrix Plus") == 1, "Picked us: told to switch it off in Leatrix Plus")
+check(findEntry(api.GetHandledConflicts(), "vendor.autoRepair") == nil, "Still on there: not reported as handled")
+_G.LeaPlusDB.AutoRepairGear = "Off"
+check(findEntry(api.GetHandledConflicts(), "vendor.autoRepair", "QuestTrackerPro") ~= nil, "Switched off there: handled")
+ns.Conflicts.Choose("autoQuest_leatrix", "other", true)
+list = api.GetHandledConflicts()
+check(findEntry(list, "quest.autoAccept", "Leatrix_Plus") and findEntry(list, "quest.autoTurnIn", "Leatrix_Plus"),
+    "One Leatrix switch: two entries (accept and turn in)")
+check(ns.Conflicts.Yields("autoAccept") == true, "Left to Leatrix Plus: our auto accept yields")
+
+-- 6. Kaliel's Tracker (core feature): never turned off silently; asked; picking us disables it for this character.
+resetExternal()
+LOADED["!KalielsTracker"] = true
+ns = setupAddon({ setupDone = true })
+check(ns.InitDB().quests.enabled == true and ns.Conflicts.Yields("tracker") == false, "Kaliel's Tracker: our tracker stays on")
+check(#state.disabled == 0, "Kaliel's Tracker: nothing disabled before a choice")
+check(ns.Conflicts.Undecided() == 1, "Kaliel's Tracker: asked once")
+ns.Conflicts.Choose("tracker_kt", "monra", true)
+check(state.disabled[1] == "!KalielsTracker@Tester", "Picked us: Kaliel's Tracker disabled for this character")
+check(ns.InitDB().conflicts.tracker_kt == nil, "Choice forgotten: turning it on again asks again")
+ns.Conflicts.Choose("tracker_kt", "other", true)
+check(ns.InitDB().quests.enabled == false and findEntry(_G.QuestTrackerProAPI.GetHandledConflicts(), "quest.tracker", "!KalielsTracker"),
+    "Picked Kaliel's Tracker: our tracker off, reported")
+
+-- 7. Integrations page: a "Handled conflicts" section with the same list.
+resetExternal()
+ns = setupAddon({ setupDone = true })
+_G.MonraBagSystemAPI = mbsApi(true, true)
+local page
+_G.Settings.RegisterCanvasLayoutSubcategory = function(_, p) page = p; return {} end
+ns.RegisterIntegrations({})
+check(page ~= nil and page.conflicts ~= nil, "Integrations page has the conflicts section")
+page:FireScript("OnShow")
+local texts = page.conflicts.texts or {}
+check(#texts == 2 and texts[1]:find("Monra Bag System does it", 1, true) ~= nil, "Section lists the two hand-overs")
+_G.MonraBagSystemAPI = nil
+page:FireScript("OnShow")
+texts = page.conflicts.texts or {}
+check(#texts == 1 and texts[1]:find(ns.L.INT_CONFLICTS_NONE, 1, true) ~= nil, "Section says nothing is in conflict")
+
+print(("Conflict Tests finished: %d passed, %d failed"):format(passed, failed))
+if failed > 0 then os.exit(1) end

@@ -4519,6 +4519,16 @@ end
 
 -- The bank can only be read while it is open: its contents are kept per character until the next visit.
 local bankOpen = false
+-- Monra Bag System's API while it keeps a bank snapshot (GetBankCounts gives nil with its snapshot off).
+function C.mbsBankAPI()
+    local mbs = _G.MonraBagSystemAPI
+    if type(mbs) ~= "table" or type(mbs.GetBankCounts) ~= "function" then return nil end
+    local ok, counts = pcall(mbs.GetBankCounts)
+    if ok and type(counts) == "table" then return mbs end
+end
+
+-- With Monra Bag System loaded it owns the saved bank record (contract "bank.snapshot"): our scan then only
+-- serves the open bank, and nothing is saved twice.
 local function scanBank()
     local items = {}
     for _, bag in ipairs(bankBags()) do
@@ -4527,26 +4537,28 @@ local function scanBank()
             if id then items[id] = (items[id] or 0) + (count or 1) end
         end
     end
-    ns.InitDB().bank = items
+    C.mbsBankCache = nil
+    if C.mbsBankAPI() then
+        C.liveBank = items
+        ns.InitDB().bank = nil
+    else
+        C.liveBank = nil
+        ns.InitDB().bank = items
+    end
 end
 
--- What the bank holds: our own record from the last visit. Until the first visit with Quest Tracker Pro, Monra Bag
--- System's bank snapshot stands in (read once: it only changes at a bank visit, and that fills our own record).
-do
-    local mbsBank
-    function C.bankCounts()
-        local own = ns.InitDB().bank
-        if type(own) == "table" and next(own) then return own end
-        if mbsBank == nil then
-            mbsBank = false
-            local mbs = _G.MonraBagSystemAPI
-            if type(mbs) == "table" and type(mbs.GetBankCounts) == "function" then
-                local ok, counts = pcall(mbs.GetBankCounts)
-                if ok and type(counts) == "table" then mbsBank = counts end
-            end
-        end
-        return mbsBank or own
+-- What the bank holds: the open bank as scanned, else Monra Bag System's snapshot (read once per bank visit),
+-- else our own record from the last visit.
+function C.bankCounts()
+    if bankOpen and C.liveBank then return C.liveBank end
+    if C.mbsBankCache == nil then
+        local mbs = _G.MonraBagSystemAPI
+        local ok, counts = false, nil
+        if type(mbs) == "table" and type(mbs.GetBankCounts) == "function" then ok, counts = pcall(mbs.GetBankCounts) end
+        C.mbsBankCache = ok and type(counts) == "table" and counts or false
     end
+    if C.mbsBankCache then return C.mbsBankCache end
+    return ns.InitDB().bank
 end
 
 -- Log objective matching this item name: done (bool), required (number or nil), fulfilled (number or nil).
@@ -5687,7 +5699,7 @@ function C.setupMerchant()
     -- Left to Monra Bag System while its own auto repair is on (it can also use guild money).
     local function repair()
         if not (settings().autoRepair and CanMerchantRepair and CanMerchantRepair()) then return end
-        if mbsAsks("Repairs") then return end
+        if mbsAsks("Repairs") or ns.Conflicts.Yields("autoRepair") then return end
         local cost, can = GetRepairAllCost()
         if not (can and cost and cost > 0) then return end
         if GetMoney() < cost then
@@ -5743,9 +5755,10 @@ function C.setupMerchant()
         end
     end
     -- Left to Monra Bag System while its own auto sell is on: it also sells what the player marked as junk and
-    -- keeps pinned items. Otherwise ours still never sells an item pinned there.
+    -- keeps pinned items. Otherwise ours still never sells an item pinned there. Another junk seller the player
+    -- left it to (Conflicts.lua) does it instead too.
     local function sellJunk()
-        if selling or not settings().autoSellJunk or mbsAsks("SellsJunk") then return false end
+        if selling or not settings().autoSellJunk or mbsAsks("SellsJunk") or ns.Conflicts.Yields("autoSell") then return false end
         local list = junkSlots()
         if #list == 0 then return false end
         local use = (Cn and Cn.UseContainerItem) or UseContainerItem
@@ -15659,6 +15672,12 @@ function C.setupWWTBridge()
         end,
         IsToastShown = function() return C.isToastShown and C.isToastShown() or false end,
         RepositionToasts = function() if C.repositionToasts then C.repositionToasts() end end,
+        -- Conflict handling (protocol 1 of the shared contract): what is done by one addon only right now.
+        conflictProtocol = 1,
+        GetHandledConflicts = function()
+            local ok, list = pcall(ns.Conflicts.PublicHandled)
+            return ok and type(list) == "table" and list or {}
+        end,
     }
 end
 C.setupWWTBridge()
@@ -15778,6 +15797,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
     if event == "BANKFRAME_CLOSED" then
         if bankOpen then scanBank() end
         bankOpen = false
+        C.liveBank, C.mbsBankCache = nil, nil -- Monra Bag System's snapshot of this visit is read when next needed
         queueRender()
         return
     end
@@ -15923,6 +15943,7 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
     elseif word == "toggle" then
         toggleTracker()
     elseif word == "shared" or word == "conflicts" then
+        ns.Conflicts.PrintList()
         if ns.Conflicts.Any() then ns.Conflicts.Open() end
     elseif word == "setup" or word == "welcome" then
         if ns.ShowSetup then ns.ShowSetup() end
