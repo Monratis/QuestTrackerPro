@@ -3635,8 +3635,8 @@ function C.dropRatesOn()
     return settings().dropRates ~= false
 end
 
--- Up to three names, the ones in the current area first (inside a dungeon: its own mobs), bosses first, each
--- with its chance to drop the item.
+-- Up to three names, the ones in the current area first (inside a dungeon: its own mobs), bosses first, then the
+-- best drop chance, each with its chance to drop the item.
 local function dropNames(npcs, item)
     local inArea, other, seen = {}, {}, {}
     local rates = item and C.dropRatesOn()
@@ -3648,9 +3648,11 @@ local function dropNames(npcs, item)
             local boss = isBoss(npc)
             local tags = {}
             if boss then tags[#tags + 1] = L.QT_BOSS end
-            local rate = rates and ns.FormatDropRate(ns.DropRate(item, npc))
+            local raw = item and ns.DropRate(item, npc)
+            local rate = rates and ns.FormatDropRate(raw)
             if rate then tags[#tags + 1] = rate end
-            local entry = { name = #tags > 0 and (n .. " (" .. table.concat(tags, ", ") .. ")") or n, boss = boss }
+            local entry = { name = #tags > 0 and (n .. " (" .. table.concat(tags, ", ") .. ")") or n, boss = boss,
+                rate = raw or -1 }
             if here.area and C.npcAreas(npc)[here.area] then
                 inArea[#inArea + 1] = entry
             else
@@ -3661,6 +3663,7 @@ local function dropNames(npcs, item)
     local list = #inArea > 0 and inArea or other
     table.sort(list, function(a, b)
         if a.boss ~= b.boss then return a.boss end
+        if a.rate ~= b.rate then return a.rate > b.rate end -- the best chance first: where to farm
         return a.name < b.name
     end)
     local out = {}
@@ -3705,6 +3708,10 @@ function objectiveSources(questID)
                 local inDungeon = bosses and bosses[1].dungeonName
                 if inDungeon and bosses[1].dungeon ~= here.area then
                     parts[#parts + 1] = L.QT_SRC_IN_DUNGEON:format(inDungeon)
+                elseif not bosses then
+                    -- Trash of one dungeon (Blackrock Bracer: Upper Blackrock Spire): name it, wing included.
+                    local wing = C.droppersWing(e[1])
+                    if wing then parts[#parts + 1] = L.QT_SRC_IN_DUNGEON:format(wing) end
                 end
                 if #parts > 0 then
                     list[#list + 1] = { key = name:lower(), text = table.concat(parts, "; "), itemID = e[1],
@@ -3797,6 +3804,66 @@ function C.npcScore(npc)
     if type(z) == "number" and z > 0 then score = score + 1 end
     return score
 end
+-- Dungeon trash the Dungeon Journal's wing list misses (Blackrock Spire: one instance, two wings on Forever).
+local WING_FIX = {}
+for _, id in ipairs({ 9096, 9817, 9818, 9819, 10316, 10317, 10318, 10319, 10429, 10509, 10742, 10899 }) do
+    WING_FIX[id] = "Upper Blackrock Spire"
+end
+for _, id in ipairs({ 9043, 9044, 9045, 9097, 9098, 9257, 9258, 9259, 9260, 9261, 9262, 9263, 9264, 9583, 9596,
+    9692, 9693, 9716, 9717, 9718, 9736 }) do
+    WING_FIX[id] = "Lower Blackrock Spire"
+end
+
+-- The dungeon (its wing, when the Dungeon Journal or our list knows it) a mob is in; nil outside dungeons.
+function C.npcWing(npc)
+    if not npc then return nil end
+    local fdj = _G.ForeverDungeonJournal_NS
+    local trash = type(fdj) == "table" and fdj.RunLogWingTrash
+    for wing, ids in pairs(type(trash) == "table" and trash or C.none) do
+        if type(ids) == "table" and ids[npc] then return wing end
+    end
+    if WING_FIX[npc] then return WING_FIX[npc] end
+    local area = C.npcDungeon(npc)
+    return area and areaName(area) or nil
+end
+
+-- The one dungeon (wing) an item's best droppers are all in, or nil (open world, or spread over several).
+function C.droppersWing(itemID)
+    local npcs = field(QDB.Item, itemID, "npcDrops")
+    if type(npcs) ~= "table" or #npcs == 0 then return nil end
+    local best = #npcs > 3 and C.bestDroppers(itemID, npcs, 3) or npcs
+    local wing
+    for _, npc in ipairs(best) do
+        local w = C.npcWing(npc)
+        if not w or (wing and w ~= wing) then return nil end
+        wing = w
+    end
+    return wing
+end
+
+-- Up to `max` of an item's droppers with the best known Forever drop chance, best first: hostile mobs with a place
+-- on the map, one per name. Empty when no chance is known (then no pick would be better than a guess).
+function C.bestDroppers(itemID, npcs, max)
+    local ranked, seen = {}, {}
+    for i = 1, math.min(#npcs, 80) do
+        local npc = npcs[i]
+        local r = ns.DropRate and ns.DropRate(itemID, npc)
+        local n = r and field(QDB.Npc, npc, "name")
+        local spawns = n and field(QDB.Npc, npc, "spawns")
+        if n and not seen[n] and type(spawns) == "table" and next(spawns) and not C.friendlyOnly(npc) then
+            seen[n] = true
+            ranked[#ranked + 1] = { npc = npc, rate = r }
+        end
+    end
+    table.sort(ranked, function(a, b)
+        if a.rate ~= b.rate then return a.rate > b.rate end
+        return a.npc < b.npc
+    end)
+    local out = {}
+    for i = 1, math.min(max, #ranked) do out[i] = ranked[i].npc end
+    return out
+end
+
 -- The vendor to buy from among an item's vendors: one of the player's side, in this zone first; nil if none.
 function C.vendorFor(vendors)
     local first
@@ -3874,6 +3941,13 @@ function C.lookTargets(questID)
             if iname and type(npcs) == "table" and #npcs > 0 and #npcs <= 3 then
                 for _, npc in ipairs(npcs) do
                     local r = ns.DropRate and C.dropRatesOn() and not C.friendlyOnly(npc) and ns.DropRate(e[1], npc)
+                    add("npc", QDB.Npc, npc, iname, true, r and ("%s (%s)"):format(iname, ns.FormatDropRate(r)) or iname, e[1])
+                end
+            elseif iname and type(npcs) == "table" and #npcs > 3 then
+                -- Many droppers (Blackrock Bracer: ~35 mobs): the three with the best known Forever chance that
+                -- have a place on the map, so the player knows where to farm. Without known chances: none.
+                for _, npc in ipairs(C.bestDroppers(e[1], npcs, 3)) do
+                    local r = C.dropRatesOn() and ns.DropRate(e[1], npc)
                     add("npc", QDB.Npc, npc, iname, true, r and ("%s (%s)"):format(iname, ns.FormatDropRate(r)) or iname, e[1])
                 end
             end
@@ -9175,8 +9249,10 @@ function C.setupDetails()
                 row.info:SetText(table.concat(head, "\n"))
                 row.info:SetTextColor(pc[1], pc[2], pc[3])
                 local cy = 26 + math.ceil(row.info:GetStringHeight() or 12) + 6
-                -- A boss: its dungeon, a click shows the entrance on the map.
-                local dungeon = npc and not friendly and isBoss(npc) and C.bossDungeon(npc, t.name) or nil
+                -- A mob in a dungeon (a boss, or trash such as the Blackrock Bracer droppers): its dungeon / wing; a
+                -- click shows the entrance on the map, a right-click opens it in the Dungeon Journal.
+                local dungeon = npc and not friendly and (isBoss(npc) and C.bossDungeon(npc, t.name) or C.npcWing(npc))
+                    or nil
                 if dungeon then
                     local b = row.dungeonBtn
                     if not b then
@@ -9191,12 +9267,18 @@ function C.setupDetails()
                         b.fs:SetPoint("LEFT", b.icon, "RIGHT", 4, 0)
                         b.hl = b:CreateTexture(nil, "HIGHLIGHT")
                         b.hl:SetAllPoints()
-                        b:RegisterForClicks("LeftButtonUp")
-                        b:SetScript("OnClick", function(self) C.goDungeon(self.dungeon, self.boss) end)
+                        b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+                        b:SetScript("OnClick", function(self, button)
+                            if button == "RightButton" and C.openDungeonJournal(self.dungeon) then return end
+                            C.goDungeon(self.dungeon, self.boss)
+                        end)
                         b:SetScript("OnEnter", function(self)
                             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                             GameTooltip:SetText(self.dungeon or "?", 1, 0.82, 0)
                             GameTooltip:AddLine(L.QT_D_DUNGEON_TIP, 0.4, 1, 0.4)
+                            if C.canOpenDungeonJournal(self.dungeon) then
+                                GameTooltip:AddLine(L.QT_D_DUNGEON_JOURNAL_TIP, 0.4, 1, 0.4)
+                            end
                             GameTooltip:Show()
                         end)
                         b:SetScript("OnLeave", C.hideTips)
@@ -11194,6 +11276,16 @@ function C.goDungeon(name, boss)
     end
     ns.say(L.QT_GO_NONE)
     return false
+end
+
+-- The Forever Dungeon Journal on a dungeon's page (its map), when it has that dungeon.
+function C.canOpenDungeonJournal(name)
+    local fdj = journal()
+    return name and fdj and type(fdj.OpenDungeonMap) == "function" and fdj.DB[name] ~= nil or false
+end
+function C.openDungeonJournal(name)
+    if not C.canOpenDungeonJournal(name) then return false end
+    return (pcall(journal().OpenDungeonMap, name))
 end
 
 -- The weekly's state, from the quest log (all: readLog's entries). Remembers the weeklies in the log, so the
@@ -15027,6 +15119,8 @@ ns.QT = {
     weeklyShortTime = C.weeklyShortTime,
     lookTargets = C.lookTargets,
     itemSources = C.itemSources,
+    npcWing = function(...) return C.npcWing(...) end,
+    droppersWing = function(...) return C.droppersWing(...) end,
     auctionSpots = function(...) return C.auctionSpots(...) end,
     isImportant = function(...) return C.isImportant(...) end,
     buyPrice = function(...) return C.buyPrice(...) end,

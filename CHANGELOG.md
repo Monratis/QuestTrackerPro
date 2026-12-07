@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.126
+
+- **Where to farm an item many mobs drop**: "What to look for" in the quest details now lists the three mobs with the best WoW Forever drop chance even when dozens of mobs drop the item (for example Blackrock Bracer for "Final Preparations"). Before, such items showed nothing there.
+- The "Drops:" hint under an objective lists the mobs with the best drop chance first, instead of alphabetically.
+- **Which dungeon, and which wing**: mobs inside a dungeon (not only bosses) get a dungeon button, such as "Upper Blackrock Spire - show on map". Click it for a waypoint to the entrance, right-click to open the dungeon in Forever Dungeon Journal. The objective hint also says "in Upper Blackrock Spire" when the best droppers are all there.
+
 ## 1.0.0.125
 
 - **Drop chances are back, from WoW Forever**: the Forever drop table is now filled in (about 1,450 quest items and 10,000 mobs, counted on Wowhead's WoW Forever database). Since 1.0.0.121 the tracker, the quest details and mob tooltips showed no drop chances at all; now they show Forever's real numbers (for example Gnoll Paw from Riverpaw Gnolls: 30%, where the old Classic data said 80%). A chance is shown only when at least 50 kills are behind it.
