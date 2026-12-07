@@ -322,9 +322,9 @@ function ns.RegisterPanel()
         AddButton(main, L.OPT_CLEAN, L.OPT_CLEAN_BTN, function()
             if ns.QT_OpenCleanup then ns.QT_OpenCleanup() end
         end, L.QC_OPEN)
-        if ns.Conflicts and ns.Conflicts.Any and ns.Conflicts.Any() then
-            AddButton(main, L.OPT_SHARED, L.OPT_SHARED_BTN, function() ns.Conflicts.Open() end, L.CF_OPEN)
-        end
+        AddButton(main, L.OPT_SHARED, L.OPT_SHARED_BTN, function()
+            if ns.Conflicts and ns.Conflicts.Open then ns.Conflicts.Open() end
+        end, L.CF_OPEN)
         AddButton(main, L.SU_TITLE, L.OPT_OPEN, function()
             if ns.ShowSetup then ns.ShowSetup() end
         end, L.OPT_SETUP_TIP)

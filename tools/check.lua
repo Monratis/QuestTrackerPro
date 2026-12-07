@@ -77,6 +77,17 @@ for _, path in ipairs(addonFiles) do
     end
 end
 
+-- Shared libraries (libs/) are byte-identical copies of the canonical file next to the repo (D:\ai\shared): never
+-- edited here. Checked when the canonical file is there (not in CI).
+for _, path in ipairs(addonFiles) do
+    if path:match("^libs/") and sources[path] then
+        local canonical = readFile("../shared/" .. path:match("([^/]+)$"))
+        if canonical and canonical ~= sources[path] then
+            bad(path .. ": differs from ../shared/" .. path:match("([^/]+)$") .. " (copy the shared file, never edit the copy)")
+        end
+    end
+end
+
 ---------------------------------------------------------------------------------------------------
 -- 2. Lua 5.1 compatibility: a small lexer that skips strings and comments, then looks at operators.
 print("[2/4] Lua 5.1 syntax (no 5.3+ operators, no goto)")

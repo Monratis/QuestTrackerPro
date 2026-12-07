@@ -1,7 +1,9 @@
 -- Unit tests for conflict handling (protocol 1 of the MBS / QTP / WWT integration contract): the automatic hand-over
 -- to Monra Bag System (auto sell, auto repair) on and off, the player's choice with external addons (EllesmereUI QoL,
--- Leatrix Plus, Kaliel's Tracker), QuestTrackerProAPI.GetHandledConflicts / conflictProtocol, /qtp conflicts in chat,
--- the Integrations page section, and the once-per-character chat line that does not repeat.
+-- Leatrix Plus, Kaliel's Tracker), QuestTrackerProAPI.GetHandledConflicts / conflictProtocol, /qtp conflicts list in
+-- chat, the Integrations page summary, and the provider of the shared "who does what" window
+-- (libs/MonraConflictCenter.lua): rows, choices (Questie profile writes, reload), asked marks, notes told once, and
+-- the center building its window.
 -- Run with: lua.exe tests/test_conflicts.lua
 
 local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
@@ -117,6 +119,7 @@ local function makeFrame(ftype, name, parent, template)
         if self._hooks[ev] then for _, fn in ipairs(self._hooks[ev]) do fn(self, ...) end end
     end
     function f:SetFrameStrata() end
+    function f:SetToplevel() end
     function f:SetFrameLevel(l) self._level = l end
     function f:GetFrameLevel() return self._level or 1 end
     function f:SetClampedToScreen() end
@@ -224,6 +227,10 @@ local function setupAddon(preDB)
     state.progressRequired = {}
 
     _G.QuestTrackerProDB = preDB
+    _G.MonraConflictCenter, _G.MonraConflictCenterFrame = nil, nil
+    state.chat = {}
+    _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, msg) state.chat[#state.chat + 1] = msg end }
+    _G.ReloadUI = function() state.reloaded = true end
     _G.QuestTrackerProAPI = nil
     _G.WhoWonThatAPI = nil
     _G.MonraBagSystemAPI = nil
@@ -472,6 +479,12 @@ local function setupAddon(preDB)
         assert(chunk, err)
         chunk("QuestTrackerPro", ns)
     end
+    -- The shared window, first in the .toc.
+    do
+        local chunk, err = loadfile(ROOT .. "/libs/MonraConflictCenter.lua")
+        assert(chunk, err)
+        chunk("QuestTrackerPro", ns)
+    end
     load("Locales.lua")
     load("Core.lua")
     ns.say = function(msg) state.said[#state.said + 1] = msg end
@@ -575,8 +588,17 @@ check(type(api.GetHandledConflicts) == "function", "API publishes GetHandledConf
 check(#api.GetHandledConflicts() == 0, "Standalone: no handled conflicts")
 check(api.GetHandledConflicts() ~= api.GetHandledConflicts(), "GetHandledConflicts returns a new array each call")
 state.said = {}
+_G.SlashCmdList.QUESTTRACKERPRO("conflicts list")
+check(saidCount(ns.L.CF_LIST_NONE) == 1, "/qtp conflicts list says nothing is in conflict when there is none")
+check(_G.MonraConflictCenterFrame == nil, "/qtp conflicts list: no window")
+state.said = {}
 _G.SlashCmdList.QUESTTRACKERPRO("conflicts")
-check(saidCount(ns.L.CF_LIST_NONE) == 1, "/qtp conflicts says nothing is in conflict when there is none")
+check(_G.MonraConflictCenterFrame ~= nil and _G.MonraConflictCenterFrame:IsShown() and #state.said == 0,
+    "/qtp conflicts opens the shared window, nothing in chat")
+check(_G.MonraConflictCenterFrame.empty and _G.MonraConflictCenterFrame.empty:IsShown(), "Shared window: says nothing is done twice")
+_G.MonraConflictCenterFrame:Hide()
+_G.SlashCmdList.QUESTTRACKERPRO("shared")
+check(_G.MonraConflictCenterFrame:IsShown(), "/qtp shared opens the shared window too")
 fillBags()
 visitVendor()
 check(#state.sold > 0 and state.repairs == 1, "Standalone: our auto sell and repair run")
@@ -597,8 +619,8 @@ fillBags()
 visitVendor()
 check(#state.sold == 0 and state.repairs == 0, "MBS on: we neither sell nor repair")
 state.said = {}
-_G.SlashCmdList.QUESTTRACKERPRO("conflicts")
-check(saidCount("Monra Bag System does it") == 2, "/qtp conflicts lists both hand-overs in chat")
+_G.SlashCmdList.QUESTTRACKERPRO("conflicts list")
+check(saidCount("Monra Bag System does it") == 2, "/qtp conflicts list lists both hand-overs in chat")
 
 -- 2b. Only auto sell on: repair is back with us, at once.
 _G.MonraBagSystemAPI = mbsApi(true, false)
@@ -616,28 +638,40 @@ fillBags()
 visitVendor()
 check(#state.sold > 0 and state.repairs == 1, "MBS gone: our auto sell and repair run again")
 
--- 3. The once-per-character chat line: said once, the signature kept, not again on the next login.
+-- 3. The automatic notes (NewNotes): told once per character in the center's one login line, the signature kept.
+local function chatCount(text)
+    local n = 0
+    for _, m in ipairs(state.chat) do
+        if m:find(text, 1, true) then n = n + 1 end
+    end
+    return n
+end
 resetExternal()
 local db = { setupDone = true }
 ns = setupAddon(db)
 _G.MonraBagSystemAPI = mbsApi(true, true)
 state.said = {}
-check(ns.Conflicts.NotifyNew() == true, "First hand-over: told")
-check(saidCount("Quest Tracker Pro's copy is off") == 2, "One chat line per hand-over")
+local notes = ns.Conflicts.NewNotes()
+check(#notes == 2 and notes[1]:find("Monra Bag System", 1, true) ~= nil, "First hand-over: two notes")
 check(type(db.conflictNotice) == "string" and db.conflictNotice:find("vendor.autoSell>MonraBagSystem", 1, true) ~= nil,
     "Signature stored in QuestTrackerProDB")
-state.said = {}
-check(ns.Conflicts.NotifyNew() == false and saidCount("copy is off") == 0, "Same session: not repeated")
-ns = setupAddon(db) -- next login, same character
+check(#ns.Conflicts.NewNotes() == 0, "Same session: not repeated")
+check(#state.said == 0, "No chat line of our own")
+db.conflictNotice = nil
+ns = setupAddon(db) -- next login, same character, nothing told yet
 _G.MonraBagSystemAPI = mbsApi(true, true)
 state.said = {}
 fireEvent("PLAYER_LOGIN")
-check(saidCount("copy is off") == 0, "Next login: not repeated")
-_G.MonraBagSystemAPI = nil
-ns.Conflicts.NotifyNew()
+check(chatCount("/qtp conflicts") == 1 and chatCount("Monra Bag System") == 1, "Login: one center line with the notes")
+check(#state.said == 0, "Login: no chat line of our own")
+ns = setupAddon(db) -- next login again
 _G.MonraBagSystemAPI = mbsApi(true, true)
-state.said = {}
-check(ns.Conflicts.NotifyNew() == false, "MBS off and on again: the known hand-over is not told again")
+fireEvent("PLAYER_LOGIN")
+check(#state.chat == 0, "Next login: not repeated")
+_G.MonraBagSystemAPI = nil
+ns.Conflicts.NewNotes()
+_G.MonraBagSystemAPI = mbsApi(true, true)
+check(#ns.Conflicts.NewNotes() == 0, "MBS off and on again: the known hand-over is not told again")
 
 -- 4. External junk seller (EllesmereUI QoL): asked, nothing turned off before the player picks.
 resetExternal()
@@ -654,8 +688,8 @@ fillBags()
 visitVendor()
 check(#state.sold > 0 and state.repairs == 1, "Undecided: our default stays (we sell and repair)")
 state.said = {}
-_G.SlashCmdList.QUESTTRACKERPRO("conflicts")
-check(saidCount(ns.L.CF_LIST_UNDECIDED) == 1, "/qtp conflicts: says a choice is open")
+_G.SlashCmdList.QUESTTRACKERPRO("conflicts list")
+check(saidCount(ns.L.CF_LIST_UNDECIDED) == 1, "/qtp conflicts list: says a choice is open")
 
 -- 4b. The player leaves auto sell to EllesmereUI: ours off, reported with auto = false.
 ns.Conflicts.Choose("autoSell_euiqol", "other", true)
@@ -717,7 +751,7 @@ ns.Conflicts.Choose("tracker_kt", "other", true)
 check(ns.InitDB().quests.enabled == false and findEntry(_G.QuestTrackerProAPI.GetHandledConflicts(), "quest.tracker", "!KalielsTracker"),
     "Picked Kaliel's Tracker: our tracker off, reported")
 
--- 7. Integrations page: a "Handled conflicts" section with the same list.
+-- 7. Integrations page: a short summary (counts) and a button to the shared window.
 resetExternal()
 ns = setupAddon({ setupDone = true })
 _G.MonraBagSystemAPI = mbsApi(true, true)
@@ -726,12 +760,131 @@ _G.Settings.RegisterCanvasLayoutSubcategory = function(_, p) page = p; return {}
 ns.RegisterIntegrations({})
 check(page ~= nil and page.conflicts ~= nil, "Integrations page has the conflicts section")
 page:FireScript("OnShow")
-local texts = page.conflicts.texts or {}
-check(#texts == 2 and texts[1]:find("Monra Bag System does it", 1, true) ~= nil, "Section lists the two hand-overs")
+local counts = page.conflicts.counts or {}
+check(counts.auto == 2 and counts.ask == 0 and counts.chosen == 0, "Summary counts the two automatic hand-overs")
+check((page.conflicts.text or ""):find("Settled automatically: 2", 1, true) ~= nil, "Summary text shows the counts")
+check(page.conflicts.open:GetText() == ns.L.OPT_SHARED_BTN, "Button: Who does what...")
+page.conflicts.open:FireScript("OnClick")
+check(_G.MonraConflictCenterFrame and _G.MonraConflictCenterFrame:IsShown(), "Button opens the shared window")
 _G.MonraBagSystemAPI = nil
 page:FireScript("OnShow")
-texts = page.conflicts.texts or {}
-check(#texts == 1 and texts[1]:find(ns.L.INT_CONFLICTS_NONE, 1, true) ~= nil, "Section says nothing is in conflict")
+check((page.conflicts.text or ""):find(ns.L.INT_CONFLICTS_NONE, 1, true) ~= nil, "Summary says nothing is in conflict")
+
+-- 8. The provider of the shared window: registered, rows, choices, asked marks.
+local function rowOf(rows, id)
+    for _, r in ipairs(rows) do if r.id == id then return r end end
+end
+local function providerOf(center)
+    for _, p in ipairs(center.providers) do if p.folder == "QuestTrackerPro" then return p end end
+end
+resetExternal()
+ns = setupAddon({ setupDone = true })
+local center = _G.MonraConflictCenter
+local prov = providerOf(center)
+check(prov ~= nil and prov.title == "Quest Tracker Pro" and prov.command == "/qtp conflicts", "Provider registered at load")
+check(type(prov.Rows) == "function" and type(prov.Choose) == "function" and type(prov.MarkAsked) == "function"
+    and type(prov.NewNotes) == "function", "Provider has Rows, Choose, MarkAsked, NewNotes")
+check(#prov.Rows() == 0, "Standalone: no rows")
+_G.MonraBagSystemAPI = mbsApi(true, true)
+local rows = prov.Rows()
+local r = rowOf(rows, "vendor.autoSell")
+check(r and r.auto == true and r.us == "Quest Tracker Pro" and r.them == "Monra Bag System" and r.label == ns.L.CF_AUTO_SELL
+    and type(r.note) == "string" and r.note ~= "", "MBS hand-over: automatic row with a note")
+_G.MonraBagSystemAPI = nil
+
+-- 8b. Questie: rows, saved picks kept, choices write Questie's profile and say when a reload is needed.
+resetExternal()
+LOADED.Questie = true
+local qprofile = { trackerEnabled = true, enableTooltips = true, questAnnounceObjectives = false }
+_G.Questie = { db = { profile = qprofile } }
+db = { setupDone = true, conflicts = { tooltips = "other" } }
+ns = setupAddon(db)
+center, prov = _G.MonraConflictCenter, providerOf(_G.MonraConflictCenter)
+rows = prov.Rows()
+r = rowOf(rows, "tracker")
+check(r and r.choice == nil and r.asked == false and r.us == "Quest Tracker Pro" and r.them == "Questie"
+    and r.label == ns.L.CF_TRACKER and r.note == ns.L.CF_ROW_BOTH, "Questie tracker: undecided row, both do it")
+r = rowOf(rows, "tooltips")
+check(r and r.choice == "them", "Saved pick 'other' shown as 'them'")
+check(rowOf(rows, "announce") == nil, "Questie's side off and not picked: no row")
+check(prov.Choose("tracker", "us") == true, "Picking us for the tracker: reload needed")
+check(qprofile.trackerEnabled == false and qprofile.QuestTrackerProOff and qprofile.QuestTrackerProOff.tracker == true,
+    "Questie's tracker switched off, its old value kept")
+check(db.conflicts.tracker == "monra" and rowOf(prov.Rows(), "tracker").choice == "us", "Saved as 'monra', shown as 'us'")
+check(prov.Choose("tracker", "them") == true and qprofile.trackerEnabled == true and db.quests.enabled == false,
+    "Picking Questie: its tracker back, ours off, reload needed")
+check(prov.Choose("tracker", nil) == false and db.conflicts.tracker == nil and db.quests.enabled == true,
+    "Ask again: choice forgotten, ours back on")
+check(rowOf(prov.Rows(), "tracker").choice == nil, "Ask again: back in the undecided rows")
+check(prov.Choose("tooltips", "us") == false and qprofile.enableTooltips == false, "Tooltips: no reload needed")
+check(prov.Choose("nope", "us") == false, "Unknown id: nothing")
+prov.MarkAsked("tracker")
+check(db.conflictsAsked and db.conflictsAsked.tracker == true and rowOf(prov.Rows(), "tracker").asked == true,
+    "MarkAsked: stored per character")
+
+-- 8c. The center builds its window with our rows; a click picks, the reload button shows.
+db = { setupDone = true }
+qprofile.trackerEnabled, qprofile.enableTooltips, qprofile.QuestTrackerProOff = true, true, nil
+ns = setupAddon(db)
+center = _G.MonraConflictCenter
+center:Open()
+local nAsk = #(center:Collect())
+check(nAsk >= 2, "Center: our undecided rows in its 'needs your answer' list")
+local frame = _G.MonraConflictCenterFrame
+check(frame ~= nil and frame.pool.h1 and frame.pool.h1.text:GetText() == center.T("ask"), "Center window built, first section: questions")
+local trackerRow
+for k, w in pairs(frame.pool) do
+    if k:sub(1, 1) == "r" and w.label:GetText() == ns.L.CF_TRACKER then trackerRow = w end
+end
+check(trackerRow and trackerRow.addon:GetText() == "Quest Tracker Pro" and trackerRow.us.label:GetText() == "Quest Tracker Pro"
+    and trackerRow.them.label:GetText() == "Questie", "Center row: feature, addon, both sides")
+check(db.conflictsAsked and db.conflictsAsked.tracker == true, "Center showed the row: marked asked")
+check(not frame.reload:IsShown(), "No reload button before a choice")
+trackerRow.us:FireScript("OnClick")
+check(db.conflicts.tracker == "monra" and qprofile.trackerEnabled == false, "Click on our side: picked, Questie's tracker off")
+check(center.needReload == true and frame.reload:IsShown(), "Reload button shown")
+frame.reload:FireScript("OnClick")
+check(state.reloaded == true, "Reload button reloads")
+
+-- 8d. The login line and question wait while the setup guide is pending (Busy), then the center asks.
+db = { setupDone = false }
+qprofile.trackerEnabled, qprofile.QuestTrackerProOff = true, nil
+ns = setupAddon(db)
+_G.MonraBagSystemAPI = mbsApi(true, false)
+check(providerOf(_G.MonraConflictCenter).Busy() == true, "Busy while the setup guide is pending")
+fireEvent("PLAYER_ENTERING_WORLD")
+check(_G.MonraConflictCenterFrame == nil, "Setup guide pending: no question at login")
+check(#state.chat == 0 and db.conflictNotice == nil, "Setup guide pending: no chat line, notes not used up")
+check(rowOf(providerOf(_G.MonraConflictCenter).Rows(), "tracker").asked == false, "Rows report the real asked mark")
+db.setupDone = true
+check(providerOf(_G.MonraConflictCenter).Busy() == false, "Not busy once the guide is done")
+flushTimers()
+check(_G.MonraConflictCenterFrame and _G.MonraConflictCenterFrame:IsShown(), "Guide done: the shared window asks")
+check(chatCount("Monra Bag System") == 1, "Guide done: the one chat line with the note")
+_G.MonraBagSystemAPI = nil
+
+-- 8e. Login with an undecided conflict: the center opens by itself; the next login does not.
+db = { setupDone = true }
+qprofile.trackerEnabled, qprofile.QuestTrackerProOff = true, nil
+ns = setupAddon(db)
+fireEvent("PLAYER_ENTERING_WORLD")
+check(_G.MonraConflictCenterFrame and _G.MonraConflictCenterFrame:IsShown(), "Login: the shared window asks")
+check(chatCount("/qtp conflicts") == 0, "No notes: no chat line")
+ns = setupAddon(db)
+fireEvent("PLAYER_ENTERING_WORLD")
+check(_G.MonraConflictCenterFrame == nil, "Next login: asked already, no window")
+_G.Questie = nil
+
+-- 8f. Kaliel's Tracker: picking us needs a reload and stays shown as ours until then.
+resetExternal()
+LOADED["!KalielsTracker"] = true
+ns = setupAddon({ setupDone = true })
+prov = providerOf(_G.MonraConflictCenter)
+r = rowOf(prov.Rows(), "tracker_kt")
+check(r and r.hint and r.hint:find("Kaliel's Tracker", 1, true), "Kaliel's Tracker: hint before the pick")
+check(prov.Choose("tracker_kt", "us") == true, "Kaliel's Tracker picked off: reload needed")
+r = rowOf(prov.Rows(), "tracker_kt")
+check(r and r.choice == "us" and r.hint ~= nil, "Until the reload: shown as ours")
 
 print(("Conflict Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
