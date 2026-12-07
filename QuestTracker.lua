@@ -991,8 +991,86 @@ local function owned(id)
     return id and (getCount(id) or 0) > 0
 end
 
+-- (C.talkItem, C.talkNow: the main chunk is near Lua's 200 locals.)
+do
+-- NPCs that can be met only with an item used first (a ghost only the item shows, a dragon that talks only to one
+-- of its own), for every quest turned in to them. npcID -> itemID.
+local TALK_NPC_ITEM = {
+    [16016] = 22115, -- Anthion Harmon (a ghost): Extra-Dimensional Ghost Revealer
+    [16033] = 22115, -- Bodley (a ghost): Extra-Dimensional Ghost Revealer
+    [10321] = 16787, -- Emberstrife: Amulet of Draconic Subversion
+}
+-- Quests whose text fits but whose item is not used by the NPC: Valadar Starsong (the invitation takes you there).
+local TALK_ITEM_SKIP = { [8883] = true }
+
+-- Whether QuestieDB knows anything to do for the quest besides turning it in.
+local function hasObjectives(questID)
+    local o = field(QDB.Quest, questID, "objectives")
+    if type(o) == "table" then
+        for i = 1, 6 do
+            if type(o[i]) == "table" and #o[i] > 0 then return true end
+        end
+    end
+    if type(field(QDB.Quest, questID, "triggerEnd")) == "table" then return true end
+    local extra = field(QDB.Quest, questID, "extraObjectives")
+    return type(extra) == "table" and #extra > 0
+end
+
+-- An item to use before meeting the NPC a quest is turned in to, used near that NPC: the NPC's own item (above) once
+-- the quest is ready to turn in, or, for a quest with nothing to do but meet the NPC, the item its text says to use
+-- or wear first ("Use the Extra-Dimensional Ghost Revealer ... and speak with the ghost of Anthion Harmon", "wear the
+-- Amulet of Draconic Subversion and speak with Emberstrife") - whether or not the log calls such a quest complete.
+local talkCache = {}
+function C.talkItem(questID, logIndex, complete)
+    local c = talkCache[questID]
+    if c == nil then
+        c = false
+        local by = field(QDB.Quest, questID, "finishedBy")
+        local npcs = type(by) == "table" and by[1]
+        if type(npcs) == "table" and #npcs > 0 and not TALK_ITEM_SKIP[questID] then
+            local npcItem
+            for _, npc in ipairs(npcs) do npcItem = npcItem or TALK_NPC_ITEM[npc] end
+            local talkOnly = not hasObjectives(questID)
+            local ids = {}
+            local text = ""
+            if talkOnly then
+                ids[1] = field(QDB.Quest, questID, "sourceItemId")
+                for _, id in ipairs(field(QDB.Quest, questID, "requiredSourceItems") or {}) do ids[#ids + 1] = id end
+                text = field(QDB.Quest, questID, "objectivesText")
+                if type(text) == "table" then text = table.concat(text, " ") end
+                text = type(text) == "string" and text:lower() or ""
+                local verb = text:find("%f[%a]use%f[%A]") or text:find("%f[%a]wear%f[%A]")
+                    or text:find("%f[%a]equip%f[%A]")
+                if not verb or text:find("find a use", 1, true) then ids = {} end -- "find a use for": a riddle
+            end
+            if npcItem or #ids > 0 then
+                c = { ids = ids, npcs = npcs, npcItem = npcItem, talkOnly = talkOnly, text = text }
+            end
+        end
+        talkCache[questID] = c
+    end
+    if not c then return nil end
+    local function make(id)
+        return { itemID = id, tex = getIcon and getIcon(id), logIndex = logIndex, talk = c.npcs }
+    end
+    if c.npcItem and (complete or c.talkOnly) and owned(c.npcItem) then return make(c.npcItem) end
+    for _, id in ipairs(c.ids) do
+        if type(id) == "number" and owned(id) and getItemSpell and getItemSpell(id) then
+            local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+            name = name or (GetItemInfo and GetItemInfo(id))
+            local at = type(name) == "string" and c.text:find(name:lower(), 1, true)
+            -- "Use the X on 3 mosshoof coursers": used on mobs, not before meeting the NPC.
+            if at and c.text:sub(at + #name, at + #name + 3) == " on " then at = nil end
+            if at then return make(id) end
+        end
+    end
+    return nil
+end
+end
+
 -- The quest's usable item, Questie's way: Blizzard's own quest item first, then usable items from the database
--- (the item the quest gives, items needed to start it, item and spell objectives).
+-- (an item to use before meeting the quest's NPC, the item the quest gives, items needed to start it, item and
+-- spell objectives).
 local function questItem(questID, complete)
     local logIndex = (C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(questID))
         or (GetQuestLogIndexByID and GetQuestLogIndexByID(questID))
@@ -1003,6 +1081,8 @@ local function questItem(questID, complete)
             return { itemID = id, tex = tex, special = true, logIndex = logIndex }
         end
     end
+    local talk = C.talkItem(questID, logIndex, complete)
+    if talk then return talk end
     if complete then return nil end
     local function try(id)
         if type(id) == "number" and owned(id) and getItemSpell and getItemSpell(id) then
@@ -1324,10 +1404,77 @@ local function specialTargetOk(questID, w)
     return true
 end
 
+do
+local TALK_YARDS = 45 -- yards: this close to an NPC that must be met with an item used first (a ghost, a disguise)
+
+-- Where the NPCs a quest is turned in to stand (their spawns), for items used before meeting them.
+local talkSpots = {}
+local function talkPoints(questID, npcs)
+    local pts = talkSpots[questID]
+    if not pts then
+        pts = {}
+        for _, npc in ipairs(npcs) do addPoints(pts, field(QDB.Npc, npc, "spawns")) end
+        talkSpots[questID] = pts
+    end
+    return pts
+end
+
+-- Whether the player already has the item's effect on (the ghost sight, the disguise): by its spell, else its name.
+local function itemEffectOn(itemID)
+    if not (C_UnitAuras and getItemSpell) then return false end
+    if C.aurasReadable and not C.aurasReadable() then return false end
+    local spellName, spellID = getItemSpell(itemID)
+    if spellID and C_UnitAuras.GetPlayerAuraBySpellID then
+        local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, spellID)
+        if ok and aura then return true end
+    end
+    if type(spellName) == "string" and C_UnitAuras.GetAuraDataBySpellName then
+        local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "player", spellName, "HELPFUL")
+        if ok and aura then return true end
+    end
+    return false
+end
+
+-- An item to use before meeting the quest's NPC: now when the player comes near where the NPC stands and does not
+-- have the item's effect on yet. Returns true, the NPC's name, the distance in yards (nil if only the map knows).
+function C.talkNow(w, getPos)
+    local item = w.item
+    if getCooldown then
+        local start, duration, enable = getCooldown(item.itemID)
+        if enable ~= 0 and start and duration and duration > 1.5 and (start + duration - GetTime()) > 0.5 then
+            return false
+        end
+    end
+    if itemEffectOn(item.itemID) then return false end
+    local pos = getPos()
+    if not pos then return false end
+    local maxYards = nowState[w.questID] and (TALK_YARDS + 10) or TALK_YARDS
+    local best, onMap
+    for _, p in ipairs(talkPoints(w.questID, item.talk)) do
+        if p.world == nil then
+            p.cont, p.wx, p.wy = toWorld(p.map, p.x, p.y)
+            p.world = p.cont ~= nil
+        end
+        if pos.cont and p.world and p.cont == pos.cont then
+            local dx, dy = p.wx - pos.wx, p.wy - pos.wy
+            local d = math.sqrt(dx * dx + dy * dy)
+            if d <= maxYards and (not best or d < best) then best = d end
+        elseif not (pos.cont and p.world) and p.map == pos.map then
+            local dx, dy = p.x - pos.x, p.y - pos.y
+            if dx * dx + dy * dy < 1 then onMap = true end
+        end
+    end
+    if not (best or onMap) then return false end
+    local npc = item.talk[1]
+    return true, npc and field(QDB.Npc, npc, "name"), best
+end
+end
+
 -- True when the quest's item should be used right now; then the mob to use it on, or the distance to the spot.
 function isNow(w, getNpcs, getPos)
     if w.keepUsed then return false end
     local item = w.item
+    if item.talk then return C.talkNow(w, getPos) end
     if C_QuestLog.IsComplete and C_QuestLog.IsComplete(w.questID) then return false end
     if getCooldown then
         local start, duration, enable = getCooldown(item.itemID)
@@ -1853,7 +2000,12 @@ local function alertNow(w, mob, dist)
     if lastAlert[w.questID] and t - lastAlert[w.questID] < ALERT_AGAIN then return end
     lastAlert[w.questID] = t
     local name = itemName(w.item.itemID)
-    local msg = mob and L.QT_USE_ON:format(name, mob) or L.QT_USE_HERE:format(name)
+    local msg
+    if w.item.talk then
+        msg = mob and L.QT_USE_TALK:format(name, mob) or L.QT_USE_HERE:format(name)
+    else
+        msg = mob and L.QT_USE_ON:format(name, mob) or L.QT_USE_HERE:format(name)
+    end
     local sub = (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(w.questID)) or ("#" .. w.questID)
     showAlert(msg, w.item.tex or (getIcon and getIcon(w.item.itemID)), false, sub, w.questID, dist)
 end
@@ -2449,6 +2601,17 @@ local function makeLootBanner()
     f.hint = f:CreateFontString(nil, "OVERLAY", FONT_TEXT)
     f.hint:SetPoint("BOTTOMRIGHT", -10, 6)
     f.hint:SetText(L.QP_LOOT_REMIND_DISMISS)
+    -- The mouse help lives in a tooltip: always on the card it was too much text.
+    f.hint:Hide()
+    f:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        for part in L.QP_LOOT_REMIND_DISMISS:gmatch("[^|]+") do
+            local s = part:match("^%s*(.-)%s*$")
+            if s ~= "" then GameTooltip:AddLine(s, 0.4, 1, 0.4) end
+        end
+        GameTooltip:Show()
+    end)
+    f:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     f:SetScript("OnDragStart", function(self)
         self.held = true
@@ -4367,6 +4530,25 @@ local function scanBank()
     ns.InitDB().bank = items
 end
 
+-- What the bank holds: our own record from the last visit. Until the first visit with Quest Tracker Pro, Monra Bag
+-- System's bank snapshot stands in (read once: it only changes at a bank visit, and that fills our own record).
+do
+    local mbsBank
+    function C.bankCounts()
+        local own = ns.InitDB().bank
+        if type(own) == "table" and next(own) then return own end
+        if mbsBank == nil then
+            mbsBank = false
+            local mbs = _G.MonraBagSystemAPI
+            if type(mbs) == "table" and type(mbs.GetBankCounts) == "function" then
+                local ok, counts = pcall(mbs.GetBankCounts)
+                if ok and type(counts) == "table" then mbsBank = counts end
+            end
+        end
+        return mbsBank or own
+    end
+end
+
 -- Log objective matching this item name: done (bool), required (number or nil), fulfilled (number or nil).
 local function objectiveDone(questID, name)
     if not name then return false end
@@ -4382,7 +4564,7 @@ end
 -- Items an unfinished quest still needs that sit in the bank:
 -- { { id, name, count (in bank), take (how many to withdraw), required (or nil), inBags } } or nil.
 local function bankNeeds(questID)
-    local bank = ns.InitDB().bank
+    local bank = C.bankCounts()
     if type(bank) ~= "table" or not next(bank) then return nil end
     local out, seen
     local function check(id, isObjective)
@@ -5493,9 +5675,19 @@ function C.setupMerchant()
         end
     end)
 
+    -- Monra Bag System's answer to one of its MonraBagSystemAPI questions (false without it, or on an error).
+    local function mbsAsks(name, ...)
+        local mbs = _G.MonraBagSystemAPI
+        if type(mbs) ~= "table" or type(mbs[name]) ~= "function" then return false end
+        local ok, yes = pcall(mbs[name], ...)
+        return ok and yes == true
+    end
+
     -- Auto repair: everything, from the player's own money, when the vendor repairs and it can be paid.
+    -- Left to Monra Bag System while its own auto repair is on (it can also use guild money).
     local function repair()
         if not (settings().autoRepair and CanMerchantRepair and CanMerchantRepair()) then return end
+        if mbsAsks("Repairs") then return end
         local cost, can = GetRepairAllCost()
         if not (can and cost and cost > 0) then return end
         if GetMoney() < cost then
@@ -5524,8 +5716,8 @@ function C.setupMerchant()
         local numSlots = (Cn and Cn.GetContainerNumSlots) or GetContainerNumSlots
         for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do
             for slot = 1, numSlots(bag) or 0 do
-                local quality, noValue, locked, count, id = slotData(bag, slot)
-                if quality == 0 and not noValue and not locked and id then
+                local quality, noValue, locked, count, id, link = slotData(bag, slot)
+                if quality == 0 and not noValue and not locked and id and not mbsAsks("IsItemPinned", link or id) then
                     local price = (itemInfo and select(11, itemInfo(id))) or 0
                     if price > 0 then list[#list + 1] = { bag = bag, slot = slot, value = price * (count or 1) } end
                 end
@@ -5550,8 +5742,10 @@ function C.setupMerchant()
             if runAutoBuy then C_Timer.After(0.2, tryAutoBuy) end
         end
     end
+    -- Left to Monra Bag System while its own auto sell is on: it also sells what the player marked as junk and
+    -- keeps pinned items. Otherwise ours still never sells an item pinned there.
     local function sellJunk()
-        if selling or not settings().autoSellJunk then return false end
+        if selling or not settings().autoSellJunk or mbsAsks("SellsJunk") then return false end
         local list = junkSlots()
         if #list == 0 then return false end
         local use = (Cn and Cn.UseContainerItem) or UseContainerItem
@@ -5656,7 +5850,7 @@ end
 -- Items the currently shown quest turn-in requires, when the player lacks them in bags but holds enough in the bank
 -- to finish the turn-in right away. Returns nil if anything is still short even with the bank.
 local function turnInBankNeeds(questID)
-    local bank = ns.InitDB().bank
+    local bank = C.bankCounts()
     if type(bank) ~= "table" or not next(bank) then return nil end
     if GetNumQuestItems and GetQuestItemInfo then
         local n = GetNumQuestItems() or 0
@@ -5712,6 +5906,48 @@ turnInReminder = function()
     end
     showAlert(L.QB_TURNIN:format(bankText(needs)), getIcon and getIcon(needs[1].id), false, title)
 end
+end
+
+-- Free slots in the general bags (backpack and bags 1-4, plain bags only: a profession or special bag does not
+-- take loot of every kind): Monra Bag System's count when it gives one, else our own. free, total or nil.
+function C.freeBagSlots()
+    local mbs = _G.MonraBagSystemAPI
+    if type(mbs) == "table" and type(mbs.GetFreeSlots) == "function" then
+        local ok, free, total = pcall(mbs.GetFreeSlots)
+        if ok and type(free) == "number" then return free, total end
+    end
+    local numFree = (C_Container and C_Container.GetContainerNumFreeSlots) or GetContainerNumFreeSlots
+    if not numFree then return nil end
+    local free, total = 0, 0
+    for bag = 0, 4 do
+        local n, family = numFree(bag)
+        if type(n) == "number" and (family == nil or family == 0) then
+            free = free + n
+            total = total + (getNumSlots(bag) or 0)
+        end
+    end
+    if total == 0 then return nil end
+    return free, total
+end
+
+-- Entering a dungeon or raid with the bags almost full: one alert per entry (the loot would not fit).
+function C.bagsFullReminder()
+    local s = settings()
+    local kind = here.instanceType
+    if not (here.inInstance and (kind == "party" or kind == "raid")) then
+        C.bagsFullTold = nil
+        return
+    end
+    if C.bagsFullTold or s.bagsFullReminder == false then return end
+    local free, total = C.freeBagSlots()
+    if not free then return end
+    C.bagsFullTold = true
+    local limit = tonumber(s.bagsFullThreshold) or 6
+    if free >= limit then return end
+    local name = here.instanceName or (here.area and areaName(here.area)) or ""
+    local msg = L.QT_BAGS_FULL:format(free)
+    ns.say(msg .. (name ~= "" and (" - " .. name) or ""))
+    showAlert(msg, "Interface/Icons/INV_Misc_Bag_08", false, L.QT_BAGS_FULL_SUB)
 end
 
 -- Quest items in the bags worth deleting: no sell value, and no quest of this character needs them.
@@ -5987,6 +6223,65 @@ local function describeQuests(related, rewardQuests, startId, slotStartId, level
     return quests, summary
 end
 
+-- The clean-up verdict on one quest item: nil when the window does not list it (not a quest item, item info not
+-- cached yet, a quest still needs it, a protected key or tool), else a table whose sure is true for the "safe to
+-- delete" (ticked) rows. need: neededItems(); startsID, active: the bag slot's quest (slotQuest), if known.
+-- The window (cleanupCandidates) and QuestTrackerProAPI.IsObsoleteQuestItem both judge through this one function.
+local function judgeQuestItem(id, need, level, startsID, active)
+    if not id then return nil end
+    local classID = itemInfoInstant and select(6, itemInfoInstant(id))
+    local equipLoc, sellPrice, bindType
+    if itemInfo then
+        local _, _, _, _, _, _, _, _, eq, _, sp, _, _, bt = itemInfo(id)
+        equipLoc, sellPrice, bindType = eq, sp, bt
+    end
+    -- Quest items with cached itemInfo only; protected keys/equippables/needed items are never listed.
+    if classID ~= QUEST_CLASS or sellPrice == nil or need[id] or isProtectedItem(id, equipLoc, bindType) then
+        return nil
+    end
+    local related = {}
+    for _, q in ipairs(field(QDB.Item, id, "relatedQuests") or {}) do related[#related + 1] = q end
+    local starts = field(QDB.Item, id, "startQuest")
+    if type(starts) == "number" and starts > 0 then related[#related + 1] = starts end
+    if startsID and startsID > 0 then related[#related + 1] = startsID end
+    local rewardQuests = field(QDB.Item, id, "questRewards") or {}
+    local itemName = itemLabel(id)
+    local keyLike = isKeyOrAttunementName(itemName)
+    local hasOnUse = (GetItemSpell and GetItemSpell(id) ~= nil) or false
+    if keyLike and (#rewardQuests > 0 or hasOnUse) then return nil end
+    if active then return nil end
+    for _, q in ipairs(related) do
+        -- On it, still to do, or needed by a follow-up quest in the chain: keep.
+        if onQuest(q) or (not done(q) and fitsPlayer(q) and not closedForGood(q, level))
+            or chainNeedsItem(q, id, level) then
+            return nil
+        end
+    end
+    local hasReward = (#rewardQuests > 0)
+    local hasValue = (sellPrice > 0)
+    local isUnbound = (bindType == 0)
+    local sure, reason = false, nil
+    if #related > 0 and not hasValue and not hasReward and not isUnbound and not keyLike and not hasOnUse then
+        sure, reason = true, L.QC_DONE
+    elseif keyLike then
+        reason = L.QC_REASON_KEY
+    elseif hasValue then
+        reason = L.QC_REASON_SELL
+    elseif hasReward then
+        reason = L.QC_REASON_REWARD
+    elseif #related == 0 then
+        reason = L.QC_UNKNOWN
+    elseif isUnbound then
+        reason = L.QC_REASON_UNBOUND
+    else
+        reason = L.QC_UNKNOWN
+    end
+    return {
+        sure = sure, reason = reason, sellPrice = sellPrice, name = itemName,
+        related = related, rewardQuests = rewardQuests, starts = starts,
+    }
+end
+
 local function cleanupCandidates()
     local need = neededItems()
     local level = UnitLevel("player") or 1
@@ -5994,76 +6289,31 @@ local function cleanupCandidates()
     for _, bag in ipairs(playerBags()) do
         for slot = 1, getNumSlots(bag) or 0 do
             local id, count, link, icon, locked = slotInfo(bag, slot)
-            local classID = id and itemInfoInstant and select(6, itemInfoInstant(id))
-            local equipLoc, sellPrice, bindType
-            if id and itemInfo then
-                local _, _, _, _, _, _, _, _, eq, _, sp, _, _, bt = itemInfo(id)
-                equipLoc, sellPrice, bindType = eq, sp, bt
-            end
-            -- Quest items with cached itemInfo only; protected keys/equippables/needed items are never listed.
-            if classID == QUEST_CLASS and sellPrice ~= nil and not locked and not need[id]
-                and not isProtectedItem(id, equipLoc, bindType) then
-                local keep = false
-                local startsID, active = slotQuest(bag, slot)
-                local related = {}
-                for _, q in ipairs(field(QDB.Item, id, "relatedQuests") or {}) do related[#related + 1] = q end
-                local starts = field(QDB.Item, id, "startQuest")
-                if type(starts) == "number" and starts > 0 then related[#related + 1] = starts end
-                if startsID and startsID > 0 then related[#related + 1] = startsID end
-                local rewardQuests = field(QDB.Item, id, "questRewards") or {}
-                local itemName = itemLabel(id)
-                local keyLike = isKeyOrAttunementName(itemName)
-                local hasOnUse = (GetItemSpell and GetItemSpell(id) ~= nil) or false
-                if keyLike and (#rewardQuests > 0 or hasOnUse) then keep = true end
-                if active then keep = true end
-                for _, q in ipairs(related) do
-                    -- On it, still to do, or needed by a follow-up quest in the chain: keep.
-                    if onQuest(q) or (not done(q) and fitsPlayer(q) and not closedForGood(q, level))
-                        or chainNeedsItem(q, id, level) then
-                        keep = true
-                    end
+            local startsID, active
+            if id and not locked then startsID, active = slotQuest(bag, slot) end
+            local v = id and not locked and judgeQuestItem(id, need, level, startsID, active)
+            if v then
+                local sellPrice = v.sellPrice
+                local qty = count or 1
+                local totalPrice = sellPrice * qty
+                local valueText = totalPrice > 0 and formatMoney(totalPrice) or L.QC_VAL_NONE
+                local valueTip
+                if totalPrice > 0 then
+                    valueTip = qty > 1
+                        and L.QC_VAL_EACH:format(formatMoney(totalPrice), formatMoney(sellPrice))
+                        or L.QC_VAL_SELL:format(formatMoney(totalPrice))
+                else
+                    valueTip = L.QC_VAL_NONE
                 end
-                if not keep then
-                    local qty = count or 1
-                    local totalPrice = sellPrice * qty
-                    local valueText = totalPrice > 0 and formatMoney(totalPrice) or L.QC_VAL_NONE
-                    local valueTip
-                    if totalPrice > 0 then
-                        valueTip = qty > 1
-                            and L.QC_VAL_EACH:format(formatMoney(totalPrice), formatMoney(sellPrice))
-                            or L.QC_VAL_SELL:format(formatMoney(totalPrice))
-                    else
-                        valueTip = L.QC_VAL_NONE
-                    end
-                    local hasReward = (#rewardQuests > 0)
-                    local hasValue = (sellPrice > 0)
-                    local isUnbound = (bindType == 0)
-                    local sure, reason = false, nil
-                    if #related > 0 and not hasValue and not hasReward and not isUnbound and not keyLike and not hasOnUse then
-                        sure, reason = true, L.QC_DONE
-                    elseif keyLike then
-                        reason = L.QC_REASON_KEY
-                    elseif hasValue then
-                        reason = L.QC_REASON_SELL
-                    elseif hasReward then
-                        reason = L.QC_REASON_REWARD
-                    elseif #related == 0 then
-                        reason = L.QC_UNKNOWN
-                    elseif isUnbound then
-                        reason = L.QC_REASON_UNBOUND
-                    else
-                        reason = L.QC_UNKNOWN
-                    end
-                    local sources, shortSource = describeItemSources(id, related, rewardQuests)
-                    local quests, questSummary = describeQuests(related, rewardQuests, starts, startsID, level)
-                    out[#out + 1] = {
-                        bag = bag, slot = slot, id = id, count = qty, link = link, icon = icon,
-                        name = itemName, sure = sure, reason = reason, checked = sure,
-                        sellPrice = sellPrice, totalPrice = totalPrice, valueText = valueText, valueTip = valueTip,
-                        sources = sources, shortSource = shortSource,
-                        quests = quests, questSummary = questSummary,
-                    }
-                end
+                local sources, shortSource = describeItemSources(id, v.related, v.rewardQuests)
+                local quests, questSummary = describeQuests(v.related, v.rewardQuests, v.starts, startsID, level)
+                out[#out + 1] = {
+                    bag = bag, slot = slot, id = id, count = qty, link = link, icon = icon,
+                    name = v.name, sure = v.sure, reason = v.reason, checked = v.sure,
+                    sellPrice = sellPrice, totalPrice = totalPrice, valueText = valueText, valueTip = valueTip,
+                    sources = sources, shortSource = shortSource,
+                    quests = quests, questSummary = questSummary,
+                }
             end
         end
     end
@@ -6074,6 +6324,40 @@ local function cleanupCandidates()
     return out
 end
 C.cleanupCandidates = cleanupCandidates
+
+-- Monra Bag System asks isObsoleteQuestItem for every bag and bank slot it draws. What the quest log needs and
+-- where each item first sits in the bags are read once per frame (GetTime changes every frame) and again after a
+-- quest log or bag change, not once per call: { [itemID] = bag * 1000 + slot }.
+local obsNeed, obsSlots, obsAt
+function C.forgetObsoleteState()
+    obsNeed, obsSlots, obsAt = nil, nil, nil
+end
+
+-- Would the clean-up window offer this item as safe to delete (a ticked row)? The bag slot's own quest info is used
+-- when the item is in the bags; locked slots do not matter here.
+function C.isObsoleteQuestItem(itemID)
+    if type(itemID) ~= "number" or itemID <= 0 then return false end
+    -- Only quest items can be judged obsolete (judgeQuestItem's first test): the rest needs no scan at all.
+    if not (itemInfoInstant and select(6, itemInfoInstant(itemID)) == QUEST_CLASS) then return false end
+    local now = GetTime()
+    if obsAt ~= now or not obsNeed then
+        obsNeed, obsSlots, obsAt = neededItems(), nil, now
+    end
+    if not obsSlots then
+        obsSlots = {}
+        for _, bag in ipairs(playerBags()) do
+            for slot = 1, getNumSlots(bag) or 0 do
+                local id = slotInfo(bag, slot)
+                if id and not obsSlots[id] then obsSlots[id] = bag * 1000 + slot end
+            end
+        end
+    end
+    local startsID, active
+    local pos = obsSlots[itemID]
+    if pos then startsID, active = slotQuest(math.floor(pos / 1000), pos % 1000) end
+    local v = judgeQuestItem(itemID, obsNeed, UnitLevel("player") or 1, startsID, active)
+    return (v and v.sure) and true or false
+end
 
 local cleanRows, cleanList, questList = {}, {}, {}
 -- The player's own ticks, by item / quest: a new scan (after each delete/abandon) keeps them.
@@ -9621,7 +9905,9 @@ function C.setupDetails()
     local function build()
         win = CreateFrame("Frame", "QuestTrackerProDetailsFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
         win:SetSize(DW, DH)
-        win:SetFrameStrata("HIGH")
+        -- Above the world map (HIGH) and whatever map addons pin on it, such as a cursor coordinates box.
+        win:SetFrameStrata("DIALOG")
+        if win.SetToplevel then win:SetToplevel(true) end
         win:SetClampedToScreen(true)
         win:SetMovable(true)
         win:EnableMouse(true)
@@ -14298,6 +14584,7 @@ local function refreshPage()
         if pg:IsVisible() then
             for key, cb in pairs(pg.checks) do cb:SetChecked(s[key] and true or false) end
             if pg.showSize then pg.showSize() end
+            if pg.showBagLimit then pg.showBagLimit() end
             if pg.refreshTheme then pg.refreshTheme() end
             pg.status:SetText(statusText)
             pg.fit()
@@ -14419,6 +14706,13 @@ function C.setSize(delta)
     refreshPage()
 end
 
+-- The bags-full dungeon alert's limit (free slots), one step up or down.
+function C.setBagsFullThreshold(delta)
+    local s = settings()
+    s.bagsFullThreshold = math.max(1, math.min(30, (tonumber(s.bagsFullThreshold) or 6) + delta))
+    refreshPage()
+end
+
 -- Every window of the tracker back where it starts.
 function C.resetPositions()
     settings().pos = nil
@@ -14501,10 +14795,11 @@ local function build(p, width)
     check("hintsEverywhere", L.QT_HINTS)
     check("dropRates", L.QT_DROP_RATES)
     check("reminders", L.QT_REMINDERS)
+    check("bagsFullReminder", L.QT_BAGS_FULL_OPT)
     check("shopHighlight", L.QT_SHOP_HIGHLIGHT)
     check("shopAutoBuy", L.QT_SHOP_AUTOBUY)
-    check("autoRepair", L.QT_AUTO_REPAIR)
-    check("autoSellJunk", L.QT_AUTO_SELL_JUNK)
+    check("autoRepair", ns.VendorNote(L.QT_AUTO_REPAIR))
+    check("autoSellJunk", ns.VendorNote(L.QT_AUTO_SELL_JUNK))
     check("lootToast", L.QT_LOOT_TOAST)
     check("hideBlizzMsgs", L.QT_HIDE_BLIZZ)
     check("turnInAdvice", L.QT_TURNIN_OPT)
@@ -14535,6 +14830,20 @@ local function build(p, width)
     check("easyTank", L.OPT_ET_ENABLE)
     check("easyTankGPS", L.OPT_ET_GPS)
     check("easyTankOpenMap", L.OPT_ET_OPENMAP)
+    -- The bags-full dungeon alert's limit: - / + buttons.
+    local bagLabel = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    bagLabel:SetPoint("TOPLEFT", 14, y - 6)
+    pg.showBagLimit = function()
+        bagLabel:SetText(L.OPT_BAGS_FULL_LIMIT .. ": " .. tostring(settings().bagsFullThreshold or 6))
+    end
+    local fewer = ns.MakeButton(pg, "-", 28)
+    fewer:SetPoint("LEFT", bagLabel, "RIGHT", 10, 0)
+    fewer:SetScript("OnClick", function() C.setBagsFullThreshold(-1) end)
+    local more = ns.MakeButton(pg, "+", 28)
+    more:SetPoint("LEFT", fewer, "RIGHT", 4, 0)
+    more:SetScript("OnClick", function() C.setBagsFullThreshold(1) end)
+    pg.showBagLimit()
+    y = y - 30
     end
 
     -- Text size of the tracker: - / + buttons.
@@ -15256,6 +15565,42 @@ function C.setupWWTBridge()
         return true
     end
 
+    -- Whether the quest log moved since the last call: QUEST_LOG_UPDATE also comes when nothing in it changed
+    -- (party members' logs, zone changes...), and every notice makes Monra Bag System ask again about each bag item
+    -- and Who Won That redraw its Loot Book. Kept per quest: ID, complete, failed and each objective's count.
+    -- The same table is written over each time (no garbage).
+    local sig, sigLen, sigN, sigMoved = {}, nil, 0, false
+    local function sigPut(v)
+        sigN = sigN + 1
+        if sig[sigN] ~= v then
+            sig[sigN] = v
+            sigMoved = true
+        end
+    end
+    function C.questLogMoved()
+        local Q = C_QuestLog
+        sigN, sigMoved = 0, sigLen == nil
+        for i = 1, Q.GetNumQuestLogEntries() or 0 do
+            local info = Q.GetInfo(i)
+            if info and not info.isHeader and info.questID then
+                local q = info.questID
+                sigPut(q)
+                sigPut(Q.IsComplete and Q.IsComplete(q) and true or false)
+                sigPut(Q.IsFailed and Q.IsFailed(q) and true or false)
+                local objs = Q.GetQuestObjectives and Q.GetQuestObjectives(q) or C.none
+                sigPut(#objs)
+                for _, o in ipairs(objs) do
+                    sigPut(o.numFulfilled or 0)
+                    sigPut(o.finished and true or false)
+                end
+            end
+        end
+        if sigLen ~= sigN then sigMoved = true end
+        for k = sigN + 1, sigLen or 0 do sig[k] = nil end
+        sigLen = sigN
+        return sigMoved
+    end
+
     local questLogListeners = {}
     function C.notifyQuestLogListeners()
         for _, fn in ipairs(questLogListeners) do
@@ -15304,6 +15649,13 @@ function C.setupWWTBridge()
             if type(fn) == "function" then
                 questLogListeners[#questLogListeners + 1] = fn
             end
+        end,
+        -- The quest item clean-up window (/qtp clean), and whether it would offer an item as safe to delete.
+        OpenCleanup = function() C.openCleanup() end,
+        IsObsoleteQuestItem = function(itemID)
+            if dbError or type(itemID) ~= "number" then return false end
+            local ok, obsolete = pcall(C.isObsoleteQuestItem, itemID)
+            return ok and obsolete == true
         end,
         IsToastShown = function() return C.isToastShown and C.isToastShown() or false end,
         RepositionToasts = function() if C.repositionToasts then C.repositionToasts() end end,
@@ -15472,6 +15824,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
         return
     end
     if event == "BAG_UPDATE_DELAYED" then
+        C.forgetObsoleteState()
         -- Bank bags count as bags: taking an item out or putting one in changes the kept contents.
         if bankOpen then scanBank() end
         if cleanFrame and cleanFrame:IsShown() then refreshCleanup() end
@@ -15493,6 +15846,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
         if not dbError then
             readHere()
             checkNow()
+            C.bagsFullReminder()
         end
     end
     if event == "PLAYER_ENTERING_WORLD" or event == "LOADING_SCREEN_DISABLED"
@@ -15532,12 +15886,14 @@ events:SetScript("OnEvent", function(self, event, arg1)
     if event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN"
         or event == "PLAYER_LEVEL_UP" then
         C.forgetChains()
+        C.forgetObsoleteState()
         if C.forgetPlan then C.forgetPlan() end
         if event == "PLAYER_LEVEL_UP" then C.forgetUpgrades(arg1) end
         if C.notifyQuestLogListeners then C.notifyQuestLogListeners() end
     elseif event == "QUEST_LOG_UPDATE" then
+        C.forgetObsoleteState()
         if C.forgetPlan then C.forgetPlan() end
-        if C.notifyQuestLogListeners then C.notifyQuestLogListeners() end
+        if C.notifyQuestLogListeners and C.questLogMoved() then C.notifyQuestLogListeners() end
         if C.refreshCleanupIfOpen then C.refreshCleanupIfOpen() end
     end
     queueRender()

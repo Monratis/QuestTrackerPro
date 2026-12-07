@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0.121
+
+- **Works with Monra Bag System**: while its own auto sell and auto repair are on, Quest Tracker Pro leaves those to it instead of doing them twice (the options say so). Our own junk sale never sells an item pinned in Monra Bag System, and bank reminders can use its bank snapshot before your first bank visit. Listed on the Integrations page.
+- **More with Monra Bag System**: its bags can open Quest Tracker Pro's quest item clean-up and dim the quest items the clean-up would offer to delete. A new look option, accent color "Monra Bag System", follows its accent live (offered when it is installed).
+- **Bags almost full warning**: entering a dungeon or raid with fewer than 6 free slots in your bags (backpack and bags 1-4, not profession bags) shows a reminder, once per entry. It has its own option and the limit can be changed. Uses Monra Bag System's count when it is installed.
+- **Drop chances from WoW Forever**: quest item drop chances now come from Wowhead's WoW Forever data (kills and drops counted on Forever), Questie-style. The old Classic numbers (often a flat 80-100% from private-server data) are gone; a chance is shown only when there are enough kills behind it.
+- **Lighter with Monra Bag System and Who Won That**: when Monra Bag System asks which bag items the clean-up would delete, items that are not quest items are answered at once, and the bags and quest log are read once per refresh, not once per item. Quest log change notices for the two addons now come only when the log really changed (a quest, its completion or an objective's progress), not on every quest log event, so their bag windows and Loot Book are not redrawn for nothing.
+- **Items to use before meeting an NPC**: a ghost only an item shows (Anthion Harmon, Bodley: Extra-Dimensional Ghost Revealer), a disguise to talk to a dragon (Emberstrife: Amulet of Draconic Subversion), Videre Elixir, Flare Gun... The item now stays on the quest in the tracker and, when you come near the NPC, you get "Use X, then talk to Y!" with the big item button. No reminder while the item's effect is already on you.
+- **Quest details above the world map**: the quest details window (and its chain panel) now stays on top of the world map and what map addons draw on it, such as a cursor coordinates box.
+- **Less text on the boss loot reminder**: the mouse help (click: show the boss, right-click: dismiss, drag: move) moved into a tooltip shown on hover.
+
 ## 1.0.0.120
 
 - **Race filter safety net**: if the quest database does not provide its race table, the character's race is worked out directly, so quests of the other faction are not let through.

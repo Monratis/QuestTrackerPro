@@ -13,7 +13,7 @@ end
 -- The defaults of InitDB (Core.lua), for the panel's "Defaults" button.
 local DEFAULTS = {
     enabled = true, locked = false, fontSize = 13, theme = "auto",
-    turnInAdvice = true, reminders = true, mapAreas = true, objectiveMap = true, objectiveMapMinimap = true,
+    turnInAdvice = true, reminders = true, bagsFullReminder = true, bagsFullThreshold = 6, mapAreas = true, objectiveMap = true, objectiveMapMinimap = true,
     itemButton = true, itemAlert = true, lootToast = true, hideBlizzMsgs = true, dropRates = true,
     hintsEverywhere = false, shopHighlight = true, shopAutoBuy = false,
     autoRepair = true, autoSellJunk = true,
@@ -333,6 +333,19 @@ function ns.RegisterPanel()
         local tracker = Page(L.SU_TRACKER_TITLE)
         AddBool(tracker, "turnInAdvice", L.OPT_TURNIN, L.QT_TURNIN_OPT)
         AddBool(tracker, "reminders", L.OPT_REMINDERS, L.QT_REMINDERS)
+        local bagsFull = AddBool(tracker, "bagsFullReminder", L.OPT_BAGS_FULL, L.QT_BAGS_FULL_OPT)
+        if hasSlider then
+            local limit = register(tracker, "bagsFullThreshold", Settings.VarType.Number, L.OPT_BAGS_FULL_LIMIT)
+            local options = Settings.CreateSliderOptions(1, 30, 1)
+            local mixin = _G.MinimalSliderWithSteppersMixin
+            if mixin and mixin.Label and options.SetLabelFormatter then
+                options:SetLabelFormatter(mixin.Label.Right, function(v) return tostring(v) end)
+            end
+            local init = Settings.CreateSlider(tracker, limit, options, L.OPT_BAGS_FULL_LIMIT_TIP)
+            if init and init.SetParentInitializer and bagsFull then
+                init:SetParentInitializer(bagsFull, function() return S().bagsFullReminder and true or false end)
+            end
+        end
         AddBool(tracker, "mapAreas", L.OPT_MAP_AREAS, L.QT_MAP_AREAS)
         -- Sections that come and go (important quests, weekly): a switch each, the same as the sections window's.
         for _, sec in ipairs({ { "important", L.OPT_HIDE_IMPORTANT, L.QT_HIDE_IMPORTANT },
@@ -357,8 +370,8 @@ function ns.RegisterPanel()
         AddBool(items, "hintsEverywhere", L.OPT_HINTS, L.QT_HINTS)
         AddBool(items, "shopHighlight", L.OPT_SHOP_HIGHLIGHT, L.QT_SHOP_HIGHLIGHT)
         AddBool(items, "shopAutoBuy", L.OPT_SHOP_AUTOBUY, L.QT_SHOP_AUTOBUY)
-        AddBool(items, "autoRepair", L.OPT_AUTO_REPAIR, L.QT_AUTO_REPAIR)
-        AddBool(items, "autoSellJunk", L.OPT_AUTO_SELL_JUNK, L.QT_AUTO_SELL_JUNK)
+        AddBool(items, "autoRepair", L.OPT_AUTO_REPAIR, ns.VendorNote(L.QT_AUTO_REPAIR))
+        AddBool(items, "autoSellJunk", L.OPT_AUTO_SELL_JUNK, ns.VendorNote(L.QT_AUTO_SELL_JUNK))
 
         -- ===== Map and minimap: quests to take =====
         local map = Page(L.OPT_PAGE_MAP)

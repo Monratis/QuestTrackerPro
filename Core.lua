@@ -109,6 +109,14 @@ function ns.FixQuestField(questID, key, value)
     return fixed
 end
 
+-- Auto repair and auto sell are left to Monra Bag System while its own options are on: our options say so.
+function ns.VendorNote(text)
+    if type(_G.MonraBagSystemAPI) == "table" then
+        return text .. " " .. L.QT_MBS_VENDOR
+    end
+    return text
+end
+
 function ns.say(msg)
     print("|cff66ccffQTP:|r " .. msg)
 end
@@ -132,6 +140,8 @@ function ns.InitDB()
     if q.hintsEverywhere == nil then q.hintsEverywhere = false end
     if q.dropRates == nil then q.dropRates = true end
     if q.reminders == nil then q.reminders = true end
+    if q.bagsFullReminder == nil then q.bagsFullReminder = true end
+    if type(q.bagsFullThreshold) ~= "number" then q.bagsFullThreshold = 6 end
     if q.lootToast == nil then q.lootToast = true end
     if q.shopHighlight == nil then q.shopHighlight = true end
     if q.shopAutoBuy == nil then q.shopAutoBuy = false end
@@ -214,13 +224,8 @@ function ns.FormatMoney(copper)
 end
 
 ---------------------------------------------------------------------------
--- Drop chances: QuestieDB ships Wowhead and private-server (cmangos) drop rates for quest items plus manual
--- corrections. Questie's own DropDB is reused once it has decoded them; without Questie the tables are decoded
--- here, once, on first use (ns.WarmDropRates does it at a quiet moment).
+-- Serialized "return { ... }" Lua tables (QuestieDB support data)
 ---------------------------------------------------------------------------
-
-local dropTables -- false: not available; table: { wowhead, pserver, corrections, keys }
-local qdbCached  -- false: not available; table: Questie DropDB module
 
 -- Decodes QuestieDB's serialized "return { ... }" Lua table strings directly in pure Lua.
 do
@@ -356,77 +361,38 @@ do
     end
 end
 
-local function decodeDrops(text)
-    return ns.DecodeTable(text)
-end
+-- Fewer kills than this on Wowhead Forever: the chance is noise, not shown.
+local MIN_DROP_SAMPLE = 50
 
-local function loadDropTables()
-    local lib = _G.LibQuestieDB
-    local support = type(lib) == "table" and lib.Support
-    if not (support and support.Get) then return false end
-    local src = support.Get("QuestieClassicItemDrops")
-    if type(src) ~= "table" then
-        for _, m in pairs(support.GetAll and support.GetAll() or {}) do
-            if type(m) == "table" and m.wowheadData then
-                src = m
-                break
-            end
-        end
-    end
-    if type(src) ~= "table" then return false end
-    local corr = support.Get("QuestieItemDropCorrections")
-    local keys = (lib.Enum and lib.Enum.dropCorrectionKeys) or { WOWHEAD = -1, PSERVER = -2 }
-    return {
-        wowhead = decodeDrops(src.wowheadData) or {},
-        pserver = decodeDrops(src.cmangosData or src.mangos3Data) or {},
-        corrections = type(corr) == "table" and type(corr.Era) == "table" and corr.Era or {},
-        keys = keys,
-    }
-end
+-- Our own corrections (Forever, checked): itemID -> npcID -> chance (0-100). They win over Wowhead's numbers.
+local DROP_FIXES = {}
 
-local function questieDropDB()
-    if qdbCached ~= nil then return qdbCached or nil end
-    local loader = _G.QuestieLoader
-    if type(loader) ~= "table" or type(loader.ImportModule) ~= "function" then return nil end
-    local ok, db = pcall(loader.ImportModule, loader, "DropDB")
-    if ok and type(db) == "table" and db.tableWowhead and type(db.GetItemDroprate) == "function" then
-        qdbCached = db
-        return db
-    end
-    return nil
-end
-
--- Chance (0-100) that the NPC drops the item, or nil when unknown. Manual corrections > private server > Wowhead,
--- the same order Questie uses.
+-- Chance (0-100) that the NPC drops the item on WoW Forever, or nil when unknown: our corrections first, then
+-- Wowhead Forever's drop counts (ForeverDrops.lua: npc, chance, kills per entry) - Questie's way, Forever data only.
+-- Classic numbers (cmangos, Wowhead Classic) are never used: they are often far off on Forever.
+local dropIndex = {}
 function ns.DropRate(itemID, npcID)
     if not itemID or not npcID then return nil end
-    local qdb = dropTables == nil and questieDropDB()
-    if qdb then
-        local ok, r = pcall(qdb.GetItemDroprate, itemID, npcID)
-        if ok and type(r) == "table" and type(r[1]) == "number" then return r[1] end
-        if ok then return nil end
+    local fix = DROP_FIXES[itemID] and DROP_FIXES[itemID][npcID]
+    if fix then return fix end
+    local idx = dropIndex[itemID]
+    if idx == nil then
+        idx = false
+        local row = ns.ForeverDrops and ns.ForeverDrops[itemID]
+        if type(row) == "table" then
+            idx = {}
+            for i = 1, #row - 2, 3 do
+                -- (0%: seen killed often, never dropping it - not a source)
+                if (row[i + 2] or 0) >= MIN_DROP_SAMPLE and (row[i + 1] or 0) > 0 then idx[row[i]] = row[i + 1] end
+            end
+        end
+        dropIndex[itemID] = idx
     end
-    if dropTables == nil then dropTables = loadDropTables() end
-    if not dropTables then return nil end
-    local d = dropTables
-    local c = d.corrections[itemID] and d.corrections[itemID][npcID]
-    if c then
-        if c >= 0 then return c end
-        if c == d.keys.WOWHEAD and d.wowhead[itemID] and d.wowhead[itemID][npcID] then return d.wowhead[itemID][npcID] end
-        if c == d.keys.PSERVER and d.pserver[itemID] and d.pserver[itemID][npcID] then return d.pserver[itemID][npcID] end
-    end
-    local p = d.pserver[itemID] and d.pserver[itemID][npcID]
-    if p then return math.abs(p) end
-    local w = d.wowhead[itemID] and d.wowhead[itemID][npcID]
-    return w and math.abs(w) or nil
+    return idx and idx[npcID] or nil
 end
 
--- Decodes the tables now (out of combat) unless Questie already has them, so the first tooltip does not hitch.
-function ns.WarmDropRates()
-    if dropTables ~= nil or questieDropDB() then return end
-    if InCombatLockdown and InCombatLockdown() then return end
-    dropTables = loadDropTables()
-end
+-- Kept for callers from before: the Forever table needs no decoding.
+function ns.WarmDropRates() end
 
 -- "34%", "4.5%", "0.25%"
 function ns.FormatDropRate(rate)
