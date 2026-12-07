@@ -962,5 +962,33 @@ for _, t in ipairs(QT.lookTargets(50011)) do
 end
 check(found and found.id == 70001 and found.sells and found.sells[1] == 22014, "vendor listed in What to look for with the item it sells")
 
+-- What to look for: an item many mobs drop (Blackrock Bracer for "Final Preparations") lists the three with the
+-- best known Forever chance, best first; a mob with no place on the map or no known chance is skipped.
+state.items[59001] = { name = "Test Bracer", npcDrops = { 70101, 70102, 70103, 70104, 70105, 70106 } }
+for i, npc in ipairs({ 70101, 70102, 70103, 70104, 70105 }) do
+    state.npcs[npc] = { name = "Orc " .. i, spawns = { [1583] = { { 10 * i, 50 } } } }
+end
+state.npcs[70104].spawns = nil
+state.npcs[70106] = { name = "Orc 6", spawns = { [1583] = { { 60, 50 } } } }
+ns_ref.ForeverDrops = ns_ref.ForeverDrops or {}
+ns_ref.ForeverDrops[59001] = { 70101, 0.4, 500, 70102, 3.2, 500, 70103, 1.1, 500, 70104, 9.9, 500, 70105, 2.0, 500 }
+state.quests[50012] = { name = "Final Test", objectives = { [3] = { { 59001 } } } }
+local picked = {}
+for _, t in ipairs(QT.lookTargets(50012)) do picked[#picked + 1] = t.id end
+check(#picked == 3 and picked[1] == 70102 and picked[2] == 70105 and picked[3] == 70103,
+    "many droppers: the three best chances with a place on the map, best first")
+
+-- Blackrock Spire trash: the wing is named (Upper / Lower), and an item whose best droppers share one wing says so.
+check(QT.npcWing(9819) == "Upper Blackrock Spire", "Blackhand Veteran is in Upper Blackrock Spire")
+check(QT.npcWing(9264) == "Lower Blackrock Spire", "Firebrand Pyromancer is in Lower Blackrock Spire")
+check(QT.npcWing(70101) == nil, "an open-world mob has no dungeon")
+for _, npc in ipairs({ 9817, 9818, 9819, 9264 }) do
+    state.npcs[npc] = { name = "Spire mob " .. npc, spawns = { [1583] = { { -1, -1 } } } }
+end
+state.items[59002] = { name = "Spire Bracer", npcDrops = { 9264, 9817, 9818, 9819 } }
+ns_ref.ForeverDrops[59002] = { 9264, 0.22, 1349, 9817, 3.03, 7660, 9818, 3.23, 5703, 9819, 3.77, 9630 }
+check(QT.droppersWing(59002) == "Upper Blackrock Spire", "best droppers all in Upper Blackrock Spire: that wing")
+check(QT.droppersWing(59001) == nil, "open-world droppers: no dungeon")
+
 print(("Item Alert Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

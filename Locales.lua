@@ -407,6 +407,7 @@ local strings = {
         QT_MOTES_TURNIN = "Turn in to %s, Mulgore (500 Earthen Ring)",
         QT_D_DUNGEON_MAP = "%s - show on map",
         QT_D_DUNGEON_TIP = "Click: the dungeon's entrance on the world map, with a waypoint",
+        QT_D_DUNGEON_JOURNAL_TIP = "Right-click: open it in the Dungeon Journal",
         QT_WEEKLY = "Weekly (%d)",
         QT_WEEKLY_HEAD = "Weekly · In Demand",
         QT_WEEKLY_HEAD_DONE = "Weekly",
