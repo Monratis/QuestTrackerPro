@@ -14889,11 +14889,10 @@ local function build(p, width)
     local clean = ns.MakeButton(pg, L.QC_OPEN, 348)
     clean:SetPoint("TOPLEFT", reset, "BOTTOMLEFT", 0, -6)
     clean:SetScript("OnClick", C.openCleanup)
-    -- Who does the features another addon (Questie) does too.
+    -- Who does the features another addon (Questie, Monra Bag System...) does too: the shared window.
     local shared = ns.MakeButton(pg, L.CF_OPEN, 348)
     shared:SetPoint("TOPLEFT", clean, "BOTTOMLEFT", 0, -6)
     shared:SetScript("OnClick", function() ns.Conflicts.Open() end)
-    shared:SetScript("OnShow", function(self) self:SetEnabled(ns.Conflicts.Any()) end)
     -- The setup guide again (Setup.lua).
     local guide = ns.MakeButton(pg, L.SU_OPEN, 348)
     guide:SetPoint("TOPLEFT", shared, "BOTTOMLEFT", 0, -6)
@@ -15943,8 +15942,8 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
     elseif word == "toggle" then
         toggleTracker()
     elseif word == "shared" or word == "conflicts" then
-        ns.Conflicts.PrintList()
-        if ns.Conflicts.Any() then ns.Conflicts.Open() end
+        -- "/qtp conflicts list": the list in chat; else the shared "who does what" window.
+        if (msg or ""):lower():match("^%s*%S+%s+list") then ns.Conflicts.PrintList() else ns.Conflicts.Open() end
     elseif word == "setup" or word == "welcome" then
         if ns.ShowSetup then ns.ShowSetup() end
     elseif word == "test" or word == "demo" then

@@ -12,7 +12,7 @@ local L = ns.L
 local C = {}
 ns.Conflicts = C
 
-local needReload -- defined with the window below
+local needReload -- defined with the shared window below
 local MARKS = "QuestTrackerProOff" -- key in Questie's profile: { [feature key] = Questie's value before we changed it }
 
 local function loaded(name)
@@ -109,7 +109,8 @@ local function present()
 end
 
 -- The player picked us over a whole addon: it is turned off for this character from the next /reload on (the
--- choice window reloads). The choice is forgotten, so turning it on again in the AddOns list asks again.
+-- window offers the reload). The choice is forgotten, so turning it on again in the AddOns list asks again; until
+-- the reload the row stays shown as ours (C.offAfterReload).
 local function disableForCharacter(key, folder)
     return function(off)
         if not off then return end
@@ -117,6 +118,8 @@ local function disableForCharacter(key, folder)
         if disable then pcall(disable, folder, UnitName("player")) end
         local db = ns.InitDB()
         if type(db.conflicts) == "table" then db.conflicts[key] = nil end
+        C.offAfterReload = C.offAfterReload or {}
+        C.offAfterReload[key] = true
     end
 end
 
@@ -176,6 +179,7 @@ end
 -- refresh: called after we changed their setting (so it takes effect without a reload);
 -- enforce: their side has no setting: called with true (turn their side off) or false (give it back) instead;
 -- undecided: what we do before the player picked: "yield" (leave it to them when they do it) or "both".
+-- hint:    locale key of an extra line shown on the row before the player picked (%s = their name).
 local LIST = {
     {
         key = "tracker", addon = "Questie", name = "Questie", label = "CF_TRACKER", ours = "enabled", reload = true, undecided = "both",
@@ -293,7 +297,7 @@ local LIST = {
         key = "tracker_kt", feature = "tracker", addon = "!KalielsTracker", name = "Kaliel's Tracker", profile = present,
         label = "CF_TRACKER", ours = "enabled", reload = true, undecided = "both",
         get = function() return true end,
-        enforce = disableForCharacter("tracker_kt", "!KalielsTracker"),
+        enforce = disableForCharacter("tracker_kt", "!KalielsTracker"), hint = "CF_HINT_ADDON_OFF",
     },
     {
         -- Leatrix Plus: one switch (Automation > Automate quests) for both accepting and turning in.
@@ -475,11 +479,15 @@ function C.Yields(feature)
     return false
 end
 
--- who: "monra" or the other addon ("other"). Returns true when a /reload is needed.
+-- who: "monra", the other addon ("other") or nil (not picked: ask again, undecided defaults). Returns true when a
+-- /reload is needed.
 function C.Choose(key, who, quiet)
     local e = byKey[key]
     local p = e and profileOf(e)
     if not p then return false end
+    if who ~= "monra" and who ~= "other" then who = nil end
+    local before = choices()[key]
+    if C.offAfterReload then C.offAfterReload[key] = nil end
     choices()[key] = who
     -- Ours is on only when every addon sharing this feature was left to us.
     for _, k in ipairs(names(e.ours)) do
@@ -490,12 +498,15 @@ function C.Choose(key, who, quiet)
         settings()[k] = ours
     end
     local changed = applyOne(e, p)
+    -- Their side has no switch, we act on it (a whole addon turned off, Questie's chat filter): a new choice counts as
+    -- a change.
+    if e.enforce and before ~= who then changed = true end
     -- Ours, but their switch cannot be reached from here: the player switches it off there.
     if who == "monra" and e.manual and theirsActive(e, p) then
         ns.say(L.CF_MANUAL:format(L[e.label] or e.key, e.name or e.addon))
     end
     -- Left to them while their side is off: turn it on.
-    if who ~= "monra" and e.set and not theirsActive(e, p) then
+    if who == "other" and e.set and not theirsActive(e, p) then
         local ok, before = pcall(e.get, p)
         if ok and not before then
             pcall(e.set, p, true)
@@ -644,9 +655,104 @@ function C.PrintList()
     for _, h in ipairs(list) do ns.say("  - " .. C.Describe(h)) end
 end
 
--- One chat line per new sibling hand-over, once per character: the signature of the ones already told is kept in
--- QuestTrackerProDB.conflictNotice ("feature>owner" joined with ","). External addons get the choice window instead.
-function C.NotifyNew()
+---------------------------------------------------------------------------
+-- The shared "who does what" window (libs/MonraConflictCenter.lua): one window, one look and one login question
+-- for Monra Bag System, Quest Tracker Pro and Who Won That. Quest Tracker Pro is one provider of rows in it.
+-- The saved choices stay as they were: QuestTrackerProDB.conflicts[key] = "monra" (us) or "other" (them).
+---------------------------------------------------------------------------
+
+local TO_CENTER = { monra = "us", other = "them" }
+local FROM_CENTER = { us = "monra", them = "other" }
+
+local function reloadUI()
+    if C_UI and C_UI.Reload then
+        C_UI.Reload()
+    elseif ReloadUI then
+        ReloadUI()
+    end
+end
+
+-- Ticking one of our options back on needs a reload (the center's window is not open then).
+function needReload()
+    StaticPopupDialogs.QUESTTRACKERPRO_RELOAD = StaticPopupDialogs.QUESTTRACKERPRO_RELOAD or {
+        text = L.CF_RELOAD, button1 = RELOADUI or "Reload", button2 = CANCEL,
+        OnAccept = reloadUI,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+    StaticPopup_Show("QUESTTRACKERPRO_RELOAD")
+end
+
+-- The first-time setup guide is open (or about to open): the center's login line and question wait for it (Busy).
+local function setupBusy()
+    local db = ns.InitDB()
+    local guide = _G.QuestTrackerProSetup
+    return (guide and guide:IsShown()) or (db and db.setupDone == false) or false
+end
+
+-- Rows the player was shown already, per character: { [row id] = true }.
+local function askedList()
+    local db = ns.InitDB()
+    if type(db.conflictsAsked) ~= "table" then db.conflictsAsked = {} end
+    return db.conflictsAsked
+end
+
+-- Our rows for the center: the hand-overs to a sibling (automatic), every feature the player picked, and every
+-- feature both addons do now that is not picked yet.
+function C.Rows()
+    local rows, us = {}, NAMES[ME]
+    for _, s in ipairs(SIBLINGS) do
+        if siblingOwner(s.feature) == s then
+            rows[#rows + 1] = { id = s.id, label = L[FEATURE_LABEL[s.feature]] or s.id, us = us, them = s.name,
+                auto = true, note = L.CF_ROW_AUTO:format(s.name) }
+        end
+    end
+    for _, e in ipairs(LIST) do
+        local p = profileOf(e)
+        if p and not siblingSettled(e) then
+            local choice = choices()[e.key]
+            if C.offAfterReload and C.offAfterReload[e.key] then choice = "monra" end
+            local mine = false
+            for _, k in ipairs(names(e.ours)) do mine = mine or settings()[k] end
+            local theirs = theirsActive(e, p)
+            if choice or (mine and theirs) then
+                local name = e.name or e.addon
+                local row = { id = e.key, label = L[e.label] or e.key, us = us, them = name, choice = TO_CENTER[choice],
+                    asked = askedList()[e.key] == true or choice ~= nil }
+                if not choice then
+                    row.note = e.undecided == "yield" and L.CF_ROW_YIELD:format(name) or L.CF_ROW_BOTH
+                    if e.hint then row.hint = L[e.hint]:format(name) end
+                elseif C.offAfterReload and C.offAfterReload[e.key] then
+                    row.hint = L.CF_HINT_RELOAD:format(name)
+                elseif choice == "monra" and e.manual and theirs then
+                    row.hint = L.CF_MANUAL:format(L[e.label] or e.key, name)
+                end
+                rows[#rows + 1] = row
+            end
+        end
+    end
+    return rows
+end
+
+-- The center's buttons: "us", "them" or nil (ask again). True when a /reload is needed.
+function C.CenterChoose(id, choice)
+    if not byKey[id] then return false end
+    return C.Choose(id, FROM_CENTER[choice]) and true or false
+end
+
+function C.MarkAsked(id)
+    askedList()[id] = true
+end
+
+-- New automatic hand-overs to a sibling, told once per character: the signature of the ones already told is kept in
+-- QuestTrackerProDB.conflictNotice ("feature>owner" joined with ","). The center says them in its one login line.
+local warned = false
+function C.NewNotes()
+    local notes = {}
+    if not warned and loaded("Questie") and not questieProfile() then
+        -- Questie is here but its settings cannot be read: say so once, so the player is not left with doubles unexplained.
+        warned = true
+        notes[#notes + 1] = L.CF_NO_PROFILE
+    end
     local db = ns.InitDB()
     local seen = {}
     for sig in tostring(db.conflictNotice or ""):gmatch("[^,]+") do seen[sig] = true end
@@ -657,7 +763,7 @@ function C.NotifyNew()
             if not seen[sig] then
                 seen[sig] = true
                 told = true
-                ns.say(L.CF_NOTICE:format(h.label and L[h.label] or h.feature, C.AddonName(h.owner)))
+                notes[#notes + 1] = L.CF_NOTE_AUTO:format(h.label and L[h.label] or h.feature, C.AddonName(h.owner))
             end
         end
     end
@@ -667,169 +773,30 @@ function C.NotifyNew()
         table.sort(sigs)
         db.conflictNotice = table.concat(sigs, ",")
     end
-    return told
+    return notes
 end
 
----------------------------------------------------------------------------
--- The choice window
----------------------------------------------------------------------------
-
-local ROW = 26
-local win
-
-local function reloadUI()
-    if C_UI and C_UI.Reload then
-        C_UI.Reload()
-    elseif ReloadUI then
-        ReloadUI()
-    end
+local function center()
+    local mcc = _G.MonraConflictCenter
+    return type(mcc) == "table" and type(mcc.Open) == "function" and mcc or nil
 end
 
-function needReload()
-    StaticPopupDialogs.QUESTTRACKERPRO_RELOAD = StaticPopupDialogs.QUESTTRACKERPRO_RELOAD or {
-        text = L.CF_RELOAD, button1 = RELOADUI or "Reload", button2 = CANCEL,
-        OnAccept = reloadUI,
-        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-    }
-    StaticPopup_Show("QUESTTRACKERPRO_RELOAD")
-end
+C.PROVIDER = {
+    folder = ME,
+    title = "Quest Tracker Pro",
+    command = "/qtp conflicts",
+    Rows = function() return C.Rows() end,
+    Choose = function(id, choice) return C.CenterChoose(id, choice) end,
+    MarkAsked = function(id) C.MarkAsked(id) end,
+    NewNotes = function() return C.NewNotes() end,
+    Busy = function() return setupBusy() end,
+}
+if center() and type(center().Register) == "function" then center():Register(C.PROVIDER) end
 
-local function pickButton(parent, text)
-    local b = ns.MakeButton(parent, text, 90)
-    b:SetHeight(20)
-    return b
-end
-
-local function show(list)
-    if #list == 0 then return end
-    if not win then
-        local f = CreateFrame("Frame", "QuestTrackerProConflicts", UIParent, "BasicFrameTemplateWithInset")
-        f:SetPoint("CENTER", 0, 80)
-        f:SetFrameStrata("DIALOG")
-        f:SetMovable(true)
-        f:EnableMouse(true)
-        f:SetClampedToScreen(true)
-        f:RegisterForDrag("LeftButton")
-        f:SetScript("OnDragStart", f.StartMoving)
-        f:SetScript("OnDragStop", f.StopMovingOrSizing)
-        tinsert(UISpecialFrames, "QuestTrackerProConflicts")
-        f.title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        f.title:SetPoint("TOP", 0, -5)
-        f.title:SetText(L.TITLE)
-        f.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        f.text:SetPoint("TOPLEFT", 16, -34)
-        f.text:SetPoint("RIGHT", -16, 0)
-        f.text:SetJustifyH("LEFT")
-        f.rows = {}
-        f.apply = ns.MakeButton(f, L.CF_APPLY, 160)
-        f.apply:SetPoint("BOTTOM", 0, 12)
-        -- Every row to one side at once (still one choice per feature, so each can be changed back).
-        f.allMonra = ns.MakeButton(f, L.CF_ALL:format(L.CF_MONRA), 135)
-        f.allMonra:SetPoint("BOTTOMLEFT", 12, 12)
-        f.allOther = ns.MakeButton(f, "", 135)
-        f.allOther:SetPoint("BOTTOMRIGHT", -12, 12)
-        local level = math.max(f:GetFrameLevel() + 5, f.Inset and (f.Inset:GetFrameLevel() + 2) or 5)
-        for _, b in ipairs({ f.apply, f.allMonra, f.allOther }) do b:SetFrameLevel(level) end
-        if ns.Theme and ns.Theme.RegisterDialog then
-            ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset, buttons = { f.apply, f.allMonra, f.allOther } })
-        end
-        win = f
-    end
-    local f = win
-    local names, seen = {}, {}
-    for _, e in ipairs(list) do
-        if not seen[e.name or e.addon] then
-            seen[e.name or e.addon] = true
-            names[#names + 1] = e.name or e.addon
-        end
-    end
-    f.text:SetText(L.CF_TEXT:format(table.concat(names, ", ")))
-    f.allOther:SetText(L.CF_ALL:format(#names == 1 and names[1] or L.CF_OTHERS))
-    f:SetSize(480, 100 + #list * ROW + 40)
-    local picked, marks = {}, {}
-    for _, row in ipairs(f.rows) do row:Hide() end
-    for i, e in ipairs(list) do
-        local row = f.rows[i]
-        if not row then
-            row = CreateFrame("Frame", nil, f)
-            row:SetSize(448, ROW)
-            row.label = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            row.label:SetPoint("LEFT", 0, 0)
-            row.monra = pickButton(row, L.CF_MONRA)
-            row.other = pickButton(row, "")
-            row.other:SetPoint("RIGHT", 0, 0)
-            row.monra:SetPoint("RIGHT", row.other, "LEFT", -4, 0)
-            f.rows[i] = row
-        end
-        row:SetPoint("TOPLEFT", 16, -84 - (i - 1) * ROW)
-        row.label:SetText(#names > 1 and (L[e.label] .. " (" .. (e.name or e.addon) .. ")") or L[e.label])
-        -- The picked side: lit and green; the other: grey.
-        local function paint(button, text, on)
-            button:SetText((on and "|cff40ff40" or "|cff909090") .. text .. "|r")
-            if on then button:LockHighlight() else button:UnlockHighlight() end
-        end
-        local function mark()
-            paint(row.monra, L.CF_MONRA, picked[e.key] == "monra")
-            paint(row.other, e.name or e.addon, picked[e.key] == "other")
-        end
-        -- Default: what the player has now (the other addon, unless this character already picked us).
-        picked[e.key] = choices()[e.key] or "other"
-        row.monra:SetScript("OnClick", function() picked[e.key] = "monra"; mark() end)
-        row.other:SetScript("OnClick", function() picked[e.key] = "other"; mark() end)
-        mark()
-        marks[#marks + 1] = mark
-        row:Show()
-    end
-    local function pickAll(who)
-        for _, e in ipairs(list) do picked[e.key] = who end
-        for _, m in ipairs(marks) do m() end
-    end
-    f.allMonra:SetScript("OnClick", function() pickAll("monra") end)
-    f.allOther:SetScript("OnClick", function() pickAll("other") end)
-    f.apply:SetScript("OnClick", function()
-        for _, e in ipairs(list) do
-            pcall(C.Choose, e.key, picked[e.key], true)
-        end
-        if ns.QT_SettingsChanged then pcall(ns.QT_SettingsChanged) end
-        f:Hide()
-        -- Always reload: both addons then start clean with the new split, so the click visibly does something.
-        reloadUI()
-    end)
-    f:Show()
-end
-
--- From the settings page: every shared feature, to change the choice.
+-- Every place that offers "who does what" opens the shared window (the chat list when it is missing).
 function C.Open()
-    show(open(false))
-end
-
--- The first-time setup guide is open (or about to open): do not stack a second window on it.
-local function setupBusy()
-    local db = ns.InitDB()
-    local guide = _G.QuestTrackerProSetup
-    return (guide and guide:IsShown()) or (db and db.setupDone == false) or false
-end
-
-local warned = false
-
--- Ask about every shared feature not picked yet. Waits for the setup guide and for combat to end.
-function C.AskUndecided()
-    local any = false
-    for _, e in ipairs(LIST) do any = any or loaded(e.addon) end
-    if not any then return end
-    if loaded("Questie") and not questieProfile() then
-        -- Questie is here but its settings cannot be read: say so once, so the player is not left with doubles unexplained.
-        if not warned and not setupBusy() then
-            warned = true
-            ns.say(L.CF_NO_PROFILE)
-        end
-        return
-    end
-    if setupBusy() or InCombatLockdown() then
-        C_Timer.After(3, C.AskUndecided)
-        return
-    end
-    show(open(true))
+    local mcc = center()
+    if mcc then mcc:Open() else C.PrintList() end
 end
 
 ---------------------------------------------------------------------------
@@ -844,14 +811,9 @@ events:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" then
         -- Questie (an optional dependency) is loaded and initialised before us.
         if arg1 == ns.ADDON then C.Apply() end
-    elseif event == "PLAYER_ENTERING_WORLD" then
+    else
         -- Another addon's settings (EllesmereUI profile) may be ready only now, or swapped with a profile change.
+        -- The login question and the chat line belong to the center (PLAYER_LOGIN + 6 s).
         C.Apply()
-    elseif event == "PLAYER_LOGIN" then
-        C.Apply()
-        -- Ask once the loading screen and the login spam are over.
-        C_Timer.After(6, C.AskUndecided)
-        -- Siblings publish their API at their own login: look a moment later.
-        C_Timer.After(8, function() pcall(C.NotifyNew) end)
     end
 end)

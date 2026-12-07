@@ -227,54 +227,57 @@ local function MakeRow(page, entry, group, y, stripe)
     return row
 end
 
--- "Handled conflicts": what is done by one addon only right now (Conflicts.lua), the same list as /qtp conflicts,
--- with the button to change the player's choices.
-local CONFLICT_LINE_H = 16
+-- "Handled conflicts": a short summary (counts) and the button to the shared "who does what" window
+-- (libs/MonraConflictCenter.lua), which lists them for Quest Tracker Pro, Monra Bag System and Who Won That.
+local function ConflictCounts()
+    local mcc = _G.MonraConflictCenter
+    if type(mcc) == "table" and type(mcc.Collect) == "function" then
+        local ok, ask, chosen, auto = pcall(mcc.Collect, mcc)
+        if ok and type(ask) == "table" then return #ask, #chosen, #auto end
+    end
+    -- Without the shared window: our own rows only.
+    local ask, chosen, auto = 0, 0, 0
+    local ok, rows = pcall(function() return ns.Conflicts.Rows() end)
+    for _, r in ipairs(ok and type(rows) == "table" and rows or {}) do
+        if r.auto then auto = auto + 1 elseif r.choice then chosen = chosen + 1 else ask = ask + 1 end
+    end
+    return ask, chosen, auto
+end
 
 local function BuildConflicts(page, y)
     local header = page:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     header:SetPoint("TOPLEFT", page, "TOPLEFT", 14, -(y + 6))
     header:SetText(L.INT_HDR_CONFLICTS)
-    local change = ns.MakeButton and ns.MakeButton(page, L.CF_OPEN, 260) or CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
-    change:SetSize(260, 20)
-    change:SetPoint("TOPRIGHT", page, "TOPRIGHT", -14, -(y + 2))
-    change:SetText(L.CF_OPEN)
-    change:SetScript("OnClick", function()
+    local open = ns.MakeButton and ns.MakeButton(page, L.OPT_SHARED_BTN, 200) or CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+    open:SetSize(200, 20)
+    open:SetPoint("TOPRIGHT", page, "TOPRIGHT", -14, -(y + 2))
+    open:SetText(L.OPT_SHARED_BTN)
+    open:SetScript("OnClick", function()
         if ns.Conflicts and ns.Conflicts.Open then ns.Conflicts.Open() end
     end)
-    local top = y + HEADER_H + 4
-    local lines = {}
-    local section = { header = header, change = change, lines = lines }
+    open:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L.INT_CONFLICTS_TIP, 1, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    open:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    local summary = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    summary:SetPoint("TOPLEFT", page, "TOPLEFT", 18, -(y + HEADER_H + 4))
+    summary:SetPoint("RIGHT", open, "LEFT", -8, 0)
+    summary:SetJustifyH("LEFT")
+    local section = { header = header, open = open, summary = summary }
     -- Returns the height the section takes now.
     function section.Refresh()
-        local list = {}
-        if ns.Conflicts and ns.Conflicts.Handled then
-            local ok, l = pcall(ns.Conflicts.Handled)
-            if ok and type(l) == "table" then list = l end
+        local ask, chosen, auto = ConflictCounts()
+        section.counts = { ask = ask, chosen = chosen, auto = auto }
+        if ask + chosen + auto == 0 then
+            section.text = GREY .. L.INT_CONFLICTS_NONE .. "|r"
+        else
+            section.text = L.INT_CONFLICTS_SUMMARY:format(ask, chosen, auto)
+            if ask > 0 then section.text = YELLOW .. section.text .. "|r" end
         end
-        local texts = {}
-        for _, h in ipairs(list) do texts[#texts + 1] = "- " .. ns.Conflicts.Describe(h) end
-        if #texts == 0 then
-            local any = ns.Conflicts and ns.Conflicts.Any and ns.Conflicts.Any()
-            texts[1] = GREY .. (any and L.CF_LIST_UNDECIDED or L.INT_CONFLICTS_NONE) .. "|r"
-        end
-        for i, text in ipairs(texts) do
-            local fs = lines[i]
-            if not fs then
-                fs = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-                fs:SetPoint("TOPLEFT", page, "TOPLEFT", 18, -(top + (i - 1) * CONFLICT_LINE_H))
-                fs:SetPoint("RIGHT", page, "RIGHT", -14, 0)
-                fs:SetJustifyH("LEFT")
-                fs:SetWordWrap(false)
-                lines[i] = fs
-            end
-            fs:SetText(text)
-            fs:Show()
-        end
-        for i = #texts + 1, #lines do lines[i]:Hide() end
-        change:SetEnabled(ns.Conflicts and ns.Conflicts.Any and ns.Conflicts.Any() or false)
-        section.texts = texts
-        return top - y + #texts * CONFLICT_LINE_H + 12
+        summary:SetText(section.text)
+        return HEADER_H + 4 + 16 + 12
     end
     return section
 end

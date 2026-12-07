@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.124
+
+- **One "Who does what" window for all of Monratis' addons**: Quest Tracker Pro, Monra Bag System and Who Won That now share one window with one look. It lists, per addon, what waits for your answer (another addon does the same thing), your choices (each one can be changed or asked again), and what our addons settled automatically between themselves. Open it with `/qtp conflicts`, the "Who does what..." buttons in the options, the setup guide or the Integrations page; `/qtp conflicts list` still prints the list in chat.
+- At login there is one chat line and at most one question for all three addons together, instead of a window and a line from each. A question is asked once per character; your earlier choices are kept as they were.
+- The Integrations page now shows a short summary (how many are waiting, chosen or automatic) with a button to the window.
+- A choice that needs a UI reload (for example Questie's tracker) shows a "Reload UI" button in the window instead of reloading at once.
+
 ## 1.0.0.123
 
 - **One bank record, not two**: with Monra Bag System keeping its bank snapshot, Quest Tracker Pro no longer saves its own copy of your bank. It still reads the open bank live for its reminders and uses Monra Bag System's snapshot after you leave.

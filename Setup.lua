@@ -1218,8 +1218,8 @@ local function Build()
     f:SetScript("OnHide", function()
         if leaving then return end
         ns.InitDB().setupDone = true
-        -- Shared features with Questie nobody picked yet: ask now that the guide is out of the way.
-        if ns.Conflicts and ns.Conflicts.AskUndecided then ns.Conflicts.AskUndecided() end
+        -- Shared features nobody picked yet: the shared window asks once the guide is out of the way (its
+        -- login question waits while Conflicts.lua's Busy says the guide is open or pending).
     end)
     if f.CloseButton then
         f.CloseButton:HookScript("OnClick", function()
