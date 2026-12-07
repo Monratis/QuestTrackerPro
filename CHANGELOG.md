@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.122
+
+- **Quieter quest loot reminder in the open world**: ordinary mobs no longer trigger it at all. Only a boss (elite, rare elite or world boss) does, and only once you have been out of combat and away from looting for a few seconds, so it no longer pops up before you had a chance to loot. It disappears when a new fight starts, the same item is shown at most once every 3 minutes, and after a long fight it is skipped instead of showing up late. Dungeons and raids are unchanged.
+
 ## 1.0.0.121
 
 - **Works with Monra Bag System**: while its own auto sell and auto repair are on, Quest Tracker Pro leaves those to it instead of doing them twice (the options say so). Our own junk sale never sells an item pinned in Monra Bag System, and bank reminders can use its bank snapshot before your first bank visit. Listed on the Integrations page.
