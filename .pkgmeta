@@ -20,3 +20,7 @@ ignore:
 
 required-dependencies:
   - questiedb
+
+optional-dependencies:
+  - monra-bag-system
+  - who-won-that

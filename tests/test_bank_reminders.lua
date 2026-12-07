@@ -568,5 +568,39 @@ check(af3 and af3.text:GetText() == "Take from bank to turn in: Silk Cloth x20",
     "Snapshot-based turn-in alert names the count: got " .. tostring(af3 and af3.text:GetText()))
 _G.MonraBagSystemAPI = nil
 
+-- Case 10: Monra Bag System owns the saved bank record: a bank visit is read live but not saved twice, and after
+-- the visit its snapshot is used.
+local ns4 = setupAddon({ setupDone = true })
+local mbsCalls = 0
+_G.MonraBagSystemAPI = { GetBankCounts = function() mbsCalls = mbsCalls + 1 return { [4306] = 23 } end }
+state.questLog = {
+    { questID = 2935, title = "Another Message to the Wildhammer", level = 48, isHeader = false, isOnMap = false },
+}
+state.bags[4589] = 0
+state.questObjectives[2935] = {
+    { text = "Long Elegant Feather: 0/10", finished = false, numFulfilled = 0, numRequired = 10 },
+}
+state.bankContainers[6] = { { id = 4589, count = 6 } }
+state.bankContainers[7] = nil
+fireEvent("BANKFRAME_OPENED")
+local af4 = findAlertFrame()
+check(ns4.InitDB().bank == nil, "With Monra Bag System's snapshot no own bank record is saved")
+check(af4 and af4:IsShown() and af4.text:GetText():find("Long Elegant Feather x6", 1, true) ~= nil,
+    "The open bank is still read live for the bank reminder")
+fireEvent("BANKFRAME_CLOSED")
+af4:Hide()
+state.bags[4306] = 20
+state.progressQuestID = 7820
+state.progressTitle = "Waylaid Crate: Journeyman Textiles"
+state.progressCompletable = false
+state.progressRequired = { { itemID = 4306, name = "Silk Cloth", numItems = 40 } }
+local before = mbsCalls
+fireEvent("QUEST_PROGRESS")
+fireEvent("QUEST_PROGRESS")
+check(af4:IsShown() and af4.text:GetText() == "Take from bank to turn in: Silk Cloth x20",
+    "After the visit Monra Bag System's snapshot is used: got " .. tostring(af4.text:GetText()))
+check(mbsCalls - before <= 1, "The snapshot is read once, not on every check")
+_G.MonraBagSystemAPI = nil
+
 print(("Bank Reminder Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

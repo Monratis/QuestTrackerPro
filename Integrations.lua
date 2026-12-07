@@ -227,8 +227,67 @@ local function MakeRow(page, entry, group, y, stripe)
     return row
 end
 
+-- "Handled conflicts": what is done by one addon only right now (Conflicts.lua), the same list as /qtp conflicts,
+-- with the button to change the player's choices.
+local CONFLICT_LINE_H = 16
+
+local function BuildConflicts(page, y)
+    local header = page:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    header:SetPoint("TOPLEFT", page, "TOPLEFT", 14, -(y + 6))
+    header:SetText(L.INT_HDR_CONFLICTS)
+    local change = ns.MakeButton and ns.MakeButton(page, L.CF_OPEN, 260) or CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+    change:SetSize(260, 20)
+    change:SetPoint("TOPRIGHT", page, "TOPRIGHT", -14, -(y + 2))
+    change:SetText(L.CF_OPEN)
+    change:SetScript("OnClick", function()
+        if ns.Conflicts and ns.Conflicts.Open then ns.Conflicts.Open() end
+    end)
+    local top = y + HEADER_H + 4
+    local lines = {}
+    local section = { header = header, change = change, lines = lines }
+    -- Returns the height the section takes now.
+    function section.Refresh()
+        local list = {}
+        if ns.Conflicts and ns.Conflicts.Handled then
+            local ok, l = pcall(ns.Conflicts.Handled)
+            if ok and type(l) == "table" then list = l end
+        end
+        local texts = {}
+        for _, h in ipairs(list) do texts[#texts + 1] = "- " .. ns.Conflicts.Describe(h) end
+        if #texts == 0 then
+            local any = ns.Conflicts and ns.Conflicts.Any and ns.Conflicts.Any()
+            texts[1] = GREY .. (any and L.CF_LIST_UNDECIDED or L.INT_CONFLICTS_NONE) .. "|r"
+        end
+        for i, text in ipairs(texts) do
+            local fs = lines[i]
+            if not fs then
+                fs = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+                fs:SetPoint("TOPLEFT", page, "TOPLEFT", 18, -(top + (i - 1) * CONFLICT_LINE_H))
+                fs:SetPoint("RIGHT", page, "RIGHT", -14, 0)
+                fs:SetJustifyH("LEFT")
+                fs:SetWordWrap(false)
+                lines[i] = fs
+            end
+            fs:SetText(text)
+            fs:Show()
+        end
+        for i = #texts + 1, #lines do lines[i]:Hide() end
+        change:SetEnabled(ns.Conflicts and ns.Conflicts.Any and ns.Conflicts.Any() or false)
+        section.texts = texts
+        return top - y + #texts * CONFLICT_LINE_H + 12
+    end
+    return section
+end
+
 local function BuildPage()
-    local page = CreateFrame("Frame")
+    -- The list grew past one screen: the page scrolls (the settings canvas does not by itself).
+    local outer = CreateFrame("Frame")
+    local scroll = CreateFrame("ScrollFrame", nil, outer, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 0, 0)
+    scroll:SetPoint("BOTTOMRIGHT", -26, 0)
+    local page = CreateFrame("Frame", nil, scroll)
+    page:SetSize(600, 800)
+    scroll:SetScrollChild(page)
     local title = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightHuge")
     title:SetPoint("TOPLEFT", 12, -14)
     title:SetText(L.INT_TITLE)
@@ -250,13 +309,18 @@ local function BuildPage()
         end
         y = y + 6
     end
-    page:SetScript("OnShow", function()
+    local conflicts = BuildConflicts(page, y)
+    outer:SetScript("OnShow", function()
+        local w = scroll:GetWidth()
+        if type(w) == "number" and w > 0 then page:SetWidth(w) end
         for _, row in ipairs(rows) do
             row.Refresh()
         end
+        page:SetHeight(y + conflicts.Refresh() + 12)
     end)
-    page:Hide()
-    return page
+    outer.conflicts = conflicts
+    outer:Hide()
+    return outer
 end
 
 -- Adds the Integrations sub-page under Options > AddOns > Quest Tracker Pro (Panel.lua calls this).
