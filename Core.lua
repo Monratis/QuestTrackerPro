@@ -207,6 +207,20 @@ function ns.InitDB()
     return db
 end
 
+-- How many levels below the player a quest stays green (more is grey): WoW Forever's own value, the one its
+-- nameplates use (C_QuestLog.GetTrivialRange), else the unit query of the same client family; 8 only as a last resort.
+function ns.QuestTrivialRange()
+    if C_QuestLog and C_QuestLog.GetTrivialRange then
+        local ok, r = pcall(C_QuestLog.GetTrivialRange)
+        if ok and type(r) == "number" then return r end
+    end
+    if UnitQuestTrivialLevelRange then
+        local ok, r = pcall(UnitQuestTrivialLevelRange, "player")
+        if ok and type(r) == "number" then return r end
+    end
+    return 8
+end
+
 -- Copper as gold / silver / copper with the game's coin icons.
 function ns.FormatMoney(copper)
     copper = math.floor(copper or 0)

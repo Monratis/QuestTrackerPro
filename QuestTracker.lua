@@ -4522,6 +4522,7 @@ local function slotInfo(bag, slot)
         if type(t) == "table" then return t.itemID, t.stackCount, t.hyperlink, t.iconFileID, t.isLocked end
         return nil
     end
+    if not GetContainerItemInfo then return nil end
     local icon, count, locked, _, _, _, link, _, _, id = GetContainerItemInfo(bag, slot)
     return id, count, link, icon, locked
 end
@@ -5563,6 +5564,7 @@ function C.setupMerchant()
             local i = C_MerchantFrame.GetItemInfo(index)
             if i then return i.price, i.stackCount, i.numAvailable, i.hasExtendedCost end
         end
+        if not GetMerchantItemInfo then return end
         local _, _, price, quantity, numAvailable, _, _, extendedCost = GetMerchantItemInfo(index)
         return price, quantity, numAvailable, extendedCost
     end
@@ -11357,7 +11359,10 @@ C.SLEEP_BAG = { item = 211527, buff = 429959, sleeping = 1331671, stacks = 3, st
     refresh = 3600 }
 C.SLEEP_MAX_LEVEL = 60
 function C.atMaxLevel()
-    if IsPlayerAtEffectiveMaxLevel and IsPlayerAtEffectiveMaxLevel() then return true end
+    if GameRulesUtil and GameRulesUtil.IsPlayerAtEffectiveMaxLevel then
+        local ok, atMax = pcall(GameRulesUtil.IsPlayerAtEffectiveMaxLevel)
+        if ok and atMax then return true end
+    end
     local maxLevel = (GetMaxPlayerLevel and GetMaxPlayerLevel()) or C.SLEEP_MAX_LEVEL
     return (UnitLevel("player") or 0) >= math.min(maxLevel, C.SLEEP_MAX_LEVEL)
 end
@@ -12707,7 +12712,7 @@ function C.renderBody()
             ql = field(QDB.Quest, dq, "questLevel") or ql
         end
         if type(ql) ~= "number" then return false end
-        local green = GetQuestGreenRange and GetQuestGreenRange() or 8
+        local green = ns.QuestTrivialRange()
         return not tooHard(ql, level) and level - ql <= green
     end
     local function pullDungeon(list)
@@ -13778,8 +13783,8 @@ function C.setupAutoQuests()
     local function trivial(id, isTrivial)
         if isTrivial then return true end
         local level = id and id > 0 and field(QDB.Quest, id, "questLevel")
-        if type(level) ~= "number" or level <= 0 or not GetQuestGreenRange then return false end
-        return level < UnitLevel("player") - GetQuestGreenRange()
+        if type(level) ~= "number" or level <= 0 then return false end
+        return level < UnitLevel("player") - ns.QuestTrivialRange()
     end
 
     local function takeable(id, isTrivial)

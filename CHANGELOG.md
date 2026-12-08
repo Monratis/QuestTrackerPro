@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.128
+
+- **Grey quests use WoW Forever's own range**: quests are greyed out, and zone quests counted as green, with the same level range the game uses for its own colours, instead of a fixed 8 levels.
+- The Cozy Sleeping Bag hint now knows your max level from the game's own rule.
+- Fixed a possible Lua error at a vendor when the game did not return an item's price.
+
 ## 1.0.0.127
 
 - **Turn in first, cleaner**: the advice now sits on a card like a finished quest - the NPC's face and name, each quest on its own line with a check, and the reasons in one quiet line instead of a row of blue bullets.
