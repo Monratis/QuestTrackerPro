@@ -662,5 +662,33 @@ advanceTime(35)
 check(#ns.LootReminder.Entries() == 1, "Self loot reminder still works in raid instances")
 check(#state.chatSent == 0, "Does not spam raid chat")
 
+-- Plater: our "!" over a mob to kill stays unless Plater marks quest mobs itself (its quest option on).
+resetState()
+state.quests[168] = { name = "Kill VanCleef", objectives = { { { 639 } } } }
+state.questLog[168] = {
+    title = "Kill VanCleef",
+    objectives = { { type = "monster", finished = false, numFulfilled = 0, numRequired = 1, text = "Edwin VanCleef slain: 0/1" } },
+}
+syncTestQuestLog()
+_G.hooksecurefunc = _G.hooksecurefunc or function() end
+local platerCfg = { quest_enabled = false, quest_color_enabled = true }
+_G.Plater = { UpdatePlateFrame = function() end, db = { profile = { plate_config = { enemynpc = platerCfg } } } }
+fireEvent("ADDON_LOADED", "Plater")
+local function plateShowsIcon(token)
+    state.units[token] = { guid = VANCLEEF_GUID, name = "Edwin VanCleef", dead = false }
+    state.nameplates[token] = { IsForbidden = function() return false end }
+    local n = #frames
+    fireEvent("NAME_PLATE_UNIT_ADDED", token)
+    advanceTime(1)
+    for i = n + 1, #frames do
+        if frames[i]._shown then return true end
+    end
+    return false
+end
+check(plateShowsIcon("nameplate3"), "Plater with its quest option off: our kill icon still shows")
+platerCfg.quest_enabled = true
+check(not plateShowsIcon("nameplate4"), "Plater marking quest mobs itself: no second kill icon from us")
+_G.Plater = nil
+
 print(("Loot Reminder Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

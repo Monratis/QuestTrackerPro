@@ -12595,17 +12595,23 @@ function C.renderBody()
         y, closed = addSection(y, "turnin", L.QT_TURNIN, #advice.quests)
         if not closed then
             local l
-            local titles = {}
-            for _, q in ipairs(advice.quests) do titles[#titles + 1] = q.title end
-            -- The NPC's face, its name and the quests beside it.
-            y, l = addLine(y, 0, (advice.name or "?") .. "\n|cffedede6" .. table.concat(titles, "  +  ") .. "|r",
-                FONT_TITLE, C.done, { npc = advice.npc })
+            -- A card like a finished quest's: the NPC's face at the left, its name, then one quest per line
+            -- (a check each), why in one quiet line, and what it opens next - all in the column beside the face.
+            y = C.cardBegin(y, C.done)
+            local top = y
+            local ind = FACE_SIZE + 7
+            y, l = addLine(y, 0, advice.name or "?", FONT_TITLE, C.done, { npc = advice.npc })
             l.kind, l.advice = "turnin", advice
-            local ind = C.markW + 4
-            for _, r in ipairs(advice.reasons) do
-                y, l = addLine(y, ind, r, FONT_TEXT, C.info, { icon = C.dot, iconSize = 4, iconColor = C.info })
+            -- The face reaches down beside the lines below: the name's line is only as tall as its text.
+            local nameH = math.ceil(l.text:GetStringHeight())
+            l:SetHeight(nameH)
+            y = top + nameH + LINE_GAP + 1
+            for _, q in ipairs(advice.quests) do
+                y, l = addLine(y, ind, q.title, FONT_TEXT, C.text, { icon = C.check, iconSize = 11, iconColor = C.done })
                 l.kind, l.advice = "turnin", advice
             end
+            y, l = addLine(y, ind, table.concat(advice.reasons, "  ·  "), FONT_TEXT, C.dim)
+            l.kind, l.advice = "turnin", advice
             if #advice.next > 0 then
                 local n = {}
                 for i = 1, math.min(3, #advice.next) do
@@ -12616,6 +12622,7 @@ function C.renderBody()
                     { icon = C.arrow, iconSize = 9, iconColor = C.purple })
                 l.kind, l.advice = "turnin", advice
             end
+            y = C.cardEnd(math.max(y, top + FACE_SIZE + LINE_GAP), C.done)
         end
         return true
     end

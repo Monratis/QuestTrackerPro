@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.127
+
+- **Turn in first, cleaner**: the advice now sits on a card like a finished quest - the NPC's face and name, each quest on its own line with a check, and the reasons in one quiet line instead of a row of blue bullets.
+- **Plater**: Quest Tracker Pro's "!" on nameplates of mobs you still need stays unless Plater really shows its own quest marker (its quest option on, with the quest colour or quest indicator).
+- The error catcher behind `/qtp errors` is lighter: errors of other addons are skipped at once, so a spammy addon no longer costs frame time.
+
 ## 1.0.0.126
 
 - **Where to farm an item many mobs drop**: "What to look for" in the quest details now lists the three mobs with the best WoW Forever drop chance even when dozens of mobs drop the item (for example Blackrock Bracer for "Final Preparations"). Before, such items showed nothing there.

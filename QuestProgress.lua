@@ -1465,8 +1465,14 @@ local function plateIconsOn()
     return true
 end
 
+-- Plater marks mobs to kill itself only with its quest option on and something to show it (the health bar colour or
+-- the quest indicator); otherwise our "!" stays. (a few table reads per nameplate)
 local function platerMarksKills()
-    return platerHooked and platerOn()
+    if not (platerHooked and platerOn()) then return false end
+    local profile = _G.Plater and _G.Plater.db and _G.Plater.db.profile
+    local cfg = type(profile) == "table" and type(profile.plate_config) == "table" and profile.plate_config.enemynpc
+    if type(cfg) ~= "table" or not cfg.quest_enabled then return false end
+    return (cfg.quest_color_enabled or profile.indicator_quest) and true or false
 end
 
 -- "loot", "kill" or nil for an NPC id: an unfinished objective of ours or of a party member on that quest.
