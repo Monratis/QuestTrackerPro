@@ -296,15 +296,7 @@ end
 
 -- Grey for the player: levels below this give no experience worth the walk (Questie's rule).
 local function greenRange()
-    if C_QuestLog and C_QuestLog.GetTrivialRange then
-        local ok, r = pcall(C_QuestLog.GetTrivialRange)
-        if ok and type(r) == "number" then return r end
-    end
-    if GetQuestGreenRange then
-        local ok, r = pcall(GetQuestGreenRange)
-        if ok and type(r) == "number" then return r end
-    end
-    return 8
+    return ns.QuestTrivialRange()
 end
 
 local function list(t)
