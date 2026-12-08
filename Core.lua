@@ -709,14 +709,23 @@ do
     -- Chained in front of the game's (or another error addon's) handler, which still runs as before.
     if geterrorhandler and seterrorhandler then
         local prev = geterrorhandler()
+        -- Runs for every error in the game, so it stays cheap: an error whose message names another addon's file is
+        -- skipped at once, and the (costly) stack of the rest is read at most 5 times a second.
+        local stackBudget, budgetAt = 0, -1
         seterrorhandler(function(msg, ...)
             pcall(function()
-                local text = tostring(msg)
-                local stack = debugstack and debugstack(4, 20, 0) or ""
-                if text:find("QuestTrackerPro", 1, true) or stack:find("AddOns/QuestTrackerPro", 1, true)
-                    or stack:find("AddOns\\QuestTrackerPro", 1, true) then
-                    ns.ReportError(text, stack)
+                local text = type(msg) == "string" and msg or tostring(msg)
+                if text:find("QuestTrackerPro", 1, true) then
+                    ns.ReportError(text, debugstack and debugstack(4, 20, 0) or "")
+                    return
                 end
+                if text:find("AddOns[/\\]") then return end -- another addon's own error
+                local now = GetTime and GetTime() or 0
+                if now - budgetAt >= 1 then stackBudget, budgetAt = 5, now end
+                if stackBudget <= 0 or not debugstack then return end
+                stackBudget = stackBudget - 1
+                local stack = debugstack(4, 20, 0) or ""
+                if stack:find("AddOns[/\\]QuestTrackerPro") then ns.ReportError(text, stack) end
             end)
             if prev then return prev(msg, ...) end
         end)

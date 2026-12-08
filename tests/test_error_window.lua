@@ -56,5 +56,30 @@ else
     check(false, "ns.ReportError exists")
 end
 
+-- The chained error handler runs for every error in the game: another addon's errors must not read the (costly)
+-- stack, and a flood of errors without a file reads it at most 5 times a second. Ours are still reported.
+do
+    local installed
+    local stackReads = 0
+    local env2 = setmetatable({}, { __index = env })
+    env2.geterrorhandler = function() return nil end
+    env2.seterrorhandler = function(fn) installed = fn end
+    env2.debugstack = function() stackReads = stackReads + 1 return "" end
+    env2.GetTime = function() return 100 end
+    local ns2 = {}
+    assert(pcall(assert(loadfile(ROOT .. "/Core.lua", "t", env2)), "QuestTrackerPro", ns2))
+    local reported = 0
+    ns2.ReportError = function() reported = reported + 1 end
+    check(installed ~= nil, "error handler installed")
+    if installed then
+        for _ = 1, 50 do installed("Interface/AddOns/OtherAddon/File.lua:10: boom") end
+        check(stackReads == 0, "another addon's errors do not read the stack")
+        for _ = 1, 50 do installed("attempt to index a nil value") end
+        check(stackReads == 5, "a flood of errors without a file reads the stack 5 times a second")
+        installed("Interface/AddOns/QuestTrackerPro/QuestProgress.lua:1: ours")
+        check(reported == 1, "our own error is still reported")
+    end
+end
+
 print(("Error Window Tests finished: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)
