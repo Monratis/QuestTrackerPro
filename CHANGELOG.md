@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.130
+
+- **Plague Records (In Demand) is now covered**: the fourth weekly variant shows where each item drops (Scholomance and Stratholme), even though its quest text names no dungeon.
+- Boss names the quest spells differently from the Dungeon Journal (Emperor Thaurissan, Saidan Dathrohan = Balnazzar) still get the right dungeon and waypoint.
+
 ## 1.0.0.129
 
 - **Weekly (In Demand) items now always show where they drop**: an item whose name the quest text spells differently (e.g. Nefarion's Remit) used to get no dungeon. Items are now matched by name, near spelling, then list order.

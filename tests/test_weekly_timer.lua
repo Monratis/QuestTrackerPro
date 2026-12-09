@@ -683,5 +683,25 @@ do
     checkEq(w[2] and w[2].boss, "Overlord Wyrmthalak", "names win over list order")
 end
 
+-- Every In Demand variant parses: with the dungeon in each part, with "Travel to X", and with no dungeon at all.
+do
+    local titan = QT.parseWeeklyRoutes("Acquire Ysera's Tear from the Shade of Eranikus in the Sunken Temple, a Mark of Xavius from Varrox Bleakhoof in Blackmaw Hold, and Freya's Sigil from Nanaya in the Shaper's Terrace, and bring them to Pix Xizzix in Booty Bay.")
+    checkEq(#titan, 3, "Titan Relics: three routes")
+    checkEq(titan[1].boss, "Shade of Eranikus", "Titan Relics: boss without 'the'")
+    checkEq(titan[1].dungeon, "Sunken Temple", "Titan Relics: dungeon without 'the'")
+    checkEq(titan[2].item, "Mark of Xavius", "Titan Relics: item without 'a'")
+    local elven = QT.parseWeeklyRoutes("Travel to Dire Maul to acquire a Felvine Seed from Alzzin the Wildshaper, an Ancient Memento from Prince Tortheldrin, and an Earthstone Diamond Pinky Ring from King Gordok, and bring them to Pix Xizzix in Booty Bay.")
+    checkEq(#elven, 3, "Elven Curiosities: three routes")
+    checkEq(elven[2].dungeon, "Dire Maul", "Elven Curiosities: the 'Travel to' dungeon is the default")
+    checkEq(elven[3].boss, "King Gordok", "Elven Curiosities: boss")
+    local plague = QT.parseWeeklyRoutes("Acquire Headmaster's Records from Darkmaster Gandling, Grain Shipment Orders from Baron Rivendare, and Dathrohan's Correspondence from Grand Crusader Saidan Dathrohan, and bring them to Pix Xizzix in Booty Bay.")
+    checkEq(#plague, 3, "Plague Records: three routes")
+    checkEq(plague[2].boss, "Baron Rivendare", "Plague Records: boss without a dungeon in the text")
+    checkEq(plague[2].dungeon, nil, "Plague Records: dungeon left to the Dungeon Journal")
+    local m = QT.weeklyAssign(4, { "Headmaster's Records: 0/1", "Grain Shipment Records: 0/1", "Dathrohan's Correspondence: 0/1" }, plague)
+    checkEq(m[2] and m[2].boss, "Baron Rivendare", "Plague Records: 'Orders' vs 'Records' still matched")
+    checkEq(m[3] and m[3].boss, "Grand Crusader Saidan Dathrohan", "Plague Records: third item matched")
+end
+
 print(("Weekly Timer Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

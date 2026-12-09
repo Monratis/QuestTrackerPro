@@ -11101,7 +11101,7 @@ end
 -- "weekly" section) with, under each item still to get, the boss and dungeon it drops in (read from the quest's
 -- text; a click points to the dungeon's entrance). Not taken, a reminder to go to Pix; done, the time to the
 -- weekly reset, and a notification when it can be taken again.
-C.WEEKLY = { [96075] = true, [96076] = true, [96088] = true }
+C.WEEKLY = { [96075] = true, [96076] = true, [96087] = true, [96088] = true }
 C.WEEKLY_GIVER_QUEST = 96088 -- any variant: the giver is the same
 C.WEEKLY_LEVEL = 60
 function C.isWeekly(id, title)
@@ -11280,8 +11280,38 @@ end
 
 -- A waypoint to a dungeon's entrance: the Dungeon Journal's (the wing whose boss it is), else the database's.
 -- The dungeon a boss is in, by its name as the Dungeon Journal (its wing) or the database knows it; nil for none.
+-- A boss as the Dungeon Journal names him: the same name, a known alias (Dathrohan turns into Balnazzar), or the
+-- one boss whose last word matches ("Emperor Thaurissan" is "Emperor Dagran Thaurissan" there).
+C.BOSS_ALIAS = { ["Grand Crusader Saidan Dathrohan"] = "Balnazzar", ["Saidan Dathrohan"] = "Balnazzar" }
+function C.journalBoss(name)
+    local fdj = journal()
+    if not (fdj and name and type(fdj.BOSS_LEVELS) == "table") then return name end
+    local levels = fdj.BOSS_LEVELS
+    local function has(n)
+        for _, t in pairs(levels) do
+            if type(t) == "table" and t[n] then return true end
+        end
+    end
+    if has(name) then return name end
+    local alias = C.BOSS_ALIAS[name]
+    if alias and has(alias) then return alias end
+    local last = name:match("(%S+)$")
+    local found
+    for _, t in pairs(levels) do
+        if type(t) == "table" then
+            for n in pairs(t) do
+                if type(n) == "string" and n:match("(%S+)$") == last then
+                    if found and found ~= n then return name end
+                    found = n
+                end
+            end
+        end
+    end
+    return found or name
+end
 function C.bossDungeon(npc, bossName)
     local fdj = journal()
+    bossName = C.journalBoss(bossName)
     if fdj and bossName then
         for k, levels in pairs(type(fdj.BOSS_LEVELS) == "table" and fdj.BOSS_LEVELS or C.none) do
             if type(levels) == "table" and levels[bossName] then return k end
@@ -11292,6 +11322,7 @@ function C.bossDungeon(npc, bossName)
 end
 function C.goDungeon(name, boss)
     if not name then return false end
+    boss = C.journalBoss(boss)
     local fdj = journal()
     if fdj then
         local want = name:lower():gsub("^the ", "")
