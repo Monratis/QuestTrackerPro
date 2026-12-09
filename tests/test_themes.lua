@@ -1,5 +1,5 @@
 -- Unit and integration tests for QuestTrackerPro theme detection, presets,
--- user overrides, live UI sync (EllesmereUI, ElvUI, Tukui, NDui, GW2, Blizzard),
+-- user overrides, live UI sync (EllesmereUI, ElvUI, Tukui, NDui, Blizzard),
 -- options UI, and QuestTracker.lua frame skinning.
 --
 -- Run with: lua.exe tests/test_themes.lua
@@ -426,15 +426,14 @@ do
 
     -- Standard WoW (no UI overhaul loaded)
     local id, label = ns.Theme.DetectUI()
-    checkEq(id, "blizzard", "DetectUI defaults to blizzard when no UI addon is loaded")
-    checkEq(label, "Blizzard", "DetectUI label for blizzard")
-    checkEq(ns.Theme.EffectiveId(), "blizzard", "EffectiveId resolves auto -> blizzard")
+    checkEq(id, "minimal", "DetectUI defaults to minimal when no UI addon is loaded")
+    checkEq(label, "Minimal", "DetectUI label for minimal")
+    checkEq(ns.Theme.EffectiveId(), "minimal", "EffectiveId resolves auto -> minimal")
 
-    -- GW2 UI
+    -- GW2 UI has no theme of its own: the default look stays
     _G.GW = {}
-    id, label = ns.Theme.DetectUI()
-    checkEq(id, "gw2", "DetectUI detects GW2 UI")
-    checkEq(label, "GW2 UI", "DetectUI label for GW2 UI")
+    id = ns.Theme.DetectUI()
+    checkEq(id, "minimal", "GW2 UI is not a theme: DetectUI keeps the default")
 
     -- NDui
     _G.NDui = { {}, { db = { Skins = { SkinAlpha = 0.72 } } }, {}, { r = 0.2, g = 0.6, b = 1.0, Font = { "Fonts\\NDUI.TTF" } } }
@@ -490,7 +489,7 @@ do
     id = ns.Theme.DetectUI()
     checkEq(id, "ellesmere", "DetectUI detects EllesmereUI")
     t = ns.Theme.Resolve()
-    checkColor(t.accent, 0.05, 0.82, 0.62, 1.0, "EllesmereUI live accent from ELLESMERE_GREEN")
+    checkColor(t.accent, 0.25, 0.78, 0.92, 1, "Auto with EllesmereUI uses the class colour (Mage), not ELLESMERE_GREEN")
     checkEq(t.font.path, "Fonts\\EUI_Highway.TTF", "EllesmereUI live questTracker font")
     checkEq(t.font.flags, "OUTLINE", "EllesmereUI live outline flag")
     checkEq(t.font.shadow, false, "EllesmereUI shadow off when GetFontUseShadow returns false")
@@ -534,8 +533,8 @@ do
     registeredApply(mockS)
     check(changeCount >= 1, "RegisterSkin dispatch triggers OnChange")
     local t = ns.Theme.Resolve()
-    checkColor(t.accent, 0.9, 0.2, 0.5, 1.0, "EllesmereUI facade S.GetAccentColor overrides accent")
-    checkColor(t.bg, 0.07, 0.07, 0.09, 0.92, "EllesmereUI modern style reads blizzWindowModernDefault")
+    checkColor(t.accent, 0.25, 0.78, 0.92, 1, "EllesmereUI accent is ignored: the class colour stays")
+    checkColor(t.bg, 0.07, 0.07, 0.09, 0.40, "EllesmereUI modern style colour at Minimal's opacity")
 
     -- Live accent change via OnLooksChanged
     mockS.GetAccentColor = function() return 0.2, 0.9, 0.7 end
@@ -543,21 +542,21 @@ do
     looksCb()
     check(changeCount > before, "S.OnLooksChanged triggers live theme change")
     t = ns.Theme.Resolve()
-    checkColor(t.accent, 0.2, 0.9, 0.7, 1.0, "Live accent updated after OnLooksChanged")
+    checkColor(t.accent, 0.25, 0.78, 0.92, 1, "Class colour stays after OnLooksChanged")
 
-    -- Dialog skinning when theme is auto (ellesmere), and skipped when overridden to blizzard
+    -- Dialog skinning when theme is auto (ellesmere), and skipped when overridden to minimal
     local dlg1 = makeFrame("Frame", "TestDlg1", _G.UIParent, "BasicFrameTemplateWithInset")
     ns.Theme.RegisterDialog(dlg1, { close = dlg1.CloseButton, inset = dlg1.Inset })
     local shellCount = 0
     for _, c in ipairs(skinnedCalls) do if c[1] == "Shell" and c[2] == dlg1 then shellCount = shellCount + 1 end end
     checkEq(shellCount, 1, "Dialog skinned with EllesmereUI Shell when theme=auto")
 
-    ns.InitDB().quests.theme = "blizzard"
+    ns.InitDB().quests.theme = "minimal"
     local dlg2 = makeFrame("Frame", "TestDlg2", _G.UIParent, "BasicFrameTemplateWithInset")
     ns.Theme.RegisterDialog(dlg2, { close = dlg2.CloseButton, inset = dlg2.Inset })
     local shell2 = 0
     for _, c in ipairs(skinnedCalls) do if c[1] == "Shell" and c[2] == dlg2 then shell2 = shell2 + 1 end end
-    checkEq(shell2, 0, "Dialog NOT skinned by EllesmereUI when user overrode theme to blizzard")
+    checkEq(shell2, 0, "Dialog NOT skinned by EllesmereUI when user overrode theme to minimal")
 end
 
 -- 3. ElvUI UpdateMedia live hook + Dialog skinning
@@ -625,33 +624,31 @@ do
     local ns = loadAddon({ "Locales.lua", "Core.lua", "Theme.lua" })
     local q = ns.InitDB().quests
 
-    -- Override to slate even on plain Blizzard UI
-    q.theme = "slate"
-    local t = ns.Theme.Resolve()
-    checkEq(t.id, "slate", "Theme override to slate works")
-    checkColor(t.bg, 0.035, 0.04, 0.055, 0.84, "Slate background color")
-    checkColor(t.accent, 1.0, 0.78, 0.28, 1.0, "Slate accent color")
+    -- Retired looks (midnight, dark and its old name slate) fall back to Minimal, and the setting is moved too
+    local t
+    for _, old in ipairs({ "slate", "dark", "midnight" }) do
+        q.theme = old
+        t = ns.Theme.Resolve()
+        checkEq(t.id, "minimal", "Retired theme " .. old .. " resolves to minimal")
+        checkEq(q.theme, "minimal", "Retired theme " .. old .. " is migrated to minimal in the settings")
+        checkEq(ns.Theme.Resolve(old).id, "minimal", "Resolve(" .. old .. ") gives minimal")
+    end
 
-    -- Override to minimal (borderless)
+    -- Override to minimal (borderless, centred zone and section labels)
     q.theme = "minimal"
     t = ns.Theme.Resolve()
     checkEq(t.backdrop.edgeFile, nil, "Minimal theme has no edgeFile")
     checkEq(t.backdrop.edgeSize, 0, "Minimal theme has edgeSize 0")
-    checkColor(t.bg, 0.02, 0.02, 0.03, 0.26, "Minimal theme translucent bg")
-
-    -- Override to blizzard (standard WoW tooltip border)
-    q.theme = "blizzard"
-    t = ns.Theme.Resolve()
-    checkEq(t.backdrop.edgeFile, "Interface\\Tooltips\\UI-Tooltip-Border", "Blizzard theme uses UI-Tooltip-Border")
-    checkEq(t.backdrop.pad, 7, "Blizzard theme uses pad=7 inside border")
-    checkColor(t.title, 1.0, 0.82, 0.0, nil, "Blizzard theme uses gold header title")
-    checkColor(t.questTitle, 1.0, 0.82, 0.0, nil, "Blizzard theme uses gold quest titles")
+    checkColor(t.bg, 0.03, 0.03, 0.035, 0.40, "Minimal theme dark list panel")
+    checkEq(t.header.align, "center", "Minimal centres the zone name and quest count")
+    checkEq(t.section.align, "center", "Minimal centres the section labels")
+    checkColor(t.accent, 0.25, 0.78, 0.92, 1.0, "Minimal accent is the class colour (Mage)")
 
     -- Override accent to class color (MAGE = 0.25, 0.78, 0.92)
     q.themeAccentMode = "class"
     t = ns.Theme.Resolve()
     checkColor(t.accent, 0.25, 0.78, 0.92, 1.0, "Class color accent override uses player class color")
-    checkColor(t.rule, 0.25, 0.78, 0.92, 0.30, "Divider rule tracks class color accent")
+    checkColor(t.rule, 0.25, 0.78, 0.92, 0.40, "Divider rule tracks class color accent")
 
     -- Override accent to custom color
     q.themeAccentMode = "custom"
@@ -785,15 +782,15 @@ do
     local _, tfs = titleFont:GetFont()
     checkEq(fp, "Fonts\\EUI_Highway.TTF", "Tracker font matches EllesmereUI on login")
     checkEq(ff, "OUTLINE", "Tracker font outline matches EllesmereUI on login")
-    checkEq(tfs, 13, "Tracker default quest title font size is 13")
-    checkEq(fs, 11, "Quest objective font size is 2pt smaller than quest title")
+    checkEq(tfs, 14, "Tracker default quest title font size is 14 (Minimal layout)")
+    checkEq(fs, 12, "Quest objective font size is 2pt smaller than quest title")
 
     -- Verify tracker frame and alert/toast frames got EllesmereUI theme
     local qtf = _G["QuestTrackerProFrame"]
     local af = _G["QuestTrackerProAlertFrame"]
     local tf = _G["QuestTrackerProToastFrame"]
     check(qtf ~= nil and af ~= nil and tf ~= nil, "Tracker, Alert, and Toast frames created")
-    checkColor(qtf._backdropColor, 0.035, 0.035, 0.035, 0.86, "Tracker frame backdrop matches EllesmereUI")
+    checkColor(qtf._backdropColor, 0.035, 0.035, 0.035, 0.40, "Tracker frame backdrop: EllesmereUI colour at Minimal's opacity")
     checkEq(qtf:GetBackdrop().edgeFile, "Interface\\Buttons\\WHITE8X8", "Tracker uses 1px WHITE8X8 border in EllesmereUI")
 
     -- Open options window and verify BuildOptions controls were created and populated
@@ -801,25 +798,25 @@ do
     local opt = _G["QuestTrackerProOptionsFrame"]
     check(opt ~= nil and opt:IsShown(), "Options window opens cleanly with theme controls")
 
-    -- Switch live to Blizzard theme + Custom opacity 40% + Class Accent!
+    -- Switch live to Minimal + Custom opacity 40% + Class Accent!
     local q = ns.InitDB().quests
-    q.theme = "blizzard"
+    q.theme = "minimal"
     q.themeBgAlpha = 0.4
     q.themeAccentMode = "class"
     ns.Theme.NotifyChange()
 
-    checkEq(qtf:GetBackdrop().edgeFile, "Interface\\Tooltips\\UI-Tooltip-Border", "Live theme switch updates tracker to Blizzard border")
-    checkColor(qtf._backdropColor, 0.05, 0.05, 0.07, 0.4, "Live bg alpha override applied to tracker")
+    checkEq(qtf:GetBackdrop().edgeFile, nil, "Live theme switch to Minimal removes the EllesmereUI edge")
+    checkColor(qtf._backdropColor, 0.03, 0.03, 0.035, 0.4, "Live bg alpha override applied to tracker")
     fp, _, ff = textFont:GetFont()
-    checkEq(fp, "Fonts\\FRIZQT__.TTF", "Live theme switch updates font to Blizzard FRIZQT")
-    checkEq(ff, "", "Live theme switch clears outline for Blizzard font")
+    checkEq(fp, "Fonts\\FRIZQT__.TTF", "Live theme switch updates font to the Minimal font")
+    checkEq(ff, "", "Live theme switch clears the EllesmereUI outline")
 
     -- Switch live to Minimal (borderless)
     q.theme = "minimal"
     q.themeBgAlpha = nil
     ns.Theme.NotifyChange()
     checkEq(qtf:GetBackdrop().edgeFile, nil, "Live switch to minimal removes tracker border")
-    checkColor(qtf._backdropColor, 0.02, 0.02, 0.03, 0.26, "Live switch to minimal updates bg alpha")
+    checkColor(qtf._backdropColor, 0.03, 0.03, 0.035, 0.40, "Live switch to minimal updates bg alpha")
 
     -- Click a quest line to open QuestTrackerProDetailsFrame and verify it themes live too
     local lineClicked = false
@@ -840,14 +837,14 @@ do
     checkEq(df.go:GetBackdrop().edgeFile, "Interface\\Buttons\\WHITE8X8", "DetailsFrame Go button uses flat themed backdrop")
     checkEq(df.abandon:GetBackdrop().edgeFile, "Interface\\Buttons\\WHITE8X8", "DetailsFrame Abandon button uses flat themed backdrop")
 
-    q.theme = "slate"
+    q.theme = "auto"
     ns.Theme.NotifyChange()
     checkEq(df:GetBackdrop().edgeFile, "Interface\\Buttons\\WHITE8X8", "Live theme change updates open DetailsFrame border")
     check(not df.edgeFrame:IsShown(), "DetailsFrame hides hairline edgeFrame when theme has border")
     checkColor(df.go._backdropBorderColor, 0.25, 0.78, 0.92, 0.60, "DetailsFrame primary CTA respects class accent override")
     q.themeAccentMode = "theme"
     ns.Theme.NotifyChange()
-    checkColor(df.go._backdropBorderColor, 1.0, 0.78, 0.28, 0.60, "DetailsFrame primary CTA updates accent color on live theme switch")
+    checkColor(df.go._backdropBorderColor, 0.25, 0.78, 0.92, 0.60, "DetailsFrame primary CTA uses the class colour in Auto with EllesmereUI")
 
     -- Abandon from DetailsFrame syncs both selections and never passes blank GetAbandonQuestName() (" ")
     local selectedLegacy, selectedModern = 2, 999
@@ -884,10 +881,13 @@ do
     -- Test Alert and Toast live re-skinning
     local toastRow = tf.rows[1]
     check(toastRow ~= nil, "Toast row 1 exists")
-    q.theme = "blizzard"
+    q.theme = "minimal"
     ns.Theme.NotifyChange()
-    checkEq(af:GetBackdrop().edgeFile, "Interface\\Tooltips\\UI-Tooltip-Border", "Live theme updates AlertFrame border")
-    checkEq(toastRow:GetBackdrop().edgeFile, "Interface\\Tooltips\\UI-Tooltip-Border", "Live theme updates Toast row border")
+    checkEq(af:GetBackdrop().edgeFile, nil, "Live theme updates AlertFrame to Minimal (no edge)")
+    q.theme = "auto"
+    ns.Theme.NotifyChange()
+    checkEq(af:GetBackdrop().edgeFile, "Interface\\Buttons\\WHITE8X8", "Live theme updates AlertFrame border")
+    checkEq(toastRow:GetBackdrop().edgeFile, "Interface\\Buttons\\WHITE8X8", "Live theme updates Toast row border")
 
     -- Test Options UI interactive controls: 3x3 Theme Cards, Hover Live Preview, Click Apply, Reset
     local themeCards = {}
@@ -908,48 +908,29 @@ do
     checkEq(cardCount, #ns.Theme.LIST, "One visual theme card per theme in options window")
     check(resetBtn ~= nil, "Found Reset appearance button in options window")
 
-    -- Unavailable UI cards (ElvUI, Tukui, NDui, GW2 UI) must be grayed out and non-clickable
+    -- The two choices
     check(themeCards.auto:IsEnabled(), "Auto card is enabled")
-    check(themeCards.blizzard:IsEnabled(), "Blizzard card is enabled")
     check(themeCards.minimal:IsEnabled(), "Minimal card is enabled")
-    check(themeCards.slate:IsEnabled(), "Slate card is enabled")
-    check(themeCards.ellesmere:IsEnabled(), "EllesmereUI card is enabled when EllesmereUI is loaded")
-    check(not themeCards.elvui:IsEnabled(), "ElvUI card is disabled when ElvUI is not loaded")
-    check(not themeCards.tukui:IsEnabled(), "Tukui card is disabled when Tukui is not loaded")
-    check(not themeCards.ndui:IsEnabled(), "NDui card is disabled when NDui is not loaded")
-    check(not themeCards.gw2:IsEnabled(), "GW2 UI card is disabled when GW2 UI is not loaded")
-    checkColor(themeCards.elvui.label._textColor, 0.42, 0.42, 0.42, 1.0, "Unavailable ElvUI card label is grayed out")
+    check(themeCards.midnight == nil and themeCards.dark == nil, "Midnight and Dark are gone")
+    check(themeCards.elvui == nil and themeCards.blizzard == nil, "Retired themes have no card")
 
-    -- Hovering or clicking a disabled card does nothing to preview or settings
-    if themeCards.elvui and pvBox then
-        local beforeTheme = q.theme
-        local beforePvEdge = pvBox:GetBackdrop().edgeFile
-        themeCards.elvui:FireScript("OnEnter")
-        checkEq(pvBox:GetBackdrop().edgeFile, beforePvEdge, "Hovering unavailable card does not change previewBox")
-        themeCards.elvui:FireScript("OnLeave")
-        themeCards.elvui:FireScript("OnClick", "LeftButton")
-        checkEq(q.theme, beforeTheme, "Clicking unavailable card does not change saved theme")
-    end
-
-    -- Hovering Slate card previews Slate in previewBox WITHOUT mutating saved setting or tracker
-    if themeCards.slate and pvBox then
+    -- Hovering Minimal card previews Minimal in previewBox WITHOUT mutating saved setting or tracker
+    if themeCards.minimal and pvBox then
         local beforeTheme = q.theme
         local beforeTrackerEdge = qtf:GetBackdrop().edgeFile
-        themeCards.slate:FireScript("OnEnter")
+        themeCards.minimal:FireScript("OnEnter")
         checkEq(q.theme, beforeTheme, "Hovering theme card does not mutate saved theme")
         checkEq(qtf:GetBackdrop().edgeFile, beforeTrackerEdge, "Hovering theme card does not mutate real tracker")
-        checkColor(pvBox._backdropColor, 0.035, 0.04, 0.055, 0.84, "Hovering Slate card updates previewBox backdrop live")
-        checkEq(pvBox:GetBackdrop().edgeFile, "Interface\\Buttons\\WHITE8X8", "Hovering Slate card updates previewBox border live")
+        checkEq(pvBox:GetBackdrop().edgeFile, nil, "Hovering Minimal card updates previewBox border live")
 
-        -- Leaving Slate card restores previewBox back to active Blizzard theme
-        themeCards.slate:FireScript("OnLeave")
-        checkEq(pvBox:GetBackdrop().edgeFile, "Interface\\Tooltips\\UI-Tooltip-Border", "Leaving card restores previewBox to active Blizzard theme")
+        -- Leaving the card restores previewBox to the active theme (Auto with EllesmereUI: a flat edge)
+        themeCards.minimal:FireScript("OnLeave")
+        checkEq(pvBox:GetBackdrop().edgeFile, "Interface\\Buttons\\WHITE8X8", "Leaving card restores previewBox to the active theme")
 
-        -- Clicking Slate card applies it to both settings, previewBox, and real tracker
-        themeCards.slate:FireScript("OnClick", "LeftButton")
-        checkEq(q.theme, "slate", "Clicking Slate card updates settings().theme")
-        checkColor(qtf._backdropColor, 0.035, 0.04, 0.055, 0.84, "Clicking Slate card updates real tracker live")
-        checkColor(pvBox._backdropColor, 0.035, 0.04, 0.055, 0.84, "Clicking Slate card updates previewBox live")
+        -- Clicking the card applies it to both settings and the real tracker
+        themeCards.minimal:FireScript("OnClick", "LeftButton")
+        checkEq(q.theme, "minimal", "Clicking Minimal card updates settings().theme")
+        checkEq(qtf:GetBackdrop().edgeFile, nil, "Clicking Minimal card updates real tracker live")
     end
 
     if resetBtn then
@@ -1037,17 +1018,17 @@ do
     fireEvent("PLAYER_LOGIN")
     flushTimers()
 
-    -- Panel.lua registered and filters theme dropdown to available themes + shows Auto (EllesmereUI)
+    -- Panel.lua registered and filters theme dropdown to available themes; Auto names no UI addon
     check(ns.settingsCategory ~= nil, "Panel.RegisterPanel succeeded")
     check(panelDropdownOpts ~= nil, "Panel registered theme dropdown")
     if panelDropdownOpts then
         local opts = panelDropdownOpts()
         local byVal = {}
         for _, o in ipairs(opts) do byVal[o.value] = o.label end
-        checkEq(byVal.auto, "Auto (EllesmereUI)", "Panel dropdown auto option shows detected UI name")
-        check(byVal.blizzard ~= nil and byVal.minimal ~= nil and byVal.slate ~= nil and byVal.ellesmere ~= nil,
-            "Panel dropdown includes available themes")
-        check(byVal.elvui == nil and byVal.tukui == nil and byVal.ndui == nil and byVal.gw2 == nil,
+        checkEq(byVal.auto, "Auto", "Panel dropdown auto option is just Auto (no UI addon named)")
+        check(byVal.minimal ~= nil and byVal.midnight == nil and byVal.dark == nil and byVal.blizzard == nil,
+            "Panel dropdown offers exactly Auto and Minimal")
+        check(byVal.elvui == nil and byVal.tukui == nil and byVal.ndui == nil,
             "Panel dropdown omits unavailable UIs")
     end
 
@@ -1062,21 +1043,21 @@ do
     ns.ShowSetup()
     local setup = _G["QuestTrackerProSetup"]
     check(setup ~= nil and setup:IsShown(), "ShowSetup opens Setup guide")
-    setup:Go(7)
-    local lookPage = setup.pages[7]
-    check(lookPage:IsShown(), "Setup step 7 (Look) is shown")
-    -- The Look step shows three showcase cards: Auto (default), Minimal and High Contrast.
+    setup:Go(2)
+    local lookPage = setup.pages[2]
+    check(lookPage:IsShown(), "Setup step 2 (Look) is shown, right after the welcome")
+    -- The Look step shows two cards: Auto (default) and Minimal.
     local cards = {}
     for _, f in ipairs(createdFrames) do
         if f._kind == "Button" and f.setupTheme then cards[f.setupTheme] = f end
     end
-    check(cards.auto ~= nil and cards.minimal ~= nil and cards.contrast ~= nil,
-        "Setup look page shows Auto, Minimal and High Contrast cards")
-    check(cards.slate == nil and cards.elvui == nil, "Setup look page leaves other themes to the settings")
-    if cards.contrast then
-        cards.contrast:FireScript("OnClick", "LeftButton")
-        checkEq(ns.InitDB().quests.theme, "contrast", "Clicking High Contrast card in Setup applies the theme")
-        check(cards.contrast.check:IsShown() and not cards.auto.check:IsShown(),
+    check(cards.auto ~= nil and cards.minimal ~= nil and cards.midnight == nil and cards.dark == nil,
+        "Setup look page shows Auto and Minimal cards")
+    check(cards.elvui == nil and cards.blizzard == nil, "Setup look page has no retired themes")
+    if cards.minimal then
+        cards.minimal:FireScript("OnClick", "LeftButton")
+        checkEq(ns.InitDB().quests.theme, "minimal", "Clicking the Minimal card in Setup applies the theme")
+        check(cards.minimal.check:IsShown() and not cards.auto.check:IsShown(),
             "Setup marks only the chosen theme card")
     end
 
@@ -1086,16 +1067,16 @@ do
         setup:Go(i)
         check(setup.pages[i]:IsShown(), ("Setup step %d shows cleanly"):format(i))
     end
-    setup:Go(7)
+    setup:Go(2)
 
     -- QuestTrackerProAPI GetTheme & OnThemeChanged
     local apiNotified = 0
     _G.QuestTrackerProAPI.OnThemeChanged(function() apiNotified = apiNotified + 1 end)
     local apiTheme = _G.QuestTrackerProAPI.GetTheme()
-    checkEq(apiTheme.id, "contrast", "QuestTrackerProAPI.GetTheme returns current theme id")
-    panelThemeSetting:SetValue("blizzard")
+    checkEq(apiTheme.id, "minimal", "QuestTrackerProAPI.GetTheme returns current theme id")
+    panelThemeSetting:SetValue("auto")
     check(apiNotified >= 1, "Panel theme change notifies QuestTrackerProAPI.OnThemeChanged")
-    checkEq(_G.QuestTrackerProAPI.GetTheme().id, "blizzard", "QuestTrackerProAPI.GetTheme reflects Blizzard switch")
+    checkEq(_G.QuestTrackerProAPI.GetTheme().id, "ellesmere", "QuestTrackerProAPI.GetTheme reflects the switch to Auto")
 end
 
 -- 7. Item tooltip deduplication: never add the same quest twice to an item tooltip

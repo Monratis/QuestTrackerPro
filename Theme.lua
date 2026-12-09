@@ -1,5 +1,5 @@
 -- Quest Tracker Pro: theme engine - auto-detects the player's active UI (EllesmereUI, ElvUI,
--- Tukui, NDui, GW2 UI, or standard WoW Blizzard) and allows per-character overrides in options.
+-- Tukui, NDui, or our own Minimal look) and allows per-character overrides in options.
 local _, ns = ...
 local L = ns.L
 
@@ -8,33 +8,14 @@ ns.Theme = T
 
 -- Ordered list of selectable themes in the options dropdown.
 T.LIST = {
-    { id = "auto",      labelKey = "THEME_AUTO" },
-    { id = "blizzard",  labelKey = "THEME_BLIZZARD" },
-    { id = "minimal",   labelKey = "THEME_MINIMAL" },
-    { id = "ellesmere", labelKey = "THEME_ELLESMERE" },
-    { id = "elvui",     labelKey = "THEME_ELVUI" },
-    { id = "tukui",     labelKey = "THEME_TUKUI" },
-    { id = "ndui",      labelKey = "THEME_NDUI" },
-    { id = "gw2",       labelKey = "THEME_GW2" },
-    { id = "slate",     labelKey = "THEME_SLATE" },
-    -- Extra built-in looks (always available; not shown in the setup guide's short grid).
-    { id = "midnight",  labelKey = "THEME_MIDNIGHT",  extra = true },
-    { id = "parchment", labelKey = "THEME_PARCHMENT", extra = true },
-    { id = "frost",     labelKey = "THEME_FROST",     extra = true },
-    { id = "crimson",   labelKey = "THEME_CRIMSON",   extra = true },
-    { id = "forest",    labelKey = "THEME_FOREST",    extra = true },
-    { id = "glass",     labelKey = "THEME_GLASS",     extra = true },
-    { id = "contrast",  labelKey = "THEME_CONTRAST",  extra = true },
-    { id = "horde",     labelKey = "THEME_HORDE",     extra = true },
-    { id = "alliance",  labelKey = "THEME_ALLIANCE",  extra = true },
+    { id = "auto",     labelKey = "THEME_AUTO" },
+    { id = "minimal",  labelKey = "THEME_MINIMAL" },
 }
 
 -- Built-in looks that need no UI addon.
-local BUILTIN = {
-    auto = true, blizzard = true, minimal = true, slate = true,
-    midnight = true, parchment = true, frost = true, crimson = true, forest = true, glass = true,
-    contrast = true, horde = true, alliance = true,
-}
+local BUILTIN = { auto = true, minimal = true }
+-- Retired looks: a character that had one gets Minimal.
+local RETIRED = { midnight = true, dark = true, slate = true }
 
 T.BORDER_OPTIONS = {
     { id = "theme",    labelKey = "THEME_DEFAULT" },
@@ -146,8 +127,8 @@ local UI_NAMES = {
     elvui     = "ElvUI",
     tukui     = "Tukui",
     ndui      = "NDui",
-    gw2       = "GW2 UI",
     blizzard  = "Blizzard",
+    minimal   = "Minimal",
 }
 
 function T.DetectUI()
@@ -163,10 +144,8 @@ function T.DetectUI()
     if type(_G.NDui) == "table" and type(_G.NDui[1]) == "table" then
         return "ndui", UI_NAMES.ndui
     end
-    if type(_G.GW) == "table" then
-        return "gw2", UI_NAMES.gw2
-    end
-    return "blizzard", UI_NAMES.blizzard
+    -- No UI addon: our own look.
+    return "minimal", UI_NAMES.minimal
 end
 
 function T.IsThemeAvailable(id)
@@ -175,13 +154,16 @@ function T.IsThemeAvailable(id)
     if id == "elvui" then return type(_G.ElvUI) == "table" and type(_G.ElvUI[1]) == "table" end
     if id == "tukui" then return type(_G.Tukui) == "table" and type(_G.Tukui[1]) == "table" end
     if id == "ndui" then return type(_G.NDui) == "table" and type(_G.NDui[1]) == "table" end
-    if id == "gw2" then return type(_G.GW) == "table" end
     return false
 end
 
 function T.EffectiveId()
     local s = settings()
     local pick = s.theme
+    if pick and RETIRED[pick] then
+        pick = "minimal"
+        s.theme = pick
+    end
     if not pick or pick == "auto" or not T.IsThemeAvailable(pick) then
         local id = T.DetectUI()
         return id
@@ -190,10 +172,8 @@ function T.EffectiveId()
 end
 
 function T.ThemeLabel(id)
-    if id == "auto" then
-        local _, uiName = T.DetectUI()
-        return L.THEME_AUTO_FMT:format(uiName)
-    end
+    -- Auto is just "Auto": it takes the look of the UI addon it finds, without naming it.
+    if id == "auto" then return L.THEME_AUTO end
     for _, entry in ipairs(T.LIST) do
         if entry.id == id then return L[entry.labelKey] or id end
     end
@@ -303,280 +283,70 @@ local function baseTheme(bg, band, border, accent, title, questTitle)
             flags = "",
             shadow = true,
         },
+        -- Metrics of the tracker, in px. Every theme owns its copy and may change any of them.
+        layout = {
+            pad = 4, headerH = 22, lineGap = 1, objIndent = 12, cardIn = 4,
+            cardTop = 4, cardBottom = 3, questGap = 5, sectionGap = 4, headGap = 1,
+            textDelta = -2, titleDelta = 0, headDelta = 1, -- font sizes relative to the player's size setting
+        },
     }
 end
 
+local DOT = "Interface\\AddOns\\QuestTrackerPro\\Media\\Dot"
+local RING = "Interface\\AddOns\\QuestTrackerPro\\Media\\DotRing"
+local BOX = "Interface\\Buttons\\WHITE8X8"
+local STAR = "Interface\\AddOns\\QuestTrackerPro\\Media\\Star"
+
+-- A theme defines shape as well as colour; each theme is self-contained and shares nothing with another. Besides
+-- the palette it may set (all optional; nil keeps the default look):
+--   layout  { pad, headerH, lineGap, objIndent, cardIn, cardTop, cardBottom, questGap, sectionGap (above a section),
+--             headGap (under its label), text/title/headDelta }
+--   card    { bg, border, fadeTo, stripe, sheen, rule, round }  the block behind one quest
+--   bar     { style, h, fill, edge, spark, round }       progress bars (spark = texture at the fill's end)
+--   section { style = "flush"|nil, icon, iconSize, count = "brackets"|"right", upper, color = "dim"|nil,
+--             font = "text"|"head"|nil (title font), rule = false, align = "center"|nil }  section headers
+--   header  { align = "left"|"center", icon, iconSize }  the tracker's title bar
+--   bullet  { tex, size, rotate, color }                 the mark in front of an open objective
+--   doneStrike, backdrop, headerArt, objNub, checkAtlas, objDash, levelInTitle, trackerBgAlpha, trackerEdge, font
+-- The colour of the character's class, lifted toward white until it reads on a dark panel: shaman blue or
+-- warlock purple stay recognisable but legible.
+local function classAccent()
+    local cc = playerClassColor()
+    local r, g, b = cc[1], cc[2], cc[3]
+    for _ = 1, 6 do
+        if 0.2126 * r + 0.7152 * g + 0.0722 * b >= 0.42 then break end
+        r, g, b = r + (1 - r) * 0.2, g + (1 - g) * 0.2, b + (1 - b) * 0.2
+    end
+    return r, g, b
+end
+
 local function buildPreset(id)
-    if id == "midnight" then
-        local t = baseTheme(
-            { 0.02, 0.03, 0.08, 0.88 },
-            { 0.05, 0.07, 0.16, 0.96 },
-            { 0.30, 0.40, 0.75, 0.45 },
-            { 0.45, 0.62, 1.00, 1.00 },
-            { 0.82, 0.88, 1.00 },
-            { 0.80, 0.86, 1.00 }
-        )
-        t.text = { 0.86, 0.89, 0.96 }
-        t.dim = { 0.52, 0.58, 0.72 }
-        t.hover = { 0.45, 0.62, 1.00, 0.08 }
-        t.barBg = { 0.10, 0.12, 0.25, 0.80 }
-        t.itemBorder = { 0.20, 0.26, 0.50, 1 }
-        t.headerLineAlpha = 0.70
-        t.bar = { style = "gloss", h = 3 }
-        return t
-    end
-
-    if id == "parchment" then
-        local t = baseTheme(
-            { 0.20, 0.15, 0.09, 0.90 },
-            { 0.30, 0.22, 0.12, 0.96 },
-            { 0.62, 0.48, 0.26, 0.90 },
-            { 0.95, 0.72, 0.30, 1.00 },
-            { 1.00, 0.90, 0.68 },
-            { 1.00, 0.86, 0.55 }
-        )
-        t.text = { 0.95, 0.90, 0.80 }
-        t.dim = { 0.70, 0.62, 0.50 }
-        t.done = { 0.55, 0.95, 0.45 }
-        t.hover = { 1.00, 0.85, 0.55, 0.08 }
-        t.barBg = { 0.10, 0.07, 0.03, 0.60 }
-        t.itemBorder = { 0.55, 0.42, 0.22, 1 }
-        t.headerLineAlpha = 0.65
-        t.bar = { style = "status", h = 4, edge = { 0.08, 0.05, 0.02, 0.9 } }
-        t.font = { path = "Fonts\\FRIZQT__.TTF", flags = "", shadow = true }
-        return t
-    end
-
-    if id == "frost" then
-        local t = baseTheme(
-            { 0.04, 0.09, 0.13, 0.82 },
-            { 0.07, 0.15, 0.21, 0.94 },
-            { 0.55, 0.82, 0.95, 0.40 },
-            { 0.55, 0.88, 1.00, 1.00 },
-            { 0.88, 0.97, 1.00 },
-            { 0.82, 0.95, 1.00 }
-        )
-        t.text = { 0.90, 0.95, 0.98 }
-        t.dim = { 0.58, 0.70, 0.78 }
-        t.hover = { 0.55, 0.88, 1.00, 0.08 }
-        t.barBg = { 0.10, 0.20, 0.28, 0.75 }
-        t.itemBorder = { 0.30, 0.50, 0.62, 1 }
-        t.headerLineAlpha = 0.70
-        t.bar = { style = "gloss", h = 3 }
-        return t
-    end
-
-    if id == "crimson" then
-        local t = baseTheme(
-            { 0.07, 0.02, 0.02, 0.88 },
-            { 0.16, 0.04, 0.04, 0.96 },
-            { 0.60, 0.14, 0.12, 0.65 },
-            { 0.95, 0.28, 0.22, 1.00 },
-            { 1.00, 0.82, 0.70 },
-            { 1.00, 0.80, 0.55 }
-        )
-        t.text = { 0.94, 0.90, 0.88 }
-        t.dim = { 0.66, 0.54, 0.52 }
-        t.hover = { 1.00, 0.40, 0.30, 0.08 }
-        t.barBg = { 0.20, 0.05, 0.05, 0.75 }
-        t.itemBorder = { 0.45, 0.12, 0.10, 1 }
-        t.headerLineAlpha = 0.70
-        t.bar = { style = "gloss", h = 3 }
-        return t
-    end
-
-    if id == "forest" then
-        local t = baseTheme(
-            { 0.03, 0.07, 0.04, 0.86 },
-            { 0.06, 0.13, 0.07, 0.95 },
-            { 0.30, 0.55, 0.30, 0.50 },
-            { 0.50, 0.90, 0.40, 1.00 },
-            { 0.88, 1.00, 0.80 },
-            { 0.95, 0.92, 0.60 }
-        )
-        t.text = { 0.90, 0.94, 0.88 }
-        t.dim = { 0.58, 0.68, 0.56 }
-        t.done = { 0.45, 1.00, 0.50 }
-        t.hover = { 0.50, 0.90, 0.40, 0.08 }
-        t.barBg = { 0.08, 0.16, 0.08, 0.75 }
-        t.itemBorder = { 0.22, 0.40, 0.22, 1 }
-        t.headerLineAlpha = 0.65
-        t.bar = { style = "gloss", h = 3 }
-        return t
-    end
-
-    if id == "glass" then
-        -- No panel at all: only outlined text over the world.
-        local t = baseTheme(
-            { 0, 0, 0, 0 },
-            { 0, 0, 0, 0.25 },
-            { 0, 0, 0, 0 },
-            { 1.00, 0.82, 0.00, 1.00 },
-            { 1.00, 0.82, 0.00 },
-            { 1.00, 0.86, 0.35 }
-        )
-        t.text = { 1, 1, 1 }
-        t.dim = { 0.78, 0.78, 0.78 }
-        t.hover = { 1, 1, 1, 0.06 }
-        t.barBg = { 0, 0, 0, 0.55 }
-        t.rule = { 1.00, 0.82, 0.00, 0.30 }
-        t.itemBorder = { 0, 0, 0, 1 }
-        t.headerLineAlpha = 0.60
-        t.backdrop = {
-            bgFile = "Interface\\Buttons\\WHITE8X8",
-            edgeFile = nil,
-            edgeSize = 0,
-            insets = { left = 0, right = 0, top = 0, bottom = 0 },
-            pad = 3,
-            headerInset = 0,
-        }
-        t.font = { path = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", flags = "OUTLINE", shadow = false }
-        t.bar = { style = "flat", h = 2, edge = { 0, 0, 0, 0.9 } }
-        return t
-    end
-
-    if id == "contrast" then
-        -- Solid black, white text, clear lines: readable over snow and desert alike.
-        local t = baseTheme(
-            { 0.00, 0.00, 0.00, 0.92 },
-            { 0.10, 0.10, 0.10, 1.00 },
-            { 1.00, 1.00, 1.00, 0.35 },
-            { 1.00, 0.82, 0.00, 1.00 },
-            { 1.00, 0.82, 0.00 },
-            { 1.00, 0.85, 0.20 }
-        )
-        t.text = { 1, 1, 1 }
-        t.dim = { 0.82, 0.82, 0.82 }
-        t.done = { 0.30, 1.00, 0.45 }
-        t.hover = { 1, 1, 1, 0.10 }
-        t.barBg = { 1, 1, 1, 0.20 }
-        t.rule = { 1, 1, 1, 0.40 }
-        t.itemBorder = { 0.55, 0.55, 0.55, 1 }
-        t.headerLineAlpha = 0.80
-        t.card = { bg = { 1, 1, 1, 0.07 }, border = { 1, 1, 1, 0.30 } }
-        t.bar = { style = "flat", h = 3 }
-        return t
-    end
-
-    if id == "horde" then
-        local t = baseTheme(
-            { 0.09, 0.04, 0.03, 0.88 },
-            { 0.20, 0.07, 0.04, 0.96 },
-            { 0.70, 0.45, 0.20, 0.85 },
-            { 0.90, 0.25, 0.15, 1.00 },
-            { 1.00, 0.82, 0.00 },
-            { 1.00, 0.78, 0.45 }
-        )
-        t.text = { 0.95, 0.91, 0.86 }
-        t.dim = { 0.70, 0.60, 0.52 }
-        t.hover = { 1.00, 0.45, 0.30, 0.08 }
-        t.barBg = { 0, 0, 0, 0.50 }
-        t.rule = { 0.70, 0.45, 0.20, 0.40 }
-        t.itemBorder = { 0.50, 0.30, 0.14, 1 }
-        t.headerLineAlpha = 0.70
-        t.card = { bg = { 0.20, 0.07, 0.04, 0.58 }, border = { 0.70, 0.45, 0.20, 0.38 } }
-        t.bar = { style = "status", h = 4, edge = { 0, 0, 0, 0.85 } }
-        t.font = { path = "Fonts\\FRIZQT__.TTF", flags = "", shadow = true }
-        return t
-    end
-
-    if id == "alliance" then
-        local t = baseTheme(
-            { 0.03, 0.05, 0.11, 0.88 },
-            { 0.06, 0.10, 0.22, 0.96 },
-            { 0.78, 0.64, 0.30, 0.85 },
-            { 0.35, 0.60, 1.00, 1.00 },
-            { 1.00, 0.86, 0.40 },
-            { 1.00, 0.88, 0.55 }
-        )
-        t.text = { 0.92, 0.94, 0.98 }
-        t.dim = { 0.60, 0.65, 0.76 }
-        t.hover = { 0.35, 0.60, 1.00, 0.08 }
-        t.barBg = { 0, 0, 0, 0.50 }
-        t.rule = { 0.78, 0.64, 0.30, 0.40 }
-        t.itemBorder = { 0.55, 0.45, 0.20, 1 }
-        t.headerLineAlpha = 0.70
-        t.card = { bg = { 0.06, 0.10, 0.22, 0.58 }, border = { 0.78, 0.64, 0.30, 0.38 } }
-        t.bar = { style = "status", h = 4, edge = { 0, 0, 0, 0.85 } }
-        t.font = { path = "Fonts\\FRIZQT__.TTF", flags = "", shadow = true }
-        return t
-    end
-
-    if id == "slate" then
-        local t = baseTheme(
-            { 0.035, 0.04, 0.055, 0.84 },
-            { 0.075, 0.085, 0.115, 0.96 },
-            { 0.55, 0.62, 0.80, 0.16 },
-            { 1.00, 0.78, 0.28, 1.00 },
-            { 0.93, 0.93, 0.90 },
-            { 1.00, 0.86, 0.55 }
-        )
-        t.bar = { style = "gloss", h = 3 }
-        return t
-    end
-
-    if id == "blizzard" then
-        local t = baseTheme(
-            { 0.05, 0.05, 0.07, 0.86 },
-            { 0.12, 0.10, 0.06, 0.94 },
-            { 0.82, 0.72, 0.48, 0.92 },
-            { 1.00, 0.82, 0.00, 1.00 },
-            { 1.00, 0.82, 0.00 },
-            { 1.00, 0.82, 0.00 }
-        )
-        t.text = { 0.96, 0.96, 0.94 }
-        t.dim = { 0.66, 0.66, 0.62 }
-        t.done = { 0.25, 0.95, 0.35 }
-        t.hover = { 1, 0.85, 0.30, 0.10 }
-        t.barBg = { 0, 0, 0, 0.48 }
-        -- The game's own quest tracker: no window behind it, gold Friz titles, grey "-" objectives, each quest on a
-        -- soft dark shade that fades out to the right. Pop-ups (toasts, alerts) keep the tooltip frame.
-        t.band = { 0, 0, 0, 0.45 }
-        t.objective = { 0.80, 0.80, 0.80 }
-        t.objDash = true
-        t.trackerBgAlpha = 0
-        t.trackerEdge = false
-        t.card = { bg = { 0, 0, 0, 0.50 }, fadeTo = 0.06, stripe = false }
-        -- The modern client's own tracker art (each falls back when an atlas is missing).
-        t.headerArt = "ui-questtracker-primary-objective-header"
-        t.objNub = "UI-QuestTracker-Objective-Nub"
-        t.checkAtlas = "UI-QuestTracker-Tracker-Check"
-        t.bar = { style = "stat", h = 7, fill = { 0.26, 0.62, 1.00 } }
-        t.levelInTitle = true
-        t.hoverWhite = true
-        t.font = { path = "Fonts\\FRIZQT__.TTF", flags = "", shadow = true }
-        t.rule = { 1.00, 0.82, 0.00, 0.30 }
-        t.itemBorder = { 0.45, 0.38, 0.22, 1 }
-        t.headerLineAlpha = 0.55
-        t.backdrop = {
-            bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-            edgeSize = 12,
-            insets = { left = 3, right = 3, top = 3, bottom = 3 },
-            pad = 7,
-            headerInset = 4,
-        }
-        return t
-    end
-
     if id == "minimal" then
+        -- Clean and light, for the explorer: the class colour on dark, stars beside the objectives, finished ones
+        -- crossed out, slim rounded bars, the zone centred. Colours keep their meaning (green done, orange warning,
+        -- blue info); the class colour is only the accent.
+        local a1, a2, a3 = classAccent()
         local t = baseTheme(
-            { 0.02, 0.02, 0.03, 0.26 },
-            { 0.03, 0.03, 0.05, 0.52 },
+            { 0.03, 0.03, 0.035, 0.40 },
+            { 0.04, 0.04, 0.045, 0.45 },
             { 0, 0, 0, 0 },
-            { 1.00, 0.82, 0.00, 1.00 },
-            { 1.00, 0.82, 0.00 },
-            { 1.00, 0.86, 0.35 }
+            { a1, a2, a3, 1.00 },
+            { a1, a2, a3 },
+            { 0.97, 0.94, 0.84 }
         )
-        t.text = { 0.96, 0.96, 0.96 }
-        t.dim = { 0.68, 0.68, 0.68 }
-        t.done = { 0.30, 0.95, 0.40 }
-        t.hover = { 1, 1, 1, 0.08 }
-        t.barBg = { 0, 0, 0, 0.50 }
-        t.rule = { 1.00, 0.82, 0.00, 0.28 }
-        t.itemBorder = { 0.15, 0.15, 0.15, 1 }
-        t.headerLineAlpha = 0.50
-        t.card = { bg = { 0, 0, 0, 0.30 } }
+        t.text = { 0.92, 0.91, 0.86 }
+        t.objective = { 0.97, 0.96, 0.92 }
+        t.dim = { 0.80, 0.78, 0.72 }
+        t.done = { 0.58, 0.84, 0.45 }
+        t.warn = { 1.00, 0.67, 0.35 }
+        t.info = { 0.50, 0.80, 1.00 }
+        t.shop = { 0.98, 0.74, 0.28 }
+        t.purple = { 0.86, 0.75, 1.00 }
+        t.hover = { a1, a2, a3, 0.09 }
+        t.barBg = { a1, a2, a3, 0.16 }
+        t.rule = { a1, a2, a3, 0.40 }
+        t.itemBorder = { 0, 0, 0, 1 }
+        t.headerLineAlpha = 0.70
         t.backdrop = {
             bgFile = "Interface\\Buttons\\WHITE8X8",
             edgeFile = nil,
@@ -585,26 +355,33 @@ local function buildPreset(id)
             pad = 3,
             headerInset = 0,
         }
+        -- Structure: a list, not boxes. One see-through dark panel behind the whole list, no fill behind a quest, a
+        -- hairline in the accent fading out under each one (green when it is finished), upper-case section labels on
+        -- a rule (centred, like the zone and its quest count in the title bar), quest text flush left.
+        -- Grid 2/4/6/8: 6 above and under a quest, 10 before a section, 4 under its label.
+        -- Type: zone 15, quest title 14, objectives 12, section label 12 upper case (at the default size 13).
+        t.card = { bg = { 0, 0, 0, 0 }, border = { a1, a2, a3, 0.42 }, rule = true, sheen = false, stripe = false }
+        t.section = { style = "flush", count = "brackets", upper = true, font = "text", align = "center" }
+        t.header = { align = "center" }
+        t.bullet = { tex = STAR, size = 9, color = { a1, a2, a3 } }
+        t.doneStrike = true
+        t.bar = { style = "flat", h = 4, round = true }
+        t.layout.lineGap, t.layout.questGap, t.layout.cardTop, t.layout.cardBottom = 2, 0, 6, 6
+        t.layout.cardIn, t.layout.sectionGap, t.layout.headGap = 0, 10, 2
+        t.layout.objIndent, t.layout.headerH, t.layout.textDelta = 12, 24, -1
+        t.layout.titleDelta, t.layout.headDelta = 1, 2
+        t.font = { path = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", flags = "", shadow = true }
         return t
     end
 
     if id == "ellesmere" then
-        local acc = { 0.047, 0.824, 0.624, 1 }
         local bg = { 0.035, 0.035, 0.035, 0.86 }
-        local band = { 0.075, 0.075, 0.075, 0.94 }
         local border = { 0.20, 0.20, 0.20, 1 }
         local fontPath = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
         local fontFlag = "OUTLINE"
         local fontShadow = false
 
         local eui = _G.EllesmereUI
-        if euiSkin and euiSkin.GetAccentColor then
-            local ok, r, g, b = pcall(euiSkin.GetAccentColor)
-            if ok and r then acc = { r, g, b, 1 } end
-        elseif type(eui) == "table" and type(eui.ELLESMERE_GREEN) == "table" then
-            local eg = eui.ELLESMERE_GREEN
-            if eg.r then acc = { eg.r, eg.g, eg.b, 1 } end
-        end
 
         if euiSkin and euiSkin.GetStyle and euiSkin.GetStyle() == "modern" then
             local mod = _G.EllesmereUIDB and _G.EllesmereUIDB.blizzWindowModernDefault
@@ -635,14 +412,30 @@ local function buildPreset(id)
             end
         end
 
-        local t = baseTheme(bg, band, border, acc, { 0.96, 0.96, 0.96 }, { 1.0, 0.91, 0.471 })
-        t.text = { 0.86, 0.86, 0.86 }
-        t.dim = { 0.56, 0.56, 0.56 }
-        t.done = { 0.251, 1.0, 0.349 }
-        t.barBg = { 0.12, 0.12, 0.12, 0.85 }
-        t.itemBorder = { 0, 0, 0, 1 }
-        t.headerLineAlpha = 0.75
+        -- The background colour of the player's EllesmereUI quest tracker, when that module is on.
+        local eqt = type(_G._EQT_DB) == "table" and type(_G._EQT_DB.profile) == "table"
+            and _G._EQT_DB.profile.questTracker
+        if type(eqt) == "table" and type(eqt.bgR) == "number" then
+            bg = { eqt.bgR, eqt.bgG or eqt.bgR, eqt.bgB or eqt.bgR, bg[4] }
+        end
+
+        -- Minimal's layout and class colour (built fresh: the two looks share no tables), dressed for
+        -- EllesmereUI: its font and its tracker's background colour at Minimal's opacity. Not EllesmereUI's accent,
+        -- nor its tracker's yellow titles: the class colour is the accent, the titles stay Minimal's calm ones.
+        local t = buildPreset("minimal")
+        t.bg = { bg[1], bg[2], bg[3], t.bg[4] }
+        t.border = border
         t.font = { path = fontPath, flags = fontFlag, shadow = fontShadow }
+        -- Dialogs and notifications keep EllesmereUI's pixel edge; the tracker itself has none.
+        t.backdrop = {
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Buttons\\WHITE8X8",
+            edgeSize = 1,
+            insets = { left = 0, right = 0, top = 0, bottom = 0 },
+            pad = 3,
+            headerInset = 0,
+        }
+        t.trackerEdge = false
         return t
     end
 
@@ -759,31 +552,8 @@ local function buildPreset(id)
         return t
     end
 
-    if id == "gw2" then
-        local t = baseTheme(
-            { 0.07, 0.06, 0.05, 0.86 },
-            { 0.13, 0.11, 0.08, 0.95 },
-            { 0.58, 0.48, 0.28, 0.75 },
-            { 0.95, 0.78, 0.35, 1.00 },
-            { 1.00, 0.88, 0.55 },
-            { 1.00, 0.86, 0.42 }
-        )
-        t.text = { 0.94, 0.92, 0.88 }
-        t.dim = { 0.65, 0.61, 0.55 }
-        t.hover = { 1.00, 0.85, 0.45, 0.08 }
-        t.rule = { 0.95, 0.78, 0.35, 0.30 }
-        t.itemBorder = { 0.45, 0.37, 0.20, 1 }
-        t.headerLineAlpha = 0.60
-        t.font = {
-            path = _G.UNIT_NAME_FONT or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF",
-            flags = "",
-            shadow = true,
-        }
-        return t
-    end
-
-    -- Fallback to Standard WoW
-    return buildPreset("blizzard")
+    -- Fallback to our own default look
+    return buildPreset("minimal")
 end
 
 ---------------------------------------------------------------------------
@@ -848,9 +618,7 @@ end
 
 function T.CardLabel(id)
     if id == "auto" then return L.THEME_CARD_AUTO end
-    if id == "blizzard" then return L.THEME_CARD_BLIZZARD end
     if id == "minimal" then return L.THEME_CARD_MINIMAL end
-    if id == "slate" then return L.THEME_CARD_SLATE end
     local key = "THEME_CARD_" .. tostring(id):upper()
     if BUILTIN[id] and rawget(L, key) then return L[key] end
     return T.ThemeLabel(id)
@@ -862,7 +630,7 @@ function T.Resolve(overrideId, pure)
     if overrideId == "auto" then
         id = T.DetectUI()
     elseif overrideId then
-        id = overrideId
+        id = RETIRED[overrideId] and "minimal" or overrideId
     else
         id = T.EffectiveId()
     end
@@ -1023,6 +791,11 @@ function T.ApplyTo(C)
     C.levelInTitle = t.levelInTitle and true or false
     C.hoverWhite = t.hoverWhite and true or false
     C.objDash = t.objDash and true or false
+    C.section = t.section
+    C.header = t.header
+    C.bullet = t.bullet
+    C.doneStrike = t.doneStrike and true or false
+    C.lay = t.layout
     C.trackerBgAlpha = t.trackerBgAlpha
     C.trackerEdge = t.trackerEdge ~= false
     return t
@@ -1131,8 +904,45 @@ end
 -- Places card c over left/top (offsets from parent's TOPLEFT, top positive downward) with size w x h, painted
 -- from the theme's card { bg, border, fadeTo, stripe = false }; tint (optional) colours the border, e.g. a quest
 -- ready to turn in; stripe (optional) colours a 2 px strip at the left, e.g. the quest's level colour.
+local ROUND = "Interface\\AddOns\\QuestTrackerPro\\Media\\Round"
+local ROUND_EDGE = 12 / 32 -- the corner's share of Media\Round.tga
+local ROUND_COLS = { { 0, ROUND_EDGE }, { ROUND_EDGE, 1 - ROUND_EDGE }, { 1 - ROUND_EDGE, 1 } }
+
+-- The rounded fill of a card (card.round = corner radius in px): nine pieces of one texture, tinted.
+local function paintRound(c, parent, w, h, r, color, alpha)
+    if not c.nine then
+        c.nine = {}
+        for i = 1, 9 do
+            c.nine[i] = parent:CreateTexture(nil, "BACKGROUND", nil, -6)
+            c.nine[i]:SetTexture(ROUND)
+        end
+    end
+    r = math.max(1, math.min(r, math.floor(math.min(w, h) / 2)))
+    local N, cols = c.nine, ROUND_COLS
+    local k = 0
+    for row = 1, 3 do
+        for col = 1, 3 do
+            k = k + 1
+            local p = N[k]
+            p:ClearAllPoints()
+            local x0 = col == 1 and 0 or (col == 2 and r or w - r)
+            local x1 = col == 1 and r or (col == 2 and w - r or w)
+            local y0 = row == 1 and 0 or (row == 2 and r or h - r)
+            local y1 = row == 1 and r or (row == 2 and h - r or h)
+            p:SetPoint("TOPLEFT", c.bg, "TOPLEFT", x0, -y0)
+            p:SetPoint("BOTTOMRIGHT", c.bg, "TOPLEFT", x1, -y1)
+            p:SetTexCoord(cols[col][1], cols[col][2], cols[row][1], cols[row][2])
+            p:SetVertexColor(color[1], color[2], color[3], 1)
+            p:SetAlpha(alpha)
+            p:Show()
+        end
+    end
+end
+
 function T.PaintCard(c, parent, left, top, w, h, card, tint, stripe)
     card = card or { bg = { 0, 0, 0, 0.4 } }
+    -- card.noTint: a quest ready to turn in looks like any other (its green title says it).
+    if card.noTint then tint = nil end
     local bg, fadeTo = card.bg, card.fadeTo
     c.bg:ClearAllPoints()
     c.bg:SetPoint("TOPLEFT", parent, "TOPLEFT", left, -top)
@@ -1152,6 +962,24 @@ function T.PaintCard(c, parent, left, top, w, h, card, tint, stripe)
         c.bg:SetColorTexture(bg[1], bg[2], bg[3], fadeTo and ((bg[4] or 0.4) + fadeTo) / 2 or (bg[4] or 0.4))
     end
     c.bg:Show()
+    if c.nine then for i = 1, 9 do c.nine[i]:Hide() end end
+    if card.round then
+        -- A rounded card: the pieces replace the flat fill; a quest ready to turn in tints the fill instead of the edge.
+        c.bg:SetColorTexture(0, 0, 0, 0)
+        local col, a = bg, bg[4] or 0.4
+        if tint then
+            -- The card's own fill with a quarter of the tint mixed in: green, but still the same bubble.
+            local m = c.mix or {}
+            c.mix = m
+            for i = 1, 3 do m[i] = bg[i] * 0.88 + tint[i] * 0.12 end
+            col = m
+        end
+        paintRound(c, parent, w, h, card.round, col, a)
+        c.sheen:Hide()
+        c.stripe:Hide()
+        for i = 1, 4 do c.edges[i]:Hide() end
+        return
+    end
     -- A soft light at the top (not on a card that fades out sideways).
     c.sheen:ClearAllPoints()
     if not fadeTo and card.sheen ~= false then
@@ -1177,7 +1005,18 @@ function T.PaintCard(c, parent, left, top, w, h, card, tint, stripe)
     local e = tint and { tint[1], tint[2], tint[3], 0.45 } or card.border
     local E = c.edges
     for i = 1, 4 do E[i]:ClearAllPoints() end
-    if e then
+    if e and card.rule then
+        -- Only a hairline under the card, fading out to the right; green for a finished quest.
+        E[2]:SetPoint("BOTTOMLEFT", c.bg, "BOTTOMLEFT")
+        E[2]:SetPoint("BOTTOMRIGHT", c.bg, "BOTTOMRIGHT")
+        E[2]:SetHeight(1)
+        E[2]:SetColorTexture(1, 1, 1, 1)
+        if not gradient(E[2], "HORIZONTAL", e[1], e[2], e[3], e[4] or 0.3, e[1], e[2], e[3], 0) then
+            E[2]:SetColorTexture(e[1], e[2], e[3], (e[4] or 0.3) * 0.5)
+        end
+        E[2]:Show()
+        E[1]:Hide(); E[3]:Hide(); E[4]:Hide()
+    elseif e then
         E[1]:SetPoint("TOPLEFT", c.bg, "TOPLEFT")
         E[1]:SetPoint("TOPRIGHT", c.bg, "TOPRIGHT")
         E[1]:SetHeight(1)
@@ -1201,6 +1040,7 @@ end
 
 function T.HideCard(c)
     c.bg:Hide()
+    if c.nine then for i = 1, 9 do c.nine[i]:Hide() end end
     c.sheen:Hide()
     c.stripe:Hide()
     for i = 1, 4 do c.edges[i]:Hide() end

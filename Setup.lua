@@ -137,7 +137,7 @@ local function MiniBar(parent, w, h, frac, r, g, b)
     return bg, fill
 end
 
--- Flat selectable tile (used for step dots and step 6 Look theme grid).
+-- Flat selectable tile (used for step dots and the Look step's theme grid).
 local function Tile(parent, w, h, text)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(w, h)
@@ -225,40 +225,57 @@ local function SetPvFont(fs, path, size, flags, shadow)
     end
 end
 
--- Reusable live themed mini-tracker preview (used on Tracker, Look, and Welcome).
+-- Reusable live themed mini-tracker preview (used on Tracker, Look, and Welcome). Drawn in the theme's own shape,
+-- not only its colours: the zone (centred or left), a section label (upper case, centred, on a rule), the level as
+-- plain coloured text, the objective's bullet (Minimal's star), a rounded bar and the hairline under a quest.
+local PV_DOT = "Interface\\AddOns\\QuestTrackerPro\\Media\\Dot"
 local function MiniTracker(parent, x, y, w, h, opts)
     opts = opts or {}
     local pv = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     pv:SetSize(w, h)
     pv:SetPoint("TOPLEFT", x, y)
+    if pv.SetClipsChildren then pv:SetClipsChildren(true) end
     pv.band = pv:CreateTexture(nil, "BACKGROUND", nil, 1)
     pv.headLine = pv:CreateTexture(nil, "BORDER")
     pv.headLine:SetHeight(1)
 
     pv.title = Text(pv, "GameFontNormal")
-    pv.title:SetJustifyH("LEFT")
     pv.title:SetWordWrap(false)
     pv.title:SetText(L.THEME_PREVIEW_ZONE)
+    pv.count = Text(pv, "GameFontHighlightSmall")
+    pv.count:SetText("(3/40)")
 
     pv.lockPill = Pill(pv, L.SU_MOCK_LOCKED, GOLD_R, GOLD_G, GOLD_B)
 
-    pv.chip1 = Pill(pv, "12", GOLD_R, GOLD_G, GOLD_B)
-    pv.chip1:SetSize(20, 14)
+    pv.sec = Text(pv, "GameFontHighlightSmall")
+    pv.sec:SetWordWrap(false)
+    pv.secRule = pv:CreateTexture(nil, "BORDER")
+    pv.secRule:SetHeight(1)
+
+    pv.lvl1 = Text(pv, "GameFontHighlight")
+    pv.lvl1:SetText("12")
     pv.q1 = Text(pv, "GameFontHighlight")
     pv.q1:SetJustifyH("LEFT")
     pv.q1:SetWordWrap(false)
     pv.q1:SetText(L.THEME_PREVIEW_Q1)
+    pv.bullet = pv:CreateTexture(nil, "ARTWORK")
     pv.obj1 = Text(pv, "GameFontHighlightSmall")
     pv.obj1:SetJustifyH("LEFT")
     pv.obj1:SetWordWrap(false)
     pv.obj1:SetText(L.THEME_PREVIEW_OBJ)
     pv.barBg = pv:CreateTexture(nil, "BACKGROUND", nil, 2)
-    pv.barBg:SetHeight(3)
     pv.barFill = pv:CreateTexture(nil, "ARTWORK")
-    pv.barFill:SetHeight(3)
+    pv.caps = {}
+    for i = 1, 4 do
+        pv.caps[i] = pv:CreateTexture(nil, i <= 2 and "BACKGROUND" or "ARTWORK", nil, i <= 2 and 2 or 0)
+        pv.caps[i]:SetTexture(PV_DOT)
+        pv.caps[i]:SetTexCoord(i % 2 == 1 and 0 or 0.5, i % 2 == 1 and 0.5 or 1, 0, 1)
+    end
+    pv.rule1 = pv:CreateTexture(nil, "BORDER")
+    pv.rule1:SetHeight(1)
 
-    pv.chip2 = Pill(pv, "10", GREEN_R, GREEN_G, GREEN_B)
-    pv.chip2:SetSize(20, 14)
+    pv.lvl2 = Text(pv, "GameFontHighlight")
+    pv.lvl2:SetText("10")
     pv.q2 = Text(pv, "GameFontHighlight")
     pv.q2:SetJustifyH("LEFT")
     pv.q2:SetWordWrap(false)
@@ -283,84 +300,158 @@ local function MiniTracker(parent, x, y, w, h, opts)
         }
         local bd = pt.backdrop or {}
         local hi = bd.headerInset or 1
-        local pad = math.min(10, bd.pad or 8)
+        local pad = math.max(6, math.min(10, bd.pad or 8))
+        local acc = pt.accent
+        local centred = pt.header and pt.header.align == "center"
+        local sec = pt.section or {}
+        -- The window: the tracker over the world has the scene behind it, so the preview's panel is a little
+        -- darker than the theme's own see-through one.
         if self.SetBackdrop then
-            self:SetBackdrop({
-                bgFile = bd.bgFile or TEX_WHITE,
-                edgeFile = bd.edgeFile,
-                edgeSize = bd.edgeSize or 0,
-                insets = bd.insets,
-            })
-            self:SetBackdropColor(pt.bg[1], pt.bg[2], pt.bg[3], pt.bg[4])
-            if self.SetBackdropBorderColor and bd.edgeFile then
+            local edge = pt.trackerEdge ~= false and bd.edgeFile or nil
+            self:SetBackdrop({ bgFile = TEX_WHITE, edgeFile = edge, edgeSize = edge and (bd.edgeSize or 1) or 0 })
+            self:SetBackdropColor(pt.bg[1], pt.bg[2], pt.bg[3], math.max(0.75, pt.bg[4] or 0.75))
+            if edge and self.SetBackdropBorderColor then
                 self:SetBackdropBorderColor(pt.border[1], pt.border[2], pt.border[3], pt.border[4] or 1)
             end
         end
         self.band:ClearAllPoints()
         self.band:SetPoint("TOPLEFT", hi, -hi)
         self.band:SetPoint("TOPRIGHT", -hi, -hi)
-        self.band:SetHeight(22)
+        self.band:SetHeight(20)
         local band = pt.band or pt.bg
         self.band:SetColorTexture(band[1], band[2], band[3], band[4])
-
         self.headLine:ClearAllPoints()
         self.headLine:SetPoint("TOPLEFT", self.band, "BOTTOMLEFT")
         self.headLine:SetPoint("TOPRIGHT", self.band, "BOTTOMRIGHT")
-        self.headLine:SetColorTexture(pt.accent[1], pt.accent[2], pt.accent[3], pt.headerLineAlpha or 0.45)
+        self.headLine:SetColorTexture(acc[1], acc[2], acc[3], pt.headerLineAlpha or 0.45)
 
-        self.title:ClearAllPoints()
-        self.title:SetPoint("LEFT", self.band, "LEFT", pad, 0)
+        local f = pt.font or {}
+        local base = scaleFont and math.max(9, math.min(14, (settings().fontSize or 13) - 2)) or 11
+        SetPvFont(self.title, f.path, base + 1, f.flags, f.shadow)
+        SetPvFont(self.count, f.path, base - 1, f.flags, f.shadow)
+        SetPvFont(self.sec, f.path, base - 2, f.flags, f.shadow)
+        SetPvFont(self.lvl1, f.path, base - 1, f.flags, f.shadow)
+        SetPvFont(self.q1, f.path, base, f.flags, f.shadow)
+        SetPvFont(self.obj1, f.path, base - 1, f.flags, f.shadow)
+        SetPvFont(self.lvl2, f.path, base - 1, f.flags, f.shadow)
+        SetPvFont(self.q2, f.path, base, f.flags, f.shadow)
+
+        -- Title bar: the zone and its count, centred as one group or flush left.
         self.title:SetTextColor(pt.title[1], pt.title[2], pt.title[3])
+        self.count:SetTextColor(pt.dim[1], pt.dim[2], pt.dim[3])
+        local tw, cw = math.ceil(self.title:GetStringWidth() or 0), math.ceil(self.count:GetStringWidth() or 0)
+        -- A narrow preview drops the count rather than cut the zone's name.
+        local fits = tw + 4 + cw <= w - 2 * pad
+        self.count:SetShown(fits)
+        if not fits then cw = -4 end
+        self.title:ClearAllPoints()
+        self.title:SetPoint("LEFT", self.band, "LEFT",
+            centred and math.max(pad, math.floor((w - tw - 4 - cw) / 2)) or pad, 0)
+        self.count:ClearAllPoints()
+        self.count:SetPoint("LEFT", self.title, "RIGHT", 4, 0)
         self.lockPill:ClearAllPoints()
         self.lockPill:SetPoint("RIGHT", self.band, "RIGHT", -pad, 0)
         self.lockPill:SetShown(opts.showLock == true and (settings().locked and true or false))
 
-        local topY = -28
-        self.chip1:ClearAllPoints()
-        self.chip1:SetPoint("TOPLEFT", pad, topY)
+        -- Section label, then its rule.
+        local label = L.THEME_PREVIEW_SEC .. " (2)"
+        self.sec:SetText(sec.upper and label:upper() or label)
+        local sc = sec.color == "dim" and pt.dim or acc
+        self.sec:SetTextColor(sc[1], sc[2], sc[3])
+        self.sec:ClearAllPoints()
+        if sec.align == "center" then
+            self.sec:SetPoint("TOP", self, "TOP", 0, -26)
+        else
+            self.sec:SetPoint("TOPLEFT", pad, -26)
+        end
+        self.secRule:ClearAllPoints()
+        self.secRule:SetPoint("TOPLEFT", pad, -39)
+        self.secRule:SetPoint("TOPRIGHT", -pad, -39)
+        local rule = pt.rule or { acc[1], acc[2], acc[3], 0.3 }
+        self.secRule:SetColorTexture(rule[1], rule[2], rule[3], rule[4] or 0.3)
+        self.secRule:SetShown(sec.rule ~= false)
+
+        -- First quest: the level as coloured text, the title, a bulleted objective, its bar, the hairline.
+        local qy = -44
+        self.lvl1:ClearAllPoints()
+        self.lvl1:SetPoint("TOPLEFT", pad, qy)
+        self.lvl1:SetTextColor(1, 0.82, 0)
         self.q1:ClearAllPoints()
-        self.q1:SetPoint("LEFT", self.chip1, "RIGHT", 5, 0)
+        self.q1:SetPoint("TOPLEFT", pad + 18, qy)
         self.q1:SetPoint("RIGHT", -pad, 0)
         self.q1:SetTextColor(pt.questTitle[1], pt.questTitle[2], pt.questTitle[3])
-
+        local oy = qy - base - 3
+        local b = pt.bullet
+        local bs = (b and b.size) or 5
+        if b and b.tex then
+            self.bullet:SetTexture(b.tex)
+        else
+            self.bullet:SetColorTexture(1, 1, 1, 1)
+        end
+        local bc = (b and b.color) or acc
+        self.bullet:SetVertexColor(bc[1], bc[2], bc[3])
+        self.bullet:SetSize(bs, bs)
+        self.bullet:ClearAllPoints()
+        self.bullet:SetPoint("CENTER", self, "TOPLEFT", pad + 12, oy - math.floor(base / 2))
         self.obj1:ClearAllPoints()
-        self.obj1:SetPoint("TOPLEFT", self.q1, "BOTTOMLEFT", 0, -2)
+        self.obj1:SetPoint("TOPLEFT", pad + 18, oy)
         self.obj1:SetPoint("RIGHT", -pad, 0)
-        self.obj1:SetTextColor(pt.text[1], pt.text[2], pt.text[3])
+        local oc = pt.objective or pt.text
+        self.obj1:SetTextColor(oc[1], oc[2], oc[3])
 
-        local bw = math.max(40, w - pad * 2 - 26)
+        local bar = pt.bar or {}
+        local bh = math.max(2, math.min(4, bar.h or 3))
+        local by = oy - base - 2
+        local bx, bw = pad + 18, math.max(40, w - pad * 2 - 18)
+        local fw = math.floor(bw * 0.375)
+        local tc = pt.barBg
+        local r = bar.round and bh / 2 or 0
         self.barBg:ClearAllPoints()
-        self.barBg:SetPoint("TOPLEFT", self.obj1, "BOTTOMLEFT", 0, -3)
-        self.barBg:SetWidth(bw)
-        self.barBg:SetColorTexture(pt.barBg[1], pt.barBg[2], pt.barBg[3], pt.barBg[4])
+        self.barBg:SetPoint("TOPLEFT", bx + r, by)
+        self.barBg:SetSize(bw - 2 * r, bh)
+        self.barBg:SetColorTexture(tc[1], tc[2], tc[3], tc[4] or 0.2)
         self.barFill:ClearAllPoints()
-        self.barFill:SetPoint("TOPLEFT", self.barBg, "TOPLEFT")
-        self.barFill:SetWidth(math.floor(bw * 0.375))
-        self.barFill:SetColorTexture(pt.accent[1], pt.accent[2], pt.accent[3], 0.9)
+        self.barFill:SetPoint("TOPLEFT", bx + r, by)
+        self.barFill:SetSize(math.max(1, fw - 2 * r), bh)
+        self.barFill:SetColorTexture(acc[1], acc[2], acc[3], 0.95)
+        local caps = self.caps
+        for i = 1, 4 do caps[i]:SetShown(r > 0) end
+        if r > 0 then
+            local function cap(t, cx, c, a)
+                t:ClearAllPoints()
+                t:SetPoint("TOPLEFT", self, "TOPLEFT", cx, by)
+                t:SetSize(r, bh)
+                t:SetVertexColor(c[1], c[2], c[3], a)
+            end
+            cap(caps[1], bx, tc, tc[4] or 0.2)
+            cap(caps[2], bx + bw - r, tc, tc[4] or 0.2)
+            cap(caps[3], bx, acc, 0.95)
+            cap(caps[4], bx + fw - r, acc, 0.95)
+        end
+        local card = pt.card or {}
+        local cb = card.border or rule
+        self.rule1:ClearAllPoints()
+        self.rule1:SetPoint("TOPLEFT", pad, by - bh - 4)
+        self.rule1:SetPoint("TOPRIGHT", -pad, by - bh - 4)
+        self.rule1:SetColorTexture(cb[1], cb[2], cb[3], cb[4] or 0.3)
+        self.rule1:SetShown(card.rule and true or false)
 
-        local q2Y = topY - 38
-        self.chip2:ClearAllPoints()
-        self.chip2:SetPoint("TOPLEFT", pad, q2Y)
+        -- Second quest, ready to turn in.
+        local q2y = by - bh - 9
+        self.lvl2:ClearAllPoints()
+        self.lvl2:SetPoint("TOPLEFT", pad, q2y)
+        self.lvl2:SetTextColor(0.25, 0.75, 0.25)
         self.turnInPill:ClearAllPoints()
-        self.turnInPill:SetPoint("RIGHT", -pad, 0)
-        self.turnInPill:SetPoint("TOP", self.chip2, "TOP", 0, 1)
+        self.turnInPill:SetPoint("TOPRIGHT", -pad, q2y + 1)
         self.turnInPill:SetShown(not opts.noTurnIn and (not opts.showTurnIn or (settings().turnInAdvice and true or false)))
-
         self.q2:ClearAllPoints()
-        self.q2:SetPoint("LEFT", self.chip2, "RIGHT", 5, 0)
+        self.q2:SetPoint("TOPLEFT", pad + 18, q2y)
         if self.turnInPill:IsShown() then
             self.q2:SetPoint("RIGHT", self.turnInPill, "LEFT", -4, 0)
         else
             self.q2:SetPoint("RIGHT", -pad, 0)
         end
         self.q2:SetTextColor(pt.done[1], pt.done[2], pt.done[3])
-
-        local f = pt.font or {}
-        local base = scaleFont and math.max(9, math.min(15, (settings().fontSize or 13) - 2)) or 11
-        SetPvFont(self.title, f.path, base, f.flags, f.shadow)
-        SetPvFont(self.q1, f.path, base, f.flags, f.shadow)
-        SetPvFont(self.obj1, f.path, base - 2, f.flags, f.shadow)
-        SetPvFont(self.q2, f.path, base, f.flags, f.shadow)
     end
     return pv
 end
@@ -413,15 +504,15 @@ function Pages.welcome(p)
     p.y = p.y - 66
 
     local GAP = 10
-    local CW = math.floor((INNER_W - 2 * GAP) / 3)
-    local CH = 152
+    local CW = math.floor((INNER_W - 3 * GAP) / 4)
+    local CH = 168
 
     -- Card 1: Smart tracker mini-scene
     local c1 = Card(p, PAD, p.y, CW, CH)
     local c1Head = Text(c1, "GameFontNormal", GOLD_R, GOLD_G, GOLD_B)
     c1Head:SetPoint("TOPLEFT", 10, -10)
     c1Head:SetText(L.SU_CARD_TRACKER)
-    local mini = MiniTracker(c1, 8, -30, CW - 16, 84, {})
+    local mini = MiniTracker(c1, 8, -30, CW - 16, 100, {})
     p.paints[#p.paints + 1] = function() mini:Paint() end
     local c1Sub = Text(c1, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
     c1Sub:SetPoint("BOTTOMLEFT", 10, 8)
@@ -496,15 +587,15 @@ function Pages.welcome(p)
     p.y = p.y - CH - 6
 end
 
--- 2. The tracker: live mini-tracker + live mini-map preview on the left, 6 short switches on the right.
+-- 3. The tracker: live mini-tracker + live mini-map preview on the left, 6 short switches on the right.
 function Pages.tracker(p)
     local LW, RW = 250, INNER_W - 262
     local startY = p.y
 
-    local mini = MiniTracker(p, PAD, startY, LW, 92, { showLock = true, showTurnIn = true })
+    local mini = MiniTracker(p, PAD, startY, LW, 100, { showLock = true, showTurnIn = true })
 
     -- Live mini-map card under the mini-tracker
-    local mapCard = Card(p, PAD, startY - 98, LW, 72, 0.92)
+    local mapCard = Card(p, PAD, startY - 106, LW, 72, 0.92)
     local terrain = mapCard:CreateTexture(nil, "BACKGROUND", nil, 1)
     terrain:SetPoint("TOPLEFT", 4, -4)
     terrain:SetPoint("BOTTOMRIGHT", -4, 4)
@@ -564,10 +655,10 @@ function Pages.tracker(p)
     for i, d in ipairs(defs) do
         CheckAt(p, d[1], d[2], d[3], rx, startY - (i - 1) * (ROW + 3), RW, d[4])
     end
-    p.y = startY - 178
+    p.y = startY - 186
 end
 
--- 3. Quest items: 3 live visual cards above 2-column switches.
+-- 4. Quest items: 3 live visual cards above 2-column switches.
 function Pages.items(p)
     local GAP = 10
     local CW = math.floor((INNER_W - 2 * GAP) / 3)
@@ -657,7 +748,7 @@ function Pages.items(p)
     })
 end
 
--- 4. Autopilot: 3 visual flow cards above 2x2 switches.
+-- 5. Autopilot: 3 visual flow cards above 2x2 switches.
 function Pages.auto(p)
     local GAP = 10
     local CW = math.floor((INNER_W - 2 * GAP) / 3)
@@ -712,7 +803,7 @@ function Pages.auto(p)
     })
 end
 
--- 5. Group: 2x2 visual preview cards above 2-column switches.
+-- 6. Group: 2x2 visual preview cards above 2-column switches.
 function Pages.group(p)
     local GAP = 10
     local CW = math.floor((INNER_W - GAP) / 2)
@@ -791,7 +882,7 @@ function Pages.group(p)
     })
 end
 
--- 5b. Dungeon Map: mock GPS window on the left, switches on the right, and where the floor maps come from.
+-- 7. Dungeon Map: mock GPS window on the left, switches on the right, and where the floor maps come from.
 local function OpenMapPresent()
     return type(_G.OpenMap) == "table" or AddonLoaded("OpenMap")
 end
@@ -850,20 +941,19 @@ function Pages.dungeon(p)
     end
 end
 
--- 6. Look: three showcase cards (Auto = default, Minimal, High Contrast), each a live mini-tracker in
--- that theme; click to pick. Every other theme lives in /qtp > Appearance.
+-- 2. Look: two showcase cards (Auto = default, Minimal), each a live mini-tracker in that theme; click to pick.
+-- Colours, font and borders live in /qtp > Appearance.
 local LOOK_PICKS = {
     { id = "auto", sub = "SU_LOOK_AUTO_SUB" },
     { id = "minimal", sub = "SU_LOOK_MINIMAL_SUB" },
-    { id = "contrast", sub = "SU_LOOK_CONTRAST_SUB" },
 }
 
 function Pages.look(p)
     local T = ns.Theme
     if T and T.Resolve then
         local GAP = 10
-        local CW = math.floor((INNER_W - 2 * GAP) / 3)
-        local PV_H = 82
+        local CW = math.floor((INNER_W - (#LOOK_PICKS - 1) * GAP) / #LOOK_PICKS)
+        local PV_H = 100
         local CH = PV_H + 44
         local startY = p.y
         for i, pick in ipairs(LOOK_PICKS) do
@@ -911,12 +1001,9 @@ function Pages.look(p)
             p.paints[#p.paints + 1] = function()
                 local chosen = (settings().theme or "auto") == pick.id
                 pv:Paint(pick.id, true)
-                if pick.id == "auto" then
-                    local _, uiName = T.DetectUI()
-                    sub:SetText(L.SU_LOOK_AUTO_SUB:format(uiName or "Blizzard"))
-                else
-                    sub:SetText(L[pick.sub])
-                end
+                -- With no UI addon to follow, Auto is Minimal: say so, as the two previews are the same.
+                local uiId = T.DetectUI and T.DetectUI()
+                sub:SetText((pick.id == "auto" and uiId == "minimal") and L.SU_LOOK_AUTO_NONE or L[pick.sub])
                 check:SetShown(chosen)
                 if card.SetBackdropColor then
                     card:SetBackdropColor(0.06, 0.07, 0.09, chosen and 0.95 or 0.6)
@@ -970,7 +1057,7 @@ function Pages.look(p)
     p.y = p.y - 28
 end
 
--- 7. Addons: 2-column visual addon cards with WoW icons and status pills.
+-- 8. Addons: 2-column visual addon cards with WoW icons and status pills.
 local ADDONS = {
     { folder = "Questie", name = "Questie", text = "SU_ADDON_QUESTIE", icon = TEX_QUEST_AVAIL },
     { folder = "TomTom", name = "TomTom", text = "SU_ADDON_TOMTOM", icon = "Interface\\Icons\\INV_Misc_Map_01", recommend = true },
@@ -1050,7 +1137,7 @@ function Pages.addons(p)
     end
 end
 
--- 8. Done: 2x2 visual shortcut cards with icons instead of bullet text.
+-- 9. Done: 2x2 visual shortcut cards with icons instead of bullet text.
 function Pages.done(p)
     local GAP = 10
     local CW = math.floor((INNER_W - GAP) / 2)
@@ -1101,12 +1188,13 @@ end
 -- the steps: page, title, short 1-line tagline
 local STEPS = {
     { "welcome", "SU_WELCOME_TITLE", "SU_WELCOME_INTRO" },
+    -- The look comes first after the welcome: every page after it is shown in the look picked.
+    { "look", "SU_LOOK_TITLE", "SU_LOOK_INTRO" },
     { "tracker", "SU_TRACKER_TITLE", "SU_TRACKER_INTRO" },
     { "items", "SU_ITEMS_TITLE", "SU_ITEMS_INTRO" },
     { "auto", "SU_AUTO_TITLE", "SU_AUTO_INTRO" },
     { "group", "SU_GROUP_TITLE", "SU_GROUP_INTRO" },
     { "dungeon", "SU_DM_TITLE", "SU_DM_INTRO" },
-    { "look", "SU_LOOK_TITLE", "SU_LOOK_INTRO" },
     { "addons", "SU_ADDONS_TITLE", "SU_ADDONS_INTRO" },
     { "done", "SU_DONE_TITLE", "SU_DONE_INTRO" },
 }

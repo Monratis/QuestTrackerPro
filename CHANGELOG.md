@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0.131
+
+- **Two looks, both redone**: Auto and Minimal. Midnight and Dark are gone; a character that used them now gets Minimal.
+- **Minimal**: a calm list on a see-through dark panel, the zone and quest count centred, centred section labels, stars beside objectives, slim rounded bars and a thin line under each quest.
+- **Your class colour** is the accent in both looks (dark class colours are lightened so they stay readable).
+- **Auto** follows your UI addon's font and background but keeps Minimal's layout; with no UI addon it is Minimal.
+- The setup guide asks which look you want right after the welcome, with a live preview of each.
+- No more empty progress bars under "0/N" objectives: the bar appears once there is progress.
+- More room around "USE NOW" and the abandon button; objective text lines up with the quest title.
+
 ## 1.0.0.130
 
 - **Plague Records (In Demand) is now covered**: the fourth weekly variant shows where each item drops (Scholomance and Stratholme), even though its quest text names no dungeon.
