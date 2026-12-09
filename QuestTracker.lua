@@ -99,6 +99,11 @@ local function applyFonts()
     if ns.Theme and ns.Theme.ApplyTo then
         ns.Theme.ApplyTo(C)
     end
+    local lay = C.lay
+    if lay then
+        HEADER_H, PAD, LINE_GAP, OBJ_INDENT = lay.headerH, lay.pad, lay.lineGap, lay.objIndent
+        C.CARD_IN = lay.cardIn
+    end
     local size = math.max(FONT_MIN, math.min(FONT_MAX, settings().fontSize or 13))
     local fallbackPath, _, fallbackFlags = GameFontHighlight:GetFont()
     local path = (C.font and C.font.path) or fallbackPath
@@ -120,9 +125,9 @@ local function applyFonts()
             f:SetShadowOffset(0, 0)
         end
     end
-    make(FONT_TEXT, GameFontHighlightSmall, math.max(9, size - 2))
-    make(FONT_TITLE, GameFontHighlight, size)
-    make(FONT_HEAD, GameFontNormal, size + 1)
+    make(FONT_TEXT, GameFontHighlightSmall, math.max(9, size + (lay and lay.textDelta or -2)))
+    make(FONT_TITLE, GameFontHighlight, math.max(9, size + (lay and lay.titleDelta or 0)))
+    make(FONT_HEAD, GameFontNormal, math.max(9, size + (lay and lay.headDelta or 1)))
     -- Notifications keep one size whatever the tracker's text size: their cards are laid out around it.
     make(C.nfont.title, GameFontHighlight, 13)
     make(C.nfont.text, GameFontHighlightSmall, 11)
@@ -10435,11 +10440,12 @@ local function lineEnter(self)
     -- Blizzard theme: a quest's title turns white under the mouse, as in the game's tracker.
     if C.hoverWhite and self.head and self.text then self.text:SetTextColor(1, 1, 1) end
     if self.section then
+        -- Brightened to the text colour (the title colour may be a dark class colour).
         if self.mark and self.mark:IsShown() then
-            self.mark:SetVertexColor(C.title[1], C.title[2], C.title[3])
+            self.mark:SetVertexColor(C.text[1], C.text[2], C.text[3])
         end
         if self.right and self.right:IsShown() then
-            self.right:SetTextColor(C.title[1], C.title[2], C.title[3])
+            self.right:SetTextColor(C.text[1], C.text[2], C.text[3])
         end
         if self.section == "weekly" then
             local label = C.weeklyResetLabel(C.weeklyResetSeconds())
@@ -10774,6 +10780,9 @@ local function acquire()
     l.bar:Hide()
     l.rule:Hide()
     if l.barEdge then l.barEdge:Hide() end
+    if l.spark then l.spark:Hide() end
+    if l.caps then for i = 1, 4 do l.caps[i]:Hide() end end
+    if l.strike then l.strike:Hide() end
     if l.sband then l.sband:Hide() end
     if l.face then l.face:Hide() end
     l:Show()
@@ -10789,6 +10798,7 @@ local FACE_SIZE = 30
 -- ends and the next begins. Lines added while a card is open (C.cardTop) are inset into it. All on C: the main
 -- chunk has no locals to spare, and render() is near Lua 5.1's 60 upvalues.
 C.CARD_IN = 4
+C.lay = C.lay or { questGap = 5, cardTop = 4, cardBottom = 3 }
 C.qcards, C.usedQC = {}, 0
 
 function C.resetQuestCards()
@@ -10799,14 +10809,14 @@ end
 -- stripe (optional): the colour of the strip at the card's left (the quest's level colour).
 function C.cardBegin(y, stripe)
     C.cardTop, C.cardStripe = y, stripe
-    return y + 4
+    return y + C.lay.cardTop
 end
 
 -- Closes the open card at y (as addLine returned it); tint colours its border (a quest ready to turn in).
 function C.cardEnd(y, tint)
     local top = C.cardTop
     if not top then return y end
-    local bottom = y - LINE_GAP + 3
+    local bottom = y - LINE_GAP + C.lay.cardBottom
     C.usedQC = C.usedQC + 1
     local c = C.qcards[C.usedQC]
     if not c then
@@ -10827,7 +10837,21 @@ function C.objectiveOpts(bar)
     if C.objDash then
         return { icon = C.dot, iconSize = 6, iconH = 2, iconColor = C.objective, bar = bar }
     end
+    local b = C.bullet
+    if b and b.tex then
+        return { icon = b.tex, iconSize = b.size or 8, iconColor = b.color or C.accent, bar = bar, rotate = b.rotate }
+    end
     return { icon = C.dot, iconSize = 5, iconColor = C.accent, bar = bar }
+end
+
+-- One half-circle end of a pill bar (Media\Dot cut in half), at x / y from the line's top left.
+function C.barCap(l, t, side, x, y, r, bh, color, alpha)
+    t:ClearAllPoints()
+    t:SetPoint("TOPLEFT", l, "TOPLEFT", x, y)
+    t:SetSize(r, bh)
+    if side == "L" then t:SetTexCoord(0, 0.5, 0, 1) else t:SetTexCoord(0.5, 1, 0, 1) end
+    t:SetVertexColor(color[1], color[2], color[3], alpha)
+    t:Show()
 end
 
 local function addLine(y, x, text, font, color, o)
@@ -10866,7 +10890,7 @@ local function addLine(y, x, text, font, color, o)
         l.chipBg:SetPoint("TOPLEFT", l.chip, "TOPLEFT", 0, 2)
         l.chipBg:SetPoint("BOTTOMRIGHT", l.chip, "BOTTOMRIGHT", 0, -2)
         -- On a card the level's colour is the card's strip: the number alone, no box.
-        l.chipBg:SetColorTexture(c[1], c[2], c[3], inCard > 0 and 0 or 0.16)
+        l.chipBg:SetColorTexture(c[1], c[2], c[3], C.cardTop and 0 or 0.16)
         l.chip:Show()
         l.chipBg:Show()
         tx = C.chipW + 4
@@ -10892,11 +10916,17 @@ local function addLine(y, x, text, font, color, o)
     end
     local rw = 0
     if o.abandon then
+        -- Centred on the title's first line.
+        l.abandon:ClearAllPoints()
+        l.abandon:SetPoint("TOPRIGHT", 0, -math.max(0, math.floor((size - C.abandonW) / 2 + 0.5)))
         l.abandon:Show()
-        rw = C.abandonW + 3
+        rw = C.abandonW + 6
     end
+    -- The right-hand note is in the smaller text font: dropped onto the title's baseline.
+    local rfo = _G[FONT_TEXT]
+    local rsize = rfo and select(2, rfo:GetFont()) or size
     l.right:ClearAllPoints()
-    l.right:SetPoint("TOPRIGHT", -rw, 0)
+    l.right:SetPoint("TOPRIGHT", -rw, -math.max(0, size - rsize))
     if o.right then
         local c = o.rightColor or C.dim
         l.rightColor = c
@@ -10904,7 +10934,7 @@ local function addLine(y, x, text, font, color, o)
         l.right:SetText(o.right)
         l.right:SetTextColor(c[1], c[2], c[3])
         l.right:Show()
-        rw = rw + math.ceil(l.right:GetStringWidth()) + 5
+        rw = rw + math.ceil(l.right:GetStringWidth()) + 8
     end
     local c = color or C.text
     l.text:SetFontObject(font)
@@ -10923,6 +10953,15 @@ local function addLine(y, x, text, font, color, o)
     l.text:SetText(text)
     l.text:SetTextColor(c[1], c[2], c[3])
     local h = math.max(math.ceil(l.text:GetStringHeight()), size, o.npc and FACE_SIZE or 0)
+    if o.strike then
+        -- A finished objective crossed out, as wide as its text.
+        if not l.strike then l.strike = l:CreateTexture(nil, "OVERLAY") end
+        l.strike:ClearAllPoints()
+        l.strike:SetPoint("LEFT", l.text, "TOPLEFT", 0, -math.floor(size / 2) - 1)
+        l.strike:SetSize(math.min(math.ceil(l.text:GetStringWidth()), math.max(40, w - tx - rw)), 1)
+        l.strike:SetColorTexture(c[1], c[2], c[3], 0.75)
+        l.strike:Show()
+    end
     if o.bar then
         local bw = o.barW or (w - tx)
         -- On a card the bar is thin and close under its text: the gap between quests stays the larger one.
@@ -10943,6 +10982,47 @@ local function addLine(y, x, text, font, color, o)
         l.barEdge:SetPoint("TOPLEFT", l.barBg, "TOPLEFT", -1, 1)
         l.barEdge:SetPoint("BOTTOMRIGHT", l.barBg, "BOTTOMRIGHT", 1, -1)
         local bc = o.barColor or C.accent
+        local pill = look and look ~= C.none and look.round
+        if pill then
+            -- A pill: the track and the fill are a flat middle with a half circle (Media\Dot) at each end.
+            ns.Theme.StyleBar(l.barBg, l.bar, l.barEdge, { style = "flat", fill = look.fill }, bc, tc)
+            if l.barEdge then l.barEdge:Hide() end
+            if not l.caps then
+                l.caps = {}
+                for i = 1, 4 do
+                    l.caps[i] = l:CreateTexture(nil, i <= 2 and "BACKGROUND" or "ARTWORK")
+                    l.caps[i]:SetTexture(C.dot == nil and "" or "Interface\\AddOns\\QuestTrackerPro\\Media\\Dot")
+                end
+            end
+            local r = bh / 2
+            local fc2 = look.fill or bc
+            l.barBg:ClearAllPoints()
+            l.barBg:SetPoint("TOPLEFT", tx + r, -(h + gap))
+            l.barBg:SetSize(math.max(1, bw - bh), bh)
+            local cap, cy = C.barCap, -(h + gap)
+            cap(l, l.caps[1], "L", tx, cy, r, bh, tc, tc[4] or 1)
+            cap(l, l.caps[2], "R", tx + bw - r, cy, r, bh, tc, tc[4] or 1)
+            l.barBg:Show()
+            local f = math.max(0, math.min(1, o.bar))
+            if f > 0 then
+                local fw = math.max(bh, bw * f)
+                l.bar:ClearAllPoints()
+                l.bar:SetPoint("TOPLEFT", l.barBg, "TOPLEFT", 0, 0)
+                l.bar:SetSize(math.max(1, fw - bh), bh)
+                l.bar:Show()
+                cap(l, l.caps[3], "L", tx, cy, r, bh, fc2, 0.95)
+                cap(l, l.caps[4], "R", tx + fw - r, cy, r, bh, fc2, 0.95)
+                if look.spark then
+                    if not l.spark then l.spark = l:CreateTexture(nil, "OVERLAY", nil, 1) end
+                    l.spark:SetTexture(look.spark)
+                    l.spark:SetVertexColor(1, 1, 1, 0.95)
+                    l.spark:SetSize(bh * 2 + 2, bh * 2 + 2)
+                    l.spark:ClearAllPoints()
+                    l.spark:SetPoint("CENTER", l.caps[4], "RIGHT", 0, 0)
+                    l.spark:Show()
+                end
+            end
+        else
         ns.Theme.StyleBar(l.barBg, l.bar, l.barEdge, look ~= C.none and look or nil, bc, tc)
         l.barBg:Show()
         local f = math.max(0, math.min(1, o.bar))
@@ -10953,6 +11033,17 @@ local function addLine(y, x, text, font, color, o)
             l.bar:SetPoint("TOPLEFT", l.barBg, "TOPLEFT", inset, -inset)
             l.bar:SetSize(math.max(1, (bw - 2 * inset) * f), math.max(1, bh - 2 * inset))
             l.bar:Show()
+            -- The theme's spark (C.bar.spark): a bright mark where the fill ends.
+            if look and look.spark and look ~= C.none then
+                if not l.spark then l.spark = l:CreateTexture(nil, "OVERLAY", nil, 1) end
+                l.spark:SetTexture(look.spark)
+                l.spark:SetVertexColor(1, 1, 1, 0.95)
+                l.spark:SetSize(bh * 2 + 2, bh * 2 + 2)
+                l.spark:ClearAllPoints()
+                l.spark:SetPoint("CENTER", l.bar, "RIGHT", 0, 0)
+                l.spark:Show()
+            end
+        end
         end
         h = h + gap + bh
     end
@@ -11049,6 +11140,23 @@ local function addSection(y, key, label, count)
     if C.renderedSections then C.renderedSections[#C.renderedSections + 1] = key end
     local name = (label:gsub("%s*%(%%d%)", "")):upper()
     local l
+    local sec = C.section
+    if sec and sec.style == "flush" then
+        -- The theme's own header: its icon (dim when folded), the title flush left, the count in brackets or at the right.
+        local title = (label:gsub("%s*%(%%d%)", ""))
+        if sec.upper then title = title:upper() end
+        local brackets = sec.count == "brackets"
+        -- The header's colour: the accent, or the quiet "dim" a theme asks for (a folded one is dimmer still).
+        local sc = sec.color == "dim" and C.dim or C.accent
+        if closed then sc = { C.dim[1] * 0.7, C.dim[2] * 0.7, C.dim[3] * 0.7 } end
+        y, l = addLine(y, 0, brackets and ("%s (%s)"):format(title, tostring(count)) or title,
+            (sec.font == "text" and FONT_TEXT) or (sec.font == "head" and FONT_HEAD) or FONT_TITLE, sc, {
+            icon = sec.icon, iconSize = sec.iconSize or 12, iconColor = closed and C.dim or C.accent,
+            right = (not brackets) and tostring(count) or nil, rule = sec.rule ~= false,
+            center = sec.align == "center" })
+        l.section = key
+        return y + (C.lay.headGap or 1), closed
+    end
     y, l = addLine(y, 0, name, FONT_TEXT, C.accent, {
         icon = C.arrow, iconSize = 12, iconColor = C.accent, rotate = closed and 0 or -math.pi / 2,
         right = tostring(count), rule = true, center = true })
@@ -11991,10 +12099,12 @@ function C.logQuestBody(y, e)
     for i, obj in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
         if obj.text and obj.text ~= "" then
             if obj.finished then
-                sub(obj.text, C.dim, { icon = C.check, iconAtlas = C.checkAtlas })
+                sub(obj.text, C.dim, { icon = C.check, iconAtlas = C.checkAtlas, strike = C.doneStrike })
             else
                 local need = obj.numRequired or 0
-                local bar = need > 1 and (obj.numFulfilled or 0) / need or nil
+                -- A bar only once there is progress: an empty track under every "0/N" line is just noise.
+                local got = obj.numFulfilled or 0
+                local bar = (need > 1 and got > 0) and got / need or nil
                 local hint, src
                 if sources then hint, src = hintFor(sources, obj.text) end
                 local route = not hint and routeOf[textIdx[obj]]
@@ -12459,7 +12569,7 @@ local function renderDemo(s, fold)
     local y, closed, l = 0, nil, nil
     local function section(key, label, count)
         y = C.cardEnd(y)
-        if y > 0 then y = y + 4 end
+        if y > 0 then y = y + (C.lay.sectionGap or 4) end
         y, closed = addSection(y, "demo:" .. key, label, count)
         return not closed
     end
@@ -12467,7 +12577,7 @@ local function renderDemo(s, fold)
     local function quest(title, level, o, color)
         o = o or {}
         o.chip, o.chipColor, o.abandon = tostring(level), { difficultyRGB(level) }, true
-        if C.cardTop then y = C.cardEnd(y) + 5 end
+        if C.cardTop then y = C.cardEnd(y) + C.lay.questGap end
         y = C.cardBegin(y, o.chipColor)
         local top = y
         y, l = addLine(y, o.item and (ITEM_SIZE + 3) or 0, title, FONT_TITLE, color or C.questTitle, o)
@@ -12484,11 +12594,19 @@ local function renderDemo(s, fold)
     end
 
     if section("turnin", L.QT_TURNIN, 2) then
-        y = addLine(y, 0, "Yeh'kinya\n|cffedede6Screecher Spirits  +  The Prophecy of Mosh'aru|r", FONT_TITLE, C.done,
-            { npc = 8579 })
-        sub("Opens 2 new quests nearby", C.info, { icon = C.dot, iconSize = 4, iconColor = C.info })
-        sub(L.QT_TURNIN_NEXT:format("The Ancient Egg, Ancient Sinew Wrapped Lamina"), C.purple,
+        -- As R.turnin draws it: a card with the NPC's face, its quests (a check each), why, and what comes next.
+        y = C.cardBegin(y, C.done)
+        local top, ind = y, FACE_SIZE + 7
+        y, l = addLine(y, 0, "Yeh'kinya", FONT_TITLE, C.done, { npc = 8579 })
+        local nameH = math.ceil(l.text:GetStringHeight())
+        l:SetHeight(nameH)
+        y = top + nameH + LINE_GAP + 1
+        y = addLine(y, ind, "Screecher Spirits", FONT_TEXT, C.text, { icon = C.check, iconSize = 11, iconColor = C.done })
+        y = addLine(y, ind, "The Prophecy of Mosh'aru", FONT_TEXT, C.text, { icon = C.check, iconSize = 11, iconColor = C.done })
+        y = addLine(y, ind, "Opens 2 new quests nearby", FONT_TEXT, C.dim)
+        y = addLine(y, ind, L.QT_TURNIN_NEXT:format("The Ancient Egg"), FONT_TEXT, C.purple,
             { icon = C.arrow, iconSize = 9, iconColor = C.purple })
+        y = C.cardEnd(math.max(y, top + FACE_SIZE + LINE_GAP), C.done)
     end
     if section("log", L.QT_IN_LOG, 4) then
         quest("Screecher Spirits", 45, { item = { itemID = 10699, tex = "Interface\\Icons\\INV_Misc_Herb_07" },
@@ -12497,7 +12615,7 @@ local function renderDemo(s, fold)
         sub("Starving Blisterpaw  |cff8f949e(Use the bramble on a dead one)|r", C.info,
             { icon = C.arrow, iconSize = 9, iconColor = C.info })
         quest("Wastewander Justice", 44)
-        sub("Wastewander Bandit slain: 10/10", C.dim, { icon = C.check, iconAtlas = C.checkAtlas })
+        sub("Wastewander Bandit slain: 10/10", C.dim, { icon = C.check, iconAtlas = C.checkAtlas, strike = C.doneStrike })
         obj("Wastewander Thief slain: 6/10", 0.6)
         obj("Wastewander Assassin slain: 2/6", 2 / 6)
         quest("Water Pouch Bounty", 43)
@@ -12511,7 +12629,7 @@ local function renderDemo(s, fold)
         quest("Divino-matic Rod", 47, { right = "|T" .. C.partyIcon .. ":12:12|t|cff6be0803/3|r" })
         obj("Divino-matic Rod: 0/1", nil)
         sub("Sergeant Bly |cff6be080done|r  Kaelia 0/1", C.dim, { icon = C.partyIcon, iconSize = 11 })
-        y = C.cardEnd(y) + 5
+        y = C.cardEnd(y) + C.lay.questGap
         y = addLine(y, 0, "Gahz'rilla", FONT_TEXT, { difficultyRGB(50) }, { icon = C.avail, iconSize = 13, right = "50" })
         y = addLine(y, C.markW, L.QT_LEADS_TO:format("Gahz'rilla"), FONT_TEXT, C.dim,
             { icon = C.arrow, iconSize = 9, iconColor = C.dim })
@@ -13089,7 +13207,7 @@ function C.renderBody()
             offerItems(hereList)
         else
             for i, e in ipairs(hereList) do
-                y = addLogQuest(y, e) + ((i < #hereList or #takeHere > 0) and 5 or 0)
+                y = addLogQuest(y, e) + ((i < #hereList or #takeHere > 0) and C.lay.questGap or 0)
             end
             for _, r in ipairs(takeHere) do drawTake(r) end
         end
@@ -13100,12 +13218,12 @@ function C.renderBody()
     R.dungeons = function()
         if #groups == 0 then return false end
         for i, g in ipairs(groups) do
-            if i > 1 then y = y + 3 end
+            if i > 1 then y = y + (C.lay.sectionGap or 4) end
             y, closed = addSection(y, g.key, g.label, #g.list + #g.avail)
             if closed then
                 offerItems(g.list)
             else
-                for j, e in ipairs(g.list) do y = addLogQuest(y, e) + ((j < #g.list or #g.avail > 0) and 5 or 0) end
+                for j, e in ipairs(g.list) do y = addLogQuest(y, e) + ((j < #g.list or #g.avail > 0) and C.lay.questGap or 0) end
                 for _, r in ipairs(g.avail) do drawTake(r) end
             end
         end
@@ -13143,7 +13261,7 @@ function C.renderBody()
                     l.kind, l.questID, l.title, l.buy = "buy", e.id, e.info.title, b
                 end
                 y = C.cardEnd(y)
-                if i < #others then y = y + 5 end
+                if i < #others then y = y + C.lay.questGap end
             end
         end
         return true
@@ -13162,7 +13280,7 @@ function C.renderBody()
             end
         elseif R[key] then
             local start = y
-            if y > 0 then y = y + 4 end
+            if y > 0 then y = y + (C.lay.sectionGap or 4) end
             if not R[key]() then y = start end
         end
     end
@@ -13383,6 +13501,53 @@ local function createFrame()
             head.count:SetText(("%d/40"):format(questCount))
             if head.updateCountColor then head.updateCountColor(questCount) end
         end
+        local hs = C.header
+        head.text:SetWidth(0) -- only the centred header sets a width of its own
+        if hs and hs.align == "left" then
+            -- The theme's own header: its icon, the title flush left, the count in brackets right after it.
+            if not head.icon then head.icon = head:CreateTexture(nil, "ARTWORK") end
+            local isz = hs.icon and (hs.iconSize or 13) or -5 -- no icon: the title starts at the edge
+            if hs.icon then
+                head.icon:SetTexture(hs.icon)
+                head.icon:SetSize(isz, isz)
+                head.icon:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
+                head.icon:ClearAllPoints()
+                head.icon:SetPoint("LEFT", PAD, 0)
+                head.icon:Show()
+            else
+                head.icon:Hide()
+            end
+            if questCount ~= nil then head.count:SetText(("(%d/40)"):format(questCount)) end
+            head.text:SetJustifyH("LEFT")
+            head.text:ClearAllPoints()
+            head.text:SetPoint("LEFT", PAD + isz + 5, 0)
+            head.count:ClearAllPoints()
+            head.count:SetPoint("LEFT", head.text, "LEFT", math.ceil(head.text:GetStringWidth() or 0) + 6, 0)
+            head.text:SetPoint("RIGHT", head.arrow, "LEFT", -6, 0)
+            return
+        end
+        if hs and hs.align == "center" then
+            -- The zone and its count "(17/40)" as one group in the middle of the bar (narrowed only if too long).
+            if head.icon then head.icon:Hide() end
+            if questCount ~= nil then head.count:SetText(("(%d/40)"):format(questCount)) end
+            local barW = frame:GetWidth() or WIDTH
+            local countW = math.ceil(head.count:GetStringWidth() or 0)
+            local side = PAD + 12 + 6 -- room for the fold arrow, kept on both sides so the group stays centred
+            local maxW = math.max(20, barW - 2 * side - countW - 5)
+            local titleW = math.ceil((head.text.GetUnboundedStringWidth and head.text:GetUnboundedStringWidth())
+                or head.text:GetStringWidth() or 0)
+            titleW = math.min(titleW, maxW)
+            local x = math.floor((barW - titleW - 5 - countW) / 2 + 0.5)
+            head.text:SetJustifyH("LEFT")
+            head.text:ClearAllPoints()
+            head.text:SetPoint("LEFT", x, 0)
+            head.text:SetWidth(titleW + 1)
+            head.count:ClearAllPoints()
+            head.count:SetPoint("LEFT", head.text, "LEFT", titleW + 5, 0)
+            return
+        end
+        if head.icon then head.icon:Hide() end
+        head.text:SetJustifyH("CENTER")
         head.count:ClearAllPoints()
         head.count:SetPoint("LEFT", PAD, 0)
         local countW = math.ceil(head.count:GetStringWidth() or 0)
@@ -13757,6 +13922,11 @@ local function createFrame()
         if head.hl then head.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4]) end
         -- (no line under the header art: the art has its own rim)
         head.line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], C.headerArt and 0 or (C.headerLineAlpha or 0.45))
+        -- The accent line under the title bar, or along the window's top edge (C.header.lineTop).
+        head.line:ClearAllPoints()
+        local lineTop = C.header and C.header.lineTop
+        head.line:SetPoint(lineTop and "TOPLEFT" or "BOTTOMLEFT", 0, lineTop and hi or 0)
+        head.line:SetPoint(lineTop and "TOPRIGHT" or "BOTTOMRIGHT", 0, lineTop and hi or 0)
         if not (C.isFoldAnimating and C.isFoldAnimating()) then
             head.line:SetAlpha(1)
             head.line:SetShown(not settings().collapsed)
@@ -13769,7 +13939,8 @@ local function createFrame()
             head.count:SetPoint("LEFT", PAD, 0)
             if head.updateCountColor then head.updateCountColor(head.countVal or 0) end
         end
-        head.text:SetTextColor(C.title[1], C.title[2], C.title[3])
+        local htc = (C.header and C.header.color == "accent") and C.accent or C.title
+        head.text:SetTextColor(htc[1], htc[2], htc[3])
         if C.layoutHeader then C.layoutHeader() end
         scroll:ClearAllPoints()
         scroll:SetPoint("TOPLEFT", PAD, -(HEADER_H + (C.topGap or 2)))

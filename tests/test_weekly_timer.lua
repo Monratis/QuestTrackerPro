@@ -430,6 +430,8 @@ local function setupAddon()
     load("Core.lua")
     ns.say = function() end
     load("Theme.lua")
+    -- These layout numbers are the Minimal theme's.
+    ns.InitDB().quests.theme = "minimal"
     load("QuestTracker.lua")
 
     for _, f in ipairs(eventFrames["PLAYER_LOGIN"] or {}) do
@@ -510,8 +512,8 @@ local hdr = findWeeklyHeader()
 check(hdr ~= nil, "Weekly section header is rendered")
 checkEq(hdr.right:GetText(), "4d", "Active Titan Relics shows 4d in Weekly · In Demand header")
 check(hdr.right:IsShown(), "Right countdown fontstring is shown")
-checkEq(hdr:GetWidth(), 300 - 2 * 7 - 8 - 8, "Weekly header line has symmetric 8px right padding inside card")
-check(hdr.rightColor[1] < 0.7, "Header countdown uses calm dim color when >= 24h left")
+checkEq(hdr:GetWidth(), 300 - 2 * 3 - 8 - 8, "Weekly header line has symmetric 8px right padding inside card")
+check(hdr.rightColor[1] < 0.85, "Header countdown uses calm dim color when >= 24h left")
 
 -- Hover and leave tooltip + color restore (active < 24h -> warn)
 state.weeklyReset = 31609 -- 8h
@@ -522,7 +524,7 @@ checkEq(hdr.right:GetText(), "8h", "Below 24h shows hours (8h)")
 local warnR, warnG = hdr.rightColor[1], hdr.rightColor[2]
 check(warnR > 0.9 and warnG < 0.8 and warnG > 0.4, "Below 24h uses warn color while quest not done")
 hdr:FireScript("OnEnter")
-checkEq(hdr.right._textColor[1], 1, "Hovering weekly header brightens countdown to title color")
+checkEq(hdr.right._textColor[1], 0.92, "Hovering weekly header brightens countdown to the text color")
 check(hdr.right._textColor[2] > warnG, "Hovering weekly header brightens green channel above warn")
 check(_G.GameTooltip:NumLines() >= 2, "Hovering weekly header shows tooltip")
 check(_G.GameTooltip._lines[2]:find("Time left to complete:", 1, true) ~= nil, "Active tooltip shows time left to complete")
@@ -587,7 +589,7 @@ check(hdr ~= nil, "Weekly header rendered when done this week")
 checkEq(hdr.right:GetText(), "Done this week - again in 30m", "Done state shows the full again-in text in header")
 checkEq(hdr.text:GetText(), "Weekly", "Done state uses the short head label")
 checkEq(ns.InitDB().quests.closed.weekly, true, "Done this week folds the weekly section by itself")
-check(hdr.rightColor[1] < 0.7, "Done state uses calm dim color even < 1h")
+check(hdr.rightColor[1] < 0.85, "Done state uses calm dim color even < 1h")
 hdr:FireScript("OnEnter")
 check(_G.GameTooltip._lines[2]:find("Next weekly quest in:", 1, true) ~= nil, "Done tooltip shows next weekly quest time")
 hdr:FireScript("OnLeave")
