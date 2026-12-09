@@ -3567,6 +3567,16 @@ end
 local checkNow
 do
     local npcsBuf, posBuf, seenBuf = {}, {}, {}
+    -- Read at most once per check, only when asked for (the same two functions every tick: no garbage).
+    local npcs, pos
+    local function getNpcs()
+        if npcs == nil then npcs = nearbyNpcs(npcsBuf) end
+        return npcs
+    end
+    local function getPos()
+        if pos == nil then pos = playerPos(posBuf) or false end
+        return pos or nil
+    end
     function checkNow()
         local s = settings()
         local changed = false
@@ -3576,15 +3586,7 @@ do
                 changed = true
             end
         else
-            local npcs, pos
-            local function getNpcs()
-                if npcs == nil then npcs = nearbyNpcs(npcsBuf) end
-                return npcs
-            end
-            local function getPos()
-                if pos == nil then pos = playerPos(posBuf) or false end
-                return pos or nil
-            end
+            npcs, pos = nil, nil
             wipe(seenBuf)
             for _, w in ipairs(wants) do
                 seenBuf[w.questID] = true
@@ -3779,21 +3781,43 @@ end
 -- A mob worth an alert and a hint: a rare, or one with only a few spawn points (easy to miss).
 -- An NPC friendly to the player's own faction (a quest giver, a guard): not something to kill. One friendly only
 -- to the other faction is a fair target.
+-- (both read static database fields: kept per NPC, the faction once known)
+local friendlyCache, notableCache, myFactionKey = {}, {}, nil
 function C.friendlyOnly(npc)
+    if not npc then return false end
+    local hit = friendlyCache[npc]
+    if hit ~= nil then return hit end
     local f = field(QDB.Npc, npc, "friendlyToFaction")
-    if f == "AH" then return true end
-    return f == (UnitFactionGroup("player") == "Alliance" and "A" or "H")
+    if f == "AH" then
+        hit = true
+    else
+        if not myFactionKey then
+            local faction = UnitFactionGroup("player")
+            if faction == "Alliance" then myFactionKey = "A" elseif faction == "Horde" then myFactionKey = "H" end
+        end
+        hit = f ~= nil and f == (myFactionKey or (UnitFactionGroup("player") == "Alliance" and "A" or "H"))
+    end
+    friendlyCache[npc] = hit
+    return hit
 end
 
 function C.isNotable(npc)
+    if not npc then return false end
+    local hit = notableCache[npc]
+    if hit ~= nil then return hit end
     local rank = field(QDB.Npc, npc, "rank")
-    if rank == 2 or rank == 4 then return true end
-    local spawns = field(QDB.Npc, npc, "spawns")
-    local n = 0
-    if type(spawns) == "table" then
-        for _, coords in pairs(spawns) do n = n + (type(coords) == "table" and #coords or 0) end
+    if rank == 2 or rank == 4 then
+        hit = true
+    else
+        local spawns = field(QDB.Npc, npc, "spawns")
+        local n = 0
+        if type(spawns) == "table" then
+            for _, coords in pairs(spawns) do n = n + (type(coords) == "table" and #coords or 0) end
+        end
+        hit = n > 0 and n <= 3
     end
-    return n > 0 and n <= 3
+    notableCache[npc] = hit
+    return hit
 end
 
 -- What the details window shows under "What to look for": the quest's monster and object objectives, the sole
@@ -11930,11 +11954,23 @@ do
     else
         f:RegisterEvent("UNIT_AURA")
     end
-    f:SetScript("OnEvent", function(_, _, unit)
-        if unit ~= "player" or C.sleepState == nil then return end
+    -- (the player's auras change many times a second in a fight: read once a moment later, not on every change)
+    local waiting = false
+    local function readSleep()
+        waiting = false
+        if C.sleepState == nil then return end
         local before = C.sleepState
         C.sleepRead()
         if C.sleepState ~= before and queueRender then queueRender() end
+    end
+    f:SetScript("OnEvent", function(_, _, unit)
+        if unit ~= "player" or C.sleepState == nil or waiting then return end
+        if C_Timer and C_Timer.After then
+            waiting = true
+            C_Timer.After(0.25, readSleep)
+        else
+            readSleep()
+        end
     end)
 end
 
@@ -15294,7 +15330,7 @@ ns.AddPage({ key = "quests", label = L.TAB_QUESTS, build = build, refresh = refr
 ---------------------------------------------------------------------------
 function C.rareSpotter()
     local SPOT_TICK = 1       -- seconds between checks
-    local WANTED_TTL = 5      -- seconds the list of wanted mobs is kept
+    local WANTED_TTL = 60     -- seconds the list of wanted mobs is kept when the quest log did not move
     local SPOT_ICON = "Interface/Icons/INV_Misc_Map_01"
     local wanted, wantedAt = {}, -100 -- npc ID -> { { id, name, level } } (each quest once)
     local alerted = {}        -- GUID -> time
@@ -15344,7 +15380,11 @@ function C.rareSpotter()
 
     local function spotTick()
         if settings().rareAlert == false or not next(QDB) or C.onTaxi() then return end
-        if GetTime() - wantedAt > WANTED_TTL then rebuild() end
+        -- Built again when the quest log moved (C.spotDirty, set by the tracker's events), else once a minute.
+        if C.spotDirty or GetTime() - wantedAt > WANTED_TTL then
+            C.spotDirty = nil
+            rebuild()
+        end
         if not next(wanted) then return end
         for _, n in ipairs(nearbyNpcs(buf)) do
             local quests = wanted[n.id]
@@ -15955,8 +15995,9 @@ function C.setupWWTBridge()
 
     -- Whether the quest log moved since the last call: QUEST_LOG_UPDATE also comes when nothing in it changed
     -- (party members' logs, zone changes...), and every notice makes Monra Bag System ask again about each bag item
-    -- and Who Won That redraw its Loot Book. Kept per quest: ID, complete, failed and each objective's count.
-    -- The same table is written over each time (no garbage).
+    -- and Who Won That redraw its Loot Book. Kept per quest: ID, title, header, complete, failed and each objective's
+    -- count and text (late quest data comes in with this event too). The same table is written over each time (no
+    -- garbage). The tracker itself is redrawn on QUEST_LOG_UPDATE only when this moved.
     local sig, sigLen, sigN, sigMoved = {}, nil, 0, false
     local function sigPut(v)
         sigN = sigN + 1
@@ -15970,9 +16011,13 @@ function C.setupWWTBridge()
         sigN, sigMoved = 0, sigLen == nil
         for i = 1, Q.GetNumQuestLogEntries() or 0 do
             local info = Q.GetInfo(i)
-            if info and not info.isHeader and info.questID then
+            if info and info.isHeader then
+                sigPut(info.title or false)
+            elseif info and info.questID then
                 local q = info.questID
                 sigPut(q)
+                sigPut(info.title or false)
+                sigPut(info.isOnMap and true or false)
                 sigPut(Q.IsComplete and Q.IsComplete(q) and true or false)
                 sigPut(Q.IsFailed and Q.IsFailed(q) and true or false)
                 local objs = Q.GetQuestObjectives and Q.GetQuestObjectives(q) or C.none
@@ -15980,6 +16025,7 @@ function C.setupWWTBridge()
                 for _, o in ipairs(objs) do
                     sigPut(o.numFulfilled or 0)
                     sigPut(o.finished and true or false)
+                    sigPut(o.text or false)
                 end
             end
         end
@@ -16280,15 +16326,20 @@ events:SetScript("OnEvent", function(self, event, arg1)
     if event == "QUEST_TURNED_IN" and arg1 then turnedIn[arg1] = true end
     if event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN"
         or event == "PLAYER_LEVEL_UP" then
+        C.spotDirty = true
         C.forgetChains()
         C.forgetObsoleteState()
         if C.forgetPlan then C.forgetPlan() end
         if event == "PLAYER_LEVEL_UP" then C.forgetUpgrades(arg1) end
         if C.notifyQuestLogListeners then C.notifyQuestLogListeners() end
     elseif event == "QUEST_LOG_UPDATE" then
+        -- The event also comes when nothing in the log changed (party members' logs, loot, zone changes...): then
+        -- no cache is dropped and the tracker is not redrawn.
+        if not C.questLogMoved() then return end
+        C.spotDirty = true
         C.forgetObsoleteState()
         if C.forgetPlan then C.forgetPlan() end
-        if C.notifyQuestLogListeners and C.questLogMoved() then C.notifyQuestLogListeners() end
+        C.notifyQuestLogListeners()
         if C.refreshCleanupIfOpen then C.refreshCleanupIfOpen() end
     end
     queueRender()

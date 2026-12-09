@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.132
+
+- **Lighter in play**: the tracker is no longer redrawn when the game reports a quest log change that changed nothing (it does so very often: party members' logs, loot, zone changes).
+- Less work in group fights: the loot reminder skips health updates of players, party, raid and pets.
+- The rare mob alert rebuilds its list only when your quest log changes, not every few seconds.
+- Quest icons on nameplates, the minimap quest givers and the sleeping bag check do less work.
+
 ## 1.0.0.131
 
 - **Two looks, both redone**: Auto and Minimal. Midnight and Dark are gone; a character that used them now gets Minimal.

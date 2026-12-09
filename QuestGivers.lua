@@ -1172,7 +1172,8 @@ local function setupMinimap(layer)
             end
         end
         nearGen = nearGen + 1
-        if hbd then placer:Hide() else placer:Show() end
+        -- (our own placing runs only while there is a mark around to place)
+        if hbd or #near == 0 then placer:Hide() else placer:Show() end
     end
     C_Timer.NewTicker(2, function() update(false) end)
     return update
