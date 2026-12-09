@@ -807,6 +807,10 @@ end
 -- Questie does the same: who shows them is the player's choice (Conflicts.lua).
 ---------------------------------------------------------------------------
 
+-- Tooltips and nameplates in their own scope (Lua allows 200 locals alive at once in the file): only these
+-- names are used after it.
+local withSurname, questTitlesDirty, hookTooltips, refreshPlater, hookPlater, LOOT_ICON, refreshPlateIcons
+do
 local MAX_DROPS = 40 -- drop sources read per item objective
 -- index: { npc = {}, item = {}, object = {} }: id (object: name) -> { { questID, index, item } }
 
@@ -893,7 +897,7 @@ local function objectiveKey(text)
 end
 
 -- A unit's whole name: on WoW Forever UnitName's second return is the character's surname, not a realm.
-local function withSurname(n, surname)
+function withSurname(n, surname)
     if type(surname) == "string" and surname ~= "" and not (issecretvalue and issecretvalue(surname)) then
         return n .. " " .. surname
     end
@@ -1045,6 +1049,7 @@ local function addQuestLines(tip, refs, npcID)
     return added
 end
 
+questTitlesDirty = true -- the quest log changed since its titles were read (the tooltip's block, below)
 local shown = setmetatable({}, { __mode = "k" }) -- tooltips already given our lines since they were cleared
 local shownWWT = setmetatable({}, { __mode = "k" })
 
@@ -1128,7 +1133,7 @@ local function onShow(tip)
     if name and not secret(name) then decorate(tip, "object", name) end
 end
 
-local function hookTooltips()
+function hookTooltips()
     for _, tip in ipairs({ GameTooltip, ItemRefTooltip }) do
         if tip then
             tip:HookScript("OnTooltipCleared", function(self)
@@ -1144,13 +1149,19 @@ local function hookTooltips()
     local LT = Enum and Enum.TooltipDataLineType
     if TooltipDataProcessor and TooltipDataProcessor.AddLinePreCall and LT and LT.QuestTitle then
         local skipping = setmetatable({}, { __mode = "k" }) -- tooltip -> skipping the block of a quest of ours
+        -- (the titles of the log, read again only after it changed: a mob's tooltip asks for each of its quests)
+        local titles = {}
         local function myQuest(title)
             if type(title) ~= "string" or secret(title) then return false end
-            for i = 1, C_QuestLog.GetNumQuestLogEntries() do
-                local info = C_QuestLog.GetInfo(i)
-                if info and not info.isHeader and info.title == title then return true end
+            if questTitlesDirty then
+                questTitlesDirty = false
+                wipe(titles)
+                for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+                    local info = C_QuestLog.GetInfo(i)
+                    if info and not info.isHeader and type(info.title) == "string" then titles[info.title] = true end
+                end
             end
-            return false
+            return titles[title] == true
         end
         TooltipDataProcessor.AddLinePreCall(LT.QuestTitle, function(tip, line)
             skipping[tip] = own(tip) and tooltipsOn() and myQuest(line and line.leftText) or nil
@@ -1357,7 +1368,7 @@ local function hasQuestIndicator(plateFrame)
     return false
 end
 
-local function refreshPlater(now)
+function refreshPlater(now)
     local Plater = _G.Plater
     if not (platerHooked and Plater and Plater.UpdateAllPlates) then return end
     if now then
@@ -1381,7 +1392,7 @@ ns.Plater_LogChanged = function()
     if platerOn() then refreshPlater() end
 end
 
-local function hookPlater()
+function hookPlater()
     if platerHooked then return end
     local Plater = _G.Plater
     if type(Plater) ~= "table" or type(Plater.UpdatePlateFrame) ~= "function" then return end
@@ -1455,7 +1466,7 @@ end
 -- choice (Conflicts.lua, "nameplates").
 ---------------------------------------------------------------------------
 
-local LOOT_ICON = [[Interface\GossipFrame\BankerGossipIcon]]
+LOOT_ICON = [[Interface\GossipFrame\BankerGossipIcon]]
 local KILL_ICON = [[Interface\TargetingFrame\PortraitQuestBadge]]
 local plateIcons = {} -- nameplate frame -> our icon frame
 
@@ -1594,7 +1605,7 @@ local function refreshPlatePass()
     end
 end
 
-local function refreshPlateIcons()
+function refreshPlateIcons()
     if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
     wipe(plateObjs)
     plateObjsPass = true
@@ -1620,6 +1631,7 @@ plateEvents:SetScript("OnEvent", function(_, event, unit)
         C_Timer.After(1, refreshPlateIcons)
     end
 end)
+end -- (tooltips and plates scope: their own locals stay in here; the names above are what the rest uses)
 
 ---------------------------------------------------------------------------
 -- Loot reminder: watches guaranteed quest drops (95%+, such as boss heads) inside instances with full
@@ -1667,7 +1679,12 @@ local lootWindowOpen = false
 local pollTicker
 local lootVisualRefresh         -- optional hook set by QuestTracker.lua
 
-local function isLootInstance()
+-- Helpers in their own scope (Lua allows 200 locals alive at once in the file): only these names are used below.
+local isLootInstance, lootReminderOn, normName, inspectSeenUnit, activeSelfEntries, pushVisualUpdate, stopPollIfIdle
+local watchDeath, onLootOpened, verifyOpenedCorpses, onChatLoot, onLootRollStart, onPartyChatMsg, scanVisibleUnits
+local onBossKill, shouldMarkCorpse
+do
+function isLootInstance()
     if not IsInInstance then return false end
     local ok, inInst, instType = pcall(IsInInstance)
     if not ok or secret(inInst) or not inInst or secret(instType) then return false end
@@ -1711,7 +1728,7 @@ local function isOpenWorldBoss(unit, npcID)
     return npcID ~= nil and OPEN_BOSS_RANK[dbField("Npc", npcID, "rank")] == true
 end
 
-local function lootReminderOn()
+function lootReminderOn()
     return settings().lootReminder ~= false
 end
 
@@ -1735,7 +1752,7 @@ local function canPlayerLootGuid(guid)
     return true
 end
 
-local function normName(s)
+function normName(s)
     if type(s) ~= "string" then return nil end
     return (s:gsub("^%s+", ""):gsub("%s+$", ""):lower())
 end
@@ -1909,7 +1926,7 @@ local function neededPartyDrops(npcID, fromBossEvent)
     return out
 end
 
-local function inspectSeenUnit(unit)
+function inspectSeenUnit(unit)
     if not unit or secret(unit) or not UnitExists(unit) then return nil end
     local guid = UnitGUID(unit)
     local npcID = guidNpcId(guid)
@@ -2009,7 +2026,7 @@ local function resolveBossByName(encName)
     return nil, nil, nil
 end
 
-local function activeSelfEntries()
+function activeSelfEntries()
     local list = {}
     local now = GetTime()
     for key, e in pairs(pendingSelf) do
@@ -2024,14 +2041,14 @@ local function activeSelfEntries()
     return list
 end
 
-local function pushVisualUpdate()
+function pushVisualUpdate()
     local active = activeSelfEntries()
     if ns.QT_UpdateLootReminder then pcall(ns.QT_UpdateLootReminder, active) end
     if lootVisualRefresh then pcall(lootVisualRefresh) end
     if ns.EasyTank and ns.EasyTank.RefreshAll then pcall(ns.EasyTank.RefreshAll, false) end
 end
 
-local function stopPollIfIdle()
+function stopPollIfIdle()
     if pollTicker and not next(pendingSelf) then
         pollTicker:Cancel()
         pollTicker = nil
@@ -2343,7 +2360,7 @@ local function onMobDied(guid, npcID, name, fromBossEvent, openBoss)
     recordPartyWatch(guid, npcID, name, fromBossEvent)
 end
 
-local function watchDeath(unit, fromBossEvent)
+function watchDeath(unit, fromBossEvent)
     if not lootReminderOn() and not lootPartyOn() then return end
     if not unit or secret(unit) or not UnitExists(unit) then return end
     local dead = UnitIsDead(unit)
@@ -2392,7 +2409,7 @@ onLootProgressUpdate = function()
     end
 end
 
-local function onLootOpened()
+function onLootOpened()
     wipe(openedLootGuids)
     if not (GetNumLootItems and GetLootSourceInfo) then return end
     for slot = 1, GetNumLootItems() do
@@ -2408,7 +2425,7 @@ local function onLootOpened()
     end
 end
 
-local function verifyOpenedCorpses()
+function verifyOpenedCorpses()
     local toCheck = {}
     local openedNpc = {}
     for guid in pairs(openedLootGuids) do
@@ -2433,7 +2450,7 @@ local function verifyOpenedCorpses()
     pushVisualUpdate()
 end
 
-local function onChatLoot(msg, arg2, _, _, arg5, _, _, _, _, _, _, arg12)
+function onChatLoot(msg, arg2, _, _, arg5, _, _, _, _, _, _, arg12)
     if type(msg) ~= "string" or secret(msg) then return end
     local itemID = tonumber(msg:match("|Hitem:(%d+):"))
     if not itemID then return end
@@ -2482,7 +2499,7 @@ local function onChatLoot(msg, arg2, _, _, arg5, _, _, _, _, _, _, arg12)
 end
 
 -- A loot roll started for an item: the roll decides who gets it, so it is never "left on the corpse".
-local function onLootRollStart(rollID)
+function onLootRollStart(rollID)
     if not rollID or secret(rollID) then return end
     local link = GetLootRollItemLink and GetLootRollItemLink(rollID)
     local itemID = type(link) == "string" and not secret(link) and tonumber(link:match("item:(%d+)"))
@@ -2491,7 +2508,7 @@ local function onLootRollStart(rollID)
     pushVisualUpdate()
 end
 
-local function onPartyChatMsg(msg)
+function onPartyChatMsg(msg)
     if type(msg) ~= "string" or secret(msg) then return end
     if msg:sub(1, 4) ~= "QTP:" then return end
     local itemID = tonumber(msg:match("|Hitem:(%d+):"))
@@ -2506,7 +2523,7 @@ local function onPartyChatMsg(msg)
     end
 end
 
-local function scanVisibleUnits(fromBossEvent)
+function scanVisibleUnits(fromBossEvent)
     watchDeath("target", fromBossEvent)
     watchDeath("mouseover", fromBossEvent)
     watchDeath("softinteract", fromBossEvent)
@@ -2521,7 +2538,7 @@ local function scanVisibleUnits(fromBossEvent)
     end
 end
 
-local function onBossKill(encName)
+function onBossKill(encName)
     if not isLootInstance() then return end
     if secret(encName) or type(encName) ~= "string" or encName == "" then encName = nil end
     if encName then
@@ -2543,7 +2560,7 @@ local function onBossKill(encName)
     end
 end
 
-local function shouldMarkCorpse(guid, unit)
+function shouldMarkCorpse(guid, unit)
     if not lootReminderOn() then return nil end
     if not guid or secret(guid) or lootDone[guid] then return nil end
     local e = pendingSelf[guid]
@@ -2568,6 +2585,7 @@ local function shouldMarkCorpse(guid, unit)
     end
     return nil
 end
+end -- (helpers scope: their own locals stay in here; the names above are what the events below use)
 
 local function bossAlert(npcID, name)
     if not lootReminderOn() or not isLootInstance() then return nil end
@@ -2663,7 +2681,12 @@ local function mobToken(unit)
     end
     return ok
 end
-lootEvents:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12)
+lootEvents:SetScript("OnEvent", function(self, event, ...)
+    local perf = ns.Perf
+    if perf and perf.on() then return perf.run("loot:" .. event, self.handle, self, event, ...) end
+    return self.handle(self, event, ...)
+end)
+function lootEvents.handle(_, event, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12)
     if event == "UNIT_HEALTH" then
         if mobToken(arg1) then watchDeath(arg1, false) end
     elseif event == "NAME_PLATE_UNIT_ADDED" then
@@ -2727,7 +2750,7 @@ lootEvents:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5,
     elseif event == "PLAYER_ENTERING_WORLD" then
         resetLootWatch()
     end
-end)
+end
 end
 
 ---------------------------------------------------------------------------
@@ -2785,6 +2808,7 @@ events:SetScript("OnEvent", function(_, event, arg1, ...)
         end
         wasInGroup, members = inGroupNow, n
     elseif event == "QUEST_LOG_UPDATE" then
+        questTitlesDirty = true
         logChanged()
     end
 end)

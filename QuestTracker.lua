@@ -14,12 +14,7 @@ local CONTRACT = 5          -- the QuestieDB contract this file was written agai
 local WIDTH, MAX_HEIGHT = 300, 460 -- defaults; resized values are saved in settings().width / maxHeight
 local MIN_BODY_H = 160 -- the list area never gets smaller than this (a few quests stay readable)
 local HEADER_H, PAD, LINE_GAP, OBJ_INDENT = 22, 4, 1, 12
-local ITEM_SOURCES = 40     -- drop sources read per item objective
 local ITEM_SIZE, BIG_SIZE = 20, 44
-local NEAR = 0.15           -- map percent: fallback "use it here" distance when world positions are unavailable
-local NEAR_YARDS = 6        -- yards: this close to a quest spot counts as "use it here"
-local ALERT_AGAIN = 20      -- seconds before the same quest alerts again
-local INDEX_STEP = 400      -- quests read per frame while the zone index is built
 local TOO_HARD = 4          -- quest levels above the player: too hard to do yet (take it, do it later)
 
 local QDB = _G.LibQuestieDB
@@ -165,6 +160,8 @@ end
 
 local zone = {}
 
+local loadZones
+do
 local function decode(source)
     return ns.DecodeTable and ns.DecodeTable(source) or {}
 end
@@ -175,7 +172,7 @@ local function merged(base, override)
     return t
 end
 
-local function loadZones()
+function loadZones()
     if zone.ready then return end
     local data = QDB.Support and QDB.Support.Get and QDB.Support.Get("ZoneDB") or {}
     local p = type(data.private) == "table" and data.private or {}
@@ -193,6 +190,7 @@ local function loadZones()
     end
     zone.ready = true
 end
+end
 
 -- The area an ID stands for: a dungeon's main ID, or the zone a sub-zone lies in.
 local function canon(area)
@@ -206,8 +204,10 @@ local function canon(area)
     return area
 end
 
+local areaByName
+do
 local nameToArea -- built on first use, C_Map.GetAreaInfo needs a loaded client
-local function areaByName(name)
+function areaByName(name)
     if not name or name == "" then return nil end
     if not nameToArea then
         nameToArea = {}
@@ -223,6 +223,7 @@ local function areaByName(name)
         end
     end
     return nameToArea[name]
+end
 end
 
 local function areaName(area)
@@ -274,6 +275,10 @@ end
 -- Where a quest takes place (cached per quest; the data does not change)
 ---------------------------------------------------------------------------
 
+-- Its helpers stay in this scope (Lua allows 200 locals alive at once in a file); these names are used further down.
+local addNpc, objectiveAreas, finisherAreas, questZone, logQuestHere
+do
+local ITEM_SOURCES = 40     -- drop sources read per item objective
 local objectiveCache, finisherCache = {}, {}
 
 local function addSpawns(set, spawns)
@@ -284,7 +289,7 @@ local function addSpawns(set, spawns)
     end
 end
 
-local function addNpc(set, id)
+function addNpc(set, id)
     if not id then return end
     addSpawns(set, field(QDB.Npc, id, "spawns"))
     local z = field(QDB.Npc, id, "zoneID")
@@ -310,7 +315,7 @@ local function addItem(set, id)
     end
 end
 
-local function objectiveAreas(questID)
+function objectiveAreas(questID)
     local set = objectiveCache[questID]
     if set then return set end
     set = {}
@@ -334,7 +339,7 @@ local function objectiveAreas(questID)
     return set
 end
 
-local function finisherAreas(questID)
+function finisherAreas(questID)
     local set = finisherCache[questID]
     if set then return set end
     set = {}
@@ -347,13 +352,13 @@ local function finisherAreas(questID)
     return set
 end
 
-local function questZone(questID)
+function questZone(questID)
     local z = field(QDB.Quest, questID, "zoneOrSort")
     if type(z) == "number" and z > 0 then return canon(z) end
     return nil
 end
 
-local function logQuestHere(e)
+function logQuestHere(e)
     local header = e.header
     if header and header ~= "" then
         if here.inInstance then
@@ -382,20 +387,25 @@ local function logQuestHere(e)
     -- instance that flag also matches the parent zone's quests, so it is not used there.
     return not here.inInstance and e.info.isOnMap == true
 end
+end -- (quest areas scope)
 
 ---------------------------------------------------------------------------
 -- Quests the player could pick up here
 ---------------------------------------------------------------------------
 
 local index, indexState -- canonical area -> quest IDs; nil / "building" / "ready" / "failed"
-local builder = CreateFrame("Frame")
-builder:Hide()
 local queueRender -- defined below
 
 -- On a flight path: no notifications and no tracker work (zones fly by); one refresh once landed.
 function C.onTaxi() return UnitOnTaxi and UnitOnTaxi("player") and true or false end
 
-local function buildIndex()
+local buildIndex
+do
+local INDEX_STEP = 400      -- quests read per frame while the zone index is built
+local builder = CreateFrame("Frame")
+builder:Hide()
+
+function buildIndex()
     if indexState then return end
     indexState = "building"
     loadZones()
@@ -483,6 +493,7 @@ local function buildIndex()
         end
     end)
     builder:Show()
+end
 end
 
 local raceFlag, classFlag
@@ -988,7 +999,6 @@ local getCooldown = (C_Container and C_Container.GetItemCooldown) or GetItemCool
 
 local wants = {}        -- this render's quests with an item: { questID, item, line (nil if folded away) }
 local nowState = {}     -- questID -> true while its item should be used right here
-local lastAlert = {}
 local itemButtons, big = {}, nil
 local syncPending = false
 
@@ -1117,6 +1127,13 @@ local function questItem(questID, complete)
     return nil
 end
 
+-- These helpers stay in this scope (Lua allows 200 locals alive at once in a file); the names here are used further
+-- down.
+local known, unitName, npcIdOf, toWorld, playerPos, nearbyNpcs, isNow
+do
+local NEAR = 0.15           -- map percent: fallback "use it here" distance when world positions are unavailable
+local NEAR_YARDS = 6        -- yards: this close to a quest spot counts as "use it here"
+
 -- Where and on what a quest's item is used: objective NPCs (the target signal) and spots on the map (objective
 -- objects, the explore trigger, Questie's extra objectives). Cached; the data does not change.
 local useCache = {}
@@ -1193,16 +1210,16 @@ end
 
 -- The game hides some unit data from addons (a "secret" value: nameplates, units in combat). Such a value cannot be
 -- split, compared or joined into text, so it counts as unknown.
-local function known(value)
+function known(value)
     if value == nil or (issecretvalue and issecretvalue(value)) then return nil end
     return value
 end
 
-local function unitName(unit)
+function unitName(unit)
     return known(UnitName(unit))
 end
 
-local function npcIdOf(unit)
+function npcIdOf(unit)
     local guid = known(UnitGUID(unit))
     if not guid then return nil end
     local kind, _, _, _, _, id = strsplit("-", guid)
@@ -1211,7 +1228,6 @@ local function npcIdOf(unit)
 end
 
 -- A map point (percent) in world yards: continent, x, y. nil where the client cannot tell (instances).
-local toWorld
 do
     local vec
     function toWorld(mapID, x, y)
@@ -1234,7 +1250,7 @@ end
 
 -- Where the player stands: { map, x, y (percent), cont, wx, wy (world yards, when known) } or nil.
 -- Passing an existing table `out` reuses it to avoid per-tick allocations.
-local function playerPos(out)
+function playerPos(out)
     if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then return nil end
     local mapID = C_Map.GetBestMapForUnit("player")
     if not mapID then return nil end
@@ -1253,11 +1269,30 @@ end
 local NEAR_UNITS = { "target", "focus", "mouseover" }
 for i = 1, 40 do NEAR_UNITS[#NEAR_UNITS + 1] = "nameplate" .. i end
 -- With a buffer `out` the entry tables are reused between calls (valid until the next call with that buffer).
-local function nearbyNpcs(out)
+-- The nameplates shown now, by their number (kept from the plate events: this runs five times a second, and most of
+-- the 40 tokens are empty).
+C.platesUp = {}
+do
+    local platesUp = C.platesUp
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+    f:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+    f:RegisterEvent("PLAYER_ENTERING_WORLD")
+    f:SetScript("OnEvent", function(_, event, unit)
+        if event == "PLAYER_ENTERING_WORLD" then
+            for i = 1, 40 do platesUp[i] = UnitExists("nameplate" .. i) and true or nil end
+            return
+        end
+        local i = type(unit) == "string" and not (issecretvalue and issecretvalue(unit)) and tonumber(unit:match("^nameplate(%d+)$"))
+        if i then platesUp[i] = event == "NAME_PLATE_UNIT_ADDED" or nil end
+    end)
+end
+function nearbyNpcs(out)
     out = out or {}
     local n = 0
-    for _, unit in ipairs(NEAR_UNITS) do
-        if UnitExists(unit) and not UnitIsPlayer(unit) then
+    for k, unit in ipairs(NEAR_UNITS) do
+        -- (a plate token: only when its plate is up; k 4.. are nameplate1..40)
+        if (k <= 3 or C.platesUp[k - 3]) and UnitExists(unit) and not UnitIsPlayer(unit) then
             local id = npcIdOf(unit)
             if id then
                 n = n + 1
@@ -1297,7 +1332,6 @@ local function unitClose(unit, distIndex)
     return close == true or close == 1
 end
 
-local isNow
 do
 local isUsableItem = (C_Item and C_Item.IsUsableItem) or IsUsableItem
 
@@ -1317,9 +1351,9 @@ local function isObjDone(objs, realIdx, text)
         return objs[realIdx].finished == true
     end
     if type(text) == "string" and text ~= "" then
-        local needle = text:lower()
+        local needle = C.lower(text)
         for _, obj in ipairs(objs) do
-            if type(obj.text) == "string" and obj.text:lower():find(needle, 1, true) then
+            if type(obj.text) == "string" and C.lower(obj.text):find(needle, 1, true) then
                 return obj.finished == true
             end
         end
@@ -1615,6 +1649,7 @@ function isNow(w, getNpcs, getPos)
     return false
 end
 end -- isNow
+end -- (quest item helpers scope)
 
 local function itemName(id)
     local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
@@ -1625,9 +1660,13 @@ end
 -- The alert: our own movable frame (drag it; right-click closes), shown only where something is to be done.
 ---------------------------------------------------------------------------
 
+-- Its own state stays in this scope (Lua allows 200 locals alive at once in a file); these names are used further down.
+local alertFrame, makePortrait, setPortrait, finisherNpc, placeAlert, makeAlert, showAlert, alertNow
+do
+local ALERT_AGAIN = 20      -- seconds before the same quest alerts again
+local lastAlert = {}        -- questID -> when it last alerted
 local ALERT_HOLD = 10        -- seconds the alert stays after the reason for it is gone
 local ALERT_MAX = 45         -- it never stays longer than this
-local alertFrame
 
 -- An NPC's face: a portrait model of the creature, on a dark square. Shown for the NPC a quest is turned in to.
 local FACE_ZOOM = 0.75      -- portrait camera: 1 = the face only (odd creatures crop badly), 0 = the whole body
@@ -1722,7 +1761,7 @@ function C.faceWant(host, npc)
     C.faceResolveNext()
 end
 
-local function makePortrait(parent, size)
+function makePortrait(parent, size)
     local m = CreateFrame("Frame", nil, parent)
     m:SetSize(size, size)
     m.tex = m:CreateTexture(nil, "ARTWORK")
@@ -1777,19 +1816,19 @@ local function makePortrait(parent, size)
     return m
 end
 
-local function setPortrait(m, npc)
+function setPortrait(m, npc)
     if m.npc == npc then return end
     m.npc = npc
     m.refresh(m, true)
 end
 
 -- The NPC a quest is turned in to (nil when it is an object).
-local function finisherNpc(questID)
+function finisherNpc(questID)
     local by = field(QDB.Quest, questID, "finishedBy")
     return type(by) == "table" and by[1] and by[1][1] or nil
 end
 
-local function placeAlert()
+function placeAlert()
     local pos = settings().alertPos
     alertFrame:ClearAllPoints()
     if pos then
@@ -1799,7 +1838,7 @@ local function placeAlert()
     end
 end
 
-local function makeAlert()
+function makeAlert()
     local f = CreateFrame("Frame", "QuestTrackerProAlertFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     f:SetSize(420, 60)
     f:SetFrameStrata("HIGH")
@@ -1930,7 +1969,7 @@ end
 -- pinned: stays until right-clicked (used to place it). sub: a second, smaller line. questID: the alert stays
 -- while that quest's item is still to be used right here. dist: yards shown in a top-right badge.
 -- click: a function run on a left click (the alert then takes the mouse while shown).
-local function showAlert(msg, icon, pinned, sub, questID, dist, click)
+function showAlert(msg, icon, pinned, sub, questID, dist, click)
     if not alertFrame or (not pinned and C.onTaxi()) then return end
     local f = alertFrame
     local hi = (C.backdrop and C.backdrop.headerInset) or 1
@@ -1999,7 +2038,7 @@ local function showAlert(msg, icon, pinned, sub, questID, dist, click)
     if not pinned then PlaySound((SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959, "Master") end
 end
 
-local function alertNow(w, mob, dist)
+function alertNow(w, mob, dist)
     if not settings().itemAlert then return end
     local t = GetTime()
     if lastAlert[w.questID] and t - lastAlert[w.questID] < ALERT_AGAIN then return end
@@ -2014,6 +2053,7 @@ local function alertNow(w, mob, dist)
     local sub = (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(w.questID)) or ("#" .. w.questID)
     showAlert(msg, w.item.tex or (getIcon and getIcon(w.item.itemID)), false, sub, w.questID, dist)
 end
+end -- (alert scope)
 
 ---------------------------------------------------------------------------
 -- Toasts: small notes under the alert (moves with it) - a quest item picked up, an objective done, a quest ready
@@ -3097,6 +3137,10 @@ do
     end
 end
 
+-- The item buttons' helpers stay in this scope (Lua allows 200 locals alive at once in a file); these names are
+-- used further down.
+local updateCooldown, placeBig, makeBig, syncItems, checkNow
+do
 local function setGlow(b, on)
     if on then
         b.glow:Show()
@@ -3107,7 +3151,7 @@ local function setGlow(b, on)
     end
 end
 
-local function updateCooldown(b)
+function updateCooldown(b)
     if not (b.itemID and getCooldown) then return end
     local start, duration, enable = getCooldown(b.itemID)
     if start and CooldownFrame_Set then CooldownFrame_Set(b.cd, start, duration, enable) end
@@ -3220,7 +3264,7 @@ local function refreshGlows()
     end
 end
 
-local function placeBig()
+function placeBig()
     local pos = settings().itemPos
     big:ClearAllPoints()
     if pos then
@@ -3230,7 +3274,7 @@ local function placeBig()
     end
 end
 
-local function makeBig()
+function makeBig()
     big = makeItemButton("QuestTrackerProItemNow", BIG_SIZE)
     big:SetFrameStrata("HIGH")
     big:SetMovable(true)
@@ -3492,7 +3536,7 @@ function C.syncUseTab()
     C.placeUseTab(t)
 end
 
-local function syncItems(moveOnly)
+function syncItems(moveOnly)
     if moveOnly ~= true then moveOnly = false end
     if InCombatLockdown() then
         syncPending = true
@@ -3564,7 +3608,6 @@ local function syncItems(moveOnly)
 end
 
 -- Runs a few times a second: which items should be used right here, right now.
-local checkNow
 do
     local npcsBuf, posBuf, seenBuf = {}, {}, {}
     -- Read at most once per check, only when asked for (the same two functions every tick: no garbage).
@@ -3577,7 +3620,12 @@ do
         if pos == nil then pos = playerPos(posBuf) or false end
         return pos or nil
     end
+    local checkNowBody
     function checkNow()
+        if C.perfOn then return C.perfRun("checkNow", checkNowBody) end
+        return checkNowBody()
+    end
+    function checkNowBody()
         local s = settings()
         local changed = false
         if #wants == 0 or C.demo or C.onTaxi() or UnitIsDeadOrGhost("player") or not (s.itemAlert or s.itemButton) then
@@ -3617,6 +3665,7 @@ do
         end
     end
 end
+end -- (item buttons scope)
 
 ---------------------------------------------------------------------------
 -- Where objectives come from (shown in dungeons, optionally everywhere)
@@ -3782,6 +3831,7 @@ end
 -- An NPC friendly to the player's own faction (a quest giver, a guard): not something to kill. One friendly only
 -- to the other faction is a fair target.
 -- (both read static database fields: kept per NPC, the faction once known)
+do
 local friendlyCache, notableCache, myFactionKey = {}, {}, nil
 function C.friendlyOnly(npc)
     if not npc then return false end
@@ -3818,6 +3868,7 @@ function C.isNotable(npc)
     end
     notableCache[npc] = hit
     return hit
+end
 end
 
 -- What the details window shows under "What to look for": the quest's monster and object objectives, the sole
@@ -4091,11 +4142,11 @@ end
 -- the log does not show - not taken yet, or a "go to" place - counts as open).
 function C.lookOpen(questID, t)
     if #t.keys == 0 then return true end
-    local objectives = C_QuestLog.GetQuestObjectives(questID) or {}
+    local objectives = C_QuestLog.GetQuestObjectives(questID) or C.none
     for _, key in ipairs(t.keys) do
-        local lower, found = key:lower(), false
+        local lower, found = C.lower(key), false
         for _, obj in ipairs(objectives) do
-            if obj.text and obj.text:lower():find(lower, 1, true) then
+            if obj.text and C.lower(obj.text):find(lower, 1, true) then
                 found = true
                 if not obj.finished then return true end
             end
@@ -4147,15 +4198,16 @@ end -- objective sources
 -- game, so it is preferred over anything derived here. Read straight from its data tables.
 ---------------------------------------------------------------------------
 
-local journalIndex -- questID -> { dungeon = journal dungeon key or nil, q = entry }
-
 local function journal()
     local fdj = _G.ForeverDungeonJournal_NS
     if type(fdj) == "table" and type(fdj.DB) == "table" then return fdj end
     return nil
 end
 
-local function journalQuest(questID)
+local journalQuest
+do
+local journalIndex -- questID -> { dungeon = journal dungeon key or nil, q = entry }
+function journalQuest(questID)
     local fdj = journal()
     if not fdj then return nil end
     if not journalIndex then
@@ -4178,10 +4230,12 @@ local function journalQuest(questID)
     end
     return journalIndex[questID]
 end
+end
 C.journalQuest = journalQuest
 
 -- A boss: the journal's boss list, else QuestieDB's rank 3. The database alone is not enough: it comes from the
 -- classic data, where most dungeon bosses are plain elites (rank 1).
+do
 local journalBosses
 function C.isNativeBoss(npc)
     if not npc then return false end
@@ -4195,6 +4249,7 @@ function C.isNativeBoss(npc)
         end
     end
     return journalBosses[npc] == true or field(QDB.Npc, npc, "rank") == 3
+end
 end
 
 isBoss = function(npc)
@@ -4538,10 +4593,15 @@ end -- dungeon reminders
 -- quest items nothing needs any more.
 ---------------------------------------------------------------------------
 
+-- The bag and bank helpers stay in this scope (Lua allows 200 locals alive at once in a file); these names are
+-- used further down.
+local itemInfoInstant, itemInfo, itemLabel, bankOpen, scanBank, objectiveDone, bankNeeds, bankText
+local buysHere, pointTo, buyText, shopReminders, bankReminder, turnInReminder, cleanFrame, refreshCleanup, openCleanup
+do
 local getNumSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
 local pickupItem = (C_Container and C_Container.PickupContainerItem) or PickupContainerItem
-local itemInfoInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
-local itemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+itemInfoInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+itemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 local QUEST_CLASS = (Enum and Enum.ItemClass and Enum.ItemClass.Questitem) or 12
 
 -- itemID, count, link, icon, locked of one bag slot (the modern API returns a table, the old one values).
@@ -4568,7 +4628,7 @@ local function slotQuest(bag, slot)
     return nil
 end
 
-local function itemLabel(id)
+function itemLabel(id)
     return (itemInfo and itemInfo(id)) or field(QDB.Item, id, "name") or ("#" .. id)
 end
 
@@ -4576,6 +4636,34 @@ local function playerBags()
     local list = {}
     for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do list[#list + 1] = bag end
     return list
+end
+
+-- Whether the bags' contents moved since the last call: each slot's item and count (an empty slot too, for the "bags
+-- full" reminder). BAG_UPDATE_DELAYED also comes for a lock, a cooldown or a durability change, and every looted
+-- grey item redrew the whole tracker. The same table is written over each time.
+do
+    local sig, sigLen = {}, nil
+    function C.bagsMoved()
+        local n, moved = 0, sigLen == nil
+        for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do
+            local slots = getNumSlots and getNumSlots(bag) or 0
+            n = n + 1
+            if sig[n] ~= slots then sig[n], moved = slots, true end
+            for slot = 1, slots do
+                local id, count = slotInfo(bag, slot)
+                n = n + 1
+                id = id or 0
+                if sig[n] ~= id then sig[n], moved = id, true end
+                n = n + 1
+                count = count or 0
+                if sig[n] ~= count then sig[n], moved = count, true end
+            end
+        end
+        if sigLen ~= n then moved = true end
+        for k = n + 1, sigLen or 0 do sig[k] = nil end
+        sigLen = n
+        return moved
+    end
 end
 
 -- Character bank containers only: on modern clients with Character Bank Tabs, read only purchased character tabs
@@ -4622,7 +4710,7 @@ local function bankBags()
 end
 
 -- The bank can only be read while it is open: its contents are kept per character until the next visit.
-local bankOpen = false
+bankOpen = false
 -- Monra Bag System's API while it keeps a bank snapshot (GetBankCounts gives nil with its snapshot off).
 function C.mbsBankAPI()
     local mbs = _G.MonraBagSystemAPI
@@ -4633,7 +4721,7 @@ end
 
 -- With Monra Bag System loaded it owns the saved bank record (contract "bank.snapshot"): our scan then only
 -- serves the open bank, and nothing is saved twice.
-local function scanBank()
+function scanBank()
     local items = {}
     for _, bag in ipairs(bankBags()) do
         for slot = 1, getNumSlots(bag) or 0 do
@@ -4666,11 +4754,29 @@ function C.bankCounts()
 end
 
 -- Log objective matching this item name: done (bool), required (number or nil), fulfilled (number or nil).
-local function objectiveDone(questID, name)
+-- Lower-cased text, kept: objective texts and names are matched many times per tracker pass, and each :lower() was
+-- a new string. (Emptied now and then: objective texts carry their counts, so new ones keep coming.)
+do
+    local lowerMemo, lowerCount = {}, 0
+    function C.lower(s)
+        local l = lowerMemo[s]
+        if l then return l end
+        if lowerCount >= 2000 then
+            wipe(lowerMemo)
+            lowerCount = 0
+        end
+        l = s:lower()
+        lowerMemo[s] = l
+        lowerCount = lowerCount + 1
+        return l
+    end
+end
+
+function objectiveDone(questID, name)
     if not name then return false end
-    local lower = name:lower()
-    for _, obj in ipairs(C_QuestLog.GetQuestObjectives(questID) or {}) do
-        if obj.text and obj.text:lower():find(lower, 1, true) then
+    local lower = C.lower(name)
+    for _, obj in ipairs(C_QuestLog.GetQuestObjectives(questID) or C.none) do
+        if obj.text and C.lower(obj.text):find(lower, 1, true) then
             return obj.finished == true, obj.numRequired, obj.numFulfilled
         end
     end
@@ -4679,7 +4785,7 @@ end
 
 -- Items an unfinished quest still needs that sit in the bank:
 -- { { id, name, count (in bank), take (how many to withdraw), required (or nil), inBags } } or nil.
-local function bankNeeds(questID)
+function bankNeeds(questID)
     local bank = C.bankCounts()
     if type(bank) ~= "table" or not next(bank) then return nil end
     local out, seen
@@ -4726,7 +4832,7 @@ local function bankNeeds(questID)
     return out
 end
 
-local function bankText(needs, showNeed)
+function bankText(needs, showNeed)
     local parts = {}
     for _, n in ipairs(needs) do
         local qty = n.take or n.count
@@ -4744,7 +4850,6 @@ end
 -- zone can need something bought in a city). Cached per item and area; whether it is still needed is read live.
 ---------------------------------------------------------------------------
 
-local buysHere, pointTo, buyText, shopReminders
 do
 local vendorCache, buyItems = {}, {}
 
@@ -5616,9 +5721,9 @@ function C.setupMerchant()
     local function missing(questID, c)
         local name = itemLabel(c.id)
         if c.objective then
-            local lower = name:lower()
-            for _, obj in ipairs(C_QuestLog.GetQuestObjectives(questID) or {}) do
-                if obj.text and obj.text:lower():find(lower, 1, true) then
+            local lower = C.lower(name)
+            for _, obj in ipairs(C_QuestLog.GetQuestObjectives(questID) or C.none) do
+                if obj.text and C.lower(obj.text):find(lower, 1, true) then
                     if obj.finished then return 0 end
                     return math.max(0, (obj.numRequired or 1) - (obj.numFulfilled or 0))
                 end
@@ -5921,7 +6026,6 @@ end
 
 end -- shopping
 
-local bankReminder, turnInReminder
 do
 -- At the bank: everything the quests in the log still need from it.
 bankReminder = function()
@@ -6071,7 +6175,6 @@ end
 -- Quest items in the bags worth deleting: no sell value, and no quest of this character needs them.
 -- sure = every quest the database ties the item to is done (or not for this character); otherwise the use is
 -- unknown and the player decides.
-local cleanFrame, refreshCleanup, openCleanup
 do (function()
 -- Dungeon/raid keys, attunements, boss-summoning items, and permanent quest tools that must never be deleted.
 local PROTECTED_KEY_ITEMS = {
@@ -6905,6 +7008,7 @@ function openCleanup()
 end
 
 end)() end -- clean-up
+end -- (bags, bank and clean-up scope)
 
 local function hintFor(sources, text)
     local lower = text:lower()
@@ -7982,18 +8086,36 @@ do
     C.questGroups = groups
 
     -- The nearest point still to be done: point, label, distance in yards (nil when it cannot be told).
+    -- (runs for every quest on every tracker pass over up to MAX_POINTS points a group: squared distances, the
+    -- square root once at the end, and each point's zone worked out once)
     local function nearest(questID, mode, pos)
         local best, bestLabel, bestD, bestRank, bestG
+        local cont, px, py, pmap, pwx, pwy
+        if pos then
+            cont, pmap, px, py, pwx, pwy = pos.cont, pos.map, pos.x, pos.y, pos.wx, pos.wy
+        end
+        local hereArea = here.area
         for _, g in ipairs(groups(questID, mode)) do
             if not (mode == "objective" and g.key and objectiveDone(questID, g.key)) then
                 for _, p in ipairs(g.pts) do
                     local d, rank
-                    if pos and pos.cont and p.cont == pos.cont then
-                        d, rank = math.sqrt((p.wx - pos.wx) ^ 2 + (p.wy - pos.wy) ^ 2), 0
-                    elseif pos and p.map == pos.map then
-                        d, rank = math.sqrt((p.x - pos.x) ^ 2 + (p.y - pos.y) ^ 2) * 40, 1
+                    if cont and p.cont == cont then
+                        local dx, dy = p.wx - pwx, p.wy - pwy
+                        d, rank = dx * dx + dy * dy, 0
+                    elseif pos and p.map == pmap then
+                        local dx, dy = p.x - px, p.y - py
+                        d, rank = (dx * dx + dy * dy) * 1600, 1
                     else
-                        rank = canon(p.area) == here.area and 2 or 3
+                        if bestRank and bestRank < 2 then
+                            rank = 3 -- (never better than a point with a distance)
+                        else
+                            local ca = p.canon
+                            if ca == nil then
+                                ca = canon(p.area) or false
+                                p.canon = ca
+                            end
+                            rank = (ca or nil) == hereArea and 2 or 3
+                        end
                     end
                     if not bestRank or rank < bestRank or (rank == bestRank and d and (not bestD or d < bestD)) then
                         best, bestLabel, bestD, bestRank, bestG = p, g.label, d, rank, g
@@ -8001,7 +8123,7 @@ do
                 end
             end
         end
-        return best, bestLabel, bestD, bestG
+        return best, bestLabel, bestD and math.sqrt(bestD), bestG
     end
 
     -- A waypoint to the nearest spawn of one mob.
@@ -13340,8 +13462,65 @@ end
 -- An error part way through the refresh used to leave the lines drawn but the frame a bare header bar (the height
 -- is set last), with nothing said when Lua errors are hidden. Report it in the error window, and still open the
 -- tracker over what was drawn.
+-- /qtp perf: how much time the tracker's own work takes (each event, the redraw, the item checks), measured only
+-- while switched on - off, it costs one flag test. Printed when switched off again.
+do
+    local stats, since = {}, nil
+    function C.perfAdd(key, ms)
+        local s = stats[key]
+        if not s then
+            s = { n = 0, total = 0, max = 0 }
+            stats[key] = s
+        end
+        s.n, s.total = s.n + 1, s.total + ms
+        if ms > s.max then s.max = ms end
+    end
+    -- Runs fn(...) and counts its time under key when measuring.
+    function C.perfRun(key, fn, ...)
+        if not C.perfOn then return fn(...) end
+        local t0 = debugprofilestop()
+        fn(...)
+        C.perfAdd(key, debugprofilestop() - t0)
+    end
+    -- (for the other files: ns.Perf.run(key, fn, ...) measures while on)
+    ns.Perf = { run = function(...) return C.perfRun(...) end, on = function() return C.perfOn == true end }
+    function C.perfToggle()
+        if not debugprofilestop then return end
+        if not C.perfOn then
+            wipe(stats)
+            since = GetTime()
+            C.perfOn = true
+            print("|cff66ccffQTP|r perf: measuring. Play a while, then /qtp perf again for the results.")
+            return
+        end
+        C.perfOn = false
+        local secs = math.max(1, GetTime() - (since or GetTime()))
+        local keys, sum = {}, 0
+        for k, s in pairs(stats) do
+            keys[#keys + 1] = k
+            sum = sum + s.total
+        end
+        table.sort(keys, function(a, b) return stats[a].total > stats[b].total end)
+        print(("|cff66ccffQTP|r perf: %.0f s, %.1f ms in all (%.2f ms per second)"):format(secs, sum, sum / secs))
+        for i = 1, math.min(#keys, 15) do
+            local s = stats[keys[i]]
+            print(("  %s: %d x, %.1f ms (avg %.2f, max %.2f)"):format(keys[i], s.n, s.total, s.total / s.n, s.max))
+        end
+        if UpdateAddOnMemoryUsage and GetAddOnMemoryUsage then
+            UpdateAddOnMemoryUsage()
+            print(("  memory: %.0f KB"):format(GetAddOnMemoryUsage("QuestTrackerPro") or 0))
+        end
+    end
+end
+
 local function render()
     if C.warming then return end -- QuestieDB data is still being read, a frame at a time (C.warmThenRefresh)
+    if C.perfOn and not C.perfInRender then
+        C.perfInRender = true
+        C.perfRun("render", render)
+        C.perfInRender = false
+        return
+    end
     local stack
     local ok, err = xpcall(C.renderBody, function(e)
         stack = debugstack and debugstack(2, 20, 0) or nil
@@ -16111,6 +16290,10 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("ADDON_LOADED")
 events:SetScript("OnEvent", function(self, event, arg1)
+    if C.perfOn then return C.perfRun(event, C.onTrackerEvent, self, event, arg1) end
+    return C.onTrackerEvent(self, event, arg1)
+end)
+function C.onTrackerEvent(self, event, arg1)
     if event == "PLAYER_LOGIN" then
         if dbError then
             ns.say(L.QT_NO_DB:format(dbError))
@@ -16269,6 +16452,8 @@ events:SetScript("OnEvent", function(self, event, arg1)
         -- Bank bags count as bags: taking an item out or putting one in changes the kept contents.
         if bankOpen then scanBank() end
         if cleanFrame and cleanFrame:IsShown() then refreshCleanup() end
+        -- Nothing in the bags came, went or changed its count (a lock, a cooldown...): nothing to redraw.
+        if not C.bagsMoved() and not bankOpen then return end
     end
     if event == "BAG_UPDATE_COOLDOWN" then
         for _, b in ipairs(itemButtons) do
@@ -16285,9 +16470,19 @@ events:SetScript("OnEvent", function(self, event, arg1)
     if event == "PLAYER_ENTERING_WORLD" or event == "LOADING_SCREEN_DISABLED"
         or event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" then
         if not dbError then
+            local wasArea, wasZone, wasInst, wasResting = here.area, here.zoneText, here.inInstance, C.wasResting
             readHere()
+            C.wasResting = IsResting and IsResting() and true or false
             checkNow()
             C.bagsFullReminder()
+            -- A new sub-zone (walking through a zone fires these often): the tracker shows the zone, so it is drawn
+            -- again only when the zone, the instance or resting (an inn, a city) changed. (Inside a dungeon always: the
+            -- Dungeon Journal tells the wing by where you stand.)
+            if (event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS") and wasZone ~= nil
+                and not here.inInstance and here.area == wasArea and here.zoneText == wasZone and here.inInstance == wasInst
+                and C.wasResting == wasResting then
+                return
+            end
         end
     end
     if event == "PLAYER_ENTERING_WORLD" or event == "LOADING_SCREEN_DISABLED"
@@ -16344,7 +16539,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
     end
     queueRender()
     refreshPage()
-end)
+end
 
 -- Key binding (Bindings.xml): clicks the big quest item button.
 BINDING_HEADER_QUESTTRACKERPRO = L.TITLE
@@ -16381,6 +16576,8 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
         if ns.ShowErrors then ns.ShowErrors() end
     elseif word == "why" then
         C.explainHere()
+    elseif word == "perf" then
+        C.perfToggle()
     else
         if ns.OpenWindow then ns.OpenWindow() end
     end

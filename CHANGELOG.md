@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0.133
+
+- **Even lighter in play**: the tracker is not redrawn for bag updates that changed nothing, or for moving between sub-zones of the same zone.
+- Nearby NPC checks only look at nameplates that are actually shown; distance checks and text matching are cheaper.
+- Quest tooltips on mobs read the quest log only after it changed.
+- New `/qtp perf`: measures what the addon spends time on in game (run it again to print the results).
+- Internal clean-up that keeps the addon's largest files well within Lua's limits, so future updates cannot break loading.
+
 ## 1.0.0.132
 
 - **Lighter in play**: the tracker is no longer redrawn when the game reports a quest log change that changed nothing (it does so very often: party members' logs, loot, zone changes).
