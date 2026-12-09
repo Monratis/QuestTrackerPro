@@ -1475,6 +1475,18 @@ local function platerMarksKills()
     return (cfg.quest_color_enabled or profile.indicator_quest) and true or false
 end
 
+-- A quest's objectives, read once per pass over every plate (they ask for the same quests again and again).
+local plateObjs, plateObjsPass = {}, false
+local function plateObjectives(questID)
+    if not plateObjsPass then return C_QuestLog.GetQuestObjectives(questID) end
+    local objs = plateObjs[questID]
+    if objs == nil then
+        objs = C_QuestLog.GetQuestObjectives(questID) or false
+        plateObjs[questID] = objs
+    end
+    return objs or nil
+end
+
 -- "loot", "kill" or nil for an NPC id: an unfinished objective of ours or of a party member on that quest.
 local function plateIconKind(npcID)
     if not npcID then return nil end
@@ -1485,7 +1497,8 @@ local function plateIconKind(npcID)
     local kind
     for _, r in ipairs(refs) do
         local questID, objIdx = r[1], r[2]
-        local o = (C_QuestLog.GetQuestObjectives(questID) or {})[objIdx]
+        local objs = plateObjectives(questID)
+        local o = objs and objs[objIdx]
         local need = o and not o.finished
         if not need and grouped then
             for _, p in ipairs(P.Get(questID) or {}) do
@@ -1567,8 +1580,7 @@ local function updatePlateIcon(unit)
     f:Show()
 end
 
-local function refreshPlateIcons()
-    if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
+local function refreshPlatePass()
     for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
         if plate and not (plate.IsForbidden and plate:IsForbidden()) then
             local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
@@ -1580,6 +1592,16 @@ local function refreshPlateIcons()
             end
         end
     end
+end
+
+local function refreshPlateIcons()
+    if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
+    wipe(plateObjs)
+    plateObjsPass = true
+    local ok, err = pcall(refreshPlatePass)
+    plateObjsPass = false
+    wipe(plateObjs)
+    if not ok then error(err, 0) end
 end
 ns.PlateIcons_Refresh = refreshPlateIcons
 
@@ -1896,7 +1918,20 @@ local function inspectSeenUnit(unit)
     if secret(uname) or type(uname) ~= "string" then uname = nil end
     local cls = UnitClassification and UnitClassification(unit)
     if secret(cls) then cls = nil end
-    local rec = {
+    -- The same mob seen again (mouseover, target, its plate): its record is brought up to date, not made anew.
+    local rec = seenByGuid[guid]
+    if rec then
+        rec.at = GetTime()
+        if cls == "worldboss" then rec.isBoss = true end
+        if uname and rec.name ~= uname then
+            rec.name = uname
+            rec.ln = normName(uname)
+        end
+        seenByNpc[npcID] = rec
+        if rec.ln then seenByName[rec.ln] = rec end
+        return rec
+    end
+    rec = {
         guid = guid,
         npcID = npcID,
         name = uname or dbField("Npc", npcID, "name"),
@@ -1906,8 +1941,8 @@ local function inspectSeenUnit(unit)
     seenByGuid[guid] = rec
     seenByNpc[npcID] = rec
     if rec.name then
-        local ln = normName(rec.name)
-        if ln then seenByName[ln] = rec end
+        rec.ln = normName(rec.name)
+        if rec.ln then seenByName[rec.ln] = rec end
     end
     return rec
 end
@@ -2616,9 +2651,21 @@ pcall(lootEvents.RegisterEvent, lootEvents, "CHAT_MSG_PARTY")
 pcall(lootEvents.RegisterEvent, lootEvents, "CHAT_MSG_PARTY_LEADER")
 pcall(lootEvents.RegisterEvent, lootEvents, "CHAT_MSG_INSTANCE_CHAT")
 pcall(lootEvents.RegisterEvent, lootEvents, "CHAT_MSG_INSTANCE_CHAT_LEADER")
+-- UNIT_HEALTH comes many times a second in a group fight, mostly for the player, party, raid and their pets: none
+-- of those is a mob to loot. Each token is judged once.
+local mobTokenCache = {}
+local function mobToken(unit)
+    if type(unit) ~= "string" or secret(unit) then return false end
+    local ok = mobTokenCache[unit]
+    if ok == nil then
+        ok = not (unit == "player" or unit == "pet" or unit == "vehicle" or unit:find("^party") or unit:find("^raid"))
+        mobTokenCache[unit] = ok
+    end
+    return ok
+end
 lootEvents:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12)
     if event == "UNIT_HEALTH" then
-        watchDeath(arg1, false)
+        if mobToken(arg1) then watchDeath(arg1, false) end
     elseif event == "NAME_PLATE_UNIT_ADDED" then
         if isLootInstance() then inspectSeenUnit(arg1) end
         watchDeath(arg1, false)

@@ -737,5 +737,26 @@ check(heard == 7, "Quest log notice: a level up always tells")
 fireEvent("QUEST_LOG_UPDATE")
 check(heard == 7, "Quest log notice: nothing moved since: quiet")
 
+-- The tracker itself is redrawn on QUEST_LOG_UPDATE only when the log moved (the event comes very often).
+local trackerFrame = _G.QuestTrackerProFrame
+local draws, realSetWidth = 0, trackerFrame.SetWidth
+trackerFrame.SetWidth = function(self, w)
+    draws = draws + 1
+    return realSetWidth(self, w)
+end
+fireEvent("QUEST_LOG_UPDATE")
+fireEvent("QUEST_LOG_UPDATE")
+check(draws == 0, "Tracker: QUEST_LOG_UPDATE without a change is not redrawn")
+state.questObjectives[2935][1].numFulfilled = 0
+state.questObjectives[2935][1].finished = false
+state.questObjectives[2935][1].text = "Long Elegant Feather: 0/1"
+fireEvent("QUEST_LOG_UPDATE")
+check(draws > 0, "Tracker: QUEST_LOG_UPDATE after an objective moved is redrawn")
+local before = draws
+state.questLog[1].title = "Another Message to the Wildhammer (late data)"
+fireEvent("QUEST_LOG_UPDATE")
+check(draws > before, "Tracker: a quest title arriving late is redrawn")
+trackerFrame.SetWidth = realSetWidth
+
 print(("MBS Integration Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
