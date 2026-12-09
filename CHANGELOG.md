@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.129
+
+- **Weekly (In Demand) items now always show where they drop**: an item whose name the quest text spells differently (e.g. Nefarion's Remit) used to get no dungeon. Items are now matched by name, near spelling, then list order.
+- Dungeons with wings name the right one: Drakkisath is shown in Upper Blackrock Spire, Wyrmthalak in Lower.
+- Tidier weekly card: the dungeon sits in its own dim column on the right, with more room between items.
+
 ## 1.0.0.128
 
 - **Grey quests use WoW Forever's own range**: quests are greyed out, and zone quests counted as green, with the same level range the game uses for its own colours, instead of a fixed 8 levels.

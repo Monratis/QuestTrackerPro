@@ -11216,14 +11216,66 @@ function C.weeklyRoutes(e)
     return routes
 end
 -- The route for one objective line ("Ysera's Tear: 0/1"), by its item's name.
-function C.weeklyRouteFor(questID, objText)
-    local routes = C.weeklyRouteCache and C.weeklyRouteCache[questID]
-    if not (routes and objText) then return nil end
-    local t = objText:lower()
-    for _, r in ipairs(routes) do
-        if r.item and t:find(r.item:lower(), 1, true) then return r end
+-- Which route belongs to which objective. The quest text and the objectives do not always spell an item the same
+-- way ("Nefarian's Remit" vs "Nefarion's Remit"), so, in order: the exact name, the name without punctuation and
+-- case, a near spelling (edit distance), and last the routes and objectives left over, paired in list order.
+function C.flatName(s) return (s:lower():gsub("[^%a%d]", "")) end
+function C.editDistance(a, b)
+    local la, lb = #a, #b
+    if math.abs(la - lb) > 3 then return 99 end
+    local prev, cur = {}, {}
+    for j = 0, lb do prev[j] = j end
+    for i = 1, la do
+        cur[0] = i
+        for j = 1, lb do
+            local cost = a:byte(i) == b:byte(j) and 0 or 1
+            cur[j] = math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+        end
+        prev, cur = cur, prev
     end
-    return nil
+    return prev[lb]
+end
+-- objs: the objective texts that have text, in order. Returns { [objective index] = route }.
+function C.weeklyAssign(questID, objs, given)
+    local routes = given or (C.weeklyRouteCache and C.weeklyRouteCache[questID])
+    if not (routes and #routes > 0) then return C.none end
+    local key = questID .. "|" .. table.concat(objs, "|")
+    C.weeklyAssignCache = C.weeklyAssignCache or {}
+    local cached = C.weeklyAssignCache[key]
+    if cached then return cached end
+    local out, usedRoute = {}, {}
+    local names = {}
+    for i, text in ipairs(objs) do names[i] = C.flatName((text:gsub(":%s*%d+%s*/%s*%d+%s*$", ""))) end
+    local function pass(match)
+        for i = 1, #objs do
+            if not out[i] then
+                for k, r in ipairs(routes) do
+                    if not usedRoute[k] and r.item and match(names[i], C.flatName(r.item), objs[i], r.item) then
+                        out[i], usedRoute[k] = r, true
+                        break
+                    end
+                end
+            end
+        end
+    end
+    pass(function(_, _, text, item) return text:lower():find(item:lower(), 1, true) ~= nil end)
+    pass(function(n, it) return n == it or (#it > 3 and n:find(it, 1, true) ~= nil) end)
+    pass(function(n, it) return C.editDistance(n, it) <= math.max(2, math.floor(#it / 6)) end)
+    local freeObj, freeRoute = {}, {}
+    for i = 1, #objs do if not out[i] then freeObj[#freeObj + 1] = i end end
+    for k = 1, #routes do if not usedRoute[k] then freeRoute[#freeRoute + 1] = k end end
+    if #freeObj == #freeRoute then
+        for n, i in ipairs(freeObj) do out[i] = routes[freeRoute[n]] end
+    end
+    -- A dungeon with wings (Blackrock Spire: Lower / Upper): name the wing the boss is in, not the whole dungeon.
+    for i, r in pairs(out) do
+        local wing = r.boss and C.bossDungeon(nil, r.boss)
+        if wing and wing ~= r.dungeon then
+            out[i] = { item = r.item, boss = r.boss, dungeon = wing }
+        end
+    end
+    C.weeklyAssignCache[key] = out
+    return out
 end
 
 -- A waypoint to a dungeon's entrance: the Dungeon Journal's (the wing whose boss it is), else the database's.
@@ -11897,6 +11949,14 @@ function C.logQuestBody(y, e)
     local sources = (here.dungeon or settings().hintsEverywhere) and objectiveSources(id) or C.bossDropSources(id)
     if not sources or #sources == 0 then sources = C.rareHints(id) end
     local rates = objectiveRates(id)
+    local textIdx, texts = {}, {}
+    for _, obj in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
+        if obj.text and obj.text ~= "" then
+            texts[#texts + 1] = obj.text
+            textIdx[obj] = #texts
+        end
+    end
+    local routeOf = C.weeklyAssign(id, texts)
     for i, obj in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
         if obj.text and obj.text ~= "" then
             if obj.finished then
@@ -11906,7 +11966,7 @@ function C.logQuestBody(y, e)
                 local bar = need > 1 and (obj.numFulfilled or 0) / need or nil
                 local hint, src
                 if sources then hint, src = hintFor(sources, obj.text) end
-                local route = not hint and C.weeklyRouteFor(id, obj.text)
+                local route = not hint and routeOf[textIdx[obj]]
                 if route and route.dungeon then
                     hint = L.QT_WEEKLY_ROUTE:format(route.boss or "?", route.dungeon)
                 else
@@ -12909,7 +12969,7 @@ function C.renderBody()
                     barTrack = e.complete and { C.done[1], C.done[2], C.done[3], 0.2 }
                         or { C.accent[1], C.accent[2], C.accent[3], 0.2 } })
                 l.kind, l.questID, l.title, l.head = "quest", e.id, e.info.title, true
-                y = y + 2
+                y = y + 5
                 if e.complete then
                     local by = field(QDB.Quest, e.id, "finishedBy")
                     local who = type(by) == "table" and names(QDB.Npc, by[1]) or ""
@@ -12917,19 +12977,25 @@ function C.renderBody()
                         C.text, { icon = C.check, iconSize = 12 })
                     l.kind, l.questID, l.title = "quest", e.id, e.info.title
                 else
+                    local oi, texts = 0, {}
+                    for _, obj in ipairs(objs) do
+                        if obj.text and obj.text ~= "" then texts[#texts + 1] = obj.text end
+                    end
+                    local routeOf = C.weeklyAssign(e.id, texts)
                     for _, obj in ipairs(objs) do
                         if obj.text and obj.text ~= "" then
+                            oi = oi + 1
                             local item = obj.text:gsub(":%s*%d+%s*/%s*%d+%s*$", "")
-                            local route = C.weeklyRouteFor(e.id, obj.text)
+                            local route = routeOf[oi]
                             if obj.finished then
-                                y, l = addLine(y, IN, item, FONT_TEXT, C.dim, { icon = C.check, iconSize = 12 })
+                                y, l = addLine(y + 2, IN + 4, item, FONT_TEXT, C.dim, { icon = C.check, iconSize = 12 })
                                 l.kind, l.questID, l.title = "quest", e.id, e.info.title
                             else
-                                local where = route and route.dungeon
-                                    and ("  |cff8f949e" .. route.dungeon .. "|r") or ""
-                                y, l = addLine(y, IN, item .. where, FONT_TEXT, C.text, {
+                                -- The dungeon in its own dim column on the right, so the items line up.
+                                y, l = addLine(y + 2, IN + 4, item, FONT_TEXT, C.text, {
                                     icon = route and C.portal or C.dot, iconSize = route and 12 or 5,
-                                    iconColor = route and { 1, 1, 1 } or C.accent })
+                                    iconColor = route and { 1, 1, 1 } or C.accent,
+                                    right = route and route.dungeon or nil, rightColor = C.dim, rightPad = IN })
                                 if route then
                                     l.kind, l.route, l.questID = "route", route, e.id
                                 else
@@ -15129,6 +15195,8 @@ ns.QT = {
     objectiveDone = objectiveDone,
     weeklyResetSeconds = C.weeklyResetSeconds,
     weeklyShortTime = C.weeklyShortTime,
+    parseWeeklyRoutes = C.parseWeeklyRoutes,
+    weeklyAssign = C.weeklyAssign,
     lookTargets = C.lookTargets,
     itemSources = C.itemSources,
     npcWing = function(...) return C.npcWing(...) end,
