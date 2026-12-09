@@ -668,5 +668,20 @@ ns.QT_ShowDetails(99002)
 check(detailsContains("Level ??"), "Standalone 9999 NPC renders as Level ??")
 check(not detailsContains("9999"), "Standalone 9999 NPC never shows 9999")
 
+
+-- Routes are paired with objectives even when the quest text spells an item differently.
+do
+    local routes = QT.parseWeeklyRoutes("Acquire Nefarian's Remit from General Drakkisath in Blackrock Spire, Overseer's License from Overlord Wyrmthalak in Blackrock Spire, and Bronzebeard Wedding Contract from Emperor Thaurissan in Blackrock Depths, and bring them to Pix Xizzix in Booty Bay.")
+    checkEq(#routes, 3, "three routes parsed")
+    local m = QT.weeklyAssign(1, { "Nefarion's Remit: 0/1", "Overseer's License: 0/1", "Bronzebeard Wedding Contract: 0/1" }, routes)
+    checkEq(m[1] and m[1].boss, "General Drakkisath", "misspelt item still gets its boss")
+    checkEq(m[2] and m[2].dungeon, "Blackrock Spire", "exact item keeps its dungeon")
+    checkEq(m[3] and m[3].boss, "Emperor Thaurissan", "third item matched")
+    local o = QT.weeklyAssign(2, { "Bronzebeard Wedding Contract: 0/1", "Nefarion's Remit: 0/1" }, routes)
+    checkEq(o[2] and o[2].boss, "General Drakkisath", "order of objectives does not matter")
+    local w = QT.weeklyAssign(3, { "Totally Different: 0/1", "Overseer's License: 0/1", "Other Thing: 0/1" }, routes)
+    checkEq(w[2] and w[2].boss, "Overlord Wyrmthalak", "names win over list order")
+end
+
 print(("Weekly Timer Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
