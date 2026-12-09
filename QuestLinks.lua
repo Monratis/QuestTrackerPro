@@ -111,8 +111,9 @@ local function filter(_, _, msg, ...)
     if out:find(" QTP:", 1, true) then
         out = out:gsub("^{rt1} QTP:", "QTP:"):gsub("^{звезда} QTP:", "QTP:")
     end
-    if not (linksYield() or settings().questLinks == false)
-        and (out:find("|Hquest:", 1, true) or out:find("%(%d+%)%]")) then
+    -- (every chat message of every chat window comes here: the cheap look for a quest link goes first)
+    if (out:find("|Hquest:", 1, true) or out:find("%(%d+%)%]"))
+        and not (settings().questLinks == false or linksYield()) then
         out = rewrite(out)
     end
     if out == msg then return false end

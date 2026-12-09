@@ -170,6 +170,7 @@ do
     if not ver:find("Lua", 1, true) then
         print("  (luac not found next to lua: upvalue limit not checked)")
     else
+        local tightest = {}
         for _, path in ipairs(addonFiles) do
             local cmd = '"' .. luacPath .. '" -l -l -p "' .. path .. '" 2>&1'
             if package.config:sub(1, 1) == "\\" then cmd = '"' .. cmd .. '"' end -- (cmd.exe strips one outer pair)
@@ -182,10 +183,42 @@ do
                     end
                     where, count = nil, nil
                 end
+                -- Local variables: at most 200 alive at once in one function (the same in 5.1). One more and the
+                -- whole file does not load in game: keep LOCALS_MARGIN free so a change never lands on the edge.
+                local ivals, inLocals, fnPeak, fnPeakAt = nil, false, 0, nil
+                local function flushLocals(fnName)
+                    if ivals then
+                        local ev = {}
+                        for _, r in ipairs(ivals) do
+                            ev[#ev + 1] = { r[1], 1 }
+                            ev[#ev + 1] = { r[2], -1 }
+                        end
+                        table.sort(ev, function(x, y)
+                            if x[1] ~= y[1] then return x[1] < y[1] end
+                            return x[2] < y[2]
+                        end)
+                        local cur, peak = 0, 0
+                        for _, e in ipairs(ev) do
+                            cur = cur + e[2]
+                            if cur > peak then peak = cur end
+                        end
+                        if peak > fnPeak then fnPeak, fnPeakAt = peak, fnName end
+                    end
+                    ivals, inLocals = nil, false
+                end
                 local lastFn
                 for line in p:lines() do
                     local fn = line:match("^function <([^>]*)>") or line:match("^main <([^>]*)>")
-                    if fn then lastFn = fn end
+                    if fn then
+                        flushLocals(lastFn)
+                        lastFn = fn
+                    end
+                    if line:match("^locals %(") then
+                        ivals, inLocals = {}, true
+                    elseif inLocals then
+                        local s, e = line:match("^%s+%d+%s+.-%s+(%d+)%s+(%d+)%s*$")
+                        if s then ivals[#ivals + 1] = { tonumber(s), tonumber(e) } else inLocals = false end
+                    end
                     local n = line:match("^upvalues %((%d+)%)")
                     if n then
                         count = tonumber(n)
@@ -198,9 +231,20 @@ do
                     end
                 end
                 flush()
+                flushLocals(lastFn)
                 p:close()
+                local LOCALS_LIMIT, LOCALS_MARGIN = 200, 25
+                if fnPeak > LOCALS_LIMIT - LOCALS_MARGIN then
+                    bad(("%s: %d local variables alive at once in %s (the game allows %d; keep %d free: put new state in a do ... end block or a table field)")
+                        :format(path, fnPeak, tostring(fnPeakAt), LOCALS_LIMIT, LOCALS_MARGIN))
+                end
+                tightest[#tightest + 1] = { path = path, n = fnPeak }
             end
         end
+        table.sort(tightest, function(x, y) return x.n > y.n end)
+        local top = {}
+        for i = 1, math.min(3, #tightest) do top[i] = ("%s %d"):format(tightest[i].path, tightest[i].n) end
+        print("  local variables (most alive at once, limit 200): " .. table.concat(top, ", "))
     end
 end
 

@@ -756,7 +756,79 @@ local before = draws
 state.questLog[1].title = "Another Message to the Wildhammer (late data)"
 fireEvent("QUEST_LOG_UPDATE")
 check(draws > before, "Tracker: a quest title arriving late is redrawn")
+
+-- A new sub-zone only (walking through a zone): the tracker shows the zone, so it is not drawn again.
+fireEvent("ZONE_CHANGED")
+before = draws
+fireEvent("ZONE_CHANGED")
+fireEvent("ZONE_CHANGED_INDOORS")
+check(draws == before, "Tracker: a sub-zone change in the same zone is not redrawn")
+_G.IsResting = function() return true end
+fireEvent("ZONE_CHANGED")
+check(draws > before, "Tracker: starting to rest (an inn, a city) is redrawn")
+_G.IsResting = nil
+before = draws
+local realZoneText = _G.GetRealZoneText
+_G.GetRealZoneText = function() return "Mulgore" end
+fireEvent("ZONE_CHANGED")
+check(draws > before, "Tracker: another zone is redrawn")
+_G.GetRealZoneText = realZoneText
+
+-- The bags: redrawn only when an item came, went or changed its count (not for a lock or a cooldown).
+state.bankContainers[0] = { { id = 2589, count = 5 } }
+fireEvent("BAG_UPDATE_DELAYED")
+before = draws
+fireEvent("BAG_UPDATE_DELAYED")
+check(draws == before, "Tracker: BAG_UPDATE_DELAYED with the same bags is not redrawn")
+state.bankContainers[0][1].count = 6
+fireEvent("BAG_UPDATE_DELAYED")
+check(draws > before, "Tracker: a stack that grew is redrawn")
+before = draws
+state.bankContainers[0][2] = { id = 2592, count = 1 }
+fireEvent("BAG_UPDATE_DELAYED")
+check(draws > before, "Tracker: a new item in the bags is redrawn")
+state.bankContainers[0] = nil
 trackerFrame.SetWidth = realSetWidth
+
+-- NPCs around: a nameplate is looked at only while its plate is up (kept from the plate events).
+local nsNow = setupAddon({ setupDone = true })
+local realExists, realGUID, realName = _G.UnitExists, _G.UnitGUID, _G.UnitName
+_G.UnitName = function(u) if u == "nameplate7" then return "Plainstrider" end end
+_G.UnitExists = function(u) return u == "nameplate7" end
+_G.UnitGUID = function(u) if u == "nameplate7" then return "Creature-0-0-0-0-1234-0000000001" end end
+local function npcsAround()
+    local ids = {}
+    for _, e in ipairs(nsNow.QT.nearbyNpcs()) do ids[#ids + 1] = e.id .. "@" .. e.unit end
+    return table.concat(ids, ",")
+end
+check(npcsAround() == "", "Nearby NPCs: a plate never announced is not read")
+fireEvent("NAME_PLATE_UNIT_ADDED", "nameplate7")
+check(npcsAround() == "1234@nameplate7", "Nearby NPCs: a plate that came up is read: " .. npcsAround())
+fireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate7")
+check(npcsAround() == "", "Nearby NPCs: a plate that went away is not read")
+fireEvent("PLAYER_ENTERING_WORLD")
+check(npcsAround() == "1234@nameplate7", "Nearby NPCs: plates already up after a loading screen are read")
+_G.UnitExists, _G.UnitGUID, _G.UnitName = realExists, realGUID, realName
+
+-- /qtp perf: measures the tracker's events and redraws while on, prints them when switched off.
+local printed, realPrint, clockNow = {}, _G.print, 0
+_G.debugprofilestop = function() clockNow = clockNow + 2 return clockNow end
+_G.print = function(msg) printed[#printed + 1] = tostring(msg) end
+_G.SlashCmdList.QUESTTRACKERPRO("perf")
+state.questLog = { { questID = 2935, title = "Another Message to the Wildhammer", isHeader = false } }
+state.questObjectives[2935] = { { text = "Long Elegant Feather: 1/1", numFulfilled = 1, numRequired = 1, finished = true } }
+fireEvent("QUEST_LOG_UPDATE")
+_G.SlashCmdList.QUESTTRACKERPRO("perf")
+_G.print = realPrint
+local out = table.concat(printed, "\n")
+check(out:find("QUEST_LOG_UPDATE: 1 x", 1, true) ~= nil, "Perf: the event is counted: " .. out)
+check(out:find("render: 1 x", 1, true) ~= nil, "Perf: the redraw is counted")
+printed = {}
+_G.print = function(msg) printed[#printed + 1] = tostring(msg) end
+fireEvent("QUEST_LOG_UPDATE")
+_G.print = realPrint
+check(#printed == 0, "Perf: switched off, nothing is measured or printed")
+_G.debugprofilestop = nil
 
 print(("MBS Integration Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
