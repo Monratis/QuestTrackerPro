@@ -14,9 +14,17 @@
 --       Busy = function() return bool end,  -- optional: true holds the login line and question back (a setup guide)
 --   })
 -- A row: { id, label (feature, localized), us, them (shown names), choice = "us"|"them"|nil, asked = bool,
---          auto = true for our own addons settling it (no choice), note = text, hint = optional extra text }
+--          auto = true for our own addons settling it (no choice), note = text, hint = optional extra text,
+--          feature = stable feature id, owner / off = shown names of the addon doing it / stepping aside (auto rows),
+--          offFolder = their whole addon, turned off for this character when "us" is picked, ourFolder = the same
+--          for "them" (the center does it, offers the reload and undoes it when the answer changes),
+--          usName / themName = longer names for the notes when the buttons carry short ones }
+-- A provider may also lend a saved table: Store = function() return db.centerStore end (the center's own
+-- questions remember there which were shown).
+-- The center asks on its own about an EllesmereUI module and a whole addon made for the same job (MODULE_PAIRS).
+-- Automatic rows of several addons about the same feature and owner are shown as one line.
 -- Contract: D:\ai\INTEGRATION_CONTRACT.md, "Conflict handling".
-local MINOR = 1
+local MINOR = 3
 
 local old = _G.MonraConflictCenter
 if type(old) == "table" and (tonumber(old.minor) or 0) >= MINOR then return end
@@ -30,6 +38,7 @@ C.providers = type(C.providers) == "table" and C.providers or {}
 local STYLE = {
     bg = { 0.055, 0.055, 0.065, 0.97 },
     panel = { 0.09, 0.09, 0.105, 1 },
+    panelHi = { 0.12, 0.12, 0.14, 1 },
     border = { 0.24, 0.24, 0.27, 1 },
     accent = { 0.95, 0.77, 0.30, 1 },
     text = { 0.92, 0.92, 0.92, 1 },
@@ -46,13 +55,30 @@ local STRINGS = {
         chosen = "Your choices",
         auto = "Settled automatically between our addons",
         none = "Nothing is done twice. No conflicts right now.",
-        vs = "%s or %s?",
+        insteadOf = "instead of %s",
+        allUs = "All: ours",
+        allThem = "All: theirs",
         reload = "Reload UI",
         reloadNote = "A change needs a UI reload.",
         close = "Close",
         again = "Ask again",
         chat = "%s Type %s to see who does what.",
         chatAsk = "%d question(s) about addons doing the same thing are waiting.",
+        bothRun = "Both run now.",
+        turnsOff = "The one you do not pick is turned off for this character (after a UI reload).",
+        pickOff = "Picking %s turns %s off for this character (after a UI reload).",
+        offAfterReload = "%s is off for this character after a UI reload.",
+        stillOn = "%s still runs: pick %s again to turn it off.",
+        f_nameplates = "Nameplates",
+        f_meters = "Damage meter",
+        f_unitframes = "Unit frames",
+        f_raidframes = "Party and raid frames",
+        f_actionbars = "Action bars",
+        f_chat = "Chat window",
+        f_minimap = "Minimap",
+        f_tracker = "Quest tracker",
+        f_bags = "Bag window",
+        f_groupfinder = "Group finder",
     },
     deDE = {
         title = "Wer macht was",
@@ -61,13 +87,30 @@ local STRINGS = {
         chosen = "Deine Wahl",
         auto = "Automatisch zwischen unseren Addons geregelt",
         none = "Nichts wird doppelt gemacht. Derzeit keine Konflikte.",
-        vs = "%s oder %s?",
+        insteadOf = "statt %s",
+        allUs = "Alle: unsere",
+        allThem = "Alle: die anderen",
         reload = "UI neu laden",
         reloadNote = "Eine Änderung braucht ein Neuladen der UI.",
         close = "Schließen",
         again = "Erneut fragen",
         chat = "%s Gib %s ein, um zu sehen, wer was macht.",
         chatAsk = "%d Frage(n) zu Addons, die dasselbe tun, warten.",
+        bothRun = "Beide laufen gerade.",
+        turnsOff = "Das nicht gewählte wird für diesen Charakter ausgeschaltet (nach einem Neuladen der UI).",
+        pickOff = "Mit %s wird %s für diesen Charakter ausgeschaltet (nach einem Neuladen der UI).",
+        offAfterReload = "%s ist nach einem Neuladen der UI für diesen Charakter aus.",
+        stillOn = "%s läuft noch: wähle erneut %s, um es auszuschalten.",
+        f_nameplates = "Namensplaketten",
+        f_meters = "Schadensmesser",
+        f_unitframes = "Einheitenfenster",
+        f_raidframes = "Gruppen- und Schlachtzugsfenster",
+        f_actionbars = "Aktionsleisten",
+        f_chat = "Chatfenster",
+        f_minimap = "Minikarte",
+        f_tracker = "Questtracker",
+        f_bags = "Taschenfenster",
+        f_groupfinder = "Gruppensuche",
     },
     frFR = {
         title = "Qui fait quoi",
@@ -76,7 +119,9 @@ local STRINGS = {
         chosen = "Vos choix",
         auto = "Réglé automatiquement entre nos addons",
         none = "Rien n'est fait deux fois. Aucun conflit pour l'instant.",
-        vs = "%s ou %s ?",
+        insteadOf = "au lieu de %s",
+        allUs = "Tout : les nôtres",
+        allThem = "Tout : les autres",
         reload = "Recharger l'IU",
         reloadNote = "Un changement nécessite de recharger l'interface.",
         close = "Fermer",
@@ -91,7 +136,9 @@ local STRINGS = {
         chosen = "Tus elecciones",
         auto = "Resuelto automáticamente entre nuestros addons",
         none = "Nada se hace dos veces. Ahora no hay conflictos.",
-        vs = "¿%s o %s?",
+        insteadOf = "en lugar de %s",
+        allUs = "Todo: los nuestros",
+        allThem = "Todo: los otros",
         reload = "Recargar IU",
         reloadNote = "Un cambio necesita recargar la interfaz.",
         close = "Cerrar",
@@ -106,7 +153,9 @@ local STRINGS = {
         chosen = "Le tue scelte",
         auto = "Risolto automaticamente tra i nostri addon",
         none = "Niente viene fatto due volte. Nessun conflitto ora.",
-        vs = "%s o %s?",
+        insteadOf = "invece di %s",
+        allUs = "Tutto: i nostri",
+        allThem = "Tutto: gli altri",
         reload = "Ricarica IU",
         reloadNote = "Una modifica richiede di ricaricare l'interfaccia.",
         close = "Chiudi",
@@ -121,7 +170,9 @@ local STRINGS = {
         chosen = "Suas escolhas",
         auto = "Resolvido automaticamente entre nossos addons",
         none = "Nada é feito duas vezes. Nenhum conflito agora.",
-        vs = "%s ou %s?",
+        insteadOf = "em vez de %s",
+        allUs = "Tudo: os nossos",
+        allThem = "Tudo: os outros",
         reload = "Recarregar IU",
         reloadNote = "Uma mudança precisa recarregar a interface.",
         close = "Fechar",
@@ -136,7 +187,9 @@ local STRINGS = {
         chosen = "Ваш выбор",
         auto = "Решено автоматически между нашими аддонами",
         none = "Ничего не делается дважды. Конфликтов нет.",
-        vs = "%s или %s?",
+        insteadOf = "вместо %s",
+        allUs = "Все: наши",
+        allThem = "Все: другие",
         reload = "Перезагрузить UI",
         reloadNote = "Изменение требует перезагрузки интерфейса.",
         close = "Закрыть",
@@ -151,7 +204,9 @@ local STRINGS = {
         chosen = "선택한 항목",
         auto = "우리 애드온끼리 자동으로 정리됨",
         none = "중복 작업이 없습니다. 현재 충돌 없음.",
-        vs = "%s 또는 %s?",
+        insteadOf = "%s 대신",
+        allUs = "모두: 우리 애드온",
+        allThem = "모두: 다른 애드온",
         reload = "UI 재시작",
         reloadNote = "변경 사항을 적용하려면 UI를 재시작해야 합니다.",
         close = "닫기",
@@ -166,7 +221,9 @@ local STRINGS = {
         chosen = "你的选择",
         auto = "我们的插件之间已自动处理",
         none = "没有重复的功能。目前没有冲突。",
-        vs = "%s 还是 %s？",
+        insteadOf = "代替 %s",
+        allUs = "全部：我们的",
+        allThem = "全部：其他的",
         reload = "重载界面",
         reloadNote = "有更改需要重载界面。",
         close = "关闭",
@@ -181,7 +238,9 @@ local STRINGS = {
         chosen = "你的選擇",
         auto = "我們的插件之間已自動處理",
         none = "沒有重複的功能。目前沒有衝突。",
-        vs = "%s 還是 %s？",
+        insteadOf = "取代 %s",
+        allUs = "全部：我們的",
+        allThem = "全部：其他的",
         reload = "重新載入介面",
         reloadNote = "有變更需要重新載入介面。",
         close = "關閉",
@@ -196,13 +255,30 @@ local STRINGS = {
         chosen = "Twoje wybory",
         auto = "Ustalone automatycznie między naszymi addonami",
         none = "Nic nie jest robione dwa razy. Brak konfliktów.",
-        vs = "%s czy %s?",
+        insteadOf = "zamiast %s",
+        allUs = "Wszystko: nasze",
+        allThem = "Wszystko: inne",
         reload = "Przeładuj UI",
         reloadNote = "Zmiana wymaga przeładowania UI.",
         close = "Zamknij",
         again = "Zapytaj ponownie",
         chat = "%s Wpisz %s, aby zobaczyć, kto co robi.",
         chatAsk = "Czeka pytań o addony robiące to samo: %d.",
+        bothRun = "Teraz działają oba.",
+        turnsOff = "Ten, którego nie wybierzesz, zostanie wyłączony dla tej postaci (po przeładowaniu UI).",
+        pickOff = "Wybór %s wyłącza %s dla tej postaci (po przeładowaniu UI).",
+        offAfterReload = "%s będzie wyłączony dla tej postaci po przeładowaniu UI.",
+        stillOn = "%s nadal działa: wybierz ponownie %s, aby go wyłączyć.",
+        f_nameplates = "Paski nad postaciami (nameplates)",
+        f_meters = "Licznik obrażeń",
+        f_unitframes = "Ramki jednostek",
+        f_raidframes = "Ramki drużyny i rajdu",
+        f_actionbars = "Paski akcji",
+        f_chat = "Okno czatu",
+        f_minimap = "Minimapa",
+        f_tracker = "Tracker questów",
+        f_bags = "Okno torby",
+        f_groupfinder = "Wyszukiwarka grup",
     },
 }
 STRINGS.esMX = STRINGS.esES
@@ -247,33 +323,221 @@ local function SafeRows(p)
     return out
 end
 
--- Every row of every addon, split in three lists: { provider, row } pairs.
+-- The shown name of an addon folder, when one of our providers is that addon.
+function C:TitleOf(folder)
+    for _, p in ipairs(self.providers) do
+        if p.folder == folder then return p.title or folder end
+    end
+    return folder
+end
+
+-- Feature, owner and the addon stepping aside of an automatic row. Older providers do not send them, so they are
+-- read from the row's parts: an id "feature>offFolder" (the owner's row), or us = the provider stepping aside and
+-- them = the owner.
+local function AutoParts(center, p, r)
+    local id = tostring(r.id)
+    local feature = r.feature or id:match("^([^>]+)") or id
+    local offFolder = id:match(">(.+)$")
+    local owner = r.owner or (offFolder and (p.title or p.folder)) or r.them or (p.title or p.folder)
+    local off = r.off or (offFolder and center:TitleOf(offFolder)) or r.us or (p.title or p.folder)
+    return tostring(feature), tostring(owner), tostring(off)
+end
+
+-- Every row of every addon, split in three lists of { provider, row, key } items. Automatic rows about the same
+-- feature and owner are one item: `offs` lists every addon that steps aside, the owner's own row gives the label.
 function C:Collect()
     local ask, chosen, auto = {}, {}, {}
+    local merged = {}
     for _, p in ipairs(self.providers) do
         for _, r in ipairs(SafeRows(p)) do
-            local item = { provider = p, row = r }
             if r.auto then
-                auto[#auto + 1] = item
-            elseif r.choice == "us" or r.choice == "them" then
-                chosen[#chosen + 1] = item
+                local feature, owner, off = AutoParts(self, p, r)
+                local key = "auto:" .. feature .. ">" .. owner
+                local item = merged[key]
+                if not item then
+                    item = { provider = p, row = r, key = key, owner = owner, offs = {}, auto = true }
+                    merged[key] = item
+                    auto[#auto + 1] = item
+                elseif (p.title or p.folder) == owner then
+                    item.provider, item.row = p, r
+                end
+                local known = false
+                for _, o in ipairs(item.offs) do known = known or o == off end
+                if not known and off ~= owner then item.offs[#item.offs + 1] = off end
             else
-                ask[#ask + 1] = item
+                local item = { provider = p, row = r, key = p.folder .. ":" .. tostring(r.id) }
+                if r.choice == "us" or r.choice == "them" then
+                    chosen[#chosen + 1] = item
+                else
+                    ask[#ask + 1] = item
+                end
             end
         end
     end
     return ask, chosen, auto
 end
 
-function C:Choose(provider, id, choice)
-    if type(provider.Choose) ~= "function" then return end
-    local ok, reload = pcall(provider.Choose, id, choice)
-    if ok and reload then self.needReload = true end
-    if self.frame and self.frame:IsShown() then self:Refresh() end
+---------------------------------------------------------------------------
+-- Whole addons and modules: turned off (or back on) in the addon list for this character, the way the game's
+-- AddOns list and EllesmereUI's own module switch do it. It takes effect after a UI reload.
+---------------------------------------------------------------------------
+
+C.pendingOff = type(C.pendingOff) == "table" and C.pendingOff or {}
+
+local function AddonLoaded(folder)
+    local CA = C_AddOns
+    local fn = (CA and CA.IsAddOnLoaded) or IsAddOnLoaded
+    if not fn then return false end
+    local ok, loaded = pcall(fn, folder)
+    return ok and loaded and true or false
+end
+C.AddonLoaded = AddonLoaded
+
+-- An addon's shown name: its title without color codes, else its folder.
+local function AddonTitle(folder)
+    local CA = C_AddOns
+    local fn = (CA and CA.GetAddOnMetadata) or GetAddOnMetadata
+    local ok, title = false, nil
+    if fn then ok, title = pcall(fn, folder, "Title") end
+    if not ok or type(title) ~= "string" or title == "" then return folder end
+    title = title:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("^%s+", ""):gsub("%s+$", "")
+    return title ~= "" and title or folder
+end
+
+function C:SetAddonOn(folder, on)
+    local CA = C_AddOns
+    local fn = on and ((CA and CA.EnableAddOn) or EnableAddOn) or ((CA and CA.DisableAddOn) or DisableAddOn)
+    if not fn then return false end
+    local who = UnitName and UnitName("player") or nil
+    if not pcall(fn, folder, who) then return false end
+    if CA and CA.SaveAddOns then pcall(CA.SaveAddOns) end
+    -- EllesmereUI's own switch marks its bags as the player's pick, so its start-up check leaves them alone
+    if folder == "EllesmereUIBags" and type(_G.EllesmereUIDB) == "table" then _G.EllesmereUIDB.bagsUserChosen = true end
+    if on then self.pendingOff[folder] = nil else self.pendingOff[folder] = true end
+    self.needReload = true
+    return true
+end
+
+-- A row may name the addon that stops when a side is picked: offFolder (theirs, when "us" is picked) and
+-- ourFolder (when "them" is picked). An earlier pick of this session is undone when the answer changes.
+local function ApplyFolders(center, row, choice)
+    if type(row) ~= "table" then return end
+    local keep = { [tostring(row.offFolder)] = choice == "us", [tostring(row.ourFolder)] = choice == "them" }
+    for _, folder in ipairs({ row.offFolder, row.ourFolder }) do
+        if folder and center.pendingOff[folder] and not keep[folder] then center:SetAddonOn(folder, true) end
+    end
+    if choice == "us" and row.offFolder and not center.pendingOff[row.offFolder] then
+        center:SetAddonOn(row.offFolder, false)
+    elseif choice == "them" and row.ourFolder and not center.pendingOff[row.ourFolder] then
+        center:SetAddonOn(row.ourFolder, false)
+    end
+end
+
+local function CallChoose(center, provider, id, choice, row)
+    if type(provider.Choose) == "function" then
+        local ok, reload = pcall(provider.Choose, id, choice)
+        if ok and reload then center.needReload = true end
+    end
+    ApplyFolders(center, row, choice)
+end
+
+function C:Choose(provider, id, choice, row)
+    CallChoose(self, provider, id, choice, row)
+    if self.frame and self.frame:IsShown() then self:Refresh(true) end
+end
+
+-- Every open question to one side at once ("us" or "them").
+function C:ChooseAll(choice)
+    local ask = self:Collect()
+    for _, item in ipairs(ask) do
+        if item.row.choice == nil then CallChoose(self, item.provider, item.row.id, choice, item.row) end
+    end
+    if self.frame and self.frame:IsShown() then self:Refresh(true) end
+end
+
+-- A table kept between sessions for the center's own questions: the first provider that lends one.
+function C:Store()
+    for _, p in ipairs(self.providers) do
+        if type(p.Store) == "function" then
+            local ok, t = pcall(p.Store)
+            if ok and type(t) == "table" then return t end
+        end
+    end
+    self.sessionStore = self.sessionStore or {}
+    return self.sessionStore
 end
 
 ---------------------------------------------------------------------------
--- Window
+-- The center's own questions: an EllesmereUI module and a whole addon made for the same job, both loaded
+-- (EllesmereUI Nameplates and Plater). The one not picked is turned off for this character.
+---------------------------------------------------------------------------
+
+local MODULE_PAIRS = {
+    { id = "nameplates", label = "f_nameplates", module = "EllesmereUINameplates",
+        rivals = { "Plater", "Kui_Nameplates", "TidyPlates_ThreatPlates", "ThreatPlates", "NeatPlates", "TidyPlates" } },
+    { id = "meters", label = "f_meters", module = "EllesmereUIDamageMeters", rivals = { "Details", "Skada", "Recount" } },
+    { id = "unitframes", label = "f_unitframes", module = "EllesmereUIUnitFrames",
+        rivals = { "ShadowedUnitFrames", "PitBull4", "Stuf", "UnhaltedUnitFrames" } },
+    { id = "raidframes", label = "f_raidframes", module = "EllesmereUIRaidFrames",
+        rivals = { "Cell", "Grid2", "VuhDo", "HealBot" } },
+    { id = "actionbars", label = "f_actionbars", module = "EllesmereUIActionBars", rivals = { "Bartender4", "Dominos" } },
+    { id = "chat", label = "f_chat", module = "EllesmereUIChat", rivals = { "Prat-3.0", "Chattynator" } },
+    { id = "minimap", label = "f_minimap", module = "EllesmereUIMinimap", rivals = { "SexyMap", "BasicMinimap" } },
+    { id = "tracker", label = "f_tracker", module = "EllesmereUIQuestTracker", rivals = { "!KalielsTracker" } },
+    { id = "bags", label = "f_bags", module = "EllesmereUIBags",
+        rivals = { "Bagnon", "Baganator", "AdiBags", "ArkInventory", "BetterBags", "Combuctor", "Sorted" } },
+    { id = "groupfinder", label = "f_groupfinder", module = "EllesmereUIGroupFinder", rivals = { "PremadeGroupsFilter" } },
+}
+C.MODULE_PAIRS = MODULE_PAIRS
+
+-- Short names where a title is long or odd.
+local SHORT = {
+    ["!KalielsTracker"] = "Kaliel's Tracker", ["Prat-3.0"] = "Prat", ["Kui_Nameplates"] = "KuiNameplates",
+    TidyPlates_ThreatPlates = "Threat Plates", ThreatPlates = "Threat Plates", Details = "Details!",
+    ShadowedUnitFrames = "Shadowed UF",
+}
+
+local function ShortName(folder)
+    return SHORT[folder] or AddonTitle(folder)
+end
+C.ShortName = ShortName
+
+C.pairPick = type(C.pairPick) == "table" and C.pairPick or {}
+
+local function PairAsked()
+    local store = C:Store()
+    if type(store.pairsAsked) ~= "table" then store.pairsAsked = {} end
+    return store.pairsAsked
+end
+
+local function PairRows()
+    local rows = {}
+    for _, pair in ipairs(MODULE_PAIRS) do
+        if AddonLoaded(pair.module) then
+            for _, rival in ipairs(pair.rivals) do
+                if AddonLoaded(rival) then
+                    local id = pair.id .. ":" .. rival
+                    -- the button says "EllesmereUI" (the row names the job), the notes the module's full name
+                    local pick = C.pairPick[id]
+                    rows[#rows + 1] = { id = id, label = T(pair.label), us = "EllesmereUI", them = ShortName(rival),
+                        usName = ShortName(pair.module), choice = pick, asked = PairAsked()[id] == true,
+                        note = pick == nil and T("bothRun") or nil, offFolder = rival, ourFolder = pair.module }
+                end
+            end
+        end
+    end
+    return rows
+end
+
+C:Register({
+    folder = "~Modules", title = "EllesmereUI",
+    Rows = PairRows,
+    Choose = function(id, choice) C.pairPick[id] = choice end,
+    MarkAsked = function(id) PairAsked()[id] = true end,
+})
+
+---------------------------------------------------------------------------
+-- Widgets
 ---------------------------------------------------------------------------
 
 local function Fill(region, c)
@@ -310,15 +574,19 @@ local function Text(parent, font, color, size)
     return fs
 end
 
+local function Dim(fs) fs:SetTextColor(STYLE.dim[1], STYLE.dim[2], STYLE.dim[3], 1) end
+
 -- A flat button; `selected` fills it with the accent.
-local function FlatButton(parent, label, width)
+local function FlatButton(parent, label, width, height)
     local b = CreateFrame("Button", nil, parent)
-    b:SetSize(width or 110, 22)
+    b:SetSize(width or 110, height or 22)
     b.bg = b:CreateTexture(nil, "BACKGROUND")
     b.bg:SetAllPoints()
     b.label = Text(b, "GameFontHighlightSmall")
-    b.label:SetPoint("CENTER")
+    b.label:SetPoint("LEFT", 6, 0)
+    b.label:SetPoint("RIGHT", -6, 0)
     b.label:SetJustifyH("CENTER")
+    if b.label.SetWordWrap then b.label:SetWordWrap(false) end
     b.label:SetText(label)
     function b:SetSelected(on)
         self.selected = on and true or false
@@ -329,11 +597,14 @@ local function FlatButton(parent, label, width)
         else
             Fill(self.bg, STYLE.panel)
             Border(self, STYLE.border)
-            self.label:SetTextColor(STYLE.dim[1], STYLE.dim[2], STYLE.dim[3], 1)
+            Dim(self.label)
         end
     end
     b:SetScript("OnEnter", function(self)
-        if not self.selected then Border(self, { STYLE.accent[1], STYLE.accent[2], STYLE.accent[3], 0.7 }) end
+        if not self.selected then
+            Border(self, { STYLE.accent[1], STYLE.accent[2], STYLE.accent[3], 0.7 })
+            self.label:SetTextColor(STYLE.text[1], STYLE.text[2], STYLE.text[3], 1)
+        end
     end)
     b:SetScript("OnLeave", function(self) self:SetSelected(self.selected) end)
     b:SetSelected(false)
@@ -341,12 +612,93 @@ local function FlatButton(parent, label, width)
 end
 C.FlatButton = FlatButton
 
-local WIDTH, PAD = 560, 16
+-- A borderless text button (secondary actions): dim, white on hover.
+local function LinkButton(parent, label)
+    local b = CreateFrame("Button", nil, parent)
+    b.label = Text(b, "GameFontHighlightSmall", STYLE.dim)
+    b.label:SetPoint("CENTER")
+    function b:SetLabel(text)
+        self.label:SetText(text)
+        self:SetSize(math.ceil(self.label:GetStringWidth()) + 12, 22)
+    end
+    b:SetScript("OnEnter", function(self) self.label:SetTextColor(1, 1, 1, 1) end)
+    b:SetScript("OnLeave", function(self) Dim(self.label) end)
+    b:SetLabel(label)
+    return b
+end
+
+---------------------------------------------------------------------------
+-- Window
+---------------------------------------------------------------------------
+
+local WIDTH, PAD = 600, 16
+local BODY = WIDTH - 2 * PAD        -- width of the list; its scroll bar sits in the right margin
+local SIDE = 140                   -- width of one half of the "who does it" switch
+local MAXVIEW, FOOT = 430, 50
+
+-- The list's scroll bar: a thin thumb that follows the wheel and can be dragged.
+local function UpdateBar(f)
+    local view, total = f.viewHeight or 1, f.body:GetHeight()
+    local max = math.max(0, total - view)
+    if max <= 0 then
+        f.track:Hide()
+        f.scroll:SetVerticalScroll(0)
+        return
+    end
+    f.track:Show()
+    local thumb = math.max(24, view * view / total)
+    f.thumb:SetHeight(thumb)
+    local pos = (view - thumb) * (f.scroll:GetVerticalScroll() / max)
+    f.thumb:ClearAllPoints()
+    f.thumb:SetPoint("TOP", f.track, "TOP", 0, -pos)
+end
+
+local function ScrollTo(f, value)
+    local max = math.max(0, f.body:GetHeight() - (f.viewHeight or 1))
+    f.scroll:SetVerticalScroll(math.min(max, math.max(0, value)))
+    UpdateBar(f)
+end
+
+local function CreateScrollBar(f)
+    f.track = CreateFrame("Frame", nil, f)
+    f.track:SetWidth(4)
+    f.track:SetPoint("TOPLEFT", f.scroll, "TOPRIGHT", 6, 0)
+    f.track:SetPoint("BOTTOMLEFT", f.scroll, "BOTTOMRIGHT", 6, 0)
+    f.track.bg = f.track:CreateTexture(nil, "BACKGROUND")
+    f.track.bg:SetAllPoints()
+    Fill(f.track.bg, STYLE.panel)
+    f.thumb = CreateFrame("Frame", nil, f.track)
+    f.thumb:SetWidth(4)
+    f.thumb.bg = f.thumb:CreateTexture(nil, "ARTWORK")
+    f.thumb.bg:SetAllPoints()
+    Fill(f.thumb.bg, STYLE.border)
+    f.thumb:EnableMouse(true)
+    f.thumb:SetScript("OnEnter", function(t) Fill(t.bg, STYLE.accent) end)
+    f.thumb:SetScript("OnLeave", function(t) if not t.drag then Fill(t.bg, STYLE.border) end end)
+    f.thumb:SetScript("OnMouseDown", function(t)
+        local _, y = GetCursorPosition()
+        t.drag = { y = y / t:GetEffectiveScale(), scroll = f.scroll:GetVerticalScroll() }
+    end)
+    f.thumb:SetScript("OnMouseUp", function(t)
+        t.drag = nil
+        Fill(t.bg, STYLE.border)
+    end)
+    f.thumb:SetScript("OnUpdate", function(t)
+        if not t.drag then return end
+        local _, y = GetCursorPosition()
+        local view, total = f.viewHeight or 1, f.body:GetHeight()
+        local room = view - t:GetHeight()
+        if room <= 0 then return end
+        local moved = t.drag.y - y / t:GetEffectiveScale()
+        ScrollTo(f, t.drag.scroll + moved * (total - view) / room)
+    end)
+    f.track:Hide()
+end
 
 function C:Create()
     if self.frame then return self.frame end
     local f = CreateFrame("Frame", "MonraConflictCenterFrame", UIParent)
-    f:SetSize(WIDTH, 460)
+    f:SetSize(WIDTH, 300)
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
     f:SetToplevel(true)
@@ -371,41 +723,41 @@ function C:Create()
     f.title:SetText(T("title"))
     f.sub = Text(f, "GameFontHighlightSmall", STYLE.dim)
     f.sub:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -6)
-    f.sub:SetWidth(WIDTH - 2 * PAD)
+    f.sub:SetWidth(WIDTH - 2 * PAD - 24)
     f.sub:SetText(T("sub"))
 
-    f.closeX = CreateFrame("Button", nil, f)
-    f.closeX:SetSize(20, 20)
-    f.closeX:SetPoint("TOPRIGHT", -8, -8)
-    f.closeX.label = Text(f.closeX, "GameFontNormal", STYLE.dim)
-    f.closeX.label:SetPoint("CENTER")
-    f.closeX.label:SetText("x")
+    f.closeX = FlatButton(f, "X", 22, 22)
+    f.closeX:SetPoint("TOPRIGHT", -10, -10)
     f.closeX:SetScript("OnClick", function() f:Hide() end)
-    f.closeX:SetScript("OnEnter", function(b) b.label:SetTextColor(1, 1, 1, 1) end)
-    f.closeX:SetScript("OnLeave", function(b) b.label:SetTextColor(STYLE.dim[1], STYLE.dim[2], STYLE.dim[3], 1) end)
 
     f.scroll = CreateFrame("ScrollFrame", nil, f)
     f.scroll:SetPoint("TOPLEFT", PAD, -70)
-    f.scroll:SetPoint("BOTTOMRIGHT", -PAD, 50)
+    f.scroll:SetPoint("BOTTOMRIGHT", -PAD, FOOT + 6)
     f.body = CreateFrame("Frame", nil, f.scroll)
-    f.body:SetSize(WIDTH - 2 * PAD, 10)
+    f.body:SetSize(BODY, 10)
     f.scroll:SetScrollChild(f.body)
     f.scroll:EnableMouseWheel(true)
-    f.scroll:SetScript("OnMouseWheel", function(s, delta)
-        local max = math.max(0, f.body:GetHeight() - s:GetHeight())
-        s:SetVerticalScroll(math.min(max, math.max(0, s:GetVerticalScroll() - delta * 40)))
-    end)
+    f.scroll:SetScript("OnMouseWheel", function(s, delta) ScrollTo(f, s:GetVerticalScroll() - delta * 40) end)
+    CreateScrollBar(f)
 
-    f.reloadNote = Text(f, "GameFontHighlightSmall", STYLE.accent)
-    f.reloadNote:SetPoint("BOTTOMLEFT", PAD, 20)
-    f.reloadNote:SetText(T("reloadNote"))
-    f.reload = FlatButton(f, T("reload"), 120)
-    f.reload:SetPoint("BOTTOMRIGHT", -PAD - 110 - 8, 14)
-    f.reload:SetSelected(true)
-    f.reload:SetScript("OnClick", function() if ReloadUI then ReloadUI() end end)
-    f.close = FlatButton(f, T("close"), 110)
-    f.close:SetPoint("BOTTOMRIGHT", -PAD, 14)
+    f.footLine = f:CreateTexture(nil, "ARTWORK")
+    f.footLine:SetPoint("BOTTOMLEFT", PAD, FOOT)
+    f.footLine:SetPoint("BOTTOMRIGHT", -PAD, FOOT)
+    f.footLine:SetHeight(1)
+    Fill(f.footLine, STYLE.border)
+    f.close = FlatButton(f, T("close"), 110, 24)
+    f.close:SetPoint("BOTTOMRIGHT", -PAD, 13)
     f.close:SetScript("OnClick", function() f:Hide() end)
+    f.reload = FlatButton(f, T("reload"), 120, 24)
+    f.reload:SetPoint("RIGHT", f.close, "LEFT", -8, 0)
+    f.reload:SetSelected(true)
+    f.reload:SetScript("OnClick", function()
+        if C_UI and C_UI.Reload then C_UI.Reload() elseif ReloadUI then ReloadUI() end
+    end)
+    f.reloadNote = Text(f, "GameFontHighlightSmall", STYLE.accent)
+    f.reloadNote:SetPoint("LEFT", f, "BOTTOMLEFT", PAD, 13 + 12)
+    f.reloadNote:SetPoint("RIGHT", f.reload, "LEFT", -8, 0)
+    f.reloadNote:SetText(T("reloadNote"))
 
     f.pool = {}
     if UISpecialFrames then tinsert(UISpecialFrames, "MonraConflictCenterFrame") end
@@ -414,118 +766,295 @@ function C:Create()
     return f
 end
 
-local function Header(f, i, y, text)
+-- A section caption: title, how many rows, a line under it; the questions' caption has the "All:" buttons.
+local function Header(center, f, i, y, text, count, bulk)
     local h = f.pool["h" .. i]
     if not h then
         h = CreateFrame("Frame", nil, f.body)
-        h:SetHeight(22)
+        h:SetHeight(24)
         h.text = Text(h, "GameFontNormal", STYLE.accent)
-        h.text:SetPoint("LEFT", 0, 0)
+        h.text:SetPoint("BOTTOMLEFT", 0, 6)
+        h.count = Text(h, "GameFontHighlightSmall", STYLE.dim)
+        h.count:SetPoint("LEFT", h.text, "RIGHT", 8, 0)
         h.line = h:CreateTexture(nil, "ARTWORK")
         h.line:SetPoint("BOTTOMLEFT")
         h.line:SetPoint("BOTTOMRIGHT")
         h.line:SetHeight(1)
         Fill(h.line, STYLE.border)
+        h.allThem = LinkButton(h, T("allThem"))
+        h.allThem:SetPoint("BOTTOMRIGHT", 0, 2)
+        h.allUs = LinkButton(h, T("allUs"))
+        h.allUs:SetPoint("RIGHT", h.allThem, "LEFT", -4, 0)
+        h.allUs:SetScript("OnClick", function() center:ChooseAll("us") end)
+        h.allThem:SetScript("OnClick", function() center:ChooseAll("them") end)
         f.pool["h" .. i] = h
     end
     h:ClearAllPoints()
     h:SetPoint("TOPLEFT", 0, -y)
     h:SetPoint("TOPRIGHT", 0, -y)
     h.text:SetText(text)
+    h.count:SetText(count and count > 0 and tostring(count) or "")
+    h.allUs:SetShown(bulk and true or false)
+    h.allThem:SetShown(bulk and true or false)
     h:Show()
-    return y + 28
+    return y + 24 + 6
 end
 
-local function Row(center, f, i, y, item)
-    local key = "r" .. i
+local function RowFrame(f, key)
     local r = f.pool[key]
-    if not r then
-        r = CreateFrame("Frame", nil, f.body)
-        r.bg = r:CreateTexture(nil, "BACKGROUND")
-        r.bg:SetAllPoints()
-        Fill(r.bg, STYLE.panel)
-        Border(r, STYLE.border)
-        r.addon = Text(r, "GameFontDisableSmall", STYLE.dim)
-        r.addon:SetPoint("TOPRIGHT", -8, -7)
-        r.addon:SetJustifyH("RIGHT")
-        r.label = Text(r, "GameFontHighlight")
-        r.label:SetPoint("TOPLEFT", 8, -7)
-        r.label:SetPoint("RIGHT", r.addon, "LEFT", -8, 0)
-        r.note = Text(r, "GameFontHighlightSmall", STYLE.dim)
-        r.note:SetPoint("TOPLEFT", r.label, "BOTTOMLEFT", 0, -4)
-        r.note:SetWidth(WIDTH - 2 * PAD - 16)
-        r.us = FlatButton(r, "", 150)
-        r.them = FlatButton(r, "", 150)
-        r.again = FlatButton(r, T("again"), 110)
-        f.pool[key] = r
-    end
-    local row, p = item.row, item.provider
+    if r then return r, false end
+    r = CreateFrame("Frame", nil, f.body)
+    r.bg = r:CreateTexture(nil, "BACKGROUND")
+    r.bg:SetAllPoints()
+    r.mark = r:CreateTexture(nil, "ARTWORK")
+    r.mark:SetPoint("TOPLEFT")
+    r.mark:SetPoint("BOTTOMLEFT")
+    r.mark:SetWidth(2)
+    Fill(r.mark, STYLE.accent)
+    r.label = Text(r, "GameFontHighlight")
+    r.note = Text(r, "GameFontHighlightSmall", STYLE.dim)
+    r.hint = Text(r, "GameFontHighlightSmall", STYLE.accent)
+    r.owner = Text(r, "GameFontHighlightSmall", STYLE.good)
+    r.owner:SetJustifyH("RIGHT")
+    r.offs = Text(r, "GameFontHighlightSmall", STYLE.dim)
+    r.offs:SetJustifyH("RIGHT")
+    if r.owner.SetWordWrap then r.owner:SetWordWrap(false); r.offs:SetWordWrap(false) end
+    f.pool[key] = r
+    return r, true
+end
+
+local function Place(r, y)
     r:ClearAllPoints()
     r:SetPoint("TOPLEFT", 0, -y)
     r:SetPoint("TOPRIGHT", 0, -y)
-    r.addon:SetText(p.title or p.folder)
-    r.label:SetText(tostring(row.label or row.feature or row.id))
-    local note = row.note
-    if not row.auto and (row.us and row.them) and row.choice == nil then
-        note = string.format(T("vs"), tostring(row.us), tostring(row.them)) .. (note and ("  " .. note) or "")
+    r:Show()
+end
+
+-- A question or a choice: the feature and why on the left, the "who does it" switch on the right.
+local function ChoiceRow(center, f, i, y, item, open)
+    local r, new = RowFrame(f, "r" .. i)
+    if new or not r.us then
+        r.us = FlatButton(r, "", SIDE, 24)
+        r.them = FlatButton(r, "", SIDE, 24)
+        r.them:SetPoint("TOPRIGHT", -10, -9)
+        r.us:SetPoint("RIGHT", r.them, "LEFT", 1, 0)
+        r.again = LinkButton(r, T("again"))
+        r.again:SetPoint("RIGHT", r.us, "LEFT", -6, 0)
     end
-    if row.hint then note = (note and (note .. "\n") or "") .. "|c" .. Hex(STYLE.accent) .. row.hint .. "|r" end
+    local row, p = item.row, item.provider
+    Place(r, y)
+    Fill(r.bg, STYLE.panel)
+    Border(r, STYLE.border)
+    r.mark:SetShown(open and row.choice == nil)
+    r.owner:Hide(); r.offs:Hide()
+    r.tip = nil
+    r:EnableMouse(false)
+    r:SetScript("OnEnter", nil)
+    r:SetScript("OnLeave", nil)
+
+    r.us.label:SetText(tostring(row.us or p.title or "?"))
+    r.them.label:SetText(tostring(row.them or "?"))
+    r.us:SetSelected(row.choice == "us")
+    r.them:SetSelected(row.choice == "them")
+    r.us:SetScript("OnClick", function() center:Choose(p, row.id, "us", row) end)
+    r.them:SetScript("OnClick", function() center:Choose(p, row.id, "them", row) end)
+    r.again:SetScript("OnClick", function() center:Choose(p, row.id, nil, row) end)
+    r.us:Show(); r.them:Show()
+    r.again:SetShown(row.choice ~= nil)
+
+    local left = 12
+    local textW = BODY - left - 10 - 2 * SIDE - 12 - (row.choice ~= nil and (r.again:GetWidth() + 6) or 0)
+    r.label:ClearAllPoints()
+    r.label:SetPoint("TOPLEFT", left, -9)
+    r.label:SetWidth(textW)
+    r.label:SetText(tostring(row.label or row.feature or row.id))
+    r.label:SetTextColor(STYLE.text[1], STYLE.text[2], STYLE.text[3], 1)
+    local textH = r.label:GetStringHeight()
+    local note, hint = row.note, row.hint
+    -- a whole addon stops with a pick: say which, before and after
+    local usName, themName = row.usName or row.us or p.title, row.themName or row.them
+    local pending = (row.offFolder and center.pendingOff[row.offFolder] and themName)
+        or (row.ourFolder and center.pendingOff[row.ourFolder] and usName)
+    local still = (row.choice == "us" and row.offFolder and AddonLoaded(row.offFolder) and themName)
+        or (row.choice == "them" and row.ourFolder and AddonLoaded(row.ourFolder) and usName)
+    if pending then
+        hint = string.format(T("offAfterReload"), tostring(pending))
+    elseif still then
+        -- turned back on by hand since: the same pick turns it off again
+        local pick = row.choice == "us" and (row.us or p.title) or row.them
+        hint = string.format(T("stillOn"), tostring(still), tostring(pick))
+    elseif row.choice == nil and (row.offFolder or row.ourFolder) then
+        local more = (row.offFolder and row.ourFolder) and T("turnsOff")
+            or string.format(T("pickOff"), tostring(row.us or p.title), tostring(themName))
+        note = note and (note .. " " .. more) or more
+    end
+    r.note:ClearAllPoints()
+    r.note:SetPoint("TOPLEFT", r.label, "BOTTOMLEFT", 0, -3)
+    r.note:SetWidth(textW)
     r.note:SetText(note or "")
-    local h = 14 + r.label:GetStringHeight() + 4 + (note and r.note:GetStringHeight() or 0)
-    if row.auto then
-        r.label:SetTextColor(STYLE.good[1], STYLE.good[2], STYLE.good[3], 1)
-        r.us:Hide(); r.them:Hide(); r.again:Hide()
+    r.note:SetShown(note ~= nil)
+    if note then textH = textH + 3 + r.note:GetStringHeight() end
+    if textH < 24 then
+        -- a short text sits level with the switch
+        r.label:SetPoint("TOPLEFT", left, -(9 + math.floor((24 - textH) / 2)))
+    end
+    local h = math.max(9 + 24 + 9, 9 + textH + 9)
+    r.hint:ClearAllPoints()
+    if hint then
+        r.hint:SetPoint("TOPLEFT", left, -(h - 3))
+        r.hint:SetWidth(BODY - left - 10)
+        r.hint:SetText(tostring(hint))
+        r.hint:Show()
+        h = h - 3 + r.hint:GetStringHeight() + 9
     else
-        r.label:SetTextColor(STYLE.text[1], STYLE.text[2], STYLE.text[3], 1)
-        r.us.label:SetText(tostring(row.us or "?"))
-        r.them.label:SetText(tostring(row.them or "?"))
-        r.us:ClearAllPoints(); r.them:ClearAllPoints(); r.again:ClearAllPoints()
-        r.us:SetPoint("TOPLEFT", 8, -h)
-        r.them:SetPoint("LEFT", r.us, "RIGHT", 8, 0)
-        r.again:SetPoint("LEFT", r.them, "RIGHT", 8, 0)
-        r.us:SetSelected(row.choice == "us")
-        r.them:SetSelected(row.choice == "them")
-        r.us:SetScript("OnClick", function() center:Choose(p, row.id, "us") end)
-        r.them:SetScript("OnClick", function() center:Choose(p, row.id, "them") end)
-        r.again:SetScript("OnClick", function() center:Choose(p, row.id, nil) end)
-        r.us:Show(); r.them:Show()
-        if row.choice then r.again:Show() else r.again:Hide() end
-        h = h + 22 + 8
+        r.hint:Hide()
     end
     r:SetHeight(h)
-    r:Show()
-    if not row.auto and type(p.MarkAsked) == "function" and not row.asked then pcall(p.MarkAsked, row.id) end
+    if type(p.MarkAsked) == "function" and not row.asked then pcall(p.MarkAsked, row.id) end
     return y + h + 6
 end
 
-function C:Refresh()
+local function ShowNote(r)
+    if not (GameTooltip and r.tip) then return end
+    GameTooltip:SetOwner(r, "ANCHOR_RIGHT")
+    GameTooltip:SetText(r.tip, 1, 1, 1, 1, true)
+    GameTooltip:Show()
+end
+
+local function HideNote()
+    if GameTooltip then GameTooltip:Hide() end
+end
+
+-- An automatic one: one line, the feature on the left, who does it (and instead of whom) on the right; the
+-- providers' notes in a tooltip.
+local function AutoRow(f, i, y, item, odd)
+    local r = RowFrame(f, "r" .. i)
+    local row = item.row
+    Place(r, y)
+    Fill(r.bg, odd and STYLE.panel or STYLE.panelHi)
+    Border(r, STYLE.bg)
+    r.mark:Hide()
+    r.note:Hide(); r.hint:Hide()
+    if r.us then r.us:Hide(); r.them:Hide(); r.again:Hide() end
+
+    -- right side: who does it (green), then instead of whom (dim)
+    local maxW = math.floor(BODY * 0.6)
+    r.offs:ClearAllPoints()
+    r.offs:SetPoint("RIGHT", -10, 0)
+    r.offs:SetWidth(0)
+    r.offs:SetText(#item.offs > 0 and string.format(T("insteadOf"), table.concat(item.offs, ", ")) or "")
+    local offsW = #item.offs > 0 and math.min(math.ceil(r.offs:GetStringWidth()) + 2, maxW - 60) or 0
+    r.offs:SetWidth(math.max(offsW, 1))
+    r.offs:SetShown(offsW > 0)
+    r.owner:ClearAllPoints()
+    if offsW > 0 then r.owner:SetPoint("RIGHT", r.offs, "LEFT", -6, 0) else r.owner:SetPoint("RIGHT", -10, 0) end
+    r.owner:SetWidth(0)
+    r.owner:SetText(item.owner)
+    r.owner:Show()
+    local ownerW = math.min(math.ceil(r.owner:GetStringWidth()) + 2, maxW - offsW)
+    r.owner:SetWidth(ownerW)
+    ownerW = ownerW + (offsW > 0 and offsW + 6 or 0)
+    r.label:ClearAllPoints()
+    r.label:SetPoint("LEFT", 12, 0)
+    r.label:SetWidth(BODY - 12 - 10 - ownerW - 12)
+    if r.label.SetWordWrap then r.label:SetWordWrap(false) end
+    r.label:SetText(tostring(row.label or row.feature or row.id))
+    r.label:SetTextColor(STYLE.text[1], STYLE.text[2], STYLE.text[3], 1)
+    r:SetHeight(28)
+    r.tip = row.note and tostring(row.note) or nil
+    r:EnableMouse(r.tip ~= nil)
+    r:SetScript("OnEnter", ShowNote)
+    r:SetScript("OnLeave", HideNote)
+    return y + 28
+end
+
+-- Lays the rows out. `keep` (after a click) keeps every row in the section it had when the window opened and keeps
+-- the scroll position, so nothing jumps away under the mouse; a fresh open sorts again.
+function C:Refresh(keep)
     local f = self:Create()
-    for _, w in pairs(f.pool) do w:Hide() end
-    local ask, chosen, auto = self:Collect()
-    local y, hi, ri = 0, 0, 0
-    local function section(title, list)
-        if #list == 0 then return end
-        hi = hi + 1
-        y = Header(f, hi, y, title)
-        for _, item in ipairs(list) do
-            ri = ri + 1
-            y = Row(self, f, ri, y, item)
-        end
-        y = y + 6
+    for _, w in pairs(f.pool) do
+        w:Hide()
+        if w.label and w.label.SetWordWrap then w.label:SetWordWrap(true) end
     end
-    section(T("ask"), ask)
-    section(T("chosen"), chosen)
-    section(T("auto"), auto)
+    local ask, chosen, auto = self:Collect()
+    if keep and self.placed then
+        local placed, order = self.placed, self.order
+        local a2, c2 = {}, {}
+        for _, list in ipairs({ ask, chosen }) do
+            for _, item in ipairs(list) do
+                local was = placed[item.key]
+                if was == "chosen" or (was == nil and item.row.choice ~= nil) then
+                    c2[#c2 + 1] = item
+                else
+                    a2[#a2 + 1] = item
+                end
+            end
+        end
+        local function byOrder(a, b) return (order[a.key] or math.huge) < (order[b.key] or math.huge) end
+        table.sort(a2, byOrder)
+        table.sort(c2, byOrder)
+        ask, chosen = a2, c2
+    end
+    self.placed, self.order = {}, {}
+    for n, item in ipairs(ask) do self.placed[item.key], self.order[item.key] = "ask", n end
+    for n, item in ipairs(chosen) do self.placed[item.key], self.order[item.key] = "chosen", #ask + n end
+
+    local y, hi, ri = 0, 0, 0
+    local open = 0
+    for _, item in ipairs(ask) do
+        if item.row.choice == nil then open = open + 1 end
+    end
+    if #ask > 0 then
+        hi = hi + 1
+        y = Header(self, f, hi, y, T("ask"), open, open >= 2)
+        for _, item in ipairs(ask) do
+            ri = ri + 1
+            y = ChoiceRow(self, f, ri, y, item, true)
+        end
+        y = y + 8
+    end
+    if #chosen > 0 then
+        hi = hi + 1
+        y = Header(self, f, hi, y, T("chosen"), #chosen)
+        for _, item in ipairs(chosen) do
+            ri = ri + 1
+            y = ChoiceRow(self, f, ri, y, item, false)
+        end
+        y = y + 8
+    end
+    if #auto > 0 then
+        hi = hi + 1
+        y = Header(self, f, hi, y, T("auto"), #auto)
+        for n, item in ipairs(auto) do
+            ri = ri + 1
+            y = AutoRow(f, ri, y, item, n % 2 == 1)
+        end
+        y = y + 8
+    end
     if not f.empty then
         f.empty = Text(f.body, "GameFontHighlight", STYLE.dim)
         f.empty:SetPoint("TOPLEFT", 0, -8)
         f.empty:SetText(T("none"))
     end
     f.empty:SetShown(y == 0)
-    f.body:SetHeight(math.max(y, 20))
-    f.scroll:SetVerticalScroll(0)
-    f.reload:SetShown(self.needReload and true or false)
-    f.reloadNote:SetShown(self.needReload and true or false)
+    if y > 0 then y = y - 8 end
+    local content = math.max(y, 36)
+    f.body:SetHeight(content)
+
+    -- The window fits its list, up to a limit; the list scrolls past it.
+    local head = PAD + f.title:GetStringHeight() + 6 + f.sub:GetStringHeight() + 14
+    f.scroll:ClearAllPoints()
+    f.scroll:SetPoint("TOPLEFT", PAD, -head)
+    f.scroll:SetPoint("BOTTOMRIGHT", -PAD, FOOT + 10)
+    local screen = UIParent and UIParent:GetHeight() or 0
+    local room = screen > 0 and (screen - head - FOOT - 10 - 60) or MAXVIEW
+    f.viewHeight = math.min(content, MAXVIEW, math.max(120, room))
+    f:SetHeight(head + f.viewHeight + 10 + FOOT)
+    ScrollTo(f, keep and f.scroll:GetVerticalScroll() or 0)
+
+    local reload = self.needReload and true or false
+    f.reload:SetShown(reload)
+    f.reloadNote:SetShown(reload)
     return #ask, #chosen, #auto
 end
 

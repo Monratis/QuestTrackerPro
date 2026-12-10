@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.134
+
+- **"Who does what" window reworked** (shared by Monra Bag System, Quest Tracker Pro and Who Won That): each feature is one line, even when two of the addons report the same hand-over, so nothing is listed twice. Every question has a two-sided switch naming both addons; with several questions open, "All: ours" and "All: theirs" answer them at once. An answer stays where you clicked it instead of jumping to another section. Automatic hand-overs are short lines: who does it, and instead of whom. The window fits its content and the screen, and longer lists get a scroll bar.
+- **Whole addons and EllesmereUI modules are turned off properly**: when an EllesmereUI module and an addon made for the same job are both on (EllesmereUI Nameplates and Plater, Damage Meters and Details!, Unit or Raid Frames and Cell / Grid2 / VuhDo, Action Bars and Bartender4 / Dominos, Chat, Minimap, Quest Tracker and Kaliel's Tracker, Bags and Bagnon / Baganator, Group Finder), the window asks which one you want. The one you do not pick is turned off for this character, the way EllesmereUI's own module switch does it, and the window offers the UI reload. "Ask again" before the reload turns it back on.
+- **EllesmereUI's quest tracker is detected again**: its module counts whenever it is loaded, also in its Blizzard and Classic styles and before its settings are ready. Picking Quest Tracker Pro turns the EllesmereUI Quest Tracker module off for this character instead of changing a setting inside it; a setting changed that way by an older version gets its old value back.
+
 ## 1.0.0.133
 
 - **Even lighter in play**: the tracker is not redrawn for bag updates that changed nothing, or for moving between sub-zones of the same zone.
