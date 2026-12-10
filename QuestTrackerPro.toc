@@ -3,7 +3,7 @@
 ## Notes: Quest tracker for WoW Forever: quests of your zone or dungeon, turn-in advice, party progress, quest tooltips, chat links, objective hints, upgrade tags and dungeon reminders (from QuestieDB). /qtp, /mqt
 ## Author: Monratis
 ## X-Credits: Forever dungeon maps by Santiago Reyes (Atlas de Azeroth: Forever, sreyesmaps.com), used with permission
-## Version: 1.0.0.135
+## Version: 1.0.0.136
 ## X-License: MIT
 ## X-Curse-Project-ID: 1842465
 ## X-Website: https://github.com/Monratis/QuestTrackerPro
@@ -20,10 +20,11 @@
 ## Category-zhTW: 任務
 ## IconTexture: Interface\AddOns\QuestTrackerPro\Logo.tga
 ## Dependencies: QuestieDB
-## OptionalDeps: Questie, EllesmereUIQuestTracker, TomTom, Pawn, GearQuestForever, ForeverDungeonJournal, WhoWonThat, MonraBagSystem, Plater, OpenMap, DungeonNav, EllesmereUI, EllesmereUIQoL, ElvUI, Tukui, NDui, GW2_UI, Mastercraft, Leatrix_Plus, AutoTurnIn, !KalielsTracker
+## OptionalDeps: Questie, EllesmereUIQuestTracker, TomTom, Pawn, GearQuestForever, ForeverDungeonJournal, WhoWonThat, MonraBagSystem, Plater, OpenMap, DungeonNav, EllesmereUI, EllesmereUIQoL, ElvUI, Tukui, NDui, GW2_UI, Mastercraft, Leatrix_Plus, AutoTurnIn, !KalielsTracker, GatherMate2
 ## X-Conflict-Handling: auto
-## X-Handles-Conflicts-With: MonraBagSystem, Questie, EllesmereUIQuestTracker, EllesmereUIQoL, NDui, ElvUI, Mastercraft, Leatrix_Plus, AutoTurnIn, !KalielsTracker
+## X-Handles-Conflicts-With: MonraBagSystem, Questie, EllesmereUIQuestTracker, EllesmereUIQoL, NDui, ElvUI, Mastercraft, Leatrix_Plus, AutoTurnIn, !KalielsTracker, GatherMate2
 ## SavedVariablesPerCharacter: QuestTrackerProDB
+## SavedVariables: QuestTrackerProNodes
 libs\MonraConflictCenter.lua
 Locales.lua
 ForeverDrops.lua
@@ -38,6 +39,7 @@ QuestTracker.lua
 QuestGivers.lua
 PartyMap.lua
 ObjectiveMap.lua
+Gathering.lua
 EasyTankRoutes.lua
 EasyTankLocator.lua
 EasyTank.lua

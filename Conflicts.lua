@@ -69,6 +69,27 @@ local function mastercraftProfile()
     return ok and type(p) == "table" and p or nil
 end
 
+-- GatherMate2: its addon object (AceAddon), or nil.
+local function gatherMate()
+    local stub = rawget(_G, "LibStub")
+    if not stub then return nil end
+    local ok, gm = pcall(function() return stub("AceAddon-3.0"):GetAddon("GatherMate2", true) end)
+    return ok and type(gm) == "table" and gm or nil
+end
+
+-- Its profile (AceDB; showMinimap / showWorldMap).
+local function gatherMateProfile()
+    local gm = gatherMate()
+    local ok, p = pcall(function() return gm.db.profile end)
+    return ok and type(p) == "table" and p or nil
+end
+
+-- GatherMate2 draws again at once, as its own options do.
+local function gatherMateRefresh()
+    local gm = gatherMate()
+    if gm then pcall(gm.SendMessage, gm, "GatherMate2ConfigChanged") end
+end
+
 -- ElvUI: the general settings of its current profile (vendorGrays, autoRepair "NONE" / "PLAYER" / "GUILD").
 local function elvGeneral()
     local ok, p = pcall(function() return _G.ElvUI[1].db.general end)
@@ -346,6 +367,38 @@ local LIST = {
         set = function(p, v) p.autoRepair = v and true or false end,
     },
     {
+        -- Gathering nodes on the map and minimap (Gathering.lua). Mastercraft: Settings > Nodes > Show nodes
+        -- ("tracking" / "farming" / "always"; "never" is off). Its saved nodes stay readable for us either way.
+        key = "gather_mastercraft", feature = "gather", addon = "Mastercraft", name = "Mastercraft",
+        profile = mastercraftProfile, label = "CF_GATHER", ours = "gatherNodes", undecided = "yield",
+        get = function(p)
+            local when = p.nodesWhen or "tracking"
+            return when ~= "never" and when or false
+        end,
+        set = function(p, v)
+            if type(v) == "string" then p.nodesWhen = v elseif v then p.nodesWhen = "tracking" else p.nodesWhen = "never" end
+        end,
+    },
+    {
+        -- GatherMate2: its minimap and world map icons ("mw" / "m" / "w": which were on, given back as they were).
+        -- Its nodes (and GatherMate2_Data's) stay readable for us either way.
+        key = "gather_gathermate", feature = "gather", addon = "GatherMate2", name = "GatherMate2",
+        profile = gatherMateProfile, label = "CF_GATHER", ours = "gatherNodes", undecided = "yield",
+        refresh = gatherMateRefresh,
+        get = function(p)
+            local v = (p.showMinimap and "m" or "") .. (p.showWorldMap and "w" or "")
+            return v ~= "" and v or false
+        end,
+        set = function(p, v)
+            if type(v) == "string" then
+                p.showMinimap, p.showWorldMap = v:find("m", 1, true) ~= nil, v:find("w", 1, true) ~= nil
+            else
+                p.showMinimap, p.showWorldMap = v and true or false, v and true or false
+            end
+            gatherMateRefresh()
+        end,
+    },
+    {
         -- ElvUI: General > Vendor Grays and Auto Repair (who pays: kept when given back).
         key = "autoSell_elvui", feature = "autoSell", addon = "ElvUI", name = "ElvUI", profile = elvGeneral,
         label = "CF_AUTO_SELL", ours = "autoSellJunk", undecided = "both",
@@ -380,13 +433,13 @@ local FEATURE_ID = {
     autoAccept = "quest.autoAccept", autoTurnIn = "quest.autoTurnIn", givers = "map.questGivers",
     partyMap = "map.partyObjectives", objectives = "map.questObjectives", nameplates = "nameplate.questIcons",
     linkWindow = "quest.linkWindow", chatLinks = "chat.questLinks", autoSell = "vendor.autoSell",
-    autoRepair = "vendor.autoRepair",
+    autoRepair = "vendor.autoRepair", gather = "map.gatherNodes",
 }
 local FEATURE_LABEL = {
     tracker = "CF_TRACKER", tooltips = "CF_TOOLTIPS", announce = "CF_ANNOUNCE", autoAccept = "CF_AUTO_ACCEPT",
     autoTurnIn = "CF_AUTO_TURNIN", givers = "CF_GIVERS", partyMap = "CF_PARTY_MAP", objectives = "CF_OBJECTIVES",
     nameplates = "CF_NAMEPLATES", linkWindow = "CF_LINK_WINDOW", chatLinks = "CF_CHAT_LINKS",
-    autoSell = "CF_AUTO_SELL", autoRepair = "CF_AUTO_REPAIR",
+    autoSell = "CF_AUTO_SELL", autoRepair = "CF_AUTO_REPAIR", gather = "CF_GATHER",
 }
 C.FEATURE_ID, C.SIBLINGS = FEATURE_ID, SIBLINGS
 local byKey = {}

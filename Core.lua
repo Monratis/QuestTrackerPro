@@ -161,6 +161,12 @@ function ns.InitDB()
     if q.mapAreas == nil then q.mapAreas = true end
     if q.objectiveMap == nil then q.objectiveMap = true end
     if q.objectiveMapMinimap == nil then q.objectiveMapMinimap = true end
+    if q.gatherNodes == nil then q.gatherNodes = true end
+    if q.gatherMinimap == nil then q.gatherMinimap = true end
+    if q.gatherWorldMap == nil then q.gatherWorldMap = true end
+    if q.gatherOnlyCan == nil then q.gatherOnlyCan = false end
+    if q.gatherMastercraft == nil then q.gatherMastercraft = true end
+    if q.gatherGatherMate == nil then q.gatherGatherMate = true end
     if q.questGivers == nil then q.questGivers = true end
     if q.questGiversMinimap == nil then q.questGiversMinimap = true end
     if q.questGiversLow == nil then q.questGiversLow = false end

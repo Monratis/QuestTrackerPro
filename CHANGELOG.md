@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.136
+
+- **New: herbs and ore on the minimap and the world map**, for the gathering professions you have (Herbalism: herbs, Mining: veins). A mark is the herb's or ore's icon in a ring coloured by how hard it is for your skill (red: not yet, orange, yellow, green, grey). Its tooltip shows the skill it needs and yours. Ctrl-click: waypoint. Settings: Map and minimap > Herbs and ore (minimap, world map, only what I can gather now, sources).
+- **Nodes from three sources, each shown once**: the ones you gather (remembered for all your characters), GatherMate2's, and the ones Mastercraft remembered. With GatherMate2_Data installed, the whole world's herbs and veins for Forever show right away, without importing them in GatherMate2.
+- **The game's Find Herbs / Find Minerals is never covered**: while it is on, the minimap marks become empty rings around the game's yellow dots, and the game's own tooltip works. Alt-click a mark to turn the tracking on.
+- **GatherMate2 and Mastercraft in "Who does what"**: both draw nodes too, so you pick which addon draws them. Picking Quest Tracker Pro turns off their icons and keeps reading their nodes. Picking them again gives their settings back as they were. The Integrations page has a new "Herbs & ore" section.
+
 ## 1.0.0.135
 
 - **"Who does what" window: one section per addon**: Monra Bag System, Quest Tracker Pro, Who Won That and EllesmereUI each get their own section with their questions and answers, open questions first. A section with several rows has a "<addon> for all" button that gives that addon every one of its jobs. The old "All: ours" / "All: theirs" buttons are gone.
