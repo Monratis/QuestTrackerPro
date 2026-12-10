@@ -14,6 +14,8 @@ end
 local DEFAULTS = {
     enabled = true, locked = false, fontSize = 13, theme = "auto",
     turnInAdvice = true, reminders = true, bagsFullReminder = true, bagsFullThreshold = 6, mapAreas = true, objectiveMap = true, objectiveMapMinimap = true,
+    gatherNodes = true, gatherMinimap = true, gatherWorldMap = true, gatherOnlyCan = false,
+    gatherMastercraft = true, gatherGatherMate = true,
     itemButton = true, itemAlert = true, lootToast = true, hideBlizzMsgs = true, dropRates = true,
     hintsEverywhere = false, shopHighlight = true, shopAutoBuy = false,
     autoRepair = true, autoSellJunk = true,
@@ -382,6 +384,12 @@ function ns.RegisterPanel()
         AddSub(map, givers, "questGivers", "questGiversRepeat", L.OPT_GIVERS_REPEAT, L.QT_GIVERS_REPEAT)
         AddSub(map, givers, "questGivers", "questGiversProf", L.OPT_GIVERS_PROF, L.QT_GIVERS_PROF)
         AddSub(map, givers, "questGivers", "questGiversLow", L.OPT_GIVERS_LOW, L.QT_GIVERS_LOW)
+        local gather = AddBool(map, "gatherNodes", L.OPT_GATHER, L.QT_GATHER)
+        AddSub(map, gather, "gatherNodes", "gatherMinimap", L.OPT_GIVERS_MINIMAP, L.QT_GATHER_MINIMAP)
+        AddSub(map, gather, "gatherNodes", "gatherWorldMap", L.OPT_GATHER_WORLD, L.QT_GATHER_WORLD)
+        AddSub(map, gather, "gatherNodes", "gatherOnlyCan", L.OPT_GATHER_CAN, L.QT_GATHER_CAN)
+        AddSub(map, gather, "gatherNodes", "gatherGatherMate", L.OPT_GATHER_GM, L.QT_GATHER_GM)
+        AddSub(map, gather, "gatherNodes", "gatherMastercraft", L.OPT_GATHER_MC, L.QT_GATHER_MC)
         AddBool(map, "escortAlert", L.OPT_ESCORT, L.QT_ESCORT_OPT)
         AddBool(map, "rareAlert", L.OPT_RARE, L.QT_RARE_OPT)
         AddBool(map, "plateIcons", L.OPT_PLATE_ICONS, L.QT_PLATE_ICONS_OPT)

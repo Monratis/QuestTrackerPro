@@ -912,5 +912,37 @@ check(prov.Choose("tracker_kt", "us") == true, "Kaliel's Tracker picked off: rel
 r = rowOf(prov.Rows(), "tracker_kt")
 check(r and r.choice == "us" and r.hint ~= nil, "Until the reload: shown as ours")
 
+-- 9. Herbs and ore (Gathering.lua): Mastercraft's and GatherMate2's node marks against ours.
+resetExternal()
+LOADED["Mastercraft"] = true
+_G.MastercraftDB = { settings = { nodesWhen = "always" } }
+ns = setupAddon({ setupDone = true })
+check(ns.Conflicts.Yields("gather") == true, "Mastercraft shows nodes, undecided: we yield")
+ns.Conflicts.Choose("gather_mastercraft", "monra", true)
+check(_G.MastercraftDB.settings.nodesWhen == "never", "Picked us: Mastercraft's nodes off")
+check(ns.Conflicts.Yields("gather") == false, "Picked us: we draw them")
+ns.Conflicts.Choose("gather_mastercraft", "other", true)
+check(_G.MastercraftDB.settings.nodesWhen == "always", "Picked Mastercraft: its own setting given back")
+check(ns.Conflicts.Yields("gather") == true, "Picked Mastercraft: we yield")
+
+resetExternal()
+LOADED["GatherMate2"] = true
+local gmMessages = {}
+local gmProfile = { showMinimap = true, showWorldMap = false }
+local gmAddon = { db = { profile = gmProfile }, SendMessage = function(_, m) gmMessages[#gmMessages + 1] = m end }
+local oldStub = _G.LibStub
+_G.LibStub = function(name)
+    if name == "AceAddon-3.0" then return { GetAddon = function(_, n) if n == "GatherMate2" then return gmAddon end end } end
+end
+ns = setupAddon({ setupDone = true })
+check(ns.Conflicts.Yields("gather") == true, "GatherMate2 shows nodes, undecided: we yield")
+ns.Conflicts.Choose("gather_gathermate", "monra", true)
+check(gmProfile.showMinimap == false and gmProfile.showWorldMap == false, "Picked us: GatherMate2's icons off")
+check(#gmMessages > 0, "Picked us: GatherMate2 told to draw again")
+ns.Conflicts.Choose("gather_gathermate", "other", true)
+check(gmProfile.showMinimap == true and gmProfile.showWorldMap == false, "Picked GatherMate2: minimap on, world map as it was")
+_G.LibStub = oldStub
+resetExternal()
+
 print(("Conflict Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

@@ -15287,6 +15287,7 @@ function C.settingsChanged(changes)
     if ns.QG_Refresh then ns.QG_Refresh() end
     if ns.PartyMap_Refresh then ns.PartyMap_Refresh() end
     if ns.ObjectiveMap_Refresh then ns.ObjectiveMap_Refresh() end
+    if ns.Gather_Refresh then ns.Gather_Refresh() end
     if C.shopRefresh then C.shopRefresh() end
     queueRender(true)
     refreshPage()
@@ -15418,6 +15419,8 @@ local function build(p, width)
     check("mapAreas", L.QT_MAP_AREAS)
     check("objectiveMap", L.QT_OBJ_MAP)
     check("objectiveMapMinimap", L.QT_GIVERS_MINIMAP)
+    check("gatherNodes", L.QT_GATHER)
+    check("gatherMinimap", L.QT_GATHER_MINIMAP)
     check("questGivers", L.QT_GIVERS)
     check("questGiversMinimap", L.QT_GIVERS_MINIMAP)
     check("questGiversLow", L.QT_GIVERS_LOW)
@@ -15660,6 +15663,7 @@ end
 ns.QT_SettingsChanged = function()
     if ns.QG_Refresh then ns.QG_Refresh() end
     if ns.ObjectiveMap_Refresh then ns.ObjectiveMap_Refresh() end
+    if ns.Gather_Refresh then ns.Gather_Refresh() end
     queueRender(true)
     refreshPage()
 end

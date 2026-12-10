@@ -68,6 +68,23 @@ local GROUPS = {
         { name = "TomTom", folder = "TomTom", feature = "INT_FEAT_TOMTOM",
             active = Global("TomTom"), url = CURSE .. "tomtom" },
     } },
+    { header = "INT_HDR_GATHER", icon = "Interface\\Icons\\Trade_Herbalism", entries = {
+        { name = "GatherMate2", folder = "GatherMate2", feature = "INT_FEAT_GATHERMATE", toggleKey = "gatherGatherMate",
+            active = function() return AddonLoaded("GatherMate2") end, url = CURSE .. "gathermate2" },
+        { name = "GatherMate2 Data", folder = "GatherMate2_Data", feature = "INT_FEAT_GATHERMATE_DATA",
+            toggleKey = "gatherGatherMate",
+            active = function()
+                if AddonLoaded("GatherMate2_Data") then return true end
+                -- (load on demand: installed and on is enough, Quest Tracker Pro loads it when needed)
+                local A = C_AddOns
+                local ok, state = pcall(function()
+                    return A.GetAddOnEnableState("GatherMate2_Data", UnitName("player"))
+                end)
+                return AddonLoaded("GatherMate2") and ok and type(state) == "number" and state > 0
+            end, url = CURSE .. "gathermate2_data" },
+        { name = "Mastercraft", folder = "Mastercraft", feature = "INT_FEAT_MASTERCRAFT", toggleKey = "gatherMastercraft",
+            active = function() return AddonLoaded("Mastercraft") end },
+    } },
     { header = "INT_HDR_GEAR", icon = "Interface\\Icons\\INV_Chest_Plate06", entries = {
         { name = "Who Won That", folder = "WhoWonThat", feature = "INT_FEAT_WWT", toggleKey = "wwtIntegration",
             active = AnyGlobal("WhoWonThatAPI"), url = CURSE .. "who-won-that" },
@@ -204,13 +221,15 @@ local function MakeRow(page, entry, group, y, stripe)
     name:SetJustifyH("LEFT")
     name:SetWordWrap(false)
     name:SetText(entry.name)
-    local link = ns.MakeButton and ns.MakeButton(row, LinkLabel(entry.url), 96) or CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+    local link = ns.MakeButton and ns.MakeButton(row, LinkLabel(entry.url or ""), 96) or CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
     link:SetSize(96, 20)
     link:SetPoint("RIGHT", -2, 0)
-    link:SetText(LinkLabel(entry.url))
+    link:SetText(LinkLabel(entry.url or ""))
     link:SetScript("OnClick", function()
         ShowLink(entry.name, entry.url)
     end)
+    -- (an addon with no known project page: no link)
+    if not entry.url then link:Hide() end
     local status = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     status:SetPoint("RIGHT", link, "LEFT", -10, 0)
     status:SetWidth(130)
