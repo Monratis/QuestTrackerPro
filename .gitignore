@@ -21,3 +21,6 @@ AGENTS.md
 
 # Local screenshots
 /*.png
+
+# Python caches
+__pycache__/

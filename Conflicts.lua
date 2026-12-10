@@ -335,6 +335,13 @@ local LIST = {
         get = leaGet("AutoRepairGear"), manual = true,
     },
     {
+        -- TomTom: its own waypoint arrow. Until the player picks, a waypoint goes to both arrows; picking us keeps
+        -- our waypoints off TomTom, picking TomTom turns our arrow quiet (TomTom itself is left as it is).
+        key = "arrow_tomtom", feature = "waypointArrow", addon = "TomTom", name = "TomTom", profile = present,
+        label = "CF_ARROW", ours = "waypointArrow", undecided = "both",
+        get = function() return true end,
+    },
+    {
         -- AutoTurnIn: one switch per character for both.
         key = "autoQuest_ati", feature = { "autoAccept", "autoTurnIn" }, addon = "AutoTurnIn", name = "AutoTurnIn",
         profile = autoTurnInDB, label = "CF_AUTO_QUESTS", ours = { "autoAccept", "autoTurnIn" }, undecided = "both",
@@ -574,7 +581,17 @@ function C.Choose(key, who, quiet)
         end
     end
     if not quiet and ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
+    -- (the route's arrow goes or comes with the choice of arrow)
+    if ns.Arrow then ns.Arrow.Follow() end
     return changed and e.reload or false
+end
+
+-- The player picked us for the feature over another loaded addon.
+function C.Mine(feature)
+    for _, e in ipairs(LIST) do
+        if has(e.feature or e.key, feature) and profileOf(e) and choices()[e.key] == "monra" then return true end
+    end
+    return false
 end
 
 -- Our checkbox was ticked: the player wants our side, so it is ours now.

@@ -1,0 +1,533 @@
+-- Quest Tracker Pro: real walking distances, not straight lines over mountains.
+--
+-- From our own walking graph (Nav.lua, built by tools/navgen from the game's terrain): no other addon needed. Points
+-- are world positions { cont, x, y } (yards, the frame QT.toWorld gives). Searches answer later (Nav.lua spreads
+-- them over frames); walks between two places are kept (by place, 4 yards apart), so a plan made again asks only for
+-- the pairs it has not seen. Walks from the player are not kept (the player moves), except as travel times per
+-- 500-yard cell (Walk.SecondsMany, which also takes zeppelins and boats).
+local _, ns = ...
+
+local Walk = {}
+ns.Walk = Walk
+
+local MAX_KEPT = 4000      -- walks kept at most (all forgotten past it)
+local RUN = 7              -- yards a second on foot
+local MOUNT = 11           -- yards a second mounted (60%)
+
+local floor, sqrt = math.floor, math.sqrt
+
+-- The engine, when the option is on and there is a graph for that continent.
+function Walk.Api(cont)
+    local s = ns.QT and ns.QT.settings and ns.QT.settings()
+    if s and s.realPaths == false then return nil end
+    local nav = ns.Nav
+    if not nav then return nil end
+    if cont ~= nil and not nav.Has(cont) then return nil end
+    return nav
+end
+
+local function key(p)
+    if p.k then return p.k end
+    return p.cont .. ":" .. floor(p.x / 4 + 0.5) .. ":" .. floor(p.y / 4 + 0.5)
+end
+Walk.key = key
+
+local kept, keptCount = {}, 0 -- key -> key -> yards
+
+function Walk.Get(a, b)
+    local row = kept[key(a)]
+    if row then return row[key(b)] end
+    return nil
+end
+
+local function remember(from, to, yards)
+    if keptCount >= MAX_KEPT then
+        kept, keptCount = {}, 0
+    end
+    local fk = key(from)
+    local row = kept[fk]
+    if not row then
+        row = {}
+        kept[fk] = row
+    end
+    local tk = key(to)
+    if row[tk] == nil then keptCount = keptCount + 1 end
+    row[tk] = yards
+    -- (walks go both ways: the back walk is known too)
+    local back = kept[tk]
+    if not back then
+        back = {}
+        kept[tk] = back
+    end
+    if back[fk] == nil then
+        back[fk] = yards
+        keptCount = keptCount + 1
+    end
+end
+
+-- Cities inside a mountain or under the ground (Ironforge, Undercity): the terrain above them is no way in. A point
+-- inside one is reached through its entrance (Gates of Ironforge; the lifts in the Ruins of Lordaeron), then the
+-- walk inside (the straight line * INSIDE, and the lift ride as yards). The city's box: the middle CITY_CORE of its
+-- map's rectangle (C_Map, through QT.toWorld; the map's edges show the ground round the city), worked out once the
+-- map answers.
+local CITY_CORE = 0.6
+local INSIDE = 1.25
+local CITIES = {
+    { area = 1537, entrance = { cont = 0, x = -5079, y = -796 }, extra = 0 },     -- Ironforge
+    { area = 1497, entrance = { cont = 0, x = 1653, y = 240 }, extra = 140 },     -- Undercity (the lift: ~20 s)
+}
+local function cityOf(p)
+    local QT = ns.QT
+    for _, c in ipairs(CITIES) do
+        if c.box == nil and QT and QT.toWorld and QT.zone and QT.zone.areaToMap then
+            local map = QT.zone.areaToMap[c.area]
+            local c1, x1, y1, c2, x2, y2
+            if map then
+                c1, x1, y1 = QT.toWorld(map, 0, 0)
+                c2, x2, y2 = QT.toWorld(map, 100, 100)
+            end
+            if c1 and c2 and c1 == c2 and x1 and x2 and y1 and y2 then
+                local mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+                local hx, hy = math.abs(x2 - x1) * CITY_CORE / 2, math.abs(y2 - y1) * CITY_CORE / 2
+                c.box = { cont = c1, x1 = mx - hx, x2 = mx + hx, y1 = my - hy, y2 = my + hy }
+            elseif not map then
+                c.box = false
+            end
+        end
+        local b = c.box
+        if b and p.cont == b.cont and p.x >= b.x1 and p.x <= b.x2 and p.y >= b.y1 and p.y <= b.y2 then return c end
+    end
+    return nil
+end
+
+-- Nav.Costs with the cities inside: done(yards) for (x, y) on `cont` to each of `targets`.
+local function costs(nav, cont, x, y, targets, done, live)
+    local here = { cont = cont, x = x, y = y }
+    local hc = cityOf(here)
+    local function inside(c, p)
+        local e = c.entrance
+        return c.extra + sqrt((p.x - e.x) ^ 2 + (p.y - e.y) ^ 2) * INSIDE
+    end
+    local list, plan, at = {}, {}, {}
+    for i, t in ipairs(targets) do
+        local tc = cityOf(t)
+        if hc and tc == hc then
+            plan[i] = { yards = sqrt((t.x - x) ^ 2 + (t.y - y) ^ 2) * INSIDE }
+        else
+            local k
+            if tc then
+                k = at[tc]
+                if not k then
+                    list[#list + 1] = tc.entrance
+                    k = #list
+                    at[tc] = k
+                end
+            else
+                list[#list + 1] = t
+                k = #list
+            end
+            plan[i] = { k = k, add = (tc and inside(tc, t) or 0) + (hc and inside(hc, here) or 0) }
+        end
+    end
+    local function finish(res)
+        if not res and #list > 0 then return done(nil) end
+        local out = {}
+        for i, pl in ipairs(plan) do out[i] = pl.yards or (res[pl.k] + pl.add) end
+        done(out)
+    end
+    if #list == 0 then return finish(nil) end
+    local fx, fy = x, y
+    if hc then fx, fy = hc.entrance.x, hc.entrance.y end
+    nav.Costs(cont, fx, fy, list, finish, live)
+end
+
+-- The walk from `from` to `to` (same continent) as world points, for the arrow: done(points, yards), nil when
+-- given up. Through a city's entrance when either end is inside one; the straight line with no graph.
+function Walk.Path(from, to, done, live)
+    local nav = Walk.Api(from.cont)
+    local fc, tc = cityOf(from), cityOf(to)
+    local a = fc and fc.entrance or from
+    local b = tc and tc.entrance or to
+    local function finish(pts, yards)
+        if not pts then return done(nil) end
+        local out = {}
+        if fc then out[1] = { x = from.x, y = from.y } end
+        for _, p in ipairs(pts) do out[#out + 1] = p end
+        if tc then out[#out + 1] = { x = to.x, y = to.y } end
+        done(out, yards)
+    end
+    if fc and fc == tc then return done({ { x = from.x, y = from.y }, { x = to.x, y = to.y } }) end
+    if not (nav and nav.Path) then
+        return finish({ { x = a.x, y = a.y }, { x = b.x, y = b.y } })
+    end
+    nav.Path(from.cont, a.x, a.y, b.x, b.y, finish, live)
+end
+
+-- The walks from place `from` to each of `targets` that are not known yet; done(ok) once they are. live(): still
+-- wanted when its turn comes. Walks already asked for (another request on its way) are not asked again.
+local asking = {} -- key(from) .. ">" .. key(to) -> true while on its way
+function Walk.Need(from, targets, done, live)
+    local nav = Walk.Api(from.cont)
+    local missing, fk = {}, key(from)
+    for _, t in ipairs(targets) do
+        if t ~= from and t.cont == from.cont and Walk.Get(from, t) == nil and not asking[fk .. ">" .. key(t)] then
+            missing[#missing + 1] = t
+        end
+    end
+    if not nav or #missing == 0 then
+        -- (fresh: false - nothing new was asked for, the answers come with the requests already on their way)
+        done(nav ~= nil, false)
+        return
+    end
+    for _, t in ipairs(missing) do asking[fk .. ">" .. key(t)] = true end
+    costs(nav, from.cont, from.x, from.y, missing, function(out)
+        for _, t in ipairs(missing) do asking[fk .. ">" .. key(t)] = nil end
+        if out then
+            for i, t in ipairs(missing) do remember(from, t, out[i]) end
+        end
+        done(out ~= nil)
+    end, live)
+end
+
+-- The walks from `here` (where the player stands) to each of `targets`: done(row) with row[i] yards, or nil.
+function Walk.From(here, targets, done, live)
+    local nav = Walk.Api(here.cont)
+    if not nav then
+        done(nil)
+        return
+    end
+    local list, idx = {}, {}
+    for i, t in ipairs(targets) do
+        if t.cont == here.cont then
+            list[#list + 1] = t
+            idx[#idx + 1] = i
+        end
+    end
+    costs(nav, here.cont, here.x, here.y, list, function(out)
+        if not out then return done(nil) end
+        local row = {}
+        for k, i in ipairs(idx) do row[i] = out[k] end
+        done(row)
+    end, live)
+end
+
+-- Zeppelins, boats and the like, from the client's own transport paths (TaxiPathNode: where each ship stops, on
+-- which continent; tools/navgen notes how): docks as world places, and per leg the time a trip takes - the ride (its
+-- path at about 40 yards a second, its teleport jumps left out, plus 60 s for a crossing to the other continent: the
+-- loading screen) and the average wait for the ship (from its whole round trip and its stops). side: who rides it
+-- (nil: everyone).
+local function dock(cont, x, y, area)
+    return { cont = cont, x = x, y = y, area = area, k = cont .. ":" .. floor(x / 4 + 0.5) .. ":" .. floor(y / 4 + 0.5) }
+end
+local D = {
+    ratchet = dock(1, -1006, -3842, 392), bootyBay = dock(0, -14278, 583, 35),
+    gromgolOrg = dock(0, -12464, 232, 117), orgGromgol = dock(1, 1361, -4631, 1637),
+    gromgolUC = dock(0, -12407, 212, 117), ucGromgol = dock(0, 2063, 235, 1497),
+    orgUC = dock(1, 1318, -4658, 1637), ucOrg = dock(0, 2062, 293, 1497),
+    menethilTheramore = dock(0, -3905, -586, 150), theramore = dock(1, -4016, -4741, 513),
+    menethilAuberdine = dock(0, -3709, -575, 150), auberdineMenethil = dock(1, 6406, 823, 442),
+    auberdineRuttheran = dock(1, 6594, 760, 442), ruttheran = dock(1, 8532, 1024, 702),
+    southshore = dock(0, -1103, -555, 271),
+    feathermoon = dock(1, -4197, 3287, 1116), feralasCoast = dock(1, -4348, 2444, 357),
+    auberdineStormwind = dock(1, 6548, 942, 442), stormwindHarbor = dock(0, -8654, 1344, 1519),
+    tanarisCoast = dock(1, -6933, -4951, 977), easternShore = dock(0, -8232, -5801, 16727),
+    -- Zephras Isle (its own map, no walking graph: walks there are the straight-line guess): the skycutter from
+    -- Dalaran (Alterac Mountains), the zeppelin from Skywatcher Plateau (Mulgore)
+    dalaran = dock(0, 545, 424, 279), zephrasSky = dock(2991, 1848, 569, 16628),
+    skywatcher = dock(1, -802, 367, 17045), zephrasZep = dock(2991, 1952, 1017, 16628),
+}
+local TRANSPORTS = {
+    -- (from, to, seconds, side)
+    { D.ratchet, D.bootyBay, 210 }, { D.bootyBay, D.ratchet, 215 },
+    { D.gromgolOrg, D.orgGromgol, 180, "Horde" }, { D.orgGromgol, D.gromgolOrg, 160, "Horde" },
+    { D.gromgolUC, D.ucGromgol, 135, "Horde" }, { D.ucGromgol, D.gromgolUC, 120, "Horde" },
+    { D.orgUC, D.ucOrg, 220, "Horde" }, { D.ucOrg, D.orgUC, 200, "Horde" },
+    { D.menethilTheramore, D.theramore, 190, "Alliance" }, { D.theramore, D.menethilTheramore, 190, "Alliance" },
+    { D.menethilAuberdine, D.auberdineMenethil, 170, "Alliance" },
+    { D.auberdineMenethil, D.menethilAuberdine, 160, "Alliance" },
+    { D.auberdineRuttheran, D.ruttheran, 120, "Alliance" }, { D.ruttheran, D.auberdineRuttheran, 120, "Alliance" },
+    -- (the boat Menethil - Southshore - Auberdine: one ship, three stops)
+    { D.menethilAuberdine, D.southshore, 205, "Alliance" }, { D.southshore, D.auberdineMenethil, 230, "Alliance" },
+    { D.auberdineMenethil, D.menethilAuberdine, 225, "Alliance" },
+    -- (the Feathermoon ferry's path repeats its first nodes at the end: one stop at the island, times by hand)
+    { D.feralasCoast, D.feathermoon, 130, "Alliance" }, { D.feathermoon, D.feralasCoast, 80, "Alliance" },
+    { D.auberdineStormwind, D.stormwindHarbor, 145, "Alliance" }, { D.stormwindHarbor, D.auberdineStormwind, 135, "Alliance" },
+    { D.tanarisCoast, D.easternShore, 150 }, { D.easternShore, D.tanarisCoast, 150 },
+    { D.dalaran, D.zephrasSky, 210 }, { D.zephrasSky, D.dalaran, 225 },
+    { D.skywatcher, D.zephrasZep, 205 }, { D.zephrasZep, D.skywatcher, 255 },
+    -- The portal in Stormwind (its mage quarter's south end, map 1453 at 50, 87) to Dalaran: a few seconds; one way.
+    { { map = 1453, x = 50, y = 87, area = 1519 }, D.dalaran, 15, "Alliance" },
+}
+
+-- A dock given as a place on a city's map (no path data): its world place, worked out once the map answers.
+local function placed(d)
+    if d.cont then return d end
+    if d.pos ~= nil then return d.pos or nil end
+    local QT = ns.QT
+    if not (QT and QT.toWorld) then return nil end
+    local cont, x, y = QT.toWorld(d.map, d.x, d.y)
+    if cont and x then
+        d.pos = dock(cont, x, y, d.area)
+        d.pos.portal = true
+    end
+    return d.pos
+end
+
+-- The docks (world places; those on a city map once it answered): for the ship probe (Ships.lua).
+function Walk.Docks()
+    local out = {}
+    for _, d in pairs(D) do out[#out + 1] = d end
+    return out
+end
+
+-- The trips the player may take now: { from, to, sec }, their docks and the continents with a dock (per faction).
+local tripsFor, tripsList, tripsDocks, tripsConts = nil, nil, nil, nil
+local function trips()
+    local side = UnitFactionGroup and UnitFactionGroup("player") or "?"
+    if tripsFor ~= side or not tripsList then
+        tripsFor, tripsList, tripsDocks, tripsConts = side, {}, {}, {}
+        local seen = {}
+        local whole = true
+        for _, t in ipairs(TRANSPORTS) do
+            local a, b = placed(t[1]), placed(t[2])
+            if not (a and b) then whole = false end
+            if a and b and (not t[4] or t[4] == side) then
+                tripsList[#tripsList + 1] = { from = a, to = b, sec = t[3] }
+                for _, d in ipairs({ a, b }) do
+                    if not seen[d] then
+                        seen[d] = true
+                        tripsDocks[#tripsDocks + 1] = d
+                        tripsConts[d.cont] = true
+                    end
+                end
+            end
+        end
+        -- (a dock whose map did not answer yet: asked again next time)
+        if not whole then tripsFor = nil end
+    end
+    return tripsList, tripsDocks, tripsConts
+end
+
+-- Travel times in seconds from `here` to each of `targets` (all { cont, x, y }), on foot or mounted along the walk,
+-- with a zeppelin or a boat (one or more) where that is quicker or the only way: out[i] seconds, false when there
+-- is no way (another continent, no trip there), nil while being worked out - onReady() once more is known. Walks
+-- from `here` are kept per 500-yard cell of it; walks from the docks are kept like any other (Walk.Get).
+local times, timesCell, timesAsking = {}, nil, {}
+local readySoon = {}
+-- Decode continent `cont` a moment later, out of combat, then call cb (once per continent at a time).
+local preloading = {}
+local function preloadLater(cont, cb)
+    if preloading[cont] then return end
+    preloading[cont] = true
+    local function try()
+        if InCombatLockdown and InCombatLockdown() then
+            C_Timer.After(5, try)
+            return
+        end
+        if ns.Nav.Preload then ns.Nav.Preload(cont) end
+        preloading[cont] = nil
+        cb()
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(1, try) else try() end
+end
+local UNKNOWN = 1.3        -- no graph: the straight line times this
+local function speed()
+    return (IsMounted and IsMounted()) and MOUNT or RUN
+end
+function Walk.SecondsMany(here, targets, onReady)
+    local out = {}
+    if not (here and here.cont) then return out end
+    local nav = Walk.Api(here.cont)
+    if not nav then
+        for i, t in ipairs(targets) do
+            if t.cont ~= here.cont then out[i] = false end
+        end
+        return out
+    end
+    local inCity = cityOf(here)
+    local cell = here.cont .. ":" .. floor(here.x / 500) .. ":" .. floor(here.y / 500) .. (inCity and inCity.area or "")
+    if timesCell ~= cell then
+        times, timesCell, timesAsking = {}, cell, {}
+    end
+    local tab, asking = times, timesAsking
+    local legs, docks, dockConts = trips()
+    local waiting = false
+    -- (several answers in a row: one call a moment later)
+    local function ready()
+        if not onReady or readySoon[onReady] then return end
+        readySoon[onReady] = true
+        local cb = onReady
+        local function fire()
+            readySoon[cb] = nil
+            cb()
+        end
+        if C_Timer and C_Timer.After then C_Timer.After(0.3, fire) else fire() end
+    end
+    -- From here: to the targets and the docks on this continent (one search).
+    local missing = {}
+    local function fromHere(p)
+        local k = key(p)
+        local v = tab[k]
+        if v == nil then
+            waiting = true
+            if not asking[k] then
+                asking[k] = true
+                missing[#missing + 1] = p
+            end
+        end
+        return v
+    end
+    -- Between places (docks): kept walks, asked for when missing.
+    local need, needSeen = {}, {} -- from -> { targets }, from -> target -> true
+    local function walk(a, b)
+        if a == b then return 0 end
+        -- (no graph, or another continent's not decoded yet - it is decoded a moment later out of combat, never in
+        -- the middle of drawing: the straight-line guess meanwhile)
+        if not Walk.Api(a.cont) then return sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) * UNKNOWN end
+        if a.cont ~= here.cont and ns.Nav.Ready and not ns.Nav.Ready(a.cont) then
+            preloadLater(a.cont, ready)
+            return sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) * UNKNOWN
+        end
+        local v = Walk.Get(a, b)
+        if v == nil then
+            waiting = true
+            local list = need[a]
+            if not list then
+                list, needSeen[a] = {}, {}
+                need[a] = list
+            end
+            if not needSeen[a][b] then
+                needSeen[a][b] = true
+                list[#list + 1] = b
+            end
+        end
+        return v
+    end
+    local sp = speed()
+    -- The docks: the quickest time to each (Bellman-Ford over the few docks: walk there, ride, walk between docks).
+    local at, pred = {}, {} -- dock -> seconds; dock -> { leg } (by ship) or { from } (a walk from another dock)
+    for _, d in ipairs(docks) do
+        if d.cont == here.cont then
+            local y = fromHere(d)
+            if y then at[d] = y / sp end
+        end
+    end
+    for _ = 1, #docks do
+        local changed = false
+        for _, l in ipairs(legs) do
+            local t0 = at[l.from]
+            if t0 and (not at[l.to] or t0 + l.sec < at[l.to]) then
+                at[l.to] = t0 + l.sec
+                pred[l.to] = { leg = l }
+                changed = true
+            end
+        end
+        for _, a in ipairs(docks) do
+            if at[a] then
+                for _, b in ipairs(docks) do
+                    if b ~= a and b.cont == a.cont then
+                        local y = walk(a, b)
+                        if y and (not at[b] or at[a] + y / sp < at[b]) then
+                            at[b] = at[a] + y / sp
+                            pred[b] = { from = a }
+                            changed = true
+                        end
+                    end
+                end
+            end
+        end
+        if not changed then break end
+    end
+    local via = {}
+    for i, t in ipairs(targets) do
+        local best
+        if t.cont == here.cont then
+            local y = fromHere(t)
+            if y then best = y / sp end
+        end
+        for _, d in ipairs(docks) do
+            -- (the straight line is the shortest a walk can be: a dock that cannot beat the best so far is not asked)
+            if at[d] and d.cont == t.cont
+                and not (best and at[d] + sqrt((d.x - t.x) ^ 2 + (d.y - t.y) ^ 2) / sp >= best) then
+                local y = walk(d, t)
+                if y and (not best or at[d] + y / sp < best) then
+                    best = at[d] + y / sp
+                    via[i] = d
+                end
+            end
+        end
+        if best then
+            out[i] = best
+        elseif t.cont ~= here.cont then
+            out[i] = false
+        end
+    end
+    -- (a time found while other walks are still on their way can only get shorter: it stands meanwhile, and
+    -- onReady says when more is known)
+    if #missing > 0 then
+        costs(nav, here.cont, here.x, here.y, missing, function(res)
+            if times ~= tab then return end
+            for i, p in ipairs(missing) do
+                asking[key(p)] = nil
+                if res then tab[key(p)] = res[i] end
+            end
+            if res then ready() end
+        end, function() return times == tab end)
+    end
+    for from, list in pairs(need) do
+        Walk.Need(from, list, function(ok, fresh)
+            if ok and fresh ~= false then ready() end
+        end)
+    end
+    if waiting then
+        for i, t in ipairs(targets) do
+            -- (no ship goes to that continent at all: no way, whatever is still on its way)
+            if out[i] == false and dockConts[t.cont] and dockConts[here.cont] then out[i] = nil end
+        end
+    end
+    -- The way taken, per target: { { from = dock, to = dock, sec } ... } the rides in order (none: on foot).
+    local plans = {}
+    for i in ipairs(targets) do
+        local rides, d, guard = {}, via[i], 0
+        while d and pred[d] and guard < 50 do
+            guard = guard + 1
+            local p = pred[d]
+            if p.leg then
+                table.insert(rides, 1, p.leg)
+                d = p.leg.from
+            else
+                d = p.from
+            end
+        end
+        plans[i] = rides
+    end
+    return out, plans
+end
+
+function Walk.Seconds(here, to, onReady)
+    return Walk.SecondsMany(here, { to }, onReady)[1]
+end
+
+-- The option changed: nothing kept stays.
+function Walk.Reset()
+    kept, keptCount, times, timesCell, timesAsking, asking = {}, 0, {}, nil, {}, {}
+    for _, c in ipairs(CITIES) do c.box = nil end
+end
+
+-- The player's continent is decoded ahead (out of combat, a while after loading in), not on the first search.
+do
+    local f = CreateFrame and CreateFrame("Frame")
+    if f then
+        f:RegisterEvent("PLAYER_ENTERING_WORLD")
+        f:SetScript("OnEvent", function()
+            C_Timer.After(8, function()
+                local cont = UnitPosition and select(4, UnitPosition("player"))
+                if cont and Walk.Api(cont) and ns.Nav.Preload then ns.Nav.Preload(cont) end
+            end)
+        end)
+    end
+end
+
+Walk._test = {
+    reset = function() Walk.Reset() end,
+}

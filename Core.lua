@@ -4,6 +4,15 @@ local L = ns.L
 
 ns.ADDON = ADDON
 
+-- fn, measured by /qtp perf under key while it runs (ns.Perf comes with QuestTracker.lua; off, one flag test).
+function ns.Measured(key, fn)
+    return function(...)
+        local P = ns.Perf
+        if P and P.on() then return P.run(key, fn, ...) end
+        return fn(...)
+    end
+end
+
 local settingsSpec
 local optionsWindow
 
@@ -150,6 +159,17 @@ function ns.InitDB()
     if q.autoAccept == nil then q.autoAccept = true end
     if q.autoTurnIn == nil then q.autoTurnIn = true end
     if q.turnInAdvice == nil then q.turnInAdvice = true end
+    if q.paceFooter == nil then q.paceFooter = true end
+    if q.routeOrder == nil then q.routeOrder = true end
+    if q.routePickups == nil then q.routePickups = true end
+    if q.hearthHint == nil then q.hearthHint = true end
+    if q.whereNext == nil then q.whereNext = true end
+    if q.realPaths == nil then q.realPaths = true end
+    if q.routeMap == nil then q.routeMap = true end
+    if q.routeMapMinimap == nil then q.routeMapMinimap = true end
+    if q.waypointArrow == nil then q.waypointArrow = true end
+    if q.arrowSound == nil then q.arrowSound = false end
+    if q.arrowRoute == nil then q.arrowRoute = true end
     if q.hideBlizzMsgs == nil then q.hideBlizzMsgs = true end
     if q.partyProgress == nil then q.partyProgress = true end
     if q.partyMap == nil then q.partyMap = true end

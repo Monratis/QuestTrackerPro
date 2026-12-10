@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.0.137
+
+- **New: a route through the quests here.** The tracker orders your quests as the shortest walk through their places, objectives first and each turn-in after its objectives, instead of nearest first. Distances are real walks round mountains and cliffs, through tunnels and the Deeprun Tram, worked out from the game's terrain, not straight lines. The order is the tracker's order: no step numbers before the titles.
+- **New: waypoint arrow.** An arrow on screen that leads along those real paths, to the dock first when a ship, zeppelin or portal is quicker. It is green when you head the right way, gold to the side and red behind, with distance and time under it. With no waypoint set it follows the route step by step: quests to take on the way, objectives, turn-ins. The quest of the current step also becomes the game's chosen quest, and picking another quest in the game sends the arrow there. Drag to move, right-click to skip a step, `/qtp way x y` for a waypoint of your own. Settings: Map and minimap > Waypoint arrow. With TomTom installed, "Who does what" asks which arrow to use.
+- **New: "On the way".** Quests you can take whose giver is close to your route, so you do not have to come back for them.
+- **New: route steps on the map.** The next steps are marked on the world map and the minimap. Click one for a waypoint.
+- **New: "Where next".** When the zone runs out of quests, the zones with the most quests to take for your level, by real travel time (`/qtp where`).
+- **New: Hearthstone hint.** Says when your finished quests are turned in near your inn and the Hearthstone is ready.
+- **New: levelling strip at the bottom of the tracker.** XP an hour, time to the next level, and an XP bar showing your XP, what your finished quests give (green), what every quest in your log is worth (faint) and your rested XP. "Hand in: 94%" or "Hand in: level 27 (12%)" says where turning in the finished quests puts you. Hover for details per level and per session (`/qtp xp`).
+- New ship and zeppelin routes known: Dalaran and Zephras Isle, Mulgore and Zephras Isle, and the Stormwind portal to Dalaran.
+- `/qtp perf` also measures the arrow, the route and path finding.
+
 ## 1.0.0.136
 
 - **New: herbs and ore on the minimap and the world map**, for the gathering professions you have (Herbalism: herbs, Mining: veins). A mark is the herb's or ore's icon in a ring coloured by how hard it is for your skill (red: not yet, orange, yellow, green, grey). Its tooltip shows the skill it needs and yours. Ctrl-click: waypoint. Settings: Map and minimap > Herbs and ore (minimap, world map, only what I can gather now, sources).
