@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0.135
+
+- **"Who does what" window: one section per addon**: Monra Bag System, Quest Tracker Pro, Who Won That and EllesmereUI each get their own section with their questions and answers, open questions first. A section with several rows has a "<addon> for all" button that gives that addon every one of its jobs. The old "All: ours" / "All: theirs" buttons are gone.
+- **The window opens by itself at login for every new conflict**: also for one that went away and came back (for example a module turned off and on again). Before, a question shown once never opened the window again. The first login with this version opens it once if any question is still unanswered.
+- **Conflicts are found during play too**: the window looks again when an addon loads, after combat and every 10 seconds out of combat, so a conflict that starts mid-session (a setting turned on in another addon's options) opens it right away.
+- **Fixed: picked addons and EllesmereUI modules were not really turned off**: the game's AddOns list names a character by its GUID, and the old call with the character's name did nothing. Picks saved that way are applied once at the next login, and the window offers the UI reload.
+- **Fixed: the EllesmereUI quest tracker stayed on after picking Quest Tracker Pro**: the pick is now kept, and while the module still runs it is turned off again at login. The window's texts no longer talk about "our addons": the subtitle says "When two addons do the same job, pick which one does it." and the automatic section is "Settled automatically".
+
 ## 1.0.0.134
 
 - **"Who does what" window reworked** (shared by Monra Bag System, Quest Tracker Pro and Who Won That): each feature is one line, even when two of the addons report the same hand-over, so nothing is listed twice. Every question has a two-sided switch naming both addons; with several questions open, "All: ours" and "All: theirs" answer them at once. An answer stays where you clicked it instead of jumping to another section. Automatic hand-overs are short lines: who does it, and instead of whom. The window fits its content and the screen, and longer lists get a scroll bar.

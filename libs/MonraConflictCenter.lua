@@ -24,7 +24,7 @@
 -- The center asks on its own about an EllesmereUI module and a whole addon made for the same job (MODULE_PAIRS).
 -- Automatic rows of several addons about the same feature and owner are shown as one line.
 -- Contract: D:\ai\INTEGRATION_CONTRACT.md, "Conflict handling".
-local MINOR = 3
+local MINOR = 4
 
 local old = _G.MonraConflictCenter
 if type(old) == "table" and (tonumber(old.minor) or 0) >= MINOR then return end
@@ -50,14 +50,13 @@ C.STYLE = STYLE
 local STRINGS = {
     enUS = {
         title = "Who does what",
-        sub = "Our addons share work among themselves. When another addon does the same thing, you choose.",
+        sub = "When two addons do the same job, pick which one does it.",
         ask = "Needs your answer",
         chosen = "Your choices",
-        auto = "Settled automatically between our addons",
+        auto = "Settled automatically",
+        allTo = "%s for all",
         none = "Nothing is done twice. No conflicts right now.",
         insteadOf = "instead of %s",
-        allUs = "All: ours",
-        allThem = "All: theirs",
         reload = "Reload UI",
         reloadNote = "A change needs a UI reload.",
         close = "Close",
@@ -82,14 +81,13 @@ local STRINGS = {
     },
     deDE = {
         title = "Wer macht was",
-        sub = "Unsere Addons teilen die Arbeit unter sich auf. Macht ein anderes Addon dasselbe, entscheidest du.",
+        sub = "Machen zwei Addons dieselbe Aufgabe, wähle, welches sie übernimmt.",
         ask = "Braucht deine Antwort",
         chosen = "Deine Wahl",
-        auto = "Automatisch zwischen unseren Addons geregelt",
+        auto = "Automatisch geregelt",
+        allTo = "%s für alles",
         none = "Nichts wird doppelt gemacht. Derzeit keine Konflikte.",
         insteadOf = "statt %s",
-        allUs = "Alle: unsere",
-        allThem = "Alle: die anderen",
         reload = "UI neu laden",
         reloadNote = "Eine Änderung braucht ein Neuladen der UI.",
         close = "Schließen",
@@ -114,14 +112,13 @@ local STRINGS = {
     },
     frFR = {
         title = "Qui fait quoi",
-        sub = "Nos addons se partagent le travail. Quand un autre addon fait la même chose, c'est vous qui choisissez.",
+        sub = "Quand deux addons font le même travail, choisissez lequel le fait.",
         ask = "Attend votre réponse",
         chosen = "Vos choix",
-        auto = "Réglé automatiquement entre nos addons",
+        auto = "Réglé automatiquement",
+        allTo = "%s pour tout",
         none = "Rien n'est fait deux fois. Aucun conflit pour l'instant.",
         insteadOf = "au lieu de %s",
-        allUs = "Tout : les nôtres",
-        allThem = "Tout : les autres",
         reload = "Recharger l'IU",
         reloadNote = "Un changement nécessite de recharger l'interface.",
         close = "Fermer",
@@ -131,14 +128,13 @@ local STRINGS = {
     },
     esES = {
         title = "Quién hace qué",
-        sub = "Nuestros addons se reparten el trabajo. Si otro addon hace lo mismo, eliges tú.",
+        sub = "Cuando dos addons hacen la misma tarea, elige cuál la hace.",
         ask = "Necesita tu respuesta",
         chosen = "Tus elecciones",
-        auto = "Resuelto automáticamente entre nuestros addons",
+        auto = "Resuelto automáticamente",
+        allTo = "%s para todo",
         none = "Nada se hace dos veces. Ahora no hay conflictos.",
         insteadOf = "en lugar de %s",
-        allUs = "Todo: los nuestros",
-        allThem = "Todo: los otros",
         reload = "Recargar IU",
         reloadNote = "Un cambio necesita recargar la interfaz.",
         close = "Cerrar",
@@ -148,14 +144,13 @@ local STRINGS = {
     },
     itIT = {
         title = "Chi fa cosa",
-        sub = "I nostri addon si dividono il lavoro. Se un altro addon fa la stessa cosa, scegli tu.",
+        sub = "Quando due addon fanno lo stesso lavoro, scegli quale lo fa.",
         ask = "Serve la tua risposta",
         chosen = "Le tue scelte",
-        auto = "Risolto automaticamente tra i nostri addon",
+        auto = "Risolto automaticamente",
+        allTo = "%s per tutto",
         none = "Niente viene fatto due volte. Nessun conflitto ora.",
         insteadOf = "invece di %s",
-        allUs = "Tutto: i nostri",
-        allThem = "Tutto: gli altri",
         reload = "Ricarica IU",
         reloadNote = "Una modifica richiede di ricaricare l'interfaccia.",
         close = "Chiudi",
@@ -165,14 +160,13 @@ local STRINGS = {
     },
     ptBR = {
         title = "Quem faz o quê",
-        sub = "Nossos addons dividem o trabalho entre si. Quando outro addon faz a mesma coisa, você escolhe.",
+        sub = "Quando dois addons fazem o mesmo trabalho, escolha qual deles faz.",
         ask = "Precisa da sua resposta",
         chosen = "Suas escolhas",
-        auto = "Resolvido automaticamente entre nossos addons",
+        auto = "Resolvido automaticamente",
+        allTo = "%s para tudo",
         none = "Nada é feito duas vezes. Nenhum conflito agora.",
         insteadOf = "em vez de %s",
-        allUs = "Tudo: os nossos",
-        allThem = "Tudo: os outros",
         reload = "Recarregar IU",
         reloadNote = "Uma mudança precisa recarregar a interface.",
         close = "Fechar",
@@ -182,14 +176,13 @@ local STRINGS = {
     },
     ruRU = {
         title = "Кто что делает",
-        sub = "Наши аддоны делят работу между собой. Если другой аддон делает то же самое, выбираете вы.",
+        sub = "Если два аддона делают одно и то же, выберите, какой из них будет это делать.",
         ask = "Нужен ваш ответ",
         chosen = "Ваш выбор",
-        auto = "Решено автоматически между нашими аддонами",
+        auto = "Решено автоматически",
+        allTo = "%s для всего",
         none = "Ничего не делается дважды. Конфликтов нет.",
         insteadOf = "вместо %s",
-        allUs = "Все: наши",
-        allThem = "Все: другие",
         reload = "Перезагрузить UI",
         reloadNote = "Изменение требует перезагрузки интерфейса.",
         close = "Закрыть",
@@ -199,14 +192,13 @@ local STRINGS = {
     },
     koKR = {
         title = "누가 무엇을 하나",
-        sub = "우리 애드온끼리는 작업을 나눕니다. 다른 애드온이 같은 일을 하면 직접 선택하세요.",
+        sub = "두 애드온이 같은 일을 하면 어느 쪽이 할지 고르세요.",
         ask = "답변 필요",
         chosen = "선택한 항목",
-        auto = "우리 애드온끼리 자동으로 정리됨",
+        auto = "자동으로 정리됨",
+        allTo = "모두 %s",
         none = "중복 작업이 없습니다. 현재 충돌 없음.",
         insteadOf = "%s 대신",
-        allUs = "모두: 우리 애드온",
-        allThem = "모두: 다른 애드온",
         reload = "UI 재시작",
         reloadNote = "변경 사항을 적용하려면 UI를 재시작해야 합니다.",
         close = "닫기",
@@ -216,14 +208,13 @@ local STRINGS = {
     },
     zhCN = {
         title = "谁来做什么",
-        sub = "我们的插件之间会自行分工。若其他插件做同样的事，由你选择。",
+        sub = "两个插件做同样的事时，选择由哪一个来做。",
         ask = "需要你的回答",
         chosen = "你的选择",
-        auto = "我们的插件之间已自动处理",
+        auto = "已自动处理",
+        allTo = "全部用 %s",
         none = "没有重复的功能。目前没有冲突。",
         insteadOf = "代替 %s",
-        allUs = "全部：我们的",
-        allThem = "全部：其他的",
         reload = "重载界面",
         reloadNote = "有更改需要重载界面。",
         close = "关闭",
@@ -233,14 +224,13 @@ local STRINGS = {
     },
     zhTW = {
         title = "誰來做什麼",
-        sub = "我們的插件之間會自行分工。若其他插件做同樣的事，由你選擇。",
+        sub = "兩個插件做同樣的事時，選擇由哪一個來做。",
         ask = "需要你的回答",
         chosen = "你的選擇",
-        auto = "我們的插件之間已自動處理",
+        auto = "已自動處理",
+        allTo = "全部用 %s",
         none = "沒有重複的功能。目前沒有衝突。",
         insteadOf = "取代 %s",
-        allUs = "全部：我們的",
-        allThem = "全部：其他的",
         reload = "重新載入介面",
         reloadNote = "有變更需要重新載入介面。",
         close = "關閉",
@@ -250,14 +240,13 @@ local STRINGS = {
     },
     plPL = {
         title = "Kto co robi",
-        sub = "Nasze addony dzielą się pracą między sobą. Gdy inny addon robi to samo, wybierasz ty.",
+        sub = "Gdy dwa addony robią to samo, wybierz, który ma to robić.",
         ask = "Czeka na twoją odpowiedź",
         chosen = "Twoje wybory",
-        auto = "Ustalone automatycznie między naszymi addonami",
+        auto = "Ustalone automatycznie",
+        allTo = "%s do wszystkiego",
         none = "Nic nie jest robione dwa razy. Brak konfliktów.",
         insteadOf = "zamiast %s",
-        allUs = "Wszystko: nasze",
-        allThem = "Wszystko: inne",
         reload = "Przeładuj UI",
         reloadNote = "Zmiana wymaga przeładowania UI.",
         close = "Zamknij",
@@ -408,7 +397,8 @@ function C:SetAddonOn(folder, on)
     local CA = C_AddOns
     local fn = on and ((CA and CA.EnableAddOn) or EnableAddOn) or ((CA and CA.DisableAddOn) or DisableAddOn)
     if not fn then return false end
-    local who = UnitName and UnitName("player") or nil
+    -- this character: the game's own AddOns list names it by GUID (a name does nothing there)
+    local who = (UnitGUID and UnitGUID("player")) or (UnitName and UnitName("player")) or nil
     if not pcall(fn, folder, who) then return false end
     if CA and CA.SaveAddOns then pcall(CA.SaveAddOns) end
     -- EllesmereUI's own switch marks its bags as the player's pick, so its start-up check leaves them alone
@@ -446,11 +436,15 @@ function C:Choose(provider, id, choice, row)
     if self.frame and self.frame:IsShown() then self:Refresh(true) end
 end
 
--- Every open question to one side at once ("us" or "them").
-function C:ChooseAll(choice)
-    local ask = self:Collect()
-    for _, item in ipairs(ask) do
-        if item.row.choice == nil then CallChoose(self, item.provider, item.row.id, choice, item.row) end
+-- One addon's section: that addon does every one of its jobs (the button in its caption).
+function C:ChooseAllFor(provider)
+    local ask, chosen = self:Collect()
+    for _, list in ipairs({ ask, chosen }) do
+        for _, item in ipairs(list) do
+            if item.provider == provider and item.row.choice ~= "us" then
+                CallChoose(self, provider, item.row.id, "us", item.row)
+            end
+        end
     end
     if self.frame and self.frame:IsShown() then self:Refresh(true) end
 end
@@ -766,8 +760,9 @@ function C:Create()
     return f
 end
 
--- A section caption: title, how many rows, a line under it; the questions' caption has the "All:" buttons.
-local function Header(center, f, i, y, text, count, bulk)
+-- A section caption: title, how many open questions, a line under it; an addon's caption may carry its
+-- "<addon> for all" button (`all` = its label, `onAll` = its click).
+local function Header(f, i, y, text, count, all, onAll)
     local h = f.pool["h" .. i]
     if not h then
         h = CreateFrame("Frame", nil, f.body)
@@ -781,12 +776,8 @@ local function Header(center, f, i, y, text, count, bulk)
         h.line:SetPoint("BOTTOMRIGHT")
         h.line:SetHeight(1)
         Fill(h.line, STYLE.border)
-        h.allThem = LinkButton(h, T("allThem"))
-        h.allThem:SetPoint("BOTTOMRIGHT", 0, 2)
-        h.allUs = LinkButton(h, T("allUs"))
-        h.allUs:SetPoint("RIGHT", h.allThem, "LEFT", -4, 0)
-        h.allUs:SetScript("OnClick", function() center:ChooseAll("us") end)
-        h.allThem:SetScript("OnClick", function() center:ChooseAll("them") end)
+        h.all = LinkButton(h, "")
+        h.all:SetPoint("BOTTOMRIGHT", 0, 3)
         f.pool["h" .. i] = h
     end
     h:ClearAllPoints()
@@ -794,8 +785,11 @@ local function Header(center, f, i, y, text, count, bulk)
     h:SetPoint("TOPRIGHT", 0, -y)
     h.text:SetText(text)
     h.count:SetText(count and count > 0 and tostring(count) or "")
-    h.allUs:SetShown(bulk and true or false)
-    h.allThem:SetShown(bulk and true or false)
+    if all then
+        h.all:SetLabel(all)
+        h.all:SetScript("OnClick", onAll)
+    end
+    h.all:SetShown(all ~= nil)
     h:Show()
     return y + 24 + 6
 end
@@ -968,8 +962,9 @@ local function AutoRow(f, i, y, item, odd)
     return y + 28
 end
 
--- Lays the rows out. `keep` (after a click) keeps every row in the section it had when the window opened and keeps
--- the scroll position, so nothing jumps away under the mouse; a fresh open sorts again.
+-- Lays the rows out: one section per addon (its open questions first, then its answers), the automatic hand-overs
+-- last. `keep` (after a click) keeps every row and section where it was when the window opened and keeps the
+-- scroll position, so nothing jumps away under the mouse; a fresh open sorts again.
 function C:Refresh(keep)
     local f = self:Create()
     for _, w in pairs(f.pool) do
@@ -977,54 +972,70 @@ function C:Refresh(keep)
         if w.label and w.label.SetWordWrap then w.label:SetWordWrap(true) end
     end
     local ask, chosen, auto = self:Collect()
-    if keep and self.placed then
-        local placed, order = self.placed, self.order
-        local a2, c2 = {}, {}
-        for _, list in ipairs({ ask, chosen }) do
-            for _, item in ipairs(list) do
-                local was = placed[item.key]
-                if was == "chosen" or (was == nil and item.row.choice ~= nil) then
-                    c2[#c2 + 1] = item
-                else
-                    a2[#a2 + 1] = item
-                end
-            end
-        end
-        local function byOrder(a, b) return (order[a.key] or math.huge) < (order[b.key] or math.huge) end
-        table.sort(a2, byOrder)
-        table.sort(c2, byOrder)
-        ask, chosen = a2, c2
+    local items = {}
+    for _, list in ipairs({ ask, chosen }) do
+        for _, item in ipairs(list) do items[#items + 1] = item end
     end
-    self.placed, self.order = {}, {}
-    for n, item in ipairs(ask) do self.placed[item.key], self.order[item.key] = "ask", n end
-    for n, item in ipairs(chosen) do self.placed[item.key], self.order[item.key] = "chosen", #ask + n end
+    local order = keep and self.order or nil
+    for n, item in ipairs(items) do item.n = n end
+    if order then
+        table.sort(items, function(a, b)
+            local oa, ob = order[a.key] or math.huge, order[b.key] or math.huge
+            if oa ~= ob then return oa < ob end
+            return a.n < b.n
+        end)
+    else
+        -- addons with open questions first, then by folder; in each, open questions first
+        local hasOpen = {}
+        for _, item in ipairs(items) do
+            if item.row.choice == nil then hasOpen[item.provider] = true end
+        end
+        table.sort(items, function(a, b)
+            if a.provider ~= b.provider then
+                local qa, qb = hasOpen[a.provider] and 0 or 1, hasOpen[b.provider] and 0 or 1
+                if qa ~= qb then return qa < qb end
+                return a.provider.folder < b.provider.folder
+            end
+            local ca, cb = a.row.choice == nil and 0 or 1, b.row.choice == nil and 0 or 1
+            if ca ~= cb then return ca < cb end
+            return a.n < b.n
+        end)
+    end
+    self.order = {}
+    local groups, byProvider = {}, {}
+    for n, item in ipairs(items) do
+        self.order[item.key] = n
+        local g = byProvider[item.provider]
+        if not g then
+            g = { provider = item.provider, items = {}, open = 0, notUs = 0 }
+            byProvider[item.provider] = g
+            groups[#groups + 1] = g
+        end
+        g.items[#g.items + 1] = item
+        if item.row.choice == nil then g.open = g.open + 1 end
+        if item.row.choice ~= "us" then g.notUs = g.notUs + 1 end
+    end
 
     local y, hi, ri = 0, 0, 0
-    local open = 0
-    for _, item in ipairs(ask) do
-        if item.row.choice == nil then open = open + 1 end
-    end
-    if #ask > 0 then
+    for _, g in ipairs(groups) do
+        local p = g.provider
+        local title = tostring(p.title or p.folder)
+        local all, onAll
+        if #g.items >= 2 and g.notUs > 0 then
+            all = string.format(T("allTo"), title)
+            onAll = function() self:ChooseAllFor(p) end
+        end
         hi = hi + 1
-        y = Header(self, f, hi, y, T("ask"), open, open >= 2)
-        for _, item in ipairs(ask) do
+        y = Header(f, hi, y, title, g.open, all, onAll)
+        for _, item in ipairs(g.items) do
             ri = ri + 1
             y = ChoiceRow(self, f, ri, y, item, true)
         end
         y = y + 8
     end
-    if #chosen > 0 then
-        hi = hi + 1
-        y = Header(self, f, hi, y, T("chosen"), #chosen)
-        for _, item in ipairs(chosen) do
-            ri = ri + 1
-            y = ChoiceRow(self, f, ri, y, item, false)
-        end
-        y = y + 8
-    end
     if #auto > 0 then
         hi = hi + 1
-        y = Header(self, f, hi, y, T("auto"), #auto)
+        y = Header(f, hi, y, T("auto"), #auto)
         for n, item in ipairs(auto) do
             ri = ri + 1
             y = AutoRow(f, ri, y, item, n % 2 == 1)
@@ -1090,10 +1101,18 @@ function C:Announce()
         end
     end
     local ask = self:Collect()
-    local unasked = 0
+    -- New: never shown, or not open at the last login (a conflict that went away and came back). The first login
+    -- with this list counts every open question as new.
+    local store = self:Store()
+    local last = type(store.openNow) == "table" and store.openNow or nil
+    local now, unasked = {}, 0
     for _, item in ipairs(ask) do
-        if not item.row.asked then unasked = unasked + 1 end
+        if item.row.choice == nil then
+            now[item.key] = true
+            if not item.row.asked or not (last and last[item.key]) then unasked = unasked + 1 end
+        end
     end
+    store.openNow = now
     if #notes > 0 and DEFAULT_CHAT_FRAME then
         local text = table.concat(notes, " ")
         if #ask > 0 then text = text .. " " .. string.format(T("chatAsk"), #ask) end
@@ -1114,6 +1133,56 @@ function C:Busy()
     return false
 end
 
+-- Picks whose addon should be off but still runs: turned off again, once per character. Before MINOR 4 the addon
+-- was named by the character's name, which the game's AddOns list ignores, so those picks never took effect.
+function C:RepairPicks()
+    local store = self:Store()
+    if store.picksFixed then return 0 end
+    store.picksFixed = true
+    local fixed = 0
+    local _, chosen = self:Collect()
+    for _, item in ipairs(chosen) do
+        local row = item.row
+        local folder = (row.choice == "us" and row.offFolder) or (row.choice == "them" and row.ourFolder) or nil
+        if folder and AddonLoaded(folder) and not self.pendingOff[folder] and self:SetAddonOn(folder, false) then
+            fixed = fixed + 1
+        end
+    end
+    return fixed
+end
+
+-- Looks for new questions now: the login line in chat for new notes, the window for a new question (an open window
+-- just shows the new rows). Held back in combat and while a provider is busy.
+function C:Recheck()
+    if not self.ready then return end
+    if InCombatLockdown and InCombatLockdown() then
+        self.waitCombat = true
+        return
+    end
+    if self:Busy() then return end
+    local unasked = self:Announce()
+    if self.frame and self.frame:IsShown() then
+        self:Refresh(true)
+    elseif unasked > 0 then
+        self:Open()
+    end
+end
+
+-- A recheck a moment later: a burst of addons loading or settings changing asks once.
+function C:RecheckSoon(delay)
+    if self.recheckQueued then return end
+    if not (C_Timer and C_Timer.After) then return self:Recheck() end
+    self.recheckQueued = true
+    C_Timer.After(delay or 2, function()
+        local center = _G.MonraConflictCenter
+        if type(center) ~= "table" then return end
+        center.recheckQueued = false
+        center:Recheck()
+    end)
+end
+
+local RECHECK_EVERY = 10   -- seconds, out of combat: settings changed in another addon's options show up too
+
 function C:OnLogin()
     if self.loginDone then return end
     self.loginDone = true
@@ -1126,26 +1195,43 @@ function C:OnLogin()
             if C_Timer and C_Timer.After then C_Timer.After(5, run) end
             return
         end
+        self.ready = true
+        local fixed = self:RepairPicks()
         local unasked = self:Announce()
-        if unasked > 0 then self:Open() end
+        if unasked > 0 or fixed > 0 then self:Open() end
+        if not self.ticker and C_Timer and C_Timer.NewTicker then
+            self.ticker = C_Timer.NewTicker(RECHECK_EVERY, function()
+                local center = _G.MonraConflictCenter
+                if type(center) == "table" and center.Recheck then center:Recheck() end
+            end)
+        end
     end
     if C_Timer and C_Timer.After then C_Timer.After(6, run) else run() end
 end
 
-if not C.events and CreateFrame then
-    C.events = CreateFrame("Frame")
+-- The newest copy sets the events and handler, also on a frame an older copy made.
+if not C.events and CreateFrame then C.events = CreateFrame("Frame") end
+if C.events then
     C.events:RegisterEvent("PLAYER_LOGIN")
     C.events:RegisterEvent("PLAYER_REGEN_ENABLED")
+    C.events:RegisterEvent("ADDON_LOADED")
     -- Looks the center up again on every event: a newer copy loaded later takes over these calls.
     C.events:SetScript("OnEvent", function(_, event)
         local center = _G.MonraConflictCenter
         if type(center) ~= "table" then return end
         if event == "PLAYER_LOGIN" then
             center:OnLogin()
+        elseif event == "ADDON_LOADED" then
+            -- an addon loaded during play (on demand): its conflicts may be new
+            if center.ready and center.RecheckSoon then center:RecheckSoon(2) end
         elseif center.waitCombat then
             center.waitCombat = false
-            local unasked = center:Announce()
-            if unasked > 0 then center:Open() end
+            if center.ready and center.Recheck then
+                center:Recheck()
+            else
+                local unasked = center:Announce()
+                if unasked > 0 then center:Open() end
+            end
         end
     end)
 end

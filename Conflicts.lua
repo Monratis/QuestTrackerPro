@@ -103,11 +103,14 @@ end
 -- the reload the row stays shown as ours (C.offAfterReload).
 local function disableForCharacter(key, folder)
     return function(off)
-        if not off then return end
+        -- the pick is kept: while the addon still runs (turned on again, or an older version's call that the game
+        -- ignored), every login turns it off again
+        if not off or not loaded(folder) then return end
         local disable = (C_AddOns and C_AddOns.DisableAddOn) or DisableAddOn
-        if disable then pcall(disable, folder, UnitName("player")) end
-        local db = ns.InitDB()
-        if type(db.conflicts) == "table" then db.conflicts[key] = nil end
+        -- this character: the game's own AddOns list names it by GUID (a name does nothing there)
+        local who = (UnitGUID and UnitGUID("player")) or UnitName("player")
+        if disable then pcall(disable, folder, who) end
+        if C_AddOns and C_AddOns.SaveAddOns then pcall(C_AddOns.SaveAddOns) end
         C.offAfterReload = C.offAfterReload or {}
         C.offAfterReload[key] = true
     end
