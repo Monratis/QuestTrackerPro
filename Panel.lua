@@ -13,7 +13,7 @@ end
 -- The defaults of InitDB (Core.lua), for the panel's "Defaults" button.
 local DEFAULTS = {
     enabled = true, locked = false, fontSize = 13, theme = "auto",
-    turnInAdvice = true, paceFooter = true, routeOrder = true, routePickups = true, hearthHint = true, whereNext = true, realPaths = true, routeMap = true, routeMapMinimap = true, waypointArrow = true, arrowRoute = true, arrowSound = false, reminders = true, bagsFullReminder = true, bagsFullThreshold = 6, mapAreas = true, objectiveMap = true, objectiveMapMinimap = true,
+    turnInAdvice = true, paceFooter = true, routeOrder = true, routePickups = true, hearthHint = true, whereNext = true, realPaths = true, routeMap = true, routeMapMinimap = true, waypointArrow = true, arrowRoute = true, arrowSound = false, arrowAttached = true, arrowPanelOpen = false, routeTrail = true, reminders = true, bagsFullReminder = true, bagsFullThreshold = 6, mapAreas = true, objectiveMap = true, objectiveMapMinimap = true,
     gatherNodes = true, gatherMinimap = true, gatherWorldMap = true, gatherOnlyCan = false,
     gatherMastercraft = true, gatherGatherMate = true,
     itemButton = true, itemAlert = true, lootToast = true, hideBlizzMsgs = true, dropRates = true,
@@ -337,6 +337,11 @@ function ns.RegisterPanel()
         AddBool(tracker, "paceFooter", L.OPT_PACE, L.QT_PACE_OPT)
         AddBool(tracker, "routeOrder", L.OPT_ROUTE, L.QT_ROUTE_OPT)
         AddBool(tracker, "routePickups", L.OPT_PICKUP, L.QT_PICKUP_OPT)
+        local arrow = AddBool(tracker, "waypointArrow", L.OPT_ARROW, L.QT_ARROW)
+        AddSub(tracker, arrow, "waypointArrow", "arrowRoute", L.OPT_ARROW_ROUTE, L.QT_ARROW_ROUTE)
+        AddSub(tracker, arrow, "waypointArrow", "arrowAttached", L.OPT_ARROW_ATTACHED, L.QT_ARROW_ATTACHED)
+        AddSub(tracker, arrow, "waypointArrow", "routeTrail", L.OPT_ROUTE_TRAIL, L.QT_ROUTE_TRAIL)
+        AddSub(tracker, arrow, "waypointArrow", "arrowSound", L.OPT_ARROW_SOUND, L.QT_ARROW_SOUND)
         AddBool(tracker, "hearthHint", L.OPT_HEARTH, L.QT_HEARTH_OPT)
         AddBool(tracker, "whereNext", L.OPT_NEXT, L.QT_NEXT_OPT)
         AddBool(tracker, "realPaths", L.OPT_REAL_PATHS, L.QT_REAL_PATHS)
@@ -387,9 +392,6 @@ function ns.RegisterPanel()
         AddSub(map, objectives, "objectiveMap", "objectiveMapMinimap", L.OPT_GIVERS_MINIMAP, L.QT_GIVERS_MINIMAP)
         local routeMap = AddBool(map, "routeMap", L.OPT_ROUTE_MAP, L.QT_ROUTE_MAP)
         AddSub(map, routeMap, "routeMap", "routeMapMinimap", L.OPT_GIVERS_MINIMAP, L.QT_GIVERS_MINIMAP)
-        local arrow = AddBool(map, "waypointArrow", L.OPT_ARROW, L.QT_ARROW)
-        AddSub(map, arrow, "waypointArrow", "arrowRoute", L.OPT_ARROW_ROUTE, L.QT_ARROW_ROUTE)
-        AddSub(map, arrow, "waypointArrow", "arrowSound", L.OPT_ARROW_SOUND, L.QT_ARROW_SOUND)
         local givers = AddBool(map, "questGivers", L.OPT_GIVERS, L.QT_GIVERS .. "\n\n" .. L.OPT_GIVERS_LEGEND)
         AddSub(map, givers, "questGivers", "questGiversMinimap", L.OPT_GIVERS_MINIMAP, L.QT_GIVERS_MINIMAP)
         AddSub(map, givers, "questGivers", "questGiversRepeat", L.OPT_GIVERS_REPEAT, L.QT_GIVERS_REPEAT)

@@ -351,6 +351,20 @@ local function professionQuest(id, rep)
     return true
 end
 
+-- For the route and the arrow (Route.lua): a profession quest is left to the player. Cached per quest.
+do
+    local profCache = {}
+    function ns.QG_IsProfession(id)
+        local v = profCache[id]
+        if v == nil then
+            local ok, r = pcall(professionQuest, id, false)
+            v = ok and r and true or false
+            profCache[id] = v
+        end
+        return v
+    end
+end
+
 -- Battlegrounds: in the database's list of dungeons too, but PvP (no skull).
 local BATTLEGROUNDS = { [2597] = true, [3277] = true, [3358] = true, [3820] = true, [4384] = true, [4710] = true }
 
@@ -902,8 +916,8 @@ local function setupWorldMap(layer)
             f:SetSize(size, size)
             f.ui = ui
             setMark(f, p)
-            -- (a frame level on the map cannot change in combat)
-            if not InCombatLockdown() then f:SetFrameLevel(level) end
+            -- (a frame level on the map cannot change in combat; p.raise: over the layer's other marks)
+            if not InCombatLockdown() then f:SetFrameLevel(level + (p.raise or 0)) end
             f:Show()
             if grid and not p.solo then
                 local k = math.floor(px / gap) .. ":" .. math.floor(py / gap)

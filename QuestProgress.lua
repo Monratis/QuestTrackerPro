@@ -1551,11 +1551,22 @@ local function updatePlateIcon(unit)
     if not plate or (plate.IsForbidden and plate:IsForbidden()) then return end
     local kind
     local dead = UnitIsDead(unit)
-    if plateIconsOn() and not secret(dead) and not dead then
+    -- The NPC the arrow leads to (a giver, the one to hand in to): a bouncing "!" or "?" over the head, whatever
+    -- the kill and loot marks are set to.
+    local wanted, wantedKind = nil, nil
+    if ns.Arrow and ns.Arrow.Wanted then wanted, wantedKind = ns.Arrow.Wanted() end
+    if (wanted or plateIconsOn()) and not secret(dead) and not dead then
         local guid = UnitGUID(unit)
         if guid and not secret(guid) and type(guid) == "string" then
             local gtype, _, _, _, _, id = strsplit("-", guid)
-            if gtype == "Creature" or gtype == "Vehicle" then kind = plateIconKind(tonumber(id)) end
+            if gtype == "Creature" or gtype == "Vehicle" then
+                local npc = tonumber(id)
+                if wanted and wanted[npc] then
+                    kind = wantedKind
+                elseif plateIconsOn() then
+                    kind = plateIconKind(npc)
+                end
+            end
         end
     end
     if kind == "kill" and platerMarksKills() then kind = nil end
@@ -1576,6 +1587,32 @@ local function updatePlateIcon(unit)
     f:SetFrameLevel(10)
     f:ClearAllPoints()
     local anchor = plateAnchor(plate)
+    if f.bounce then f.bounce:Stop() end
+    if kind == "take" or kind == "turnin" then
+        -- (over the head, a little bigger, bouncing gently)
+        f:SetSize(26, 26)
+        f:SetPoint("BOTTOM", anchor, "TOP", 0, 6)
+        local ok = f.icon.SetAtlas and pcall(f.icon.SetAtlas, f.icon, kind == "take" and "QuestNormal" or "QuestTurnin")
+            and C_Texture and C_Texture.GetAtlasInfo
+            and C_Texture.GetAtlasInfo(kind == "take" and "QuestNormal" or "QuestTurnin")
+        if not ok then
+            f.icon:SetTexture(kind == "take" and [[Interface\GossipFrame\AvailableQuestIcon]]
+                or [[Interface\GossipFrame\ActiveQuestIcon]])
+            f.icon:SetTexCoord(0, 1, 0, 1)
+        end
+        if not f.bounce then
+            f.bounce = f:CreateAnimationGroup()
+            local up = f.bounce:CreateAnimation("Translation")
+            up:SetOffset(0, 5)
+            up:SetDuration(0.45)
+            up:SetSmoothing("IN_OUT")
+            f.bounce:SetLooping("BOUNCE")
+        end
+        f.bounce:Play()
+        f:Show()
+        return
+    end
+    f:SetSize(18, 18)
     if anchor == plate then
         f:SetPoint("BOTTOM", plate, "TOP", 0, 2)
     else
@@ -1615,6 +1652,8 @@ function refreshPlateIcons()
     if not ok then error(err, 0) end
 end
 ns.PlateIcons_Refresh = refreshPlateIcons
+-- A new step of the arrow: its NPC's mark moves.
+if ns.Arrow and ns.Arrow.OnState then ns.Arrow.OnState(function() refreshPlateIcons() end) end
 
 local plateEvents = CreateFrame("Frame")
 plateEvents:RegisterEvent("NAME_PLATE_UNIT_ADDED")

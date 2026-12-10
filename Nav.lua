@@ -21,7 +21,7 @@ local SUB = 8
 local UNIT = 8               -- yards per unit in the subcell costs
 local UNKNOWN = 1.3          -- the straight line times this when the graph has no walk
 local SAME_AREA = 1.15       -- two points in one area of one tile: the straight line times this
-local BUDGET = 2             -- ms of search a frame
+local BUDGET = 1             -- ms of search a frame (a long search goes on over more frames: smoother play)
 
 local byte, floor, sqrt, huge = string.byte, math.floor, math.sqrt, math.huge
 

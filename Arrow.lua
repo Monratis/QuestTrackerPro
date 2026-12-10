@@ -58,6 +58,33 @@ local chosen           -- the quest the player picked in the game (the arrow goe
 local lastST           -- the game's chosen quest as last seen (an event that does not change it is no pick)
 local stOurs = true    -- the game's chosen quest is the arrow's to set (not a pick of the player's it must keep)
 local follow           -- forward declaration: the route's next step
+local pinned           -- the key of a route step the player clicked in the panel (the arrow goes there first)
+local attached         -- the panel the arrow sits in (ArrowPanel.lua), nil: floating
+local listeners = {}   -- fn() called a moment after the arrow's state changed (A.OnState)
+local notifyAsked
+
+-- The arrow's state changed (a target set or gone, shown or hidden, a new title): the listeners hear it once, a
+-- moment later (a Clear and a new step in one go are one change, never a flicker).
+local function notify()
+    if notifyAsked or #listeners == 0 then return end
+    notifyAsked = true
+    C_Timer.After(0, function()
+        notifyAsked = false
+        -- (an error in a listener goes to /qtp errors, never lost)
+        for _, fn in ipairs(listeners) do
+            xpcall(fn, function(e)
+                if ns.ReportError then ns.ReportError(e, debugstack and debugstack(2, 20, 0) or nil) end
+            end)
+        end
+    end)
+end
+
+-- Shown or hidden, telling the listeners only when that changes.
+local function showFrame(on)
+    if frame:IsShown() == on then return end
+    if on then frame:Show() else frame:Hide() end
+    notify()
+end
 
 local function settings()
     return ns.QT and ns.QT.settings and ns.QT.settings() or {}
@@ -124,18 +151,23 @@ local function build()
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", function(f)
         f:StopMovingOrSizing()
+        if attached then return end
         local point, _, _, x, y = f:GetPoint()
         if type(_G.QuestTrackerProDB) == "table" then _G.QuestTrackerProDB.arrowPos = { point, x, y } end
     end)
     frame:SetScript("OnMouseUp", function(_, button)
         if button == "RightButton" then
-            if target and target.auto then skipped, chosen = target.key, nil end
+            if target and target.auto then
+                skipped, chosen = target.key, nil
+                if pinned == target.key then pinned = nil end
+            end
             A.Clear()
             follow()
         end
     end)
     frame:SetScript("OnEnter", function(f)
-        GameTooltip:SetOwner(f, "ANCHOR_BOTTOM")
+        local side = attached and attached.side
+        GameTooltip:SetOwner(f, side == "left" and "ANCHOR_LEFT" or side == "right" and "ANCHOR_RIGHT" or "ANCHOR_BOTTOM")
         GameTooltip:AddLine(target and target.title or L.ARROW_TITLE)
         GameTooltip:AddLine(L.ARROW_HINT, 1, 1, 1, true)
         GameTooltip:Show()
@@ -248,6 +280,7 @@ function repath(fromPlan)
         end, function() return my == token end)
     end
 end
+if ns.Measured then repath = ns.Measured("arrow repath", repath) end
 
 ---------------------------------------------------------------------------
 -- The tick
@@ -261,16 +294,16 @@ local function tick()
     if not target then return end
     -- (in an instance or on a taxi: hidden, and the place is not even read)
     if (IsInInstance and IsInInstance()) or (UnitOnTaxi and UnitOnTaxi("player")) then
-        frame:Hide()
+        showFrame(false)
         return
     end
     local QT = ns.QT
     local p = QT and QT.playerPos and QT.playerPos(pos)
     if not (p and p.cont and p.wx) then
-        frame:Hide()
+        showFrame(false)
         return
     end
-    frame:Show()
+    showFrame(true)
     px, py = p.wx, p.wy
     if done then
         if GetTime() - done > 3 then
@@ -325,7 +358,9 @@ local function tick()
         -- (a route step: it stays until the route moves on - the quest done, taken or handed in)
         setMode("here", GOOD[1], GOOD[2], GOOD[3])
         line1:SetText(target.title or "")
-        line2:SetText(L.ARROW_HERE)
+        -- (a quest giver or the one to hand in to: who to talk to - the mark over their head shows which)
+        local _, _, who = A.Wanted()
+        line2:SetText(who and L.ARROW_TALK:format(who) or L.ARROW_HERE)
         return
     end
     if atDock or (idx == n and d < ARRIVE) then
@@ -379,6 +414,7 @@ local function set(map, x, y, title, key)
     token = token + 1
     if not ticker then ticker = C_Timer.NewTicker(TICK, measuredTick) end
     tick()
+    notify()
     return true
 end
 
@@ -392,17 +428,55 @@ function A.Clear()
     if ticker then ticker:Cancel() end
     ticker = nil
     if frame then frame:Hide() end
+    notify()
 end
 
 function A.Active()
     return target ~= nil
 end
 
+-- The NPCs the step is about (a giver to take a quest from, the one to hand quests in to): { [npcID] = true },
+-- "take" or "turnin", and the first one's name; nil for other steps. Worked out once per step (QuestProgress.lua's
+-- nameplate mark asks it for every plate).
+local wantedFor, wanted, wantedKind, wantedName
+function A.Wanted()
+    local st = target and target.step
+    if not st then return nil end
+    if wantedFor == st then return wanted, wantedKind, wantedName end
+    wantedFor, wanted, wantedKind, wantedName = st, nil, nil, nil
+    local QT = ns.QT
+    if st.kind == "take" and st.giverKind == 1 and st.giverId then
+        wanted, wantedKind, wantedName = { [st.giverId] = true }, "take", st.label
+    elseif st.kind == "turnin" and QT and QT.field and QT.db then
+        for _, q in ipairs(st.quests or {}) do
+            local by = QT.field(QT.db.Quest, q, "finishedBy")
+            for _, id in ipairs(type(by) == "table" and by[1] or {}) do
+                wanted = wanted or {}
+                wanted[id] = true
+                wantedKind = "turnin"
+                wantedName = wantedName or QT.field(QT.db.Npc, id, "name")
+            end
+        end
+    end
+    return wanted, wantedKind, wantedName
+end
+
+-- For Trail.lua: the way shown now - path (world points { x, y, link }: a new table for each new way, never changed),
+-- the point aimed at, the target (with .step from the route: kind, quests, giver), the first ride ({ from, to }) and
+-- the continent. All read-only.
+function A.Path()
+    if not (target and frame and frame:IsShown()) then return nil end
+    return path, idx, target, ride, lastCont
+end
+
 -- /qtp way [x y [title]]: on the player's map; nothing: clears.
 function A.Slash(rest)
     local x, y, title = (rest or ""):match("^%s*([%d%.]+)[%s,]+([%d%.]+)%s*(.*)$")
     if not x then
-        if target and target.auto then skipped, chosen = target.key, nil end
+        if target and target.auto then
+            skipped, chosen = target.key, nil
+            if pinned == target.key then pinned = nil end
+        end
         A.Clear()
         follow()
         return
@@ -441,10 +515,20 @@ end
 
 function follow()
     local Route = ns.Route
+    -- (the arrow switched off: gone at once, a waypoint of the player's too)
+    if settings().waypointArrow == false then
+        if target then A.Clear() end
+        return
+    end
     if target and not target.auto then return end
     local QT = ns.QT
     local nx
-    if routeOn() then
+    if routeOn() and pinned then
+        -- A step clicked in the panel first, while the route still has it.
+        nx = Route.Find(settings().routePickups ~= false, pinned)
+        if not nx then pinned = nil end
+    end
+    if not nx and routeOn() then
         -- The quest the player picked in the game first, while it is open and the plan has a place for it; once it
         -- is done, the game's choice is the arrow's again.
         if chosen and not (QT and QT.onQuest and QT.onQuest(chosen)) then
@@ -465,13 +549,19 @@ function follow()
     end
     local title = stepTitle(nx)
     if target and target.key == nx.key then
-        target.title = title -- (the same place: the path stays)
+        -- (the same place: the path stays; the step's quests may have changed)
+        target.step = nx
+        if target.title ~= title then
+            target.title = title
+            notify()
+        end
         return
     end
     if not set(nx.map, nx.x, nx.y, title, nx.key) then
         if target then A.Clear() end
         return
     end
+    target.step = nx
     -- The step's quest becomes the game's chosen quest too (its marks, the quest log's selection), once per new
     -- step - unless the player picked one in the game: that one is left alone.
     local ST = C_SuperTrack
@@ -488,6 +578,7 @@ function follow()
         end
     end
 end
+if ns.Measured then follow = ns.Measured("arrow next step", follow) end
 
 -- Asked by the tracker after each redraw (and by Route.Clear): looked at once, a moment later. now: at once.
 local asked
@@ -532,10 +623,109 @@ if CreateFrame then
             chosen = nil
             return
         end
-        chosen = q
+        chosen, pinned = q, nil -- (the newer pick wins)
         if target and not target.auto then A.Clear() end
         follow()
     end)
+end
+
+---------------------------------------------------------------------------
+-- The panel (ArrowPanel.lua)
+---------------------------------------------------------------------------
+-- fn() a moment after the arrow's state changes.
+function A.OnState(fn)
+    listeners[#listeners + 1] = fn
+end
+
+-- What the panel shows: the target ({ title, auto, key } or nil) and whether the arrow shows now (not in an
+-- instance, on a taxi, nowhere known).
+function A.State()
+    return target, frame ~= nil and frame:IsShown()
+end
+
+-- Whether the route leads the arrow now (no waypoint of the player's, the option on).
+function A.RouteOn()
+    return routeOn() and true or false
+end
+
+-- The arrow goes to the route step with this key first (a click in the panel), while the route still has it.
+function A.Pin(key)
+    if not routeOn() then return end
+    pinned, chosen = key, nil
+    if target and not target.auto then A.Clear() end
+    if skipped == key then skipped = nil end
+    follow()
+end
+
+-- The step the player right-clicked away, if any.
+function A.Skipped()
+    return skipped
+end
+
+-- The pinned step, if any.
+function A.Pinned()
+    return pinned
+end
+
+-- Into the panel (p: { frame, side, width }) or back to floating (nil): the same arrow, its texts laid out anew.
+function A.Layout(p)
+    build()
+    local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+    attached = p
+    frame:ClearAllPoints()
+    line1:ClearAllPoints()
+    line2:ClearAllPoints()
+    if p then
+        frame:SetParent(p.frame)
+        frame:SetMovable(false)
+        frame:RegisterForDrag()
+        frame:SetSize(p.size or 44, p.size or 44)
+        frame:SetFrameLevel(p.frame:GetFrameLevel() + 3)
+        frame:SetPoint(p.point or "TOP", p.frame, p.relPoint or p.point or "TOP", p.x or 0, p.y or 0)
+        -- (the panel's fonts: the tracker's own font objects, so the theme's face, size and shadow)
+        if p.fontObj1 then line1:SetFontObject(p.fontObj1) else line1:SetFont(font, p.font1 or 12, "") end
+        if p.fontObj2 then line2:SetFontObject(p.fontObj2) else line2:SetFont(font, p.font2 or 11, "") end
+        line1:SetWidth(p.textW or 130)
+        line2:SetWidth(p.textW or 130)
+        line1:SetWordWrap(true)
+        if line1.SetMaxLines then line1:SetMaxLines(2) end
+        line1:SetJustifyH(p.justify or "CENTER")
+        line2:SetJustifyH(p.justify or "CENTER")
+        if p.textBeside then
+            line1:SetPoint("TOPLEFT", frame, "TOPRIGHT", 8, -2)
+        else
+            line1:SetPoint("TOP", frame, "BOTTOM", 0, -4)
+        end
+        line2:SetPoint("TOPLEFT", line1, "BOTTOMLEFT", 0, -3)
+        if p.title then line1:SetTextColor(p.title[1], p.title[2], p.title[3]) end
+        if p.dim then line2:SetTextColor(p.dim[1], p.dim[2], p.dim[3]) end
+    else
+        frame:SetParent(UIParent)
+        frame:SetFrameStrata("MEDIUM")
+        frame:SetSize(56, 56)
+        frame:SetMovable(true)
+        frame:RegisterForDrag("LeftButton")
+        local db = _G.QuestTrackerProDB
+        local ap = type(db) == "table" and db.arrowPos
+        if ap then
+            frame:SetPoint(ap[1], UIParent, ap[1], ap[2], ap[3])
+        else
+            frame:SetPoint("TOP", UIParent, "TOP", 0, -150)
+        end
+        line1:SetFont(font, 13, "OUTLINE")
+        line1:SetTextColor(1, 0.86, 0.35)
+        line2:SetFont(font, 11, "OUTLINE")
+        line2:SetTextColor(0.92, 0.92, 0.92)
+        line1:SetWidth(0)
+        line2:SetWidth(0)
+        if line1.SetMaxLines then line1:SetMaxLines(0) end
+        line1:SetJustifyH("CENTER")
+        line2:SetJustifyH("CENTER")
+        line1:SetPoint("TOP", frame, "BOTTOM", 0, 2)
+        line2:SetPoint("TOP", line1, "BOTTOM", 0, -3)
+    end
+    -- (hidden until a target: an attached arrow shows with its panel)
+    if not target then frame:Hide() end
 end
 
 A._test = {
