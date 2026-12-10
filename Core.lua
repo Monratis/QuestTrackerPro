@@ -170,6 +170,9 @@ function ns.InitDB()
     if q.waypointArrow == nil then q.waypointArrow = true end
     if q.arrowSound == nil then q.arrowSound = false end
     if q.arrowRoute == nil then q.arrowRoute = true end
+    if q.arrowAttached == nil then q.arrowAttached = true end
+    if q.routeTrail == nil then q.routeTrail = true end
+    if q.arrowPanelOpen == nil then q.arrowPanelOpen = false end
     if q.hideBlizzMsgs == nil then q.hideBlizzMsgs = true end
     if q.partyProgress == nil then q.partyProgress = true end
     if q.partyMap == nil then q.partyMap = true end
@@ -677,6 +680,7 @@ do
         local title = w:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         title:SetPoint("TOPLEFT", 10, -9)
         title:SetText("Quest Tracker Pro - Lua errors")
+        w.title = title
         local hint = w:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         hint:SetPoint("LEFT", title, "RIGHT", 10, 0)
         hint:SetText("Ctrl+A, then Ctrl+C to copy")
@@ -686,6 +690,7 @@ do
         clear:SetSize(80, 22)
         clear:SetPoint("BOTTOMRIGHT", -10, 8)
         clear:SetText("Clear")
+        w.clear = clear
         local sf = CreateFrame("ScrollFrame", nil, w, "UIPanelScrollFrameTemplate")
         sf:SetPoint("TOPLEFT", 10, -30)
         sf:SetPoint("BOTTOMRIGHT", -30, 36)
@@ -714,8 +719,25 @@ do
     function ns.ShowErrors()
         if not win then pcall(makeWindow) end
         if not win then return end
+        win.mode = "errors"
+        win.title:SetText("Quest Tracker Pro - Lua errors")
+        win.clear:Show()
         win.text = errorText()
         win.edit:SetText(win.text)
+        win:Show()
+        win.edit:SetFocus()
+        win.edit:HighlightText()
+    end
+
+    -- Any text to copy (/qtp perf), in the same window: selected, ready for Ctrl+C.
+    function ns.ShowText(title, text)
+        if not win then pcall(makeWindow) end
+        if not win then return end
+        win.mode = "text"
+        win.title:SetText(title)
+        win.clear:Hide()
+        win.text = text
+        win.edit:SetText(text)
         win:Show()
         win.edit:SetFocus()
         win.edit:HighlightText()
@@ -727,7 +749,7 @@ do
         local e = byKey[msg]
         if e then
             e.count = e.count + 1
-            if win and win:IsShown() then
+            if win and win:IsShown() and win.mode ~= "text" then
                 win.text = errorText()
                 win.edit:SetText(win.text)
             end

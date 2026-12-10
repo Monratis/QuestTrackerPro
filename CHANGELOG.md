@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.0.138
+
+- **New: the arrow pinned to the tracker.** The arrow sits in a panel at the tracker's side, in its theme. Open it for the next steps of the route; click a step to go there first. Off in the options: a free arrow as before.
+- **New: dotted trail on the minimap and the world map**, the way the arrow leads: on the minimap the walk ahead, on the world map the walk to the step and on through the next steps.
+- **New: a mark over the NPC you are looking for.** When the arrow leads to a quest giver or to the one to hand in to, a bouncing "!" or "?" shows over their nameplate (with friendly nameplates on), and the arrow says who to talk to.
+- **Route steps on the maps restyled**: numbered medals in the theme's colour, the next step bigger and glowing.
+- **Smarter route**: a quest done in several camps goes to the one that fits best (near you, near your other quests and the turn-in), and stays with it instead of jumping between camps. A quest you can take whose objectives are in the camp of a routed quest is suggested first, before that camp, so both are done at once.
+- **Time to level is now realistic**: worked out from your whole session together with your last levels, walking included, minus the XP your finished quests are about to give. No more wild swings after a few turn-ins.
+- Profession quests stay out of the route and the arrow.
+- A part you bought to make a quest item is no longer asked for again once you made it.
+- When what is left of a quest has no place on the map, the tracker says where from the quest's own text. Traditions of the Bluff now leads to Hunter Rise to use the incense.
+- Dwarven Digging explains the forge step.
+- Waypoint arrow options moved to the Tracker page; turning the arrow off now hides it at once.
+- The XP bar in the tracker's footer is gone (text only).
+- A quest item button of a quest that moved during combat no longer shows by another quest.
+- `/qtp perf` shows more detail (drawing, cards, memory).
+
 ## 1.0.0.137
 
 - **New: a route through the quests here.** The tracker orders your quests as the shortest walk through their places, objectives first and each turn-in after its objectives, instead of nearest first. Distances are real walks round mountains and cliffs, through tunnels and the Deeprun Tram, worked out from the game's terrain, not straight lines. The order is the tracker's order: no step numbers before the titles.

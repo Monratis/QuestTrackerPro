@@ -92,11 +92,17 @@ gain(500, 60, 0.2)
 check(T.state().kills == 2, "kill message then gain counts a kill")
 check(T.state().xp == 1000, "session XP adds up: " .. tostring(T.state().xp))
 
--- Rate: 1000 XP over 120 s of a 120 s old session -> 30k XP/h.
+-- Rate: 1000 XP in two minutes is too short a time to tell a pace (one turn-in would swing it): no time to level
+-- yet; the last 15 minutes' rate is there.
 s = P.Stats()
-check(s.rate and math.abs(s.rate - 30000) < 1, "rolling rate 30k: " .. tostring(s.rate))
-check(s.timeToLevel and math.abs(s.timeToLevel - (8000 / 30000 * 3600)) < 1, "time to level")
-check(P.Line():find("30k XP/h", 1, true), "line has the rate: " .. P.Line())
+check(s.rate == nil and s.timeToLevel == nil, "no pace before ten minutes: " .. tostring(s.rate))
+check(s.rollingRate and math.abs(s.rollingRate - 30000) < 1, "rolling rate 30k: " .. tostring(s.rollingRate))
+-- Ten minutes in, with nothing more: 1000 XP over 600 s -> 6000 XP/h, the walk counted too.
+g.server = g.server + 480
+s = P.Stats()
+check(s.rate and math.abs(s.rate - 6000) < 1, "session pace 6k: " .. tostring(s.rate))
+check(s.timeToLevel and math.abs(s.timeToLevel - (8000 / 6000 * 3600)) < 1, "time to level")
+check(P.Line():find("XP/h", 1, true), "line has the rate: " .. P.Line())
 check(P.Line():find("to 21", 1, true), "line has the next level: " .. P.Line())
 
 -- Quest: QUEST_TURNED_IN before the gain.

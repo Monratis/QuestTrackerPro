@@ -3,7 +3,7 @@
 ## Notes: Quest tracker for WoW Forever: quests of your zone or dungeon, turn-in advice, party progress, quest tooltips, chat links, objective hints, upgrade tags and dungeon reminders (from QuestieDB). /qtp, /mqt
 ## Author: Monratis
 ## X-Credits: Forever dungeon maps by Santiago Reyes (Atlas de Azeroth: Forever, sreyesmaps.com), used with permission
-## Version: 1.0.0.137
+## Version: 1.0.0.138
 ## X-License: MIT
 ## X-Curse-Project-ID: 1842465
 ## X-Website: https://github.com/Monratis/QuestTrackerPro
@@ -46,10 +46,12 @@ QuestProgress.lua
 QuestLinks.lua
 Tier05Cost.lua
 QuestTracker.lua
+ArrowPanel.lua
 QuestGivers.lua
 PartyMap.lua
 ObjectiveMap.lua
 RouteMap.lua
+Trail.lua
 Gathering.lua
 EasyTankRoutes.lua
 EasyTankLocator.lua

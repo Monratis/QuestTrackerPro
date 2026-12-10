@@ -103,6 +103,83 @@ for _, s in ipairs(stops) do if s.x > 2500 then far = true end end
 check(not far, "finished objective is no stop")
 done[5] = nil
 
+-- Done in two camps: the near one (a bit thinner) beats the busiest far away; with another quest's camp beside
+-- the far one, the far one wins (both done on one trip).
+do
+    local camp = function(x, n)
+        local out = {}
+        for k = 1, n do out[#out + 1] = { x + k * 10, 0 } end
+        return out
+    end
+    local g = { pts = pts((function()
+        local t = camp(4000, 8)
+        for _, p in ipairs(camp(300, 5)) do t[#t + 1] = p end
+        return t
+    end)()) }
+    local list2 = T.clusters(g, 1)
+    check(#list2 == 2 and list2[1].x > 3000 and list2[2].x < 1000, "two camps, busiest first")
+    R.Forget()
+    cache = {}
+    Q[61] = { objectives = { { "Kobold", (function()
+        local t = camp(4000, 8)
+        for _, p in ipairs(camp(300, 5)) do t[#t + 1] = p end
+        return t
+    end)() } }, turnin = { { 0, 0 } } }
+    local st = R.Order({ { id = 61 } }, pos, 40)
+    local nearCamp = false
+    for _, s in ipairs(st) do if s.x > 200 and s.x < 1000 then nearCamp = true end end
+    check(nearCamp, "the near camp is taken over the busiest far one")
+    -- A few steps towards the far camp do not move the route there (the chosen camp stays unless clearly beaten);
+    -- standing at the far camp does.
+    local function campOf(px)
+        R.Forget()
+        local stops = R.Order({ { id = 61 } }, { cont = 1, wx = px, wy = 0 }, 40)
+        for _, st in ipairs(stops) do
+            for _, m in ipairs(st.members) do if m.kind == "obj" then return st.x end end
+        end
+    end
+    check(campOf(2000) < 1000, "the chosen camp stays after walking a bit")
+    check(campOf(3600) > 3000, "standing by the other camp, the route goes there")
+    R.Forget()
+    cache = {}
+    Q[62] = { objectives = { { "Gnoll", camp(4100, 6) } }, turnin = { { 4000, 100 } } }
+    local st2 = R.Order({ { id = 61 }, { id = 62 } }, { cont = 1, wx = 1500, wy = 0 }, 40)
+    local farCamp = 0
+    for _, s in ipairs(st2) do
+        for _, m in ipairs(s.members) do if m.q == 61 and m.kind == "obj" and s.x > 3000 then farCamp = farCamp + 1 end end
+    end
+    check(farCamp == 1, "the camp beside another quest's wins: one trip for both")
+    Q[61], Q[62] = nil, nil
+    cache = {}
+end
+
+-- A place to use an item (made or bought first): no stop before the player has the item.
+do
+    R.Forget()
+    cache = {}
+    Q[71] = { objectives = { { "Spread incense", { { 900, 0 } } } }, turnin = { { 0, 0 } } }
+    local orig = ns.QT.groups
+    ns.QT.groups = function(id, mode)
+        local list = orig(id, mode)
+        if id == 71 and mode == "objective" then list[1].item = 555 end
+        return list
+    end
+    local have = false
+    ns.QT.owned = function() return have end
+    local st = R.Order({ { id = 71 } }, pos, 40)
+    local far = false
+    for _, s in ipairs(st or {}) do if s.x > 800 then far = true end end
+    check(not far, "no stop to use an item the player does not have yet")
+    R.Forget()
+    have = true
+    st = R.Order({ { id = 71 } }, pos, 40)
+    far = false
+    for _, s in ipairs(st or {}) do if s.x > 800 then far = true end end
+    check(far, "with the item: the place to use it is a stop")
+    ns.QT.groups, ns.QT.owned, Q[71] = orig, nil, nil
+    cache = {}
+end
+
 -- Kept plan: the same list near the same place reads the plan without making it again.
 R.Forget()
 list = { { id = 1 }, { id = 2 } }
@@ -210,6 +287,21 @@ do
     ns.QT.onQuest = nil
     ns.QG_OnMap = function() return nil, 2 end
     check(#R.Pickups(pp, 10) == 0, "no givers on this map: nothing")
+    -- A quest done in the very camp of a routed quest: a longer detour is fine, it comes first, before that camp.
+    T.reset()
+    quest(37, { { "Wolf pelt", { { 1050, 20 } } } }, nil)
+    local marks2 = {
+        { map = 1, x = 5, y = 4.5, giver = giver(906, { { id = 37, level = 10 } }) },    -- ~400 yd detour
+        { map = 1, x = 5, y = 3, giver = giver(900, { { id = 30, level = 10 } }) },
+    }
+    ns.QG_OnMap = function() return marks2, 3 end
+    R.Order({ { id = 20 } }, pp, 40)
+    local picks2 = R.Pickups(pp, 10)
+    local p37
+    for _, r in ipairs(picks2) do if r.id == 37 then p37 = r end end
+    check(p37 and p37.shared and p37.with == 20, "same camp as a routed quest: listed, with that quest")
+    check(p37 and p37.detour > 250 and p37.step == 1, "a longer detour is fine, taken before that camp")
+    check(picks2[1].id == 30, "a shared quest far off does not push a near one on the route down")
 end
 
 -- Route.Next: the arrow's next step is the route's first stop with a map place; a turn-in stop says so.
@@ -247,7 +339,16 @@ do
     check(b and b.kind == "turnin" and seen, "a skipped step gives the next one")
     local _, seen2 = R.Next(false, "nowhere")
     check(not seen2, "an unknown skip is not seen")
+    -- Route.Steps: the same steps in order, the skipped one marked; the limit holds.
+    local steps = R.Steps(false, a.key)
+    check(#steps == 2 and steps[1].key == a.key and steps[1].skipped and steps[2].kind == "turnin"
+        and not steps[2].skipped, "the steps ahead, the skipped one marked")
+    check(#R.Steps(false, nil, 1) == 1, "at most limit steps")
+    check(R.Steps(false)[1].key == R.Next(false).key, "Next is the first of Steps")
+    check(R.Find(false, steps[2].key).kind == "turnin" and R.Find(false, "nowhere") == nil, "a step found by its key")
+    check(R.StepsGen() == R.StepsGen(), "the steps' generation is stable while nothing changes")
     R.Clear()
+    check(#R.Steps() == 0, "cleared: no steps")
     check(R.Next() == nil, "cleared: no next step")
 end
 

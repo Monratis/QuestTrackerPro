@@ -3418,9 +3418,12 @@ function C.syncUseTab()
     local t = C.useTab
     if not (w and frame and frame:IsShown() and settings().itemButton and not C.demo) then
         if t then
+            local was = t:IsShown()
             t:Hide()
             t.btn:Hide()
             t.itemID = nil
+            -- (the arrow's panel stood under it: up again)
+            if was and ns.ArrowPanel then ns.ArrowPanel.Anchor() end
         end
         return
     end
@@ -3532,15 +3535,45 @@ function C.syncUseTab()
     t.icon:SetTexture((getIcon and getIcon(w.item.itemID)) or 134400)
     armItem(t.btn, w)
     t.btn:SetAlpha(1)
+    local was = t:IsShown()
     t:Show()
     C.useTabCooldown(t)
     C.placeUseTab(t)
+    -- (the arrow's panel goes under it, on the same side)
+    if not was and ns.ArrowPanel then ns.ArrowPanel.Anchor() end
+end
+
+-- In combat the item buttons cannot move or hide (secure): one whose quest line moved away or went (the list
+-- changed under it) would stand by another quest. It goes see-through until the fight ends and it is placed again.
+function C.fadeStaleItems()
+    local visible = frame and frame:IsShown() and scroll:IsShown()
+    for _, b in ipairs(itemButtons) do
+        if b:IsShown() then
+            local keep = false
+            if visible then
+                for _, w in ipairs(wants) do
+                    local l = w.line
+                    if w.questID == b.questID and w.item.itemID == b.itemID and l and l:IsVisible() then
+                        local lt, ll = l:GetTop(), l:GetLeft()
+                        local s = l:GetEffectiveScale() / b:GetEffectiveScale()
+                        if lt and ll and math.abs(ll * s - ITEM_SIZE - 4 - (b.px or 0)) < 1
+                            and math.abs(lt * s + 2 - (b.py or 0)) < 1 then
+                            keep = true
+                            break
+                        end
+                    end
+                end
+            end
+            b:SetAlpha(keep and 1 or 0)
+        end
+    end
 end
 
 function syncItems(moveOnly)
     if moveOnly ~= true then moveOnly = false end
     if InCombatLockdown() then
         syncPending = true
+        C.fadeStaleItems()
         return
     end
     syncPending = false
@@ -3571,6 +3604,7 @@ function syncItems(moveOnly)
                     armItem(b, w)
                     b:Show()
                 end
+                b:SetAlpha(1)
             end
         end
     end
@@ -4923,6 +4957,14 @@ local function buyCandidates(questID)
     return list
 end
 
+-- Whether any of the quest's objectives is finished (the parts bought for its first step were used then).
+function C.anyObjectiveDone(questID)
+    for _, o in ipairs(C_QuestLog.GetQuestObjectives(questID) or C.none) do
+        if o.finished then return true end
+    end
+    return false
+end
+
 -- What to buy here for an unfinished quest: { { itemID, name, vendor } } or nil.
 function buysHere(questID)
     if not here.area then return nil end
@@ -4932,7 +4974,9 @@ function buysHere(questID)
         if v then
             local name = itemLabel(c.id)
             local needed
-            if c.objective then needed = not objectiveDone(questID, name) else needed = not owned(c.id) end
+            -- (a part to make something of: not again once the quest has moved on - the parts are used up then)
+            if c.objective then needed = not objectiveDone(questID, name)
+            else needed = not owned(c.id) and not C.anyObjectiveDone(questID) end
             if needed then
                 out = out or {}
                 out[#out + 1] = { itemID = c.id, name = name, vendor = v }
@@ -8092,6 +8136,39 @@ do
             if type(trigger) == "table" then addSpawnList(group(trigger[1]).pts, trigger[2]) end
             for _, e in ipairs(field(QDB.Quest, questID, "extraObjectives") or {}) do
                 addSpawnList(group(nil, type(e[3]) == "string" and e[3] or nil).pts, e[1])
+            end
+            -- Objectives the database has no place for: the places of PlacesData.lua (C.PLACES first), matched to
+            -- the log's objectives by index. A place to use an item is routed only while the player has it.
+            local places = C.PLACES[questID] or (ns.PlacesData and ns.PlacesData[questID])
+            if places then
+                local objs = C_QuestLog.GetQuestObjectives(questID)
+                if not (objs and objs[1]) then
+                    -- (not in the log, or its text not loaded yet: asked again next time)
+                    return list
+                end
+                for oi, pl in pairs(places) do
+                    local o = objs[oi]
+                    local text = o and o.text and o.text:gsub("^%d+/%d+%s*", ""):gsub(":?%s*%d+/%d+$", "")
+                    if text and text ~= "" then
+                        local low = C.lower(text)
+                        local covered = false
+                        for _, g in ipairs(list) do
+                            if #g.pts > 0 and g.key and low:find(C.lower(g.key), 1, true) then
+                                covered = true
+                                break
+                            end
+                        end
+                        if not covered then
+                            local g = group(text)
+                            g.manual, g.item = true, pl[3]
+                            for sx, sy in pl[2]:gmatch("([%d%.]+),([%d%.]+)") do
+                                local p = { map = pl[1], x = tonumber(sx), y = tonumber(sy) }
+                                p.cont, p.wx, p.wy = toWorld(p.map, p.x, p.y)
+                                g.pts[#g.pts + 1] = p
+                            end
+                        end
+                    end
+                end
             end
         end
         cache[ck] = list
@@ -12222,6 +12299,7 @@ local function tagOptions(id, o)
 end
 
 function C.logQuestBody(y, e)
+    local t0 = C.perfOn and debugprofilestop()
     local id, info = e.id, e.info
     local level = info.level or info.difficultyLevel
     local item = questItem(id, e.complete)
@@ -12257,6 +12335,7 @@ function C.logQuestBody(y, e)
         sl.kind, sl.questID, sl.title = "quest", id, info.title
         return sl
     end
+    if t0 then t0 = C.perfLap("card/title", t0) end
     if e.where then sub(L.QT_QUEST_IN:format(e.where), C.dim) end
     -- Party members on it too: their names in class colours (hover the quest: their progress).
     local with = C.partyWith(id, party)
@@ -12282,6 +12361,7 @@ function C.logQuestBody(y, e)
             sub(a.text, C.shop, { icon = C.coin, iconSize = 11 })
         end
     end
+    if t0 then t0 = C.perfLap("card/bank, buy, fetch", t0) end
     -- The journal's guide: what exactly to do here, and its warning.
     local entry = (here.dungeon or settings().hintsEverywhere) and journalQuest(id)
     if entry and not e.complete then
@@ -12294,6 +12374,16 @@ function C.logQuestBody(y, e)
         sub(FAILED or "Failed", C.warn, { icon = C.fail })
         return y
     end
+    -- A step the log does not count (smash the picks at a forge): said until it is done.
+    local step = C.stepHint(id)
+    if step then
+        sub(step, C.warn, { icon = C.arrow, iconSize = 9, iconColor = C.warn })
+        -- (the log says complete, but the turn-in is not ready yet: no "Ready to turn in")
+        if e.complete then return C.addTimerLine(y, ind, id, info.title, addLine) end
+    end
+    -- What is left has no place on the map (and the quest has moved on): the quest text's own last word on where.
+    local where = not e.complete and C.whereHint(id)
+    if where then sub(where, C.info, { icon = C.arrow, iconSize = 9, iconColor = C.info }) end
     if e.complete then
         local by = field(QDB.Quest, id, "finishedBy")
         local npcNames = type(by) == "table" and names(QDB.Npc, by[1]) or ""
@@ -12301,18 +12391,21 @@ function C.logQuestBody(y, e)
         sub(L.QT_COMPLETE .. (who ~= "" and ("  |cff8f949e" .. who .. "|r") or ""), C.done, { icon = C.check })
         return C.addTimerLine(y, ind, id, info.title, addLine)
     end
+    if t0 then t0 = C.perfLap("card/journal, step", t0) end
     local sources = (here.dungeon or settings().hintsEverywhere) and objectiveSources(id) or C.bossDropSources(id)
     if not sources or #sources == 0 then sources = C.rareHints(id) end
     local rates = objectiveRates(id)
+    if t0 then t0 = C.perfLap("card/sources", t0) end
     local textIdx, texts = {}, {}
-    for _, obj in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
+    local objectives = C_QuestLog.GetQuestObjectives(id) or C.none
+    for _, obj in ipairs(objectives) do
         if obj.text and obj.text ~= "" then
             texts[#texts + 1] = obj.text
             textIdx[obj] = #texts
         end
     end
     local routeOf = C.weeklyAssign(id, texts)
-    for i, obj in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
+    for i, obj in ipairs(objectives) do
         if obj.text and obj.text ~= "" then
             if obj.finished then
                 sub(obj.text, C.dim, { icon = C.check, iconAtlas = C.checkAtlas, strike = C.doneStrike })
@@ -12345,7 +12438,62 @@ function C.logQuestBody(y, e)
             if others then sub(others, C.dim, { icon = C.partyIcon, iconSize = 11 }) end
         end
     end
+    if t0 then C.perfLap("card/objectives", t0) end
     return C.addTimerLine(y, ind, id, info.title, addLine)
+end
+
+-- Quests with a step between the log's objectives and the turn-in that the log never shows: questID ->
+-- { item made by the step, how many the turn-in takes, locale key }. Shown while the player has fewer.
+-- Objective places missing from the database, over PlacesData.lua's (same form: [objective index] = { map,
+-- "x,y;...", item to use there }).
+C.PLACES = {
+    -- Traditions of the Bluff: the crafted Prepared Incense is used on the south cliff of Hunter Rise.
+    [97485] = { [2] = { 1456, "53.9,88.0", 278078 } },
+}
+C.STEPS = {
+    [746] = { item = 4703, need = 5, text = "QT_STEP_746" }, -- Dwarven Digging: Prospector's Picks -> Broken Tools
+}
+function C.stepHint(questID)
+    local st = C.STEPS[questID]
+    if not st or not getCount then return nil end
+    if (getCount(st.item) or 0) >= st.need then return nil end
+    return L[st.text]
+end
+
+-- The last sentence of the quest's objectives text ("... and spread the incense off the south-facing cliff of
+-- Hunter's Rise.") when an objective is done and one left has no spot on the map: where to go next. Cached per
+-- quest and state.
+do
+    local textCache = {}
+    local function lastSentence(id)
+        local t = textCache[id]
+        if t == nil then
+            local lines = field(QDB.Quest, id, "objectivesText")
+            local text = type(lines) == "table" and table.concat(lines, " ") or (type(lines) == "string" and lines) or ""
+            text = text:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+            t = text:match("^.*[%.!]%s+(.-[%.!]?)$") or text
+            if t == "" or #t > 160 then t = false end
+            textCache[id] = t
+        end
+        return t or nil
+    end
+    function C.whereHint(id)
+        if not C.anyObjectiveDone(id) then return nil end
+        local groups = C.questGroups(id, "objective")
+        for _, o in ipairs(C_QuestLog.GetQuestObjectives(id) or C.none) do
+            if not o.finished and o.text then
+                local placed = false
+                for _, g in ipairs(groups) do
+                    if #g.pts > 0 and g.key and not g.manual and o.text:find(g.key, 1, true) then
+                        placed = true
+                        break
+                    end
+                end
+                if not placed then return lastSentence(id) end
+            end
+        end
+        return nil
+    end
 end
 
 local function addLogQuest(y, e)
@@ -12880,6 +13028,7 @@ function C.renderBody()
     local fold = C.pendingFold
     C.pendingFold = nil
     if used > #lines then used = #lines end -- a pass cut short earlier must not leave `used` past the pool
+    if C.perfOn then C.perfMark() end
     local s = settings()
     wipe(wants)
     C.hideBlizzQuestMessages(not dbError and s.enabled and s.lootToast and s.hideBlizzMsgs)
@@ -12934,8 +13083,10 @@ function C.renderBody()
         return renderDemo(s, fold)
     end
 
+    if C.perfOn then C.perfMark("setup") end
     if indexState == nil then buildIndex() end
     local all, mine, others, tracked, buys = readLog(), {}, {}, {}, {}
+    if C.perfOn then C.perfMark("read log") end
     local needShop = not s.collapsed or s.reminders
     for _, e in ipairs(all) do
         e.complete = C_QuestLog.IsComplete(e.id) and true or false
@@ -13002,6 +13153,7 @@ function C.renderBody()
         return
     end
 
+    if C.perfOn then C.perfMark("sort log") end
     -- Nearest first: the next objective still open, or the turn-in once complete.
     local pos = playerPos()
     C.sortPos = pos
@@ -13054,6 +13206,7 @@ function C.renderBody()
     lastChecklist = checklist
     -- Reminders run folded or not.
     dungeonReminders(checklist, mine)
+    if C.perfOn then C.perfMark("advice") end
     scroll:Show()
 
     local y = 0
@@ -13508,7 +13661,13 @@ function C.renderBody()
                 icon = C.avail, iconSize = 13, right = r.level and tostring(r.level) or nil })
             l.kind, l.questID, l.title, l.take = "avail", r.id, r.name, r
             local sub = L.QT_PICKUP_SUB:format(r.giver, math.floor(r.detour + 0.5))
-            if r.fits then sub = sub .. "  ·  " .. L.QT_PICKUP_FITS end
+            if r.shared and r.with then
+                -- (the same mobs as a quest of the route: both done in one go)
+                local w = field(QDB.Quest, r.with, "name")
+                sub = sub .. "  ·  " .. L.QT_PICKUP_SHARED:format(w or ("#" .. r.with))
+            elseif r.fits then
+                sub = sub .. "  ·  " .. L.QT_PICKUP_FITS
+            end
             -- (the step numbers are on the quests here: not while that section is folded or hidden)
             local logShown = not ((s.sectionHidden or {}).log or (s.closed or {}).log)
             if r.step and logShown then sub = sub .. "  ·  " .. L.QT_PICKUP_BEFORE:format(r.step) end
@@ -13599,6 +13758,7 @@ function C.renderBody()
 
     -- The sections in the player's order; hidden ones are left out (their quest items still offered).
     local hidden = s.sectionHidden or {}
+    if C.perfOn then C.perfMark("prepare") end
     for _, key in ipairs(C.sectionOrder()) do
         if hidden[key] then
             if key == "log" then
@@ -13612,6 +13772,7 @@ function C.renderBody()
             local start = y
             if y > 0 then y = y + (C.lay.sectionGap or 4) end
             if not R[key]() then y = start end
+            if C.perfOn then C.perfMark(key) end
         end
     end
 
@@ -13629,6 +13790,7 @@ function C.renderBody()
 
     C.finishRenderBody(y, fold)
     C.armTimerTick()
+    if C.perfOn then C.perfMark("finish") end
 end
 
 -- An error part way through the refresh used to leave the lines drawn but the frame a bare header bar (the height
@@ -13647,6 +13809,19 @@ do
         s.n, s.total = s.n + 1, s.total + ms
         if ms > s.max then s.max = ms end
     end
+    -- The parts of one render: the time since the last mark under "render/<name>" (no name: the render starts).
+    local markAt
+    function C.perfMark(name)
+        local t = debugprofilestop()
+        if name and markAt then C.perfAdd("render/" .. name, t - markAt) end
+        markAt = t
+    end
+    -- A lap: the time since t0 under key; returns now (the next lap's start).
+    function C.perfLap(key, t0)
+        local t = debugprofilestop()
+        C.perfAdd(key, t - t0)
+        return t
+    end
     -- Runs fn(...) and counts its time under key when measuring.
     local function counted(key, t0, ...)
         C.perfAdd(key, debugprofilestop() - t0)
@@ -13662,7 +13837,11 @@ do
         if not debugprofilestop then return end
         if not C.perfOn then
             wipe(stats)
-            since = GetTime()
+            since, markAt = GetTime(), nil
+            if UpdateAddOnMemoryUsage and GetAddOnMemoryUsage then
+                UpdateAddOnMemoryUsage()
+                C.perfMem0 = GetAddOnMemoryUsage("QuestTrackerPro")
+            end
             C.perfOn = true
             print("|cff66ccffQTP|r perf: measuring. Play a while, then /qtp perf again for the results.")
             return
@@ -13672,18 +13851,47 @@ do
         local keys, sum = {}, 0
         for k, s in pairs(stats) do
             keys[#keys + 1] = k
-            sum = sum + s.total
+            -- (the parts of a render are in the render's own time already)
+            if k:sub(1, 7) ~= "render/" and k:sub(1, 5) ~= "card/" and k ~= "arrow repath" and k ~= "arrow next step"
+                and k ~= "route" and k ~= "route pickups" and k ~= "footer" then
+                sum = sum + s.total
+            end
         end
         table.sort(keys, function(a, b) return stats[a].total > stats[b].total end)
-        print(("|cff66ccffQTP|r perf: %.0f s, %.1f ms in all (%.2f ms per second)"):format(secs, sum, sum / secs))
-        for i = 1, math.min(#keys, 15) do
+        -- (in chat as before, and in a window, every line, selected for Ctrl+C)
+        local lines = {}
+        local meta = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+        lines[1] = ("Quest Tracker Pro %s perf: %.0f s, %.1f ms in all (%.2f ms per second)"):format(
+            meta and meta("QuestTrackerPro", "Version") or "?", secs, sum, sum / secs)
+        for i = 1, #keys do
             local s = stats[keys[i]]
-            print(("  %s: %d x, %.1f ms (avg %.2f, max %.2f)"):format(keys[i], s.n, s.total, s.total / s.n, s.max))
+            lines[#lines + 1] = ("  %s: %d x, %.1f ms (avg %.2f, max %.2f)"):format(keys[i], s.n, s.total,
+                s.total / s.n, s.max)
         end
+        lines[#lines + 1] = "  (in all counts each moment once: route, footer, card/... are inside render, arrow repath/next step inside arrow)"
+        -- Memory: at the start, now, and after a full garbage collection (what is really kept; the rest was garbage
+        -- not collected yet). The collection is a one-off stall of the game, only here.
         if UpdateAddOnMemoryUsage and GetAddOnMemoryUsage then
             UpdateAddOnMemoryUsage()
-            print(("  memory: %.0f KB"):format(GetAddOnMemoryUsage("QuestTrackerPro") or 0))
+            local now = GetAddOnMemoryUsage("QuestTrackerPro") or 0
+            collectgarbage("collect")
+            UpdateAddOnMemoryUsage()
+            local kept = GetAddOnMemoryUsage("QuestTrackerPro") or 0
+            lines[#lines + 1] = ("  memory: %.0f KB at start, %.0f KB now, %.0f KB kept after a collection"):format(
+                C.perfMem0 or 0, now, kept)
+            lines[#lines + 1] = ("  all addons' Lua memory after it: %.0f KB"):format(collectgarbage("count"))
         end
+        print("|cff66ccffQTP|r " .. lines[1])
+        -- (in chat the main entries; the parts of a render and of a card only in the window)
+        local shown = 0
+        for i = 2, #lines do
+            local l = lines[i]
+            if shown < 15 and not (l:find("^  render/") or l:find("^  card/")) then
+                print(l)
+                shown = shown + 1
+            end
+        end
+        if ns.ShowText then ns.ShowText("Quest Tracker Pro - /qtp perf", table.concat(lines, "\n")) end
     end
 end
 
@@ -13696,28 +13904,14 @@ do
         local s = settings()
         return s.paceFooter ~= false and not s.collapsed and ns.Pace ~= nil and ns.Pace.Active() or false
     end
-    local BAR = 4
     local function footHeight()
         local f = _G[FONT_TEXT]
         local _, size = f and f:GetFont()
-        return math.floor((size or 12) + 9 + BAR + 3)
-    end
-    -- A part of the XP bar, from..to percent of the level (cut at the bar's end).
-    local function seg(t, from, to, w)
-        from, to = math.max(0, math.min(100, from)), math.max(0, math.min(100, to))
-        if to - from < 0.2 then
-            t:Hide()
-            return
-        end
-        t:ClearAllPoints()
-        t:SetPoint("TOPLEFT", foot.bar, "TOPLEFT", w * from / 100, 0)
-        t:SetPoint("BOTTOMLEFT", foot.bar, "BOTTOMLEFT", w * from / 100, 0)
-        t:SetWidth(math.max(1, w * (to - from) / 100))
-        t:Show()
+        return math.floor((size or 12) + 10)
     end
     local paint
     local function paintBody()
-        local a, d, ok, inf = C.accent or C.dim, C.dim, C.done or { 0.4, 1, 0.4 }, C.info or { 0.4, 0.7, 1 }
+        local a, d, ok = C.accent or C.dim, C.dim, C.done or { 0.4, 1, 0.4 }
         local P = ns.Pace
         local st = P.Stats()
         foot.line:SetColorTexture(a[1], a[2], a[3], 0.35)
@@ -13730,40 +13924,11 @@ do
         else
             foot.right:SetTextColor(d[1], d[2], d[3])
         end
-        local bg = C.barBg or { 1, 1, 1, 0.09 }
-        foot.bar:SetColorTexture(bg[1], bg[2], bg[3], bg[4] or 0.09)
-        foot.fill:SetColorTexture(a[1], a[2], a[3], 0.9)
-        foot.ready:SetColorTexture(ok[1], ok[2], ok[3], 0.85)
-        foot.all:SetColorTexture(ok[1], ok[2], ok[3], 0.3)
-        foot.rest:SetColorTexture(inf[1], inf[2], inf[3], 0.9)
         -- (the right text never takes more than half the strip: the pace keeps its room)
         local fw = foot:GetWidth() or 0
+        foot.paintedW = fw
         if right and fw > 0 then
             foot.right:SetWidth(math.min(foot.right:GetStringWidth() + 2, fw * 0.5))
-        end
-        local w = foot.bar:GetWidth() or 0
-        foot.paintedW = w
-        if not st then
-            foot.fill:Hide()
-            foot.ready:Hide()
-            foot.all:Hide()
-            foot.rest:Hide()
-            return
-        end
-        if w <= 0 then return end
-        -- (the level's XP; then the finished quests' XP; then the rest of the log's, faint; rested to the blue mark)
-        local p = st.percent
-        seg(foot.fill, 0, p, w)
-        seg(foot.ready, p, p + st.readyPercent, w)
-        seg(foot.all, p + st.readyPercent, p + st.allPercent, w)
-        local r = math.min(100, p + st.rested / st.xpMax * 100)
-        if st.rested > 0 and r > p then
-            foot.rest:ClearAllPoints()
-            foot.rest:SetPoint("TOPLEFT", foot.bar, "TOPLEFT", math.min(w - 1, w * r / 100), 1)
-            foot.rest:SetPoint("BOTTOMLEFT", foot.bar, "BOTTOMLEFT", math.min(w - 1, w * r / 100), -1)
-            foot.rest:Show()
-        else
-            foot.rest:Hide()
         end
     end
     function C.buildFooter()
@@ -13777,29 +13942,20 @@ do
         foot.line:SetPoint("TOPLEFT", 0, -2)
         foot.line:SetPoint("TOPRIGHT", 0, -2)
         foot.line:SetHeight(1)
-        -- The XP bar along the bottom, the text above it: the pace on the left, handing in on the right.
-        foot.bar = foot:CreateTexture(nil, "BORDER")
-        foot.bar:SetPoint("BOTTOMLEFT", 2, 2)
-        foot.bar:SetPoint("BOTTOMRIGHT", -20, 2) -- (the resize grip keeps its corner)
-        foot.bar:SetHeight(BAR)
-        foot.fill = foot:CreateTexture(nil, "ARTWORK", nil, 1)
-        foot.all = foot:CreateTexture(nil, "ARTWORK", nil, 1)
-        foot.ready = foot:CreateTexture(nil, "ARTWORK", nil, 2)
-        foot.rest = foot:CreateTexture(nil, "ARTWORK", nil, 3)
-        foot.rest:SetWidth(1)
+        -- One line of text: the pace on the left, handing in on the right.
         foot.right = foot:CreateFontString(nil, "OVERLAY", FONT_TEXT)
-        foot.right:SetPoint("BOTTOMRIGHT", foot.bar, "TOPRIGHT", 0, 3)
+        foot.right:SetPoint("BOTTOMRIGHT", foot, "BOTTOMRIGHT", -20, 3) -- (the resize grip keeps its corner)
         foot.right:SetJustifyH("RIGHT")
         foot.right:SetWordWrap(false)
         foot.text = foot:CreateFontString(nil, "OVERLAY", FONT_TEXT)
-        foot.text:SetPoint("BOTTOMLEFT", foot.bar, "TOPLEFT", 0, 3)
+        foot.text:SetPoint("BOTTOMLEFT", foot, "BOTTOMLEFT", 2, 3)
         foot.text:SetPoint("RIGHT", foot.right, "LEFT", -6, 0)
         foot.text:SetJustifyH("LEFT")
         foot.text:SetWordWrap(false)
         paint = function() return C.perfRun("footer", paintBody) end
-        -- (a new width redraws the bar; a height change comes with a render that paints anyway)
+        -- (a new width re-caps the right text; a height change comes with a render that paints anyway)
         foot:SetScript("OnSizeChanged", function()
-            if (C.footH or 0) > 0 and foot.bar:GetWidth() ~= foot.paintedW then paint() end
+            if (C.footH or 0) > 0 and foot:GetWidth() ~= foot.paintedW then paint() end
         end)
         foot:SetScript("OnEnter", function(self)
             if not ns.Pace then return end
@@ -14457,6 +14613,8 @@ local function createFrame()
 
     function C.skinTracker()
         if not frame then return end
+        -- (the arrow's panel beside it wears the same look)
+        if ns.ArrowPanel and ns.ArrowPanel.Restyle then C_Timer.After(0, ns.ArrowPanel.Restyle) end
         if not frame:IsMouseOver() then frame:SetAlpha(C.windowAlpha or 1) end
         local hi = (C.backdrop and C.backdrop.headerInset) or 1
         C.applySize()
@@ -15629,6 +15787,10 @@ function C.settingsChanged(changes)
     -- (the route is planned again over the other kind of distance)
     if (changes.realPaths ~= nil or changes.routeOrder ~= nil) and ns.Route then ns.Route.Clear() end
     if ns.Arrow and (changes.arrowRoute ~= nil or changes.waypointArrow ~= nil or changes.routePickups ~= nil) then ns.Arrow.Follow(true) end
+    if ns.Trail and (changes.routeTrail ~= nil or changes.waypointArrow ~= nil) then ns.Trail.Refresh() end
+    if ns.ArrowPanel and (changes.arrowAttached ~= nil or changes.enabled ~= nil or changes.arrowPanelOpen ~= nil) then
+        ns.ArrowPanel.Refresh(true)
+    end
     if changes.realPaths ~= nil then
         if ns.Walk then ns.Walk.Reset() end
         if ns.Next then ns.Next.Forget() end
@@ -15971,7 +16133,7 @@ ns.QT = {
     -- Where a quest is done (mode "objective" or "turnin"): groups { label, match, pts = { map, x, y } }.
     groups = function(...) return C.questGroups(...) end,
     -- Is the quest's objective of this name (a mob, an item) finished in the quest log?
-    objectiveDone = objectiveDone,
+    objectiveDone = objectiveDone, owned = function(id) return owned(id) end,
     weeklyResetSeconds = C.weeklyResetSeconds,
     weeklyShortTime = C.weeklyShortTime,
     parseWeeklyRoutes = C.parseWeeklyRoutes,
@@ -15983,6 +16145,25 @@ ns.QT = {
     auctionSpots = function(...) return C.auctionSpots(...) end,
     isImportant = function(...) return C.isImportant(...) end,
     buyPrice = function(...) return C.buyPrice(...) end,
+    -- The side of the tracker with more room (the item tab, tooltips and the arrow's panel all take it).
+    sideFor = function() return C.tipSideFor(nil, frame) end,
+    -- The item tab by the tracker's top (the arrow's panel goes under it): its height, or nil when not shown.
+    useTabHeight = function() return C.useTab and C.useTab:IsShown() and C.USE_TAB_H or nil end,
+    -- The tracker's own look for a panel beside it (the arrow's): its colours (C), its font objects, its header
+    -- height, and skin(f, head) - the window and the header bar exactly as the tracker draws them.
+    look = function() return C end,
+    fonts = { text = FONT_TEXT, title = FONT_TITLE, head = FONT_HEAD },
+    headerHeight = function() return HEADER_H end,
+    skin = function(f, h)
+        C.setBackdrop(f, C.trackerBgAlpha)
+        if C.trackerEdge == false and f.SetBackdropBorderColor then f:SetBackdropBorderColor(0, 0, 0, 0) end
+        if h then
+            h.band:SetTexCoord(0, 1, 0, 1)
+            h.band:SetColorTexture(C.band[1], C.band[2], C.band[3], C.band[4])
+            if C.headerArt then ns.Theme.SetAtlasSafe(h.band, C.headerArt) end
+            h.line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], C.headerArt and 0 or (C.headerLineAlpha or 0.45))
+        end
+    end,
 }
 -- The setup guide changes the same settings the same way the settings page does.
 ns.QT_SettingChanged = C.settingChanged

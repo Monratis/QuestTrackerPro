@@ -1,0 +1,475 @@
+-- Quest Tracker Pro: the waypoint arrow pinned to the tracker's side (arrowAttached).
+--
+-- Closed: a small card - the arrow, what to do, how far. Opened (the arrow in its header bar, as the tracker's own):
+-- wider, the arrow with its texts beside it, and under them the route's next steps (Route.Steps): the one the arrow
+-- leads to lit, a click on another sends the arrow there first (Arrow.Pin). The arrow itself is Arrow.lua's frame,
+-- laid into the card (Arrow.Layout): one arrow, one logic, two looks.
+--
+-- It wears the tracker's own look (QT.skin: the same window, header bar and accent line; the tracker's fonts and
+-- colours), so it fits every theme, and fades with the tracker. It stands on the side of the tracker with more room
+-- (the item tab's and the tooltips' side), under the item tab when that shows, and follows the tracker when it is
+-- dragged. With the tracker hidden or the option off, the arrow floats as before. In an instance or on a taxi the
+-- arrow hides, and the card with it.
+--
+-- Cost: nothing without a target. The card is drawn when the arrow's state changes (Arrow.OnState, folded into one
+-- call a frame) and, opened, on quest log changes at most twice a second; the rows are pooled. A one-second check
+-- of the side while it shows.
+local _, ns = ...
+local L = ns.L
+local QT = ns.QT
+if type(QT) ~= "table" or QT.dbError or not ns.Arrow or not QT.look then return end
+
+local AP = {}
+ns.ArrowPanel = AP
+
+local A = ns.Arrow
+local W_CLOSED, W_OPEN = 156, 236
+local PAD = 8
+local ARROW_CLOSED, ARROW_OPEN = 44, 38
+local ROWS = 8
+local GAP = -1           -- against the tracker: the two edges are one line
+
+local panel, head, rowsBox, rows = nil, nil, nil, {}
+local side
+local shownSig, rowsSig
+local sideTicker
+local laidOpen           -- the layout the arrow is in: true opened, false closed, nil floating (anything else: redo)
+local hooked             -- the tracker frame whose show, hide and fade the card follows
+
+local function settings()
+    return QT.settings and QT.settings() or {}
+end
+
+local function tracker()
+    return _G.QuestTrackerProFrame
+end
+
+local function isOpen()
+    return settings().arrowPanelOpen == true
+end
+
+local function look()
+    return QT.look()
+end
+
+-- The size of a font object of the tracker's (the theme's font size setting moves it).
+local function fontSize(name)
+    local f = _G[name]
+    local _, size = f and f:GetFont()
+    return size or 12
+end
+
+local function rowHeight()
+    return math.floor(fontSize(QT.fonts.text) * 2 + 9)
+end
+
+local function kindColor(kind)
+    local C = look()
+    if kind == "take" then return C.shop or { 1, 0.76, 0.3 } end
+    if kind == "turnin" then return C.done end
+    return C.accent
+end
+
+local function kindWord(kind)
+    if kind == "take" then return L.PANEL_TAKE end
+    if kind == "turnin" then return L.PANEL_TURNIN end
+    return L.PANEL_DO
+end
+
+local function hex(c)
+    return ("%02x%02x%02x"):format(math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5),
+        math.floor(c[3] * 255 + 0.5))
+end
+
+local function questName(id)
+    return (C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id))
+        or (QT.field and QT.db and QT.field(QT.db.Quest, id, "name")) or ("#" .. id)
+end
+
+-- The first objective still open of the step's quest ("Prospector's Pick: 2/5"), else the step's place.
+local function detail(step)
+    if step.kind == "obj" then
+        local q = step.quests[1]
+        local objs = q and C_QuestLog and C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(q)
+        if type(objs) == "table" then
+            for _, o in ipairs(objs) do
+                if o.text and o.text ~= "" and not o.finished then return o.text end
+            end
+        end
+    end
+    return step.label
+end
+
+---------------------------------------------------------------------------
+-- The card
+---------------------------------------------------------------------------
+local function paintRow(r, step, current)
+    local C = look()
+    local c = kindColor(step.kind)
+    r.step = step
+    r.num:SetTextColor(c[1], c[2], c[3])
+    local name = questName(step.quests[1])
+    if #step.quests > 1 then name = L.ARROW_MORE:format(name, #step.quests - 1) end
+    r.name:SetText(name)
+    local d = detail(step)
+    local word = "|cff" .. hex(c) .. kindWord(step.kind) .. "|r"
+    r.sub:SetText(d and d ~= "" and (word .. "  " .. d) or word)
+    local t = step.skipped and C.dim or (current and (C.questTitle or C.title) or C.text)
+    r.name:SetTextColor(t[1], t[2], t[3])
+    r:SetAlpha(step.skipped and 0.55 or 1)
+    r.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+    r.lit:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.10)
+    r.bar:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.95)
+    r.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4] or 0.06)
+    r.lit:SetShown(current)
+    r.bar:SetShown(current)
+    r:Show()
+end
+
+local function placeRow(r, i, h)
+    r:SetHeight(h)
+    r:ClearAllPoints()
+    r:SetPoint("TOPLEFT", rowsBox, "TOPLEFT", 0, -(i - 1) * h)
+    r:SetPoint("TOPRIGHT", rowsBox, "TOPRIGHT", 0, -(i - 1) * h)
+end
+
+local function makeRow(i)
+    local font = QT.fonts.text
+    local r = CreateFrame("Button", nil, rowsBox)
+    r:RegisterForClicks("LeftButtonUp")
+    r.lit = r:CreateTexture(nil, "BACKGROUND")
+    r.lit:SetAllPoints()
+    r.bar = r:CreateTexture(nil, "BORDER")
+    r.bar:SetPoint("TOPLEFT", 0, -2)
+    r.bar:SetPoint("BOTTOMLEFT", 0, 2)
+    r.bar:SetWidth(2)
+    r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+    r.hl:SetAllPoints()
+    r.num = r:CreateFontString(nil, "OVERLAY", font)
+    r.num:SetPoint("TOPLEFT", r, "TOPLEFT", PAD, -4)
+    r.num:SetJustifyH("LEFT")
+    r.num:SetText(i)
+    r.name = r:CreateFontString(nil, "OVERLAY", font)
+    r.name:SetPoint("TOPLEFT", r, "TOPLEFT", PAD + 14, -4)
+    r.name:SetPoint("RIGHT", r, "RIGHT", -PAD, 0)
+    r.name:SetJustifyH("LEFT")
+    r.name:SetWordWrap(false)
+    r.sub = r:CreateFontString(nil, "OVERLAY", font)
+    r.sub:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -1)
+    r.sub:SetPoint("RIGHT", r, "RIGHT", -PAD, 0)
+    r.sub:SetJustifyH("LEFT")
+    r.sub:SetWordWrap(false)
+    r:SetScript("OnClick", function(self)
+        if self.step and not self.current then A.Pin(self.step.key) end
+    end)
+    r:SetScript("OnEnter", function(self)
+        local step = self.step
+        if not step then return end
+        GameTooltip:SetOwner(self, side == "left" and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
+        local c = kindColor(step.kind)
+        GameTooltip:AddLine(kindWord(step.kind) .. (step.label and (": " .. step.label) or ""), c[1], c[2], c[3])
+        for _, q in ipairs(step.quests) do GameTooltip:AddLine(questName(q), 1, 1, 1) end
+        if step.skipped then GameTooltip:AddLine(L.PANEL_SKIPPED, 0.6, 0.6, 0.6) end
+        if not self.current then GameTooltip:AddLine(L.PANEL_ROW_HINT, 0.6, 0.8, 1, true) end
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    rows[i] = r
+    return r
+end
+
+local function build()
+    if panel then return end
+    panel = CreateFrame("Frame", "QuestTrackerProArrowPanel", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    panel:SetSize(W_CLOSED, 120)
+    panel:EnableMouse(true)
+    panel:SetClampedToScreen(true)
+    panel:Hide()
+    -- The header bar, drawn as the tracker's (QT.skin): its band, the accent line under it, its font.
+    head = CreateFrame("Button", nil, panel)
+    head:RegisterForClicks("LeftButtonUp")
+    head.band = head:CreateTexture(nil, "BACKGROUND")
+    head.band:SetAllPoints()
+    head.hl = head:CreateTexture(nil, "HIGHLIGHT")
+    head.hl:SetAllPoints()
+    head.line = head:CreateTexture(nil, "BORDER")
+    head.line:SetPoint("BOTTOMLEFT")
+    head.line:SetPoint("BOTTOMRIGHT")
+    head.line:SetHeight(1)
+    head.fold = head:CreateTexture(nil, "ARTWORK")
+    head.fold:SetSize(12, 12)
+    head.fold:SetPoint("RIGHT", -PAD + 2, 0)
+    head.count = head:CreateFontString(nil, "OVERLAY", QT.fonts.text)
+    head.count:SetPoint("LEFT", PAD - 2, 0)
+    head.count:SetJustifyH("LEFT")
+    head.text = head:CreateFontString(nil, "OVERLAY", QT.fonts.head)
+    head.text:SetPoint("LEFT", head.count, "RIGHT", 4, 0)
+    head.text:SetPoint("RIGHT", head.fold, "LEFT", -4, 0)
+    head.text:SetJustifyH("CENTER")
+    head.text:SetWordWrap(false)
+    -- A click on the bar opens or closes the route's steps (as the tracker's bar folds it).
+    head:SetScript("OnClick", function()
+        settings().arrowPanelOpen = not isOpen()
+        AP.Refresh(true)
+    end)
+    head:SetScript("OnEnter", function(self)
+        local C = look()
+        head.fold:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
+        GameTooltip:SetOwner(self, side == "left" and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
+        GameTooltip:AddLine(isOpen() and L.PANEL_CLOSE or L.PANEL_OPEN)
+        GameTooltip:Show()
+    end)
+    head:SetScript("OnLeave", function()
+        local C = look()
+        head.fold:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
+        GameTooltip:Hide()
+    end)
+    panel.sep = panel:CreateTexture(nil, "BORDER")
+    panel.sep:SetHeight(1)
+    rowsBox = CreateFrame("Frame", nil, panel)
+    -- (the steps fade in when opened)
+    rowsBox.fade = rowsBox:CreateAnimationGroup()
+    local a = rowsBox.fade:CreateAnimation("Alpha")
+    a:SetFromAlpha(0)
+    a:SetToAlpha(1)
+    a:SetDuration(0.18)
+    a:SetSmoothing("OUT")
+end
+
+-- The tracker's look on the card: its window, its header bar, its colours.
+local function paintCard()
+    local C = look()
+    local hi = (C.backdrop and C.backdrop.headerInset) or 1
+    local hh = QT.headerHeight()
+    head:ClearAllPoints()
+    head:SetPoint("TOPLEFT", hi, -hi)
+    head:SetPoint("TOPRIGHT", -hi, -hi)
+    head:SetHeight(hh - hi)
+    QT.skin(panel, head)
+    head.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4] or 0.06)
+    head.fold:SetTexture(C.arrow or "Interface\\ChatFrame\\ChatFrameExpandArrow")
+    head.fold:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
+    head.count:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+    local t = C.title or C.text
+    head.text:SetTextColor(t[1], t[2], t[3])
+    local r = C.rule or C.border
+    panel.sep:SetColorTexture(r[1], r[2], r[3], r[4] or 0.3)
+end
+
+---------------------------------------------------------------------------
+-- Where it stands
+---------------------------------------------------------------------------
+local function attachedNow()
+    local s = settings()
+    local f = tracker()
+    return s.arrowAttached ~= false and s.enabled ~= false and f ~= nil and f:IsShown()
+end
+
+-- The card follows the tracker: shown and hidden with it, faded with it.
+local function hookTracker(f)
+    if hooked == f then return end
+    hooked = f
+    -- (a moment later: the tracker's own show or hide finishes first)
+    f:HookScript("OnShow", function() C_Timer.After(0, function() AP.Refresh(true) end) end)
+    f:HookScript("OnHide", function() C_Timer.After(0, function() AP.Refresh(true) end) end)
+    hooksecurefunc(f, "SetAlpha", function(_, a)
+        if panel then panel:SetAlpha(a) end
+    end)
+end
+
+-- Beside the tracker, top to top (under the item tab when it shows); the side with more room.
+function AP.Anchor()
+    if not panel then return end
+    local f = tracker()
+    if not f then return end
+    local was = side
+    side = QT.sideFor and QT.sideFor() or "left"
+    -- (moved to the other side by the item tab's call: drawn again there, the arrow's tooltip side too)
+    if was and was ~= side and panel:IsShown() then
+        C_Timer.After(0, function() AP.Refresh(true) end)
+    end
+    local tabH = QT.useTabHeight and QT.useTabHeight()
+    local y = tabH and -(tabH + 6) or 0
+    panel:ClearAllPoints()
+    if side == "left" then
+        panel:SetPoint("TOPRIGHT", f, "TOPLEFT", -GAP, y)
+    else
+        panel:SetPoint("TOPLEFT", f, "TOPRIGHT", GAP, y)
+    end
+    panel:SetFrameStrata(f:GetFrameStrata())
+    panel:SetFrameLevel(f:GetFrameLevel() + 2)
+    panel:SetScale(f:GetEffectiveScale() / UIParent:GetEffectiveScale())
+    panel:SetAlpha(f:GetAlpha())
+end
+
+---------------------------------------------------------------------------
+-- Drawing
+---------------------------------------------------------------------------
+-- The room the texts get: two lines of the title and the distance, always (the card keeps its size while the
+-- texts change under way).
+local function textHeight()
+    return math.floor(fontSize(QT.fonts.title) * 2 + 4 + fontSize(QT.fonts.text) + 2)
+end
+
+local function layoutArrow(open)
+    if laidOpen == open then return end
+    laidOpen = open
+    local C = look()
+    local hh = QT.headerHeight()
+    local t = C.questTitle or C.title
+    if open then
+        A.Layout({ frame = panel, side = side, size = ARROW_OPEN, point = "TOPLEFT", x = PAD - 2, y = -(hh + 6),
+            textBeside = true, textW = W_OPEN - ARROW_OPEN - PAD * 2 - 6, justify = "LEFT",
+            fontObj1 = QT.fonts.title, fontObj2 = QT.fonts.text, title = t, dim = C.dim })
+    else
+        A.Layout({ frame = panel, side = side, size = ARROW_CLOSED, point = "TOP", y = -(hh + 6),
+            textW = W_CLOSED - PAD * 2, justify = "CENTER",
+            fontObj1 = QT.fonts.title, fontObj2 = QT.fonts.text, title = t, dim = C.dim })
+    end
+end
+
+local function floatArrow()
+    if laidOpen == nil then return end
+    laidOpen = nil
+    A.Layout(nil)
+end
+
+local function stopSideCheck()
+    if sideTicker then
+        sideTicker:Cancel()
+        sideTicker = nil
+    end
+end
+
+function AP.Refresh(force)
+    local f = tracker()
+    if f then hookTracker(f) end
+    if not attachedNow() then
+        if panel then panel:Hide() end
+        stopSideCheck()
+        floatArrow()
+        return
+    end
+    build()
+    local target, showing = A.State()
+    if not (target and showing) then
+        panel:Hide()
+        stopSideCheck()
+        -- (the arrow stays laid in the card, hidden with it)
+        if laidOpen == nil then layoutArrow(isOpen()) end
+        return
+    end
+    local open = isOpen()
+    -- (the route's steps only while the route leads the arrow: a click on one must have somewhere to go)
+    local steps = open and A.RouteOn() and ns.Route and ns.Route.Steps
+        and ns.Route.Steps(settings().routePickups ~= false, A.Skipped and A.Skipped(), ROWS) or {}
+    -- (the same picture as last time: only the rows' progress may have moved)
+    local sig = (open and "o" or "c") .. ":" .. tostring(target.key) .. ":" .. tostring(target.title) .. ":" .. #steps
+        .. ":" .. (ns.Route and ns.Route.StepsGen and ns.Route.StepsGen() or "")
+    if not force and sig == shownSig and panel:IsShown() then
+        if open then AP.RefreshRows(steps, target) end
+        return
+    end
+    shownSig = sig
+    paintCard()
+    AP.Anchor()
+    if force then laidOpen = "redo" end
+    layoutArrow(open)
+    local hh = QT.headerHeight()
+    panel:SetWidth(open and W_OPEN or W_CLOSED)
+    -- The bar: what the arrow leads to; opened, how many steps.
+    head.text:SetText(target.auto and L.PANEL_NEXT or L.PANEL_WAYPOINT)
+    head.count:SetText(open and #steps > 0 and tostring(#steps) or "")
+    -- (the arrow in the bar: down while open, right while closed - as the tracker's)
+    head.fold:SetRotation(open and (-math.pi / 2) or 0)
+    local top
+    if open then
+        top = hh + 6 + math.max(ARROW_OPEN, textHeight()) + 6
+    else
+        top = hh + 6 + ARROW_CLOSED + 4 + textHeight() + 4
+    end
+    if open and #steps > 0 then
+        local rh = rowHeight()
+        panel.sep:ClearAllPoints()
+        panel.sep:SetPoint("TOPLEFT", PAD, -top)
+        panel.sep:SetPoint("TOPRIGHT", -PAD, -top)
+        panel.sep:Show()
+        rowsBox:ClearAllPoints()
+        rowsBox:SetPoint("TOPLEFT", panel, "TOPLEFT", 1, -(top + 3))
+        rowsBox:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -1, -(top + 3))
+        rowsBox:SetHeight(#steps * rh)
+        local wasShown = rowsBox:IsShown()
+        rowsBox:Show()
+        rowsSig = nil
+        AP.RefreshRows(steps, target)
+        if not wasShown then rowsBox.fade:Play() end
+        panel:SetHeight(top + 3 + #steps * rh + 4)
+    else
+        panel.sep:Hide()
+        rowsBox:Hide()
+        panel:SetHeight(top)
+    end
+    panel:Show()
+    if not sideTicker then
+        -- (the tracker dragged to the other half: the card follows to the side with room)
+        sideTicker = C_Timer.NewTicker(1, function()
+            if panel:IsShown() and QT.sideFor and QT.sideFor() ~= side then AP.Refresh(true) end
+        end)
+    end
+end
+
+-- The rows only (progress texts change with the quest log; the steps with the plan).
+function AP.RefreshRows(steps, target)
+    local parts = {}
+    for i, step in ipairs(steps) do
+        parts[i] = step.key .. "=" .. tostring(detail(step)) .. (step.skipped and "s" or "")
+    end
+    local pinned = A.Pinned and A.Pinned()
+    local s = table.concat(parts, "|") .. "@" .. tostring(target.key) .. "@" .. tostring(pinned)
+    if s == rowsSig then return end
+    rowsSig = s
+    local rh = rowHeight()
+    for i, step in ipairs(steps) do
+        local r = rows[i] or makeRow(i)
+        placeRow(r, i, rh)
+        r.current = step.key == target.key
+        paintRow(r, step, r.current)
+    end
+    for i = #steps + 1, #rows do
+        rows[i]:Hide()
+        rows[i].step = nil
+    end
+end
+
+-- The tracker's look changed (theme, font size): the card again, in it.
+function AP.Restyle()
+    if not panel then return end
+    shownSig, rowsSig = nil, nil
+    if laidOpen ~= nil then laidOpen = "redo" end
+    AP.Refresh(true)
+end
+
+---------------------------------------------------------------------------
+-- Wiring
+---------------------------------------------------------------------------
+A.OnState(function() AP.Refresh() end)
+
+-- Opened: the steps' progress follows the quest log (twice a second at most).
+do
+    local ev = CreateFrame("Frame")
+    local soon
+    ev:RegisterEvent("QUEST_LOG_UPDATE")
+    ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+    ev:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_ENTERING_WORLD" then
+            AP.Refresh(true)
+            return
+        end
+        if soon or not (panel and panel:IsShown() and isOpen()) then return end
+        soon = true
+        C_Timer.After(0.5, function()
+            soon = false
+            AP.Refresh()
+        end)
+    end)
+end

@@ -29,6 +29,8 @@ local MATCH = 1         -- seconds between an XP gain and the event explaining i
 local RESUME = 600      -- a session this fresh is continued after a reload or a log-out
 local KILL_KEEP, QUEST_KEEP = 20, 10
 local LEVELS_SHOWN = 5  -- earlier levels in the tooltip
+local PRIOR_LEVELS = 3  -- earlier levels counted into the pace
+local MIN_RATE_SPAN = 600 -- seconds of play before a time to the level is told
 
 local secret = rawget(_G, "issecretvalue")
 local floor, max, min = math.floor, math.max, math.min
@@ -214,8 +216,27 @@ function P.Stats()
     st.sessionRate = p.xp > 0 and p.xp / max(MIN_SPAN, age) * 3600 or nil
     local roll = rollingSum(now)
     st.rollingRate = roll > 0 and roll / max(MIN_SPAN, min(ROLLING, age)) * 3600 or nil
-    st.rate = st.rollingRate
-    st.timeToLevel = st.rate and st.remaining / st.rate * 3600 or nil
+    -- The pace to count on: the whole session together with the last few levels as really played (their time and
+    -- XP), so a few quests handed in at once, or a long walk, do not swing it. The last 15 minutes stay a line of
+    -- their own in the tooltip.
+    local pXP, pSec = 0, 0
+    for lv = level - 1, level - PRIOR_LEVELS, -1 do
+        local sp = p.levels[lv]
+        if type(sp) == "table" and (sp.seconds or 0) >= 120 and (sp.xp or 0) > 0 then
+            pXP, pSec = pXP + sp.xp, pSec + sp.seconds
+        end
+    end
+    -- (the level now: its time and XP from before this session count too)
+    local cur = p.levels[level]
+    if type(cur) == "table" and (cur.seconds or 0) > age then
+        pXP, pSec = pXP + max(0, (cur.xp or 0) - p.xp), pSec + (cur.seconds - age)
+    end
+    local spanXP, span = p.xp + pXP, age + pSec
+    st.rate = spanXP > 0 and span >= MIN_RATE_SPAN and spanXP / span * 3600 or nil
+    -- (the finished quests' XP comes with the next turn-ins: only the rest is still to be earned)
+    st.readyXP, st.readyCount = readyXP()
+    local toEarn = max(0, st.remaining - (st.readyXP or 0))
+    st.timeToLevel = st.rate and toEarn / st.rate * 3600 or nil
     local k, q = average(killAvg), average(questAvg)
     -- k is a kill's base XP. Rested doubles it: the pool R gives R / k kills at twice the XP, the rest at base XP.
     if k and k > 0 then
