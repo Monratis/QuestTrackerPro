@@ -78,6 +78,13 @@ local function escortOn()
     return settings().escortAlert ~= false
 end
 
+-- The tracker's "On the way" section (Route.lua) reads the givers too.
+local function pickupOn()
+    local s = settings()
+    if s.whereNext ~= false and not (s.sectionHidden or {}).next then return true end
+    return s.routePickups ~= false and s.routeOrder ~= false and not (s.sectionHidden or {}).pickup
+end
+
 -- Escort quests: the database's "party accept" flag (the game asks the group to join an escort), plus the classic
 -- escorts Questie lists (its auto accept leaves them alone) in case the flag is missing.
 local ESCORTS = {}
@@ -523,7 +530,7 @@ local function compute()
         again = true
         return
     end
-    if not (mapOn() or tipsOn() or escortOn()) then
+    if not (mapOn() or tipsOn() or escortOn() or pickupOn()) then
         if next(byMap) then
             byMap = {}
             giverIndex = {}
@@ -1235,9 +1242,27 @@ local giversLayer = {
 -- Events
 ---------------------------------------------------------------------------
 
+local shownGeneration = 0
 onChange = function()
     if drawMap then drawMap() end
     if drawMini then drawMini(true) end
+    -- A new set of givers: the tracker's "On the way" section looks again.
+    if pickupOn() and generation ~= shownGeneration and ns.QT_Refresh then
+        shownGeneration = generation
+        ns.QT_Refresh()
+    end
+end
+
+-- The givers with a quest the player can take now, marked on map mapID: { { map, x, y (percent), giver = { kind
+-- (1 NPC, 2 object, 3 item drop), id, quests = { { id, level, low, rep, prof, dungeon, pvp, escort } } } } }
+-- (nil when none), and the generation of that set (it goes up with every new one).
+function ns.QG_OnMap(mapID)
+    return byMap[mapID], generation
+end
+
+-- Every map's givers (mapID -> the list above), and the generation ("Where next" in Next.lua).
+function ns.QG_All()
+    return byMap, generation
 end
 
 -- A setting changed (our page, the setup guide, the Questie choice, OpenMap's menu).

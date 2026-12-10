@@ -1,0 +1,183 @@
+-- Unit tests for Walk.lua (walks from our graph, Nav.lua) and the route planned over them (Route.lua): a mountain
+-- between the player and a near camp sends the route the long way only when the walk says so.
+-- Run with: lua.exe tests/test_walk.lua
+
+local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
+local ROOT = LUA_DIR:gsub("[/\\]tests[/\\]?$", ""):gsub("^tests[/\\]?$", ".")
+if ROOT == "" then ROOT = "." end
+
+local passed, failed = 0, 0
+local function check(cond, msg)
+    if cond then
+        passed = passed + 1
+    else
+        failed = failed + 1
+        io.stderr:write("FAIL: " .. tostring(msg) .. "\n")
+    end
+end
+
+local now = 100
+_G.GetTime = function() return now end
+_G.geterrorhandler = function() return function(e) error(e) end end
+_G.UnitLevel = function() return 20 end
+_G.IsMounted = function() return false end
+
+-- A fake engine: searches answer when flush() says so. Walk yards: WALL["x,y>x,y"] or the straight line.
+local WALL = {}
+local pending, asked = {}, 0
+local function yards(ax, ay, b)
+    local w = WALL[("%g,%g>%g,%g"):format(ax, ay, b.x, b.y)]
+    if w then return w end
+    return math.sqrt((ax - b.x) ^ 2 + (ay - b.y) ^ 2)
+end
+local nav = {
+    Has = function(cont) return cont == 1 end,
+    Costs = function(cont, x, y, targets, done, live)
+        asked = asked + 1
+        pending[#pending + 1] = { x = x, y = y, targets = targets, done = done, live = live }
+    end,
+}
+local function flush()
+    local guard = 0
+    while #pending > 0 and guard < 500 do
+        guard = guard + 1
+        local job = table.remove(pending, 1)
+        if job.live and not job.live() then
+            job.done(nil)
+        else
+            local out = {}
+            for i, t in ipairs(job.targets) do out[i] = yards(job.x, job.y, t) end
+            job.done(out)
+        end
+    end
+end
+
+local refreshed = 0
+local settings = {}
+local Q, cache = {}, {}
+local function pts(list)
+    local out = {}
+    for _, c in ipairs(list) do
+        out[#out + 1] = { cont = 1, wx = c[1], wy = c[2], map = 1, x = c[1] / 100, y = c[2] / 100 }
+    end
+    return out
+end
+local ns = {
+    Nav = nav,
+    QT_Refresh = function() refreshed = refreshed + 1 end,
+    QT = {
+        settings = function() return settings end,
+        groups = function(id, mode)
+            local k = id .. mode
+            if cache[k] then return cache[k] end
+            local out = {}
+            local q = Q[id]
+            if q and mode == "objective" then
+                out[1] = { key = "k", label = "obj" .. id, pts = pts(q.obj) }
+            elseif q and mode == "turnin" then
+                out[1] = { label = "giver", pts = pts(q.turnin) }
+            end
+            cache[k] = out
+            return out
+        end,
+        objectiveDone = function() return false end,
+    },
+}
+assert(loadfile(ROOT .. "/Walk.lua"))("QuestTrackerPro", ns)
+assert(loadfile(ROOT .. "/Route.lua"))("QuestTrackerPro", ns)
+local Walk, R = ns.Walk, ns.Route
+
+-- Walk.lua alone: walks kept, known walks not asked again, walks from the player, travel times.
+do
+    local a, b, c = { cont = 1, x = 1000, y = 0 }, { cont = 1, x = 2000, y = 0 }, { cont = 1, x = 3000, y = 0 }
+    local got = {}
+    Walk.Need(a, { a, b, c }, function(ok) got[#got + 1] = ok end)
+    flush()
+    check(got[1] == true and math.abs(Walk.Get(a, c) - 2000) < 1, "walk kept")
+    local before = asked
+    Walk.Need(a, { b, c }, function(ok) got[#got + 1] = ok end)
+    check(asked == before and got[2] == true, "known walks are not asked again")
+    local row
+    Walk.From({ cont = 1, x = 0, y = 0 }, { a, { cont = 2, x = 5, y = 5 } }, function(r) row = r end)
+    flush()
+    check(row and math.abs(row[1] - 1000) < 1 and row[2] == nil, "from the player; another continent left out")
+    local here = { cont = 1, x = 0, y = 0 }
+    local ready = 0
+    check(Walk.Seconds(here, c, function() ready = ready + 1 end) == nil, "travel time: worked out later")
+    flush()
+    check(ready == 1 and math.abs(Walk.Seconds(here, c) - 3000 / 7) < 1, "travel time on foot")
+    check(Walk.Seconds(here, { cont = 2, x = 0, y = 0 }) == false, "another continent: no walk")
+    -- A boat (from the client's transport paths): Menethil Harbor (continent 0, -3905,-586) - Theramore (continent 1,
+    -- -4016,-4741), 190 s; Alliance only.
+    _G.UnitFactionGroup = function() return "Alliance" end
+    nav.Has = function(cont) return cont == 0 or cont == 1 end
+    local quay = { cont = 0, x = -3905, y = -1000 }
+    local far = { cont = 1, x = -4016, y = -5000 }
+    ready = 0
+    local onReady = function() ready = ready + 1 end
+    check(Walk.Seconds(quay, far, onReady) == nil, "by boat: worked out later")
+    Walk.Seconds(quay, far, onReady)
+    check(ready == 0, "asked again while on its way: no refresh until an answer comes (no loop)")
+    flush()
+    Walk.Seconds(quay, far) -- (now the walk on from the far dock is asked for)
+    flush()
+    local want = 414 / 7 + 190 + 259 / 7
+    local got2 = Walk.Seconds(quay, far)
+    check(ready >= 1 and got2 and math.abs(got2 - want) < 1, "walk to the dock, the boat, walk on: " .. tostring(got2))
+    local _, plans = Walk.SecondsMany(quay, { far })
+    local ride = plans and plans[1] and plans[1][1]
+    check(ride and #plans[1] == 1 and ride.from.area == 150 and ride.to.area == 513,
+        "the way taken: one boat, Menethil Harbor to Theramore")
+    _G.UnitFactionGroup = function() return "Horde" end
+    local horde = Walk.Seconds(quay, far)
+    check(horde == nil or horde > want + 100, "the boat is not for the Horde: " .. tostring(horde))
+    -- A city inside the mountain (Ironforge, map 87 from -5100,-1200 to -4600,-700): through its gates.
+    ns.QT.zone = { areaToMap = { [1537] = 87 } }
+    ns.QT.toWorld = function(map, x, y)
+        if map == 87 then return 0, -5100 + x * 5, -1200 + y * 5 end
+    end
+    local outside = { cont = 0, x = -5079, y = 0 }
+    local inn = { cont = 0, x = -4900, y = -950 }
+    local yardsIn
+    Walk.From(outside, { inn }, function(r) yardsIn = r and r[1] end)
+    flush()
+    local viaGate = 796 + math.sqrt(179 ^ 2 + 154 ^ 2) * 1.25
+    check(yardsIn and math.abs(yardsIn - viaGate) < 1, "into Ironforge through its gates: " .. tostring(yardsIn))
+    ns.QT.zone, ns.QT.toWorld = nil, nil
+    nav.Has = function(cont) return cont == 1 end
+    settings.realPaths = false
+    check(Walk.Api(1) == nil, "the option off: no walks")
+    settings.realPaths = nil
+    check(Walk.Api(2) == nil, "no graph for that continent")
+end
+
+-- The route: the player at 0,0. Camp A 1000 yards north looks nearest, but a mountain between the player and A
+-- makes that walk 6000 yards (A is open to the east); camp B is 1500 yards east. Both hand in at 0,3000.
+-- Straight: A, B, hub (4303 yards) beats B, A, hub (6465). Walked: A first costs 9303, B first 6465.
+Walk._test.reset()
+WALL["0,0>1000,0"] = 6000
+Q[1] = { obj = { { 1000, 0 } }, turnin = { { 0, 3000 } } }
+Q[2] = { obj = { { 0, 1500 } }, turnin = { { 0, 3000 } } }
+local list = { { id = 1 }, { id = 2 } }
+local pos = { cont = 1, wx = 0, wy = 0 }
+R.Order(list, pos, 40)
+check(list[1].routeStep == 1, "straight lines first: the near camp A first")
+refreshed = 0
+flush()
+check(refreshed >= 1, "the tracker is told when the walks are in")
+R.Order(list, pos, 40)
+check(list[2].routeStep == 1 and list[1].routeStep == 2, "over the real walks: camp B first, A after the mountain")
+local pins = R.MapPins()
+check(pins[1] and #pins[1] >= 2, "the map marks have the stops")
+
+-- The option off: straight lines as before, nothing asked.
+settings.realPaths = false
+R.Clear()
+Walk._test.reset()
+local before = asked
+cache = {}
+R.Order(list, pos, 40)
+check(asked == before and list[1].routeStep == 1, "real routes off: the straight-line route")
+
+print(("Walk Tests finished: %d passed, %d failed"):format(passed, failed))
+if failed > 0 then os.exit(1) end

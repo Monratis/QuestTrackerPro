@@ -67,7 +67,8 @@ C.nfont = { title = "QTPToastTitleFont", text = "QTPToastTextFont", count = "QTP
 C.dfont = { title = "QTPDetailTitleFont", body = "QTPDetailBodyFont", small = "QTPDetailSmallFont" }
 
 function C.chromeH()
-    return HEADER_H + (C.topGap or 2) + (C.botPad or 3)
+    -- (C.footH: the levelling pace strip under the list, 0 while it is not shown)
+    return HEADER_H + (C.topGap or 2) + (C.botPad or 3) + (C.footH or 0)
 end
 
 function C.applySize()
@@ -4309,6 +4310,12 @@ end
 -- point, else the database's), or the dungeon's entrance for one picked up inside.
 local goThere -- (below: Waypoints)
 function C.goTake(r)
+    -- On the way (Route.lua): the giver the detour was measured to.
+    if r.pickup and r.map and r.x then
+        C.waypoint(r.map, r.x, r.y, (r.giver or "?") .. " - " .. (r.name or ""))
+        ns.say(L.QT_GO_POINT:format(r.giver or r.name or "?"))
+        return
+    end
     local fdj = journal()
     local d = r.dungeon and fdj and fdj.DB[r.dungeon]
     local toEntrance = r.inside and not r.here and type(d) == "table" and type(d.entrance) == "table"
@@ -4428,6 +4435,9 @@ end
 local journalOwner, planCacheKey, planCache
 function C.forgetPlan()
     planCacheKey, planCache = nil, nil
+    -- (called on every quest log, level and zone change: the route through the quests here is made again too)
+    if ns.Route then ns.Route.Forget() end
+    if ns.Pace then ns.Pace.LogChanged() end
 end
 function C.dungeonPlan(level)
     local fdj = journal()
@@ -4943,8 +4953,12 @@ end
 -- The same on a uiMap (x, y in percent).
 function C.waypoint(mapID, x, y, title)
     if not (mapID and x and y and x >= 0 and y >= 0) then return end
+    -- Our arrow along real paths (Arrow.lua), unless the player gave waypoints to TomTom ("Who does what"); TomTom
+    -- too, unless they picked ours.
+    local CF = ns.Conflicts
+    local ours = ns.Arrow and not (CF and CF.Yields("waypointArrow")) and ns.Arrow.Set(mapID, x, y, title)
     local tom = _G.TomTom
-    if tom and tom.AddWaypoint then
+    if tom and tom.AddWaypoint and not (ours and CF and CF.Mine and CF.Mine("waypointArrow")) then
         tom:AddWaypoint(mapID, x / 100, y / 100, { title = title, from = L.QT_TITLE, crazy = true })
         -- Also the world map, on that zone, so the player sees where it is.
         if C_Map.OpenWorldMap and not InCombatLockdown() then pcall(C_Map.OpenWorldMap, mapID) end
@@ -7979,6 +7993,7 @@ do
                         if en[1] and en[2] and en[3] then p = { area = en[1], x = en[2], y = en[3] } end
                     end
                     if p then
+                        if c[1] < 0 then p.entrance = true end -- (stands for a place inside the dungeon)
                         p.map = zone.areaToMap[p.area] or zone.areaToMap[canon(p.area)]
                         if p.map then p.cont, p.wx, p.wy = toWorld(p.map, p.x, p.y) end
                         pts[#pts + 1] = p
@@ -10608,6 +10623,35 @@ local function lineEnter(self)
     end
     local side = C.tipSideFor(self)
     local anchor = side == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT"
+    if self.kind == "next" and self.nextZone then
+        local z = self.nextZone
+        GameTooltip:SetOwner(self, anchor)
+        GameTooltip:SetText(z.name, C.done[1], C.done[2], C.done[3])
+        GameTooltip:AddLine(L.QT_NEXT_TIP:format(z.count), 0.9, 0.9, 0.9, true)
+        for i = 1, math.min(8, #z.quests) do
+            local q = z.quests[i]
+            local c = { difficultyRGB(q.level) }
+            GameTooltip:AddLine(("[%s] %s"):format(tostring(q.level or "?"), field(QDB.Quest, q.id, "name") or ("#" .. q.id)),
+                c[1], c[2], c[3])
+        end
+        if #z.quests > 8 then GameTooltip:AddLine("...", 0.7, 0.7, 0.7) end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L.QT_NEXT_CLICK:format(z.hub.label), 0.4, 1, 0.4)
+        GameTooltip:Show()
+        return
+    end
+    if self.kind == "hearth" and self.hearth then
+        local h = self.hearth
+        GameTooltip:SetOwner(self, anchor)
+        GameTooltip:SetText(L.QT_HEARTH:format(h.name), C.done[1], C.done[2], C.done[3])
+        for _, q in ipairs(h.quests) do GameTooltip:AddLine("- " .. q.title, 0.9, 0.9, 0.9, true) end
+        if h.xp > 0 then GameTooltip:AddLine(L.QT_D_XP:format(h.xp), 0.7, 0.7, 0.7) end
+        if h.levelUp then GameTooltip:AddLine(L.QT_HEARTH_LEVEL, C.done[1], C.done[2], C.done[3]) end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L.QT_HEARTH_TIP, C.info[1], C.info[2], C.info[3], true)
+        GameTooltip:Show()
+        return
+    end
     if self.kind == "turnin" and self.advice then
         local a = self.advice
         GameTooltip:SetOwner(self, anchor)
@@ -10700,10 +10744,16 @@ local function lineEnter(self)
         if pickup then GameTooltip:AddLine(L.QT_PICKUP:format(pickup), 1, 1, 1, true) end
         if t.leads then GameTooltip:AddLine(L.QT_LEADS_TO:format(t.leads), C.info[1], C.info[2], C.info[3], true) end
         if t.loot then GameTooltip:AddLine(t.loot, 1, 0.82, 0, true) end
+        if t.pickup then
+            GameTooltip:AddLine(L.QT_PICKUP_FROM:format(t.giver or "?"), 1, 1, 1, true)
+            local text = field(QDB.Quest, id, "objectivesText")
+            if type(text) == "table" and text[1] then GameTooltip:AddLine(text[1], 0.9, 0.9, 0.9, true) end
+        end
         GameTooltip:AddLine(" ")
         local how = (t.here and t.loot and L.QT_CLICK_JOURNAL_OPEN) or (t.inside and not t.here and L.QT_CLICK_ENTRANCE)
             or L.QT_CLICK_TAKE
         GameTooltip:AddLine(how, 0.4, 1, 0.4)
+        if t.pickup then GameTooltip:AddLine(L.QT_PICKUP_RCLICK, 0.4, 1, 0.4) end
         GameTooltip:AddLine(L.QT_CLICK_LINK, 0.4, 1, 0.4)
         GameTooltip:Show()
         return
@@ -10766,6 +10816,13 @@ local function lineClick(self, mouse)
         queueRender(true)
         return
     end
+    if self.kind == "hearth" then return end -- (the Hearthstone is the player's own click: a protected action)
+    if self.kind == "next" and self.nextZone then
+        local h = self.nextZone.hub
+        C.waypoint(h.map, h.x, h.y, h.label .. " - " .. self.nextZone.name)
+        ns.say(L.QT_GO_POINT:format(h.label .. " (" .. self.nextZone.name .. ")"))
+        return
+    end
     if self.kind == "turnin" and self.advice then
         local a = self.advice
         pointTo(a.point.area, a.point.x, a.point.y, (a.name or "?") .. " - " .. L.QT_TURNIN)
@@ -10818,7 +10875,7 @@ local function lineClick(self, mouse)
     elseif IsControlKeyDown() then
         openJournal(id)
     elseif mouse == "RightButton" then
-        if self.kind ~= "avail" then showInLog(id) end
+        if self.kind ~= "avail" then showInLog(id) else showDetails(id) end
     elseif IsAltKeyDown() then
         if self.kind == "avail" then
             if not journalWaypoint(journalStartPoint(id), self.title) then goThere(id, "giver", self.title) end
@@ -11340,7 +11397,7 @@ end
 
 -- The tracker's sections, in their default order. The player may reorder and hide them (sectionOrder,
 -- sectionHidden); an order saved before a section existed gets it at its default place.
-C.SECTIONS = { "weekly", "important", "turnin", "missable", "log", "dungeons", "tracked", "shop" }
+C.SECTIONS = { "weekly", "important", "turnin", "missable", "log", "pickup", "next", "dungeons", "tracked", "shop" }
 
 -- Attunements and keys pinned among the important quests (the Onyxia chain is found by C.chainGroup): Attunement to
 -- the Core, Blackhand's Command, Seal of Ascension, The Dread Citadel - Naxxramas.
@@ -12126,7 +12183,7 @@ function C.sectionOrder()
 end
 function C.sectionLabel(key)
     local labels = { important = L.QT_IMPORTANT, weekly = L.QT_WEEKLY, turnin = L.QT_TURNIN, missable = L.QT_MISSABLE, log = L.QT_IN_LOG,
-        dungeons = L.QT_SEC_DUNGEONS, tracked = L.QT_TRACKED, shop = L.QT_SHOP }
+        dungeons = L.QT_SEC_DUNGEONS, tracked = L.QT_TRACKED, shop = L.QT_SHOP, pickup = L.QT_SEC_PICKUP, next = L.QT_SEC_NEXT }
     return ((labels[key] or key):gsub("%s*%(%%d%)", ""))
 end
 
@@ -12185,6 +12242,7 @@ function C.logQuestBody(y, e)
     local title = info.title or ("#" .. id)
     local fc = C.chainGroup(id)
     if fc and fc.icon then title = ("|T%s:14:14:0:0|t %s"):format(fc.icon, title) end
+    -- (the route's order is the tracker's order: no step number before the title, it ran into the level)
     y, l = addLine(y, item and (ITEM_SIZE + 3) or 0, title, FONT_TITLE,
         e.complete and C.done or ((failed and C.warn) or (e.later and C.dim) or C.questTitle), o)
     l.kind, l.questID, l.title, l.head = "quest", id, info.title, level or true
@@ -12313,6 +12371,8 @@ function C.partyText(party, index)
     return #parts > 0 and table.concat(parts, "  ") or nil
 end
 C.partyIcon = "Interface\\FriendsFrame\\UI-Toast-FriendOnlineIcon"
+C.hearthIcon = "Interface\\Icons\\INV_Misc_Rune_01"
+C.mapIcon = "Interface\\Icons\\INV_Misc_Map_01"
 
 do -- party badges
 -- Whether a party member has a quest: what their addon told us (Questie or ours), else the game (party members
@@ -12662,6 +12722,7 @@ do
     end
 
     function C.finishRenderBody(y, fold)
+        if C.syncFooter then C.syncFooter() end
         if y > LINE_GAP then y = y - LINE_GAP end
         content:SetHeight(math.max(y, 1))
         local chrome = C.chromeH()
@@ -12713,6 +12774,9 @@ local function renderDemo(s, fold)
     head.text:SetText("Tanaris")
     C.layoutHeader(17)
     if s.collapsed then
+        -- (no pace strip while folded, as in the real tracker)
+        C.footH = 0
+        if C.foot then C.foot:Hide() end
         if fold and fold.kind == "tracker" and (fold.fromH or HEADER_H) > HEADER_H + 1 then
             C.animateTrackerFold(true, fold.fromH, HEADER_H, fold.fromRot or (-math.pi / 2), 0)
         else
@@ -12823,6 +12887,8 @@ function C.renderBody()
         C.cancelFoldAnim()
         C.clearTimerLines()
         C.armWeeklyTick(nil)
+        -- (no route while the tracker is off: its map marks go too)
+        if ns.Route then ns.Route.Clear() end
         frame:Hide()
         setBlizzardMuted(false)
         syncItems()
@@ -12898,6 +12964,9 @@ function C.renderBody()
     C.keepUsedCheck()
 
     if s.collapsed then
+        -- Folded: no pace strip (its height leaves C.chromeH()).
+        C.footH = 0
+        if C.foot then C.foot:Hide() end
         C.clearTimerLines()
         C.armWeeklyTick(nil)
         -- Folded: reminders still run and the big item button still offers the items of the quests here,
@@ -12905,6 +12974,19 @@ function C.renderBody()
         local checklist = here.dungeon and dungeonChecklist() or { have = {}, inside = {}, drops = {} }
         lastChecklist = checklist
         dungeonReminders(checklist, mine)
+        -- (the route's arrow still moves on: the plan is kept, so this is a few table reads)
+        if ns.Route and ns.Arrow then
+            if s.routeOrder ~= false and not here.inInstance then
+                local level = UnitLevel("player")
+                for _, e in ipairs(mine) do
+                    e.later = not e.complete and tooHard(e.info.level or e.info.difficultyLevel, level) or false
+                end
+                ns.Route.Order(mine, playerPos(), here.area)
+            else
+                ns.Route.Clear()
+            end
+            ns.Arrow.Follow()
+        end
         for _, e in ipairs(mine) do
             local item = questItem(e.id, e.complete)
             if item then wants[#wants + 1] = { questID = e.id, item = item, header = e.header, isOnMap = e.info and e.info.isOnMap } end
@@ -12933,6 +13015,17 @@ function C.renderBody()
         e.timed = C.hasTimer(e.id)
         e.dist = C.questDistance(e.id, e.complete and "turnin" or "objective", pos)
     end
+    -- A route through the quests here (Route.lua): its step numbers order them; the rest follow, nearest first.
+    if ns.Route then
+        if s.routeOrder ~= false and not here.inInstance then
+            ns.Route.Order(mine, pos, here.area)
+        else
+            for _, e in ipairs(mine) do e.routeStep = nil end
+            ns.Route.Clear()
+        end
+        -- (the arrow on the route's next step: looked at once this redraw is over, the pickups below included)
+        if ns.Arrow then ns.Arrow.Follow() end
+    end
     table.sort(mine, function(a, b)
         if a.timed ~= b.timed then return a.timed end
         if a.timed and b.timed then
@@ -12940,6 +13033,11 @@ function C.renderBody()
             if ta ~= tb then return ta < tb end
         end
         if a.later ~= b.later then return b.later end
+        local ra, rb = a.routeStep, b.routeStep
+        if ra ~= rb then
+            if ra and rb then return ra < rb end
+            return ra ~= nil
+        end
         local da, db = a.dist or 1e9, b.dist or 1e9
         if da ~= db then return da < db end
         return a.order < b.order
@@ -12962,10 +13060,32 @@ function C.renderBody()
     local closed
     local R = {}
     -- Turn in first: the stop, why, and what it opens next.
+    -- Hearth.lua: finished quests turned in near the inn, the Hearthstone ready, the player far from there.
+    local hearthSkip
+    if advice then
+        hearthSkip = {}
+        for _, q in ipairs(advice.quests) do hearthSkip[q.id] = true end
+    end
+    local hearth = s.hearthHint ~= false and ns.Hearth and ns.Hearth.Advice(all, mine, pos, hearthSkip) or nil
+    local function drawHearth()
+        local l
+        y, l = addLine(y, 0, L.QT_HEARTH:format(hearth.name), FONT_TITLE, C.done,
+            { icon = C.hearthIcon, iconSize = 13 })
+        l.kind, l.hearth = "hearth", hearth
+        local why = L.QT_HEARTH_SUB:format(#hearth.quests)
+        if hearth.levelUp then why = why .. "  ·  " .. L.QT_HEARTH_LEVEL end
+        y, l = addLine(y, C.markW, why, FONT_TEXT, C.dim, { icon = C.arrow, iconSize = 9, iconColor = C.dim })
+        l.kind, l.hearth = "hearth", hearth
+    end
     R.turnin = function()
-        if not advice then return false end
-        y, closed = addSection(y, "turnin", L.QT_TURNIN, #advice.quests)
-        if not closed then
+        if not advice and not hearth then return false end
+        y, closed = addSection(y, "turnin", L.QT_TURNIN, (advice and #advice.quests or 0) + (hearth and #hearth.quests or 0))
+        if closed then return true end
+        if hearth then
+            drawHearth()
+            if advice then y = y + C.lay.questGap end
+        end
+        if advice then
             local l
             -- A card like a finished quest's: the NPC's face at the left, its name, then one quest per line
             -- (a check each), why in one quiet line, and what it opens next - all in the column beside the face.
@@ -13371,6 +13491,58 @@ function C.renderBody()
         end
         return true
     end
+    -- On the way (Route.lua): quests to take whose giver is close to the route through the quests here, so nothing
+    -- needs a trip back. "!" lines like the dungeons' quests to take (click: waypoint to that giver, right-click:
+    -- the quest's details).
+    R.pickup = function()
+        if not (ns.Route and s.routeOrder ~= false and s.routePickups ~= false) or here.inInstance or C.demo then
+            return false
+        end
+        local list = ns.Route.Pickups(pos, UnitLevel("player") or 1)
+        if #list == 0 then return false end
+        y, closed = addSection(y, "pickup", L.QT_SEC_PICKUP, #list)
+        if closed then return true end
+        for _, r in ipairs(list) do
+            local l
+            y, l = addLine(y, 0, r.name, FONT_TEXT, r.level and { difficultyRGB(r.level) } or C.text, {
+                icon = C.avail, iconSize = 13, right = r.level and tostring(r.level) or nil })
+            l.kind, l.questID, l.title, l.take = "avail", r.id, r.name, r
+            local sub = L.QT_PICKUP_SUB:format(r.giver, math.floor(r.detour + 0.5))
+            if r.fits then sub = sub .. "  ·  " .. L.QT_PICKUP_FITS end
+            -- (the step numbers are on the quests here: not while that section is folded or hidden)
+            local logShown = not ((s.sectionHidden or {}).log or (s.closed or {}).log)
+            if r.step and logShown then sub = sub .. "  ·  " .. L.QT_PICKUP_BEFORE:format(r.step) end
+            y, l = addLine(y, C.markW, sub, FONT_TEXT, C.dim, { icon = C.arrow, iconSize = 9, iconColor = C.dim })
+            l.kind, l.questID, l.title, l.take = "avail", r.id, r.name, r
+        end
+        return true
+    end
+    -- Where next (Next.lua): the zone runs dry - the zones with the most quests to take for this level, each with
+    -- where to start (click: waypoint there; /qtp where shows it any time for a while).
+    R.next = function()
+        if not ns.Next or s.whereNext == false or here.inInstance or C.demo then return false end
+        local lv = UnitLevel("player") or 1
+        local forced = GetTime() < (ns.Next.forcedUntil or 0)
+        -- (work still here or in the log: not even worked out)
+        if not forced and ns.Next.Busy(mine, all, lv) then return false end
+        local list, hereCount = ns.Next.List(pos, lv)
+        if #list == 0 then return false end
+        if not forced and hereCount >= 2 then return false end
+        y, closed = addSection(y, "next", L.QT_SEC_NEXT, #list)
+        if closed then return true end
+        for _, z in ipairs(list) do
+            local l
+            y, l = addLine(y, 0, z.name, FONT_TITLE, C.questTitle,
+                { icon = C.mapIcon, iconSize = 13, right = L.QT_NEXT_COUNT:format(z.count) })
+            l.kind, l.nextZone = "next", z
+            local sub = L.QT_NEXT_START:format(z.hub.label)
+            if z.seconds then sub = sub .. "  ·  " .. L.QT_NEXT_TIME:format(math.max(1, math.floor(z.seconds / 60 + 0.5))) end
+            if z.other then sub = sub .. "  ·  " .. L.QT_NEXT_OTHER end
+            y, l = addLine(y, C.markW, sub, FONT_TEXT, C.dim, { icon = C.arrow, iconSize = 9, iconColor = C.dim })
+            l.kind, l.nextZone = "next", z
+        end
+        return true
+    end
     -- One section per dungeon: its quests in the log, then the ones still to be taken ("!", a portal when picked
     -- up inside the dungeon; click: where to get it).
     R.dungeons = function()
@@ -13476,13 +13648,15 @@ do
         if ms > s.max then s.max = ms end
     end
     -- Runs fn(...) and counts its time under key when measuring.
+    local function counted(key, t0, ...)
+        C.perfAdd(key, debugprofilestop() - t0)
+        return ...
+    end
     function C.perfRun(key, fn, ...)
         if not C.perfOn then return fn(...) end
-        local t0 = debugprofilestop()
-        fn(...)
-        C.perfAdd(key, debugprofilestop() - t0)
+        return counted(key, debugprofilestop(), fn(...))
     end
-    -- (for the other files: ns.Perf.run(key, fn, ...) measures while on)
+    -- (for the other files: ns.Perf.run(key, fn, ...) measures while on; ns.Perf.wrap(key, fn) gives fn measured)
     ns.Perf = { run = function(...) return C.perfRun(...) end, on = function() return C.perfOn == true end }
     function C.perfToggle()
         if not debugprofilestop then return end
@@ -13510,6 +13684,168 @@ do
             UpdateAddOnMemoryUsage()
             print(("  memory: %.0f KB"):format(GetAddOnMemoryUsage("QuestTrackerPro") or 0))
         end
+    end
+end
+
+-- The levelling pace strip pinned under the list (Pace.lua): XP an hour, the time to the next level and the XP
+-- waiting in finished quests. Outside the scroll area, so it stays at the bottom; its height is part of C.chromeH()
+-- while shown, so sizing, resizing and the fold animation all leave room for it.
+do
+    local foot
+    local function footActive()
+        local s = settings()
+        return s.paceFooter ~= false and not s.collapsed and ns.Pace ~= nil and ns.Pace.Active() or false
+    end
+    local BAR = 4
+    local function footHeight()
+        local f = _G[FONT_TEXT]
+        local _, size = f and f:GetFont()
+        return math.floor((size or 12) + 9 + BAR + 3)
+    end
+    -- A part of the XP bar, from..to percent of the level (cut at the bar's end).
+    local function seg(t, from, to, w)
+        from, to = math.max(0, math.min(100, from)), math.max(0, math.min(100, to))
+        if to - from < 0.2 then
+            t:Hide()
+            return
+        end
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT", foot.bar, "TOPLEFT", w * from / 100, 0)
+        t:SetPoint("BOTTOMLEFT", foot.bar, "BOTTOMLEFT", w * from / 100, 0)
+        t:SetWidth(math.max(1, w * (to - from) / 100))
+        t:Show()
+    end
+    local paint
+    local function paintBody()
+        local a, d, ok, inf = C.accent or C.dim, C.dim, C.done or { 0.4, 1, 0.4 }, C.info or { 0.4, 0.7, 1 }
+        local P = ns.Pace
+        local st = P.Stats()
+        foot.line:SetColorTexture(a[1], a[2], a[3], 0.35)
+        foot.text:SetTextColor(d[1], d[2], d[3])
+        foot.text:SetText(P.Line(st) or "")
+        local right, green = P.Right(st)
+        foot.right:SetText(right or "")
+        if green then
+            foot.right:SetTextColor(ok[1], ok[2], ok[3])
+        else
+            foot.right:SetTextColor(d[1], d[2], d[3])
+        end
+        local bg = C.barBg or { 1, 1, 1, 0.09 }
+        foot.bar:SetColorTexture(bg[1], bg[2], bg[3], bg[4] or 0.09)
+        foot.fill:SetColorTexture(a[1], a[2], a[3], 0.9)
+        foot.ready:SetColorTexture(ok[1], ok[2], ok[3], 0.85)
+        foot.all:SetColorTexture(ok[1], ok[2], ok[3], 0.3)
+        foot.rest:SetColorTexture(inf[1], inf[2], inf[3], 0.9)
+        -- (the right text never takes more than half the strip: the pace keeps its room)
+        local fw = foot:GetWidth() or 0
+        if right and fw > 0 then
+            foot.right:SetWidth(math.min(foot.right:GetStringWidth() + 2, fw * 0.5))
+        end
+        local w = foot.bar:GetWidth() or 0
+        foot.paintedW = w
+        if not st then
+            foot.fill:Hide()
+            foot.ready:Hide()
+            foot.all:Hide()
+            foot.rest:Hide()
+            return
+        end
+        if w <= 0 then return end
+        -- (the level's XP; then the finished quests' XP; then the rest of the log's, faint; rested to the blue mark)
+        local p = st.percent
+        seg(foot.fill, 0, p, w)
+        seg(foot.ready, p, p + st.readyPercent, w)
+        seg(foot.all, p + st.readyPercent, p + st.allPercent, w)
+        local r = math.min(100, p + st.rested / st.xpMax * 100)
+        if st.rested > 0 and r > p then
+            foot.rest:ClearAllPoints()
+            foot.rest:SetPoint("TOPLEFT", foot.bar, "TOPLEFT", math.min(w - 1, w * r / 100), 1)
+            foot.rest:SetPoint("BOTTOMLEFT", foot.bar, "BOTTOMLEFT", math.min(w - 1, w * r / 100), -1)
+            foot.rest:Show()
+        else
+            foot.rest:Hide()
+        end
+    end
+    function C.buildFooter()
+        foot = CreateFrame("Frame", nil, frame)
+        foot:SetPoint("TOPLEFT", scroll, "BOTTOMLEFT", 0, 0)
+        foot:SetPoint("TOPRIGHT", scroll, "BOTTOMRIGHT", 0, 0)
+        foot:SetHeight(1)
+        foot:EnableMouse(true)
+        if foot.SetHitRectInsets then foot:SetHitRectInsets(0, 18, 0, 0) end -- the resize grip keeps its corner
+        foot.line = foot:CreateTexture(nil, "ARTWORK")
+        foot.line:SetPoint("TOPLEFT", 0, -2)
+        foot.line:SetPoint("TOPRIGHT", 0, -2)
+        foot.line:SetHeight(1)
+        -- The XP bar along the bottom, the text above it: the pace on the left, handing in on the right.
+        foot.bar = foot:CreateTexture(nil, "BORDER")
+        foot.bar:SetPoint("BOTTOMLEFT", 2, 2)
+        foot.bar:SetPoint("BOTTOMRIGHT", -20, 2) -- (the resize grip keeps its corner)
+        foot.bar:SetHeight(BAR)
+        foot.fill = foot:CreateTexture(nil, "ARTWORK", nil, 1)
+        foot.all = foot:CreateTexture(nil, "ARTWORK", nil, 1)
+        foot.ready = foot:CreateTexture(nil, "ARTWORK", nil, 2)
+        foot.rest = foot:CreateTexture(nil, "ARTWORK", nil, 3)
+        foot.rest:SetWidth(1)
+        foot.right = foot:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        foot.right:SetPoint("BOTTOMRIGHT", foot.bar, "TOPRIGHT", 0, 3)
+        foot.right:SetJustifyH("RIGHT")
+        foot.right:SetWordWrap(false)
+        foot.text = foot:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        foot.text:SetPoint("BOTTOMLEFT", foot.bar, "TOPLEFT", 0, 3)
+        foot.text:SetPoint("RIGHT", foot.right, "LEFT", -6, 0)
+        foot.text:SetJustifyH("LEFT")
+        foot.text:SetWordWrap(false)
+        paint = function() return C.perfRun("footer", paintBody) end
+        -- (a new width redraws the bar; a height change comes with a render that paints anyway)
+        foot:SetScript("OnSizeChanged", function()
+            if (C.footH or 0) > 0 and foot.bar:GetWidth() ~= foot.paintedW then paint() end
+        end)
+        foot:SetScript("OnEnter", function(self)
+            if not ns.Pace then return end
+            GameTooltip:SetOwner(self, C.tipSideFor(self) == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
+            ns.Pace.Tooltip(GameTooltip)
+            GameTooltip:Show()
+        end)
+        foot:SetScript("OnLeave", function() ns.HideTooltip() end)
+        foot:Hide()
+        -- It goes with the list: hidden with it, faded with it, and out of the way while the list is too short
+        -- for it (the first moments of the unfold animation).
+        scroll:HookScript("OnHide", function() foot:Hide() end)
+        scroll:HookScript("OnShow", function() foot:SetShown((C.footH or 0) > 0) end)
+        hooksecurefunc(scroll, "SetAlpha", function(_, alpha) foot:SetAlpha(alpha) end)
+        hooksecurefunc(scroll, "SetHeight", function(_, h)
+            if (C.footH or 0) > 0 and scroll:IsShown() then
+                foot:SetShown(h > C.footH or not (C.isFoldAnimating and C.isFoldAnimating()))
+            end
+        end)
+        C.foot = foot
+        if ns.Pace then ns.Pace.onChange = C.updateFooter end
+    end
+    -- Before the frame is sized (C.finishRenderBody): shown or not, its height, its text.
+    function C.syncFooter()
+        if not foot then return end
+        local on = footActive()
+        C.footH = on and footHeight() or 0
+        foot:SetHeight(math.max(1, C.footH))
+        foot:SetShown(on and scroll:IsShown())
+        if on then paint() end
+    end
+    -- An XP change: the text at once; a redraw only when the strip comes or goes.
+    function C.updateFooter()
+        if not foot then return end
+        local on = footActive()
+        if not on and settings().collapsed then
+            -- Folded: the frame is only the header; nothing to redraw.
+            C.footH = 0
+            foot:Hide()
+            return
+        end
+        if on ~= ((C.footH or 0) > 0) then
+            queueRender()
+            return
+        end
+        if on then paint() end
     end
 end
 
@@ -13848,6 +14184,7 @@ local function createFrame()
     content = CreateFrame("Frame", nil, scroll)
     content:SetSize(WIDTH - 2 * PAD, 1)
     scroll:SetScrollChild(content)
+    C.buildFooter()
     scroll:EnableMouseWheel(true)
     scroll:SetScript("OnMouseWheel", function(self, delta)
         scrollTo(self:GetVerticalScroll() - delta * 30)
@@ -15288,6 +15625,14 @@ function C.settingsChanged(changes)
     if ns.PartyMap_Refresh then ns.PartyMap_Refresh() end
     if ns.ObjectiveMap_Refresh then ns.ObjectiveMap_Refresh() end
     if ns.Gather_Refresh then ns.Gather_Refresh() end
+    if ns.RouteMap_Refresh then ns.RouteMap_Refresh() end
+    -- (the route is planned again over the other kind of distance)
+    if (changes.realPaths ~= nil or changes.routeOrder ~= nil) and ns.Route then ns.Route.Clear() end
+    if ns.Arrow and (changes.arrowRoute ~= nil or changes.waypointArrow ~= nil or changes.routePickups ~= nil) then ns.Arrow.Follow(true) end
+    if changes.realPaths ~= nil then
+        if ns.Walk then ns.Walk.Reset() end
+        if ns.Next then ns.Next.Forget() end
+    end
     if C.shopRefresh then C.shopRefresh() end
     queueRender(true)
     refreshPage()
@@ -15404,6 +15749,12 @@ local function build(p, width)
     check("lootToast", L.QT_LOOT_TOAST)
     check("hideBlizzMsgs", L.QT_HIDE_BLIZZ)
     check("turnInAdvice", L.QT_TURNIN_OPT)
+    check("paceFooter", L.QT_PACE_OPT)
+    check("routeOrder", L.QT_ROUTE_OPT)
+    check("routePickups", L.QT_PICKUP_OPT)
+    check("hearthHint", L.QT_HEARTH_OPT)
+    check("whereNext", L.QT_NEXT_OPT)
+    check("realPaths", L.QT_REAL_PATHS)
     check("autoTurnIn", L.QT_AUTO_TURNIN)
     check("autoAccept", L.QT_AUTO_ACCEPT)
     check("autoShareDungeon", L.QT_AUTO_SHARE_DUNGEON)
@@ -15419,6 +15770,7 @@ local function build(p, width)
     check("mapAreas", L.QT_MAP_AREAS)
     check("objectiveMap", L.QT_OBJ_MAP)
     check("objectiveMapMinimap", L.QT_GIVERS_MINIMAP)
+    check("routeMap", L.QT_ROUTE_MAP)
     check("gatherNodes", L.QT_GATHER)
     check("gatherMinimap", L.QT_GATHER_MINIMAP)
     check("questGivers", L.QT_GIVERS)
@@ -15607,11 +15959,14 @@ C.rareSpotter()
 
 -- Other files (party progress) ask the tracker to redraw.
 ns.QT_Refresh = function() queueRender() end
+-- The theme's accent colour (the route's map marks, RouteMap.lua).
+ns.QT_Accent = function() return C.accent end
 -- QuestGivers.lua (quest givers on the maps) reads quests through the tracker's own rules.
 ns.QT = {
     dbError = dbError, db = QDB, field = field, settings = settings, loadZones = loadZones, zone = zone,
     canon = canon, canTake = canTake, hidden = questieHidden, done = done, onQuest = onQuest, fits = function(...) return C.fitsPlayer(...) end, playerPos = playerPos, difficultyRGB = difficultyRGB,
-    toWorld = toWorld, nearbyNpcs = nearbyNpcs, showAlert = showAlert,
+    toWorld = toWorld, nearbyNpcs = nearbyNpcs, showAlert = showAlert, tooHard = tooHard,
+    distance = function(...) return C.questDistance(...) end,
     waypoint = function(...) return C.waypoint(...) end,
     -- Where a quest is done (mode "objective" or "turnin"): groups { label, match, pts = { map, x, y } }.
     groups = function(...) return C.questGroups(...) end,
@@ -15641,7 +15996,11 @@ ns.QT_Sections = {
     order = function() return C.sectionOrder() end,
     defaults = C.SECTIONS,
     label = function(key) return C.sectionLabel(key) end,
-    changed = function() queueRender(true) end,
+    changed = function()
+        queueRender(true)
+        -- (hiding "On the way" stops the quest givers' background work it needs, showing it starts it)
+        if ns.QG_Refresh then ns.QG_Refresh() end
+    end,
 }
 ns.QT_MoveAlert = function() C.moveAlert() end
 ns.QT_OpenCleanup = function() C.openCleanup() end
@@ -16464,6 +16823,14 @@ function C.onTrackerEvent(self, event, arg1)
             if b:IsShown() then updateCooldown(b) end
         end
         if big and big:IsShown() then updateCooldown(big) end
+        -- The Hearthstone came off cooldown (or went on): the "Hearth to" line may come or go.
+        if ns.Hearth and settings().hearthHint ~= false then
+            local r = ns.Hearth.Ready()
+            if r ~= C.hearthReady then
+                C.hearthReady = r
+                queueRender()
+            end
+        end
         return
     end
     if event == "ADDON_LOADED" then
@@ -16582,6 +16949,17 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
         C.explainHere()
     elseif word == "perf" then
         C.perfToggle()
+    elseif word == "xp" then
+        if ns.Pace then ns.Pace.Print() end
+    elseif word == "way" then
+        if ns.Arrow then ns.Arrow.Slash((msg or ""):match("^%s*%S+%s*(.*)$")) end
+    elseif word == "shiplog" then
+        if ns.Ships then ns.Ships.Toggle() end
+    elseif word == "where" or word == "next" then
+        if not dbError and ns.Next then
+            ns.Next.Print(playerPos(), UnitLevel("player") or 1)
+            queueRender(true)
+        end
     else
         if ns.OpenWindow then ns.OpenWindow() end
     end

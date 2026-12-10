@@ -83,7 +83,8 @@ local GROUPS = {
                 return AddonLoaded("GatherMate2") and ok and type(state) == "number" and state > 0
             end, url = CURSE .. "gathermate2_data" },
         { name = "Mastercraft", folder = "Mastercraft", feature = "INT_FEAT_MASTERCRAFT", toggleKey = "gatherMastercraft",
-            active = function() return AddonLoaded("Mastercraft") end },
+            active = function() return AddonLoaded("Mastercraft") end,
+            url = CURSE .. "mastercraft" },
     } },
     { header = "INT_HDR_GEAR", icon = "Interface\\Icons\\INV_Chest_Plate06", entries = {
         { name = "Who Won That", folder = "WhoWonThat", feature = "INT_FEAT_WWT", toggleKey = "wwtIntegration",
