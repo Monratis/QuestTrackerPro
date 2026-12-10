@@ -746,7 +746,10 @@ check(#state.disabled == 0, "Kaliel's Tracker: nothing disabled before a choice"
 check(ns.Conflicts.Undecided() == 1, "Kaliel's Tracker: asked once")
 ns.Conflicts.Choose("tracker_kt", "monra", true)
 check(state.disabled[1] == "!KalielsTracker@Tester", "Picked us: Kaliel's Tracker disabled for this character")
-check(ns.InitDB().conflicts.tracker_kt == nil, "Choice forgotten: turning it on again asks again")
+check(ns.InitDB().conflicts.tracker_kt == "monra", "Choice kept: still running at the next login, it is turned off again")
+state.disabled = {}
+ns.Conflicts.Apply()
+check(state.disabled[1] == "!KalielsTracker@Tester", "Next login, Kaliel's Tracker still loaded: off again")
 ns.Conflicts.Choose("tracker_kt", "other", true)
 check(ns.InitDB().quests.enabled == false and findEntry(_G.QuestTrackerProAPI.GetHandledConflicts(), "quest.tracker", "!KalielsTracker"),
     "Picked Kaliel's Tracker: our tracker off, reported")
@@ -759,8 +762,12 @@ _G._EQT_DB = nil
 ns = setupAddon({ setupDone = true })
 check(ns.Conflicts.Undecided() == 1, "EllesmereUI Quest Tracker without settings yet: asked")
 check(#state.disabled == 0, "EllesmereUI Quest Tracker: nothing disabled before a choice")
+local realGUID = _G.UnitGUID
+_G.UnitGUID = function(u) if u == "player" then return "Player-1-00000001" end end
 ns.Conflicts.Choose("tracker_eui", "monra", true)
-check(state.disabled[1] == "EllesmereUIQuestTracker@Tester", "Picked us: the EllesmereUI Quest Tracker module off for this character")
+_G.UnitGUID = realGUID
+check(state.disabled[1] == "EllesmereUIQuestTracker@Player-1-00000001",
+    "Picked us: the EllesmereUI Quest Tracker module off for this character, named by GUID as the game's list does")
 resetExternal()
 LOADED.EllesmereUIQuestTracker = true
 local eqt = { useBlizzardStyle = true, customTrackerPick = false, QuestTrackerProOff = { tracker_eui = true } }
@@ -850,7 +857,7 @@ center:Open()
 local nAsk = #(center:Collect())
 check(nAsk >= 2, "Center: our undecided rows in its 'needs your answer' list")
 local frame = _G.MonraConflictCenterFrame
-check(frame ~= nil and frame.pool.h1 and frame.pool.h1.text:GetText() == center.T("ask"), "Center window built, first section: questions")
+check(frame ~= nil and frame.pool.h1 and frame.pool.h1.text:GetText() == "Quest Tracker Pro", "Center window built, first section: our addon")
 local trackerRow
 for k, w in pairs(frame.pool) do
     if k:sub(1, 1) == "r" and w.label:GetText() == ns.L.CF_TRACKER then trackerRow = w end
