@@ -751,6 +751,25 @@ ns.Conflicts.Choose("tracker_kt", "other", true)
 check(ns.InitDB().quests.enabled == false and findEntry(_G.QuestTrackerProAPI.GetHandledConflicts(), "quest.tracker", "!KalielsTracker"),
     "Picked Kaliel's Tracker: our tracker off, reported")
 
+-- 6b. EllesmereUI Quest Tracker: loaded counts even before its settings exist and in its Blizzard style; picking
+-- us turns the module off for this character, and an old pick made in its settings gets its value back.
+resetExternal()
+LOADED.EllesmereUIQuestTracker = true
+_G._EQT_DB = nil
+ns = setupAddon({ setupDone = true })
+check(ns.Conflicts.Undecided() == 1, "EllesmereUI Quest Tracker without settings yet: asked")
+check(#state.disabled == 0, "EllesmereUI Quest Tracker: nothing disabled before a choice")
+ns.Conflicts.Choose("tracker_eui", "monra", true)
+check(state.disabled[1] == "EllesmereUIQuestTracker@Tester", "Picked us: the EllesmereUI Quest Tracker module off for this character")
+resetExternal()
+LOADED.EllesmereUIQuestTracker = true
+local eqt = { useBlizzardStyle = true, customTrackerPick = false, QuestTrackerProOff = { tracker_eui = true } }
+_G._EQT_DB = { profile = { questTracker = eqt } }
+ns = setupAddon({ setupDone = true })
+check(ns.Conflicts.Undecided() == 1, "EllesmereUI Quest Tracker in its Blizzard style: still asked")
+check(eqt.customTrackerPick == true and eqt.QuestTrackerProOff == nil, "Old pick in its settings given back once")
+_G._EQT_DB = nil
+
 -- 7. Integrations page: a short summary (counts) and a button to the shared window.
 resetExternal()
 ns = setupAddon({ setupDone = true })
@@ -836,8 +855,8 @@ local trackerRow
 for k, w in pairs(frame.pool) do
     if k:sub(1, 1) == "r" and w.label:GetText() == ns.L.CF_TRACKER then trackerRow = w end
 end
-check(trackerRow and trackerRow.addon:GetText() == "Quest Tracker Pro" and trackerRow.us.label:GetText() == "Quest Tracker Pro"
-    and trackerRow.them.label:GetText() == "Questie", "Center row: feature, addon, both sides")
+check(trackerRow and trackerRow.us.label:GetText() == "Quest Tracker Pro"
+    and trackerRow.them.label:GetText() == "Questie", "Center row: feature and both sides")
 check(db.conflictsAsked and db.conflictsAsked.tracker == true, "Center showed the row: marked asked")
 check(not frame.reload:IsShown(), "No reload button before a choice")
 trackerRow.us:FireScript("OnClick")

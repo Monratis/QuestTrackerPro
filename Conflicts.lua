@@ -37,16 +37,6 @@ local function euiStyle(p)
     return (p.useClassicStyle and "classic") or (p.useBlizzardStyle and "blizzard") or "eui"
 end
 
--- Its own rule for "does it draw its tracker": a pick the player made, else on with the EllesmereUI style.
-local function euiTracker(p)
-    local eui = _G.EllesmereUI
-    if not (eui and eui.IS_FOREVER == true) then return false end
-    local pick = p.customTrackerPick
-    if pick == nil and p.customTracker == false then pick = false end
-    if pick ~= nil then return pick and true or false end
-    return euiStyle(p) == "eui"
-end
-
 local function euiSetTracker(p, v)
     p.customTracker = nil
     if (v and true or false) == (euiStyle(p) == "eui") then
@@ -273,9 +263,14 @@ local LIST = {
         set = function(p, v) p.AutoQuest = v and true or false end,
     },
     {
-        key = "tracker_eui", feature = "tracker", addon = "EllesmereUIQuestTracker", name = "EllesmereUI", profile = euiProfile,
+        -- EllesmereUI Quest Tracker: loaded, it always takes the tracker over (its own one, or Blizzard's restyled
+        -- in its Blizzard / Classic styles), and its settings can be unread until it builds them. So the module
+        -- loaded counts, and picking us turns the whole module off for this character, as its own switch does.
+        key = "tracker_eui", feature = "tracker", addon = "EllesmereUIQuestTracker", name = "EllesmereUI", fullName = "EllesmereUI Quest Tracker",
+        profile = present,
         label = "CF_TRACKER", ours = "enabled", reload = true, undecided = "both",
-        get = euiTracker, set = euiSetTracker,
+        get = function() return true end,
+        enforce = disableForCharacter("tracker_eui", "EllesmereUIQuestTracker"), hint = "CF_HINT_ADDON_OFF",
     },
     {
         key = "autoAccept_eui", feature = "autoAccept", addon = "EllesmereUIQuestTracker", name = "EllesmereUI", profile = euiProfile,
@@ -455,6 +450,15 @@ end
 
 -- Every feature, for this character. Before Questie builds its tracker, so no /reload is needed at login.
 function C.Apply()
+    -- Before 1.0.0.134 picking us switched EllesmereUI's own tracker off in its settings instead of turning the
+    -- module off: give that setting its old value back once, so its tracker works again if it is turned back on.
+    local eqt = euiProfile()
+    local old = eqt and type(eqt[MARKS]) == "table" and eqt[MARKS]
+    if old and old.tracker_eui ~= nil then
+        euiSetTracker(eqt, old.tracker_eui)
+        old.tracker_eui = nil
+        eqt[MARKS] = next(old) and old or nil
+    end
     for _, e in ipairs(LIST) do
         local p = profileOf(e)
         if p then applyOne(e, p) end
@@ -703,7 +707,7 @@ function C.Rows()
     for _, s in ipairs(SIBLINGS) do
         if siblingOwner(s.feature) == s then
             rows[#rows + 1] = { id = s.id, label = L[FEATURE_LABEL[s.feature]] or s.id, us = us, them = s.name,
-                auto = true, note = L.CF_ROW_AUTO:format(s.name) }
+                auto = true, feature = s.id, owner = s.name, off = us, note = L.CF_ROW_AUTO:format(s.name) }
         end
     end
     for _, e in ipairs(LIST) do
@@ -720,9 +724,9 @@ function C.Rows()
                     asked = askedList()[e.key] == true or choice ~= nil }
                 if not choice then
                     row.note = e.undecided == "yield" and L.CF_ROW_YIELD:format(name) or L.CF_ROW_BOTH
-                    if e.hint then row.hint = L[e.hint]:format(name) end
+                    if e.hint then row.hint = L[e.hint]:format(e.fullName or name) end
                 elseif C.offAfterReload and C.offAfterReload[e.key] then
-                    row.hint = L.CF_HINT_RELOAD:format(name)
+                    row.hint = L.CF_HINT_RELOAD:format(e.fullName or name)
                 elseif choice == "monra" and e.manual and theirs then
                     row.hint = L.CF_MANUAL:format(L[e.label] or e.key, name)
                 end
@@ -790,6 +794,12 @@ C.PROVIDER = {
     MarkAsked = function(id) C.MarkAsked(id) end,
     NewNotes = function() return C.NewNotes() end,
     Busy = function() return setupBusy() end,
+    -- the window's own questions (an EllesmereUI module against a whole addon) remember here, per character
+    Store = function()
+        local db = ns.InitDB()
+        if type(db.centerStore) ~= "table" then db.centerStore = {} end
+        return db.centerStore
+    end,
 }
 if center() and type(center().Register) == "function" then center():Register(C.PROVIDER) end
 
