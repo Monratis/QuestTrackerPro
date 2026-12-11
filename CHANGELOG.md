@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.146
+
+- **Tracker list nearest first again**: the quests in the tracker are sorted by distance, no longer by the route's steps. The route still guides the arrow and its steps panel.
+
 ## 1.0.0.145
 
 - **Arrow leads you to your corpse**: when you are a ghost, the arrow points to your body (whichever zone you released in) and returns to the route once you are alive again.

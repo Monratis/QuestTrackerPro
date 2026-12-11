@@ -303,7 +303,7 @@ function C.renderBody()
         e.timed = C.hasTimer(e.id)
         e.dist = C.questDistance(e.id, e.complete and "turnin" or "objective", pos)
     end
-    -- A route through the quests here (Route.lua): its step numbers order them; the rest follow, nearest first.
+    -- The route through the quests here (Route.lua) feeds the arrow and its panel; the list itself stays nearest first.
     if ns.Route then
         if s.routeOrder ~= false and not here.inInstance then
             ns.Route.Order(C.routeQuests(all, mine, pos), pos, here.area)
@@ -325,11 +325,6 @@ function C.renderBody()
             if ta ~= tb then return ta < tb end
         end
         if a.later ~= b.later then return b.later end
-        local ra, rb = a.routeStep, b.routeStep
-        if ra ~= rb then
-            if ra and rb then return ra < rb end
-            return ra ~= nil
-        end
         local da, db = a.dist or 1e9, b.dist or 1e9
         if da ~= db then return da < db end
         return a.order < b.order
