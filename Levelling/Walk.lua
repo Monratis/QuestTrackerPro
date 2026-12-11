@@ -100,18 +100,48 @@ local function cityOf(p)
     return nil
 end
 
--- Nav.Costs with the cities inside: done(yards) for (x, y) on `cont` to each of `targets`.
-local function costs(nav, cont, x, y, targets, done, live)
+-- Caves and mines (Caves.lua) work the same way: a place inside one is reached through its entrance nearest the
+-- other end (each entrance its own enclosure, so walks to it are kept like any place), then the straight line in.
+-- player: `p` is where the player stands - inside only when the player really went in (not on the hill above).
+local function caveEnc(e)
+    local enc = e.enc
+    if not enc then
+        enc = { entrance = e, extra = e.cave.extra or 0, cave = e.cave, area = "c" .. e.cave.id }
+        e.enc = enc
+    end
+    return enc
+end
+local function enclosureOf(p, ref, player)
+    local c = cityOf(p)
+    if c then return c end
+    local Caves = ns.Caves
+    if not (Caves and p.x and p.y) or p.noCave then return nil end
+    local cave
+    if player then cave = Caves.PlayerIn(p.cont, p.x, p.y) else cave = Caves.At(p.cont, p.x, p.y) end
+    if not cave then return nil end
+    ref = ref or p
+    local e = Caves.Entrance(cave, ref.x, ref.y)
+    return e and caveEnc(e) or nil
+end
+local function same(a, b)
+    return a ~= nil and b ~= nil and (a == b or (a.cave ~= nil and a.cave == b.cave))
+end
+Walk._enclosureOf = enclosureOf
+
+-- Nav.Costs with the cities and caves inside: done(yards) for (x, y) on `cont` to each of `targets`.
+-- player: (x, y) is where the player stands.
+local function costs(nav, cont, x, y, targets, done, live, player)
     local here = { cont = cont, x = x, y = y }
-    local hc = cityOf(here)
+    local hc = enclosureOf(here, nil, player)
     local function inside(c, p)
-        local e = c.entrance
+        -- (a lift: the walk on top starts where the ride ends)
+        local e = c.entrance.top or c.entrance
         return c.extra + sqrt((p.x - e.x) ^ 2 + (p.y - e.y) ^ 2) * INSIDE
     end
     local list, plan, at = {}, {}, {}
     for i, t in ipairs(targets) do
-        local tc = cityOf(t)
-        if hc and tc == hc then
+        local tc = enclosureOf(t, here)
+        if same(hc, tc) then
             plan[i] = { yards = sqrt((t.x - x) ^ 2 + (t.y - y) ^ 2) * INSIDE }
         else
             local k
@@ -145,18 +175,27 @@ end
 -- given up. Through a city's entrance when either end is inside one; the straight line with no graph.
 function Walk.Path(from, to, done, live)
     local nav = Walk.Api(from.cont)
-    local fc, tc = cityOf(from), cityOf(to)
+    local fc, tc = enclosureOf(from, to, true), enclosureOf(to, from)
     local a = fc and fc.entrance or from
     local b = tc and tc.entrance or to
+    -- (a mesa's lift: the ride is a leg of its own, named like the graph's links - "Via Thunder Bluff lift")
+    local fTop = fc and fc.entrance.top
+    local tTop = tc and tc.entrance.top
     local function finish(pts, yards)
         if not pts then return done(nil) end
         local out = {}
         if fc then out[1] = { x = from.x, y = from.y } end
+        if fTop then out[#out + 1] = { x = fTop.x, y = fTop.y, link = fc.cave.lift } end
         for _, p in ipairs(pts) do out[#out + 1] = p end
-        if tc then out[#out + 1] = { x = to.x, y = to.y } end
+        if tTop and #out > 0 then
+            local last = out[#out]
+            out[#out] = { x = last.x, y = last.y, link = tc.cave.lift }
+            out[#out + 1] = { x = tTop.x, y = tTop.y }
+        end
+        if tc then out[#out + 1] = { x = to.x, y = to.y, cave = tc.cave and true or nil } end
         done(out, yards)
     end
-    if fc and fc == tc then return done({ { x = from.x, y = from.y }, { x = to.x, y = to.y } }) end
+    if same(fc, tc) then return done({ { x = from.x, y = from.y }, { x = to.x, y = to.y, cave = tc.cave and true or nil } }) end
     if not (nav and nav.Path) then
         return finish({ { x = a.x, y = a.y }, { x = b.x, y = b.y } })
     end
@@ -208,7 +247,7 @@ function Walk.From(here, targets, done, live)
         local row = {}
         for k, i in ipairs(idx) do row[i] = out[k] end
         done(row)
-    end, live)
+    end, live, true)
 end
 
 -- Zeppelins, boats and the like, from the client's own transport paths (TaxiPathNode: where each ship stops, on
@@ -344,7 +383,7 @@ function Walk.SecondsMany(here, targets, onReady)
         end
         return out
     end
-    local inCity = cityOf(here)
+    local inCity = enclosureOf(here, nil, true)
     local cell = here.cont .. ":" .. floor(here.x / 500) .. ":" .. floor(here.y / 500) .. (inCity and inCity.area or "")
     if timesCell ~= cell then
         times, timesCell, timesAsking = {}, cell, {}
@@ -472,7 +511,7 @@ function Walk.SecondsMany(here, targets, onReady)
                 if res then tab[key(p)] = res[i] end
             end
             if res then ready() end
-        end, function() return times == tab end)
+        end, function() return times == tab end, true)
     end
     for from, list in pairs(need) do
         Walk.Need(from, list, function(ok, fresh)

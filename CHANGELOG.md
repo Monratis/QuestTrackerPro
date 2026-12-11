@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.0.139
+
+- **The arrow keeps to roads.** The way it leads (and the dotted trail) follows the roads the game's terrain shows instead of cutting across fields, and it adapts as you walk: when a shorter way opens up from where you are, it takes it. Nothing is worked out while you are on a flight path.
+- **Caves**: the arrow leads to the cave's entrance first and knows when you are inside.
+- **Thunder Bluff**: the way up goes by the nearest lift, and the rises are reached over their bridges.
+- **Follow-up quests in the route**: a quest you get when you hand one in is planned with the other quests at the same camp ("then take ...").
+- A quest that can be done in several zones goes to the camp that fits your route best.
+- When nothing is left to do, the arrow leads to the quests still to hand in, however far.
+- Quests the quest database does not know (new WoW Forever quests) are led to by the game's own quest mark.
+- Arrow panel: right-click a step to skip it or abandon its quest.
+- The dotted trail also shows on OpenMap's world map.
+- Standing among a quest's mobs anywhere in its area counts as being there.
+- The addon's files are now in folders (Core, Tracker, Quests, Levelling, EasyTank, Data). Restart the game after updating, `/reload` is not enough.
+
 ## 1.0.0.138
 
 - **New: the arrow pinned to the tracker.** The arrow sits in a panel at the tracker's side, in its theme. Open it for the next steps of the route; click a step to go there first. Off in the options: a free arrow as before.

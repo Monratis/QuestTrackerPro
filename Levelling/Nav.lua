@@ -55,17 +55,21 @@ function Nav.Load(cont, raw)
         conts[cont] = false
         return nil
     end
-    local ntiles, nnodes, nedges = u16(s, 7), u16(s, 9), u32(s, 11)
-    st = { s = s, tiles = {}, nodes = nnodes, cont = cont }
-    local p = 15
+    local version, ntiles, nnodes, nedges = byte(s, 5), u16(s, 7), u16(s, 9), u32(s, 11)
+    -- (version 3 adds the shapes of the walks inside a tile: the way along a road, round a hill)
+    local shaped = version >= 3
+    st = { s = s, tiles = {}, nodes = nnodes, cont = cont, shaped = shaped }
+    local p, subs = 15, 0
     for _ = 1, ntiles do
         local key, first, count, sub = u16(s, p), u16(s, p + 2), byte(s, p + 4), u32(s, p + 5)
-        st.tiles[key] = { first = first, count = count, sub = sub }
-        p = p + 9
+        st.tiles[key] = { first = first, count = count, sub = sub, shp = shaped and u32(s, p + 9) or nil }
+        subs = subs + SUB * SUB * (4 + count)
+        p = p + (shaped and 13 or 9)
     end
     st.nodeAt = p                       -- 9 bytes a node: r, c, connected area (u16), edge offset (u32), edge count
     st.edgeAt = p + nnodes * 9          -- 4 bytes an edge: node, yards
     st.subAt = st.edgeAt + nedges * 4   -- per tile, 64 subcells: anchor, area, connected area (u16), a cost per node
+    st.shapeAt = st.subAt + subs        -- per tile: u16 count, each: node a, node b, point count, points (r, c)
     conts[cont] = st
     return st
 end
@@ -300,10 +304,11 @@ Nav.LINKS = {
     [1] = {
         { "The Great Lift", -4562, -1875, -4662, -1833 },
         { "Talondeep Path", 1899, -746, 1575, -683 },
-        { "Thunder Bluff lift", -1325, -25, -1308, -19 },
+        { "Thunder Bluff lift", -1054, -38, -1104, -38 },
+        { "Thunder Bluff lift", -1279, 179, -1246, 154 },
         { "Thunder Bluff bridge north", -1083, 217, -1142, 208 },
         { "Thunder Bluff bridge south", -1083, -200, -1142, -158 },
-        { "Thunder Bluff bridge west", -1358, -100, -1308, -100 },
+        { "Thunder Bluff bridge west", -1362, -104, -1308, -100 },
         { "Timbermaw to Moonglade", 6754, -2111, 7075, -2108 },
         { "Timbermaw to Winterspring", 6754, -2111, 6758, -2200 },
         { "Rut'theran portal", 8653, 970, 9952, 2419 },
@@ -386,6 +391,35 @@ local function descend(st, t, ty, tx, sr, sc, k, pts)
     return cur ~= 255 and cur <= 1
 end
 
+-- The walk between nodes a and b of tile t (version 3): its inner points appended to pts, from a towards b; false
+-- when the tile has no walk between them (a hand link). The tile's list is indexed on first use.
+local function shapeOf(st, t, ty, tx, a, b, pts)
+    local idx = t.shapes
+    if not idx then
+        idx = {}
+        local s, p = st.s, st.shapeAt + t.shp
+        for _ = 1, u16(s, p) do
+            local na, nb, np = byte(s, p + 2, p + 4)
+            idx[na * 256 + nb] = p + 2
+            p = p + 3 + np * 2
+        end
+        t.shapes = idx
+    end
+    local lo, hi = a, b
+    if lo > hi then lo, hi = b, a end
+    local at = idx[lo * 256 + hi]
+    if not at then return false end
+    local s, np = st.s, byte(st.s, at + 2)
+    local from, to, dir = 0, np - 1, 1
+    if a > b then from, to, dir = np - 1, 0, -1 end
+    for i = from, to, dir do
+        local r, c = byte(s, at + 3 + i * 2, at + 4 + i * 2)
+        local wx, wy = worldOf(ty, tx, r, c)
+        pts[#pts + 1] = { x = wx, y = wy }
+    end
+    return true
+end
+
 -- The points of the walk the search found: from (x, y) through its subcell's anchor, the nodes (each stretch inside
 -- a tile followed down the subcells), the goal's anchor, the goal. A straight walk (same area, nothing found): the
 -- two ends. Each point { x, y, link = true when it starts a hand-made link (tram, lift, tunnel) }.
@@ -412,8 +446,15 @@ function Nav._pathOf(st, x, y, src, g, target, prev)
             -- (inside a tile: down the subcells from the last node towards this one. A step the subcells do not
             -- walk - far into the next tile, or no walk in the tile - is a hand-made link when its ends are a link's:
             -- tram, lift, tunnel; its name on the point it starts from)
-            local walked = info.key == last.key
-                and descend(st, info.t, info.ty, info.tx, floor(last.r / SUB), floor(last.c / SUB), info.k, pts)
+            local walked
+            if info.key ~= last.key then
+                walked = false
+            elseif st.shaped then
+                -- (the walk's own shape: along the road it takes, not a straight line across the fields)
+                walked = shapeOf(st, info.t, info.ty, info.tx, last.k, info.k, pts)
+            else
+                walked = descend(st, info.t, info.ty, info.tx, floor(last.r / SUB), floor(last.c / SUB), info.k, pts)
+            end
             if not walked then
                 local name = linkName(st.cont, last.x, last.y, info.x, info.y)
                 if name then pts[#pts].link = name end

@@ -9,7 +9,7 @@ The graph (hierarchical: one cluster per ADT tile, 64x64 cells of 8.33 yards):
     anchor's area inside the tile, and the walk from the anchor to each node of the tile in the same area (8-yard
     units, 255 = none). A point in game walks straight to its subcell's anchor, then on through the graph.
 
-Output: Nav<Continent>.lua (base64 of a binary blob, see FORMAT at the end) in the addon folder.
+Output: Nav<Continent>.lua (base64 of a binary blob, see FORMAT at the end) in the addon's Data folder.
 Usage: python tools/navgen/build.py azeroth|kalimdor
 """
 import base64
@@ -31,8 +31,15 @@ RUN = 24                     # border cells per crossing node at most (200 yards
 SUB = 8                      # subcells per tile side
 UNIT = 8.0                   # yards per unit in the 1-byte subcell costs
 SQ2 = math.sqrt(2.0)
-OUT = os.path.join(os.path.dirname(__file__), "..", "..")
+OUT = os.path.join(os.path.dirname(__file__), "..", "..", "Data")
 CONT = {"azeroth": 0, "kalimdor": 1}
+
+
+ROAD = 0.7     # a road cell's cost against the same ground off the road
+SHAPE_OFF = 1.5   # cells (12.5 yards): an in-tile walk straying this far from the straight line gets its shape stored
+SHAPE_TOL = 0.8   # cells: Douglas-Peucker tolerance of a stored shape
+SHAPE_MAX = 12    # points of a stored shape at most
+LINK_DZ = 15   # yards: a "dz" link's end is snapped to ground at about the height of its given point
 
 
 def tile_steps(cost, st, ty, tx):
@@ -70,8 +77,9 @@ def local_components(walk, ts):
 
 
 def dijkstra(src, tc, ts):
-    """Walk (yards) from cell src to every cell of the tile."""
+    """Walk (yards) from cell src to every cell of the tile, and each cell's previous cell on it (r*N+c, -1 none)."""
     dist = np.full((N, N), np.inf)
+    prev = np.full((N, N), -1, np.int32)
     dist[src] = 0.0
     heap = [(0.0, src[0], src[1])]
     while heap:
@@ -85,12 +93,63 @@ def dijkstra(src, tc, ts):
                 nd = d + grid.CELL * (SQ2 if dr and dc else 1.0) * (ca + tc[x, y]) * 0.5
                 if nd < dist[x, y]:
                     dist[x, y] = nd
+                    prev[x, y] = a * N + b
                     heapq.heappush(heap, (nd, x, y))
-    return dist
+    return dist, prev
+
+
+def _dp(pts, tol):
+    """Douglas-Peucker: the points of a polyline that keep it within tol of the original."""
+    if len(pts) < 3:
+        return list(pts)
+    (r0, c0), (r1, c1) = pts[0], pts[-1]
+    dr, dc = r1 - r0, c1 - c0
+    ln = math.hypot(dr, dc) or 1.0
+    best, bi = -1.0, 0
+    for i in range(1, len(pts) - 1):
+        d = abs((pts[i][0] - r0) * dc - (pts[i][1] - c0) * dr) / ln
+        if d > best:
+            best, bi = d, i
+    if best <= tol:
+        return [pts[0], pts[-1]]
+    return _dp(pts[:bi + 1], tol)[:-1] + _dp(pts[bi:], tol)
+
+
+def shape_of(prev, a, b):
+    """The inner points (cells of the tile) of the walk from cell a to cell b (prev from a's Dijkstra), or [] when
+    it keeps near the straight line."""
+    cells = []
+    k = b[0] * N + b[1]
+    start = a[0] * N + a[1]
+    while k != start and k >= 0 and len(cells) < N * N:
+        cells.append((k // N, k % N))
+        k = int(prev[k // N, k % N])
+    cells.append(a)
+    cells.reverse()
+    (r0, c0), (r1, c1) = cells[0], cells[-1]
+    dr, dc = r1 - r0, c1 - c0
+    ln = math.hypot(dr, dc) or 1.0
+    off = max(abs((r - r0) * dc - (c - c0) * dr) / ln for r, c in cells)
+    if off <= SHAPE_OFF:
+        return []
+    pts = _dp(cells, SHAPE_TOL)[1:-1]
+    tol = SHAPE_TOL
+    while len(pts) > SHAPE_MAX:
+        tol *= 1.5
+        pts = _dp(cells, tol)[1:-1]
+    return pts
 
 
 def build(name):
     h, cost, _ = grid.load(name)
+    # Roads (roads.py, from the terrain's textures): cheaper, so the way keeps to them - a road up to 1 / ROAD
+    # longer than across country is taken (and walks along roads count a little shorter).
+    roads_at = os.path.join(grid.CACHE, name, "roads.npz")
+    road = np.zeros(cost.shape, bool)
+    if os.path.exists(roads_at):
+        road = np.load(roads_at)["road"]
+        cost = np.where(road & (cost > 0), cost * ROAD, cost).astype(cost.dtype)
+        print(name, "road cells:", int((road & (cost > 0)).sum()))
     st = grid.steps(h, cost)
     print(name, "steps over closed zone borders taken out:", gates.close(name, st))
     walk = cost > 0
@@ -112,15 +171,21 @@ def build(name):
         for wx, wy in (L["a"], L["b"]):
             r, c = grid.cell_of(wx, wy)
             best = None
+            # (a link marked "dz": at the height of the given point, any area however small - the end of a bridge on
+            # a small rise is not the ground below it; the others prefer the big areas, not a ledge)
+            h0 = h[r, c] if L.get("dz") and walk0[r, c] else np.nan
             for rr in range(r - 10, r + 11):
                 for cc in range(c - 10, c + 11):
-                    if 0 <= rr < grid.SIZE and 0 <= cc < grid.SIZE and walk0[rr, cc] and glab[rr, cc]:
-                        d = (rr - r) ** 2 + (cc - c) ** 2 + (0 if gsz[glab[rr, cc]] >= 200 else 400)
+                    if 0 <= rr < grid.SIZE and 0 <= cc < grid.SIZE and walk0[rr, cc] and glab[rr, cc] \
+                            and (np.isnan(h0) or abs(h[rr, cc] - h0) <= LINK_DZ):
+                        small = 0 if (gsz[glab[rr, cc]] >= 200 or not np.isnan(h0)) else 400
+                        d = (rr - r) ** 2 + (cc - c) ** 2 + small
                         if best is None or d < best[0]:
                             best = (d, rr, cc)
             if best is None:
                 raise SystemExit("link end not on walkable ground: %s %s %s" % (L["name"], wx, wy))
             ends.append(best[1:])
+            print("link %s end (%d, %d): area of %d cells" % (L["name"], wx, wy, gsz[glab[best[1], best[2]]]))
         link_ends.append((L, ends))
         pa, pb = find(glab[ends[0]]), find(glab[ends[1]])
         if pa != pb:
@@ -171,7 +236,9 @@ def build(name):
                 r = ty * N + (N - 1 if dty else i)
                 c = tx * N + (N - 1 if dtx else i)
                 ok.append(bool(st[k][r, c]))
-                side.append((int(la[N - 1, i]), int(lb[0, i])) if dty else (int(la[i, N - 1]), int(lb[i, 0])))
+                # (and where a road starts or ends on it: a road crossing the border gets a node in its middle)
+                rd = bool(road[r, c] or road[r + dty, c + dtx])
+                side.append((int(la[N - 1, i]), int(lb[0, i]), rd) if dty else (int(la[i, N - 1]), int(lb[i, 0]), rd))
             i = 0
             while i < N:
                 if not ok[i]:
@@ -218,7 +285,10 @@ def build(name):
         if lab is None:
             lab = local_components(tw, ts)
         mine = nodes_of[t]
-        dists = [dijkstra((nodes[i][2], nodes[i][3]), tc, ts) for i in mine]
+        assert len(mine) <= 255, ("too many nodes in a tile", t, len(mine))
+        runs = [dijkstra((nodes[i][2], nodes[i][3]), tc, ts) for i in mine]
+        dists = [d for d, _ in runs]
+        shapes = []              # (a, b, inner points) per walk between two nodes of the tile
         # Areas renumbered 1..k: only those a node stands in (the others cannot be joined: 0).
         renum = {}
         for i in mine:
@@ -231,6 +301,8 @@ def build(name):
                     d = dists[a][nodes[j][2], nodes[j][3]]
                     if np.isfinite(d):
                         link(i, j, float(d))
+                        shapes.append((a, b, shape_of(runs[a][1], (nodes[i][2], nodes[i][3]),
+                                                      (nodes[j][2], nodes[j][3]))))
         subs = []
         s = N // SUB
         for sr in range(SUB):
@@ -250,7 +322,7 @@ def build(name):
                     cs.append(255 if not np.isfinite(d) else min(254, int(round(d / UNIT))))
                 subs.append((ar, ac, renum.get(comp, 0), cs,
                              comp_of(r0 + sr * s + ar, c0 + sc * s + ac)))
-        tiledata[t] = (mine, [comp_of(ty * N + nodes[i][2], tx * N + nodes[i][3]) for i in mine], subs)
+        tiledata[t] = (mine, [comp_of(ty * N + nodes[i][2], tx * N + nodes[i][3]) for i in mine], subs, shapes)
         if n_done % 50 == 0:
             print(name, n_done, "/", len(nodes_of), "tiles", flush=True)
     write(name, nodes, edges, tiledata)
@@ -258,12 +330,16 @@ def build(name):
 
 def write(name, nodes, edges, tiledata):
     """FORMAT (all little-endian):
-    header: 'QTPN', u8 version 2, u8 continent, u16 tile count, u16 node count, u32 edge count
-    tiles (sorted by ty*64+tx), each: u16 key (ty*64+tx), u16 first node, u8 node count, u32 offset of its subcells
+    header: 'QTPN', u8 version 3, u8 continent, u16 tile count, u16 node count, u32 edge count
+    tiles (sorted by ty*64+tx), each: u16 key (ty*64+tx), u16 first node, u8 node count, u32 offset of its subcells,
+    u32 offset of its shapes
     nodes, each: u8 r, u8 c (cell in its tile), u16 connected area of the continent, u32 edge offset, u8 edge count
     edges, each: u16 node, u16 yards
     subcells per tile: 64 entries: u8 anchor (r*8+c, 255 = none), u8 area in the tile (0 = joins no node), u16
-    connected area of the continent, then one u8 per node of the tile (8-yard units, 255 = not reachable)."""
+    connected area of the continent, then one u8 per node of the tile (8-yard units, 255 = not reachable).
+    shapes per tile: u16 count, then each: u8 node a, u8 node b (in the tile, a < b), u8 point count, the points as
+    u8 r, u8 c (cells of the tile) from a towards b. Every walk between two nodes of the tile is listed (a walk near
+    its straight line with no points), so a step between two nodes of a tile that is not listed is a hand link."""
     order = sorted(tiledata)
     remap = {}
     for t in order:
@@ -278,12 +354,18 @@ def write(name, nodes, edges, tiledata):
         for j, yards in sorted(edges[old].items(), key=lambda kv: remap[kv[0]]):
             edge_blob += struct.pack("<HH", remap[j], min(65535, int(round(yards))))
     sub_blob = bytearray()
+    shape_blob = bytearray()
     tile_blob = bytearray()
     node_blob = bytearray()
     first = 0
     for t in order:
-        mine, areas, subs = tiledata[t]
-        tile_blob += struct.pack("<HHBI", t[0] * 64 + t[1], first, len(mine), len(sub_blob))
+        mine, areas, subs, shapes = tiledata[t]
+        tile_blob += struct.pack("<HHBII", t[0] * 64 + t[1], first, len(mine), len(sub_blob), len(shape_blob))
+        shape_blob += struct.pack("<H", len(shapes))
+        for a, b, pts in shapes:
+            shape_blob += bytes([a, b, len(pts)])
+            for r, c in pts:
+                shape_blob += bytes([r, c])
         for s in subs:
             if s is None:
                 sub_blob += bytes([255, 0, 0, 0]) + bytes([255] * len(mine))
@@ -294,8 +376,8 @@ def write(name, nodes, edges, tiledata):
             e0, ec = edge_at[remap[i]]
             node_blob += struct.pack("<BBHIB", nodes[i][2], nodes[i][3], areas[a], e0, min(255, ec))
         first += len(mine)
-    head = b"QTPN" + struct.pack("<BBHHI", 2, CONT[name], len(order), len(remap), len(edge_blob) // 4)
-    blob = head + bytes(tile_blob) + bytes(node_blob) + bytes(edge_blob) + bytes(sub_blob)
+    head = b"QTPN" + struct.pack("<BBHHI", 3, CONT[name], len(order), len(remap), len(edge_blob) // 4)
+    blob = head + bytes(tile_blob) + bytes(node_blob) + bytes(edge_blob) + bytes(sub_blob) + bytes(shape_blob)
     open(os.path.join(grid.CACHE, name, "graph.bin"), "wb").write(blob)
     packed = zlib.compress(blob, 9)
     text = base64.b64encode(packed).decode("ascii")
@@ -309,7 +391,8 @@ def write(name, nodes, edges, tiledata):
         lines.append('    "%s",' % text[i:i + 4000])
     lines.append("}")
     open(path, "w", newline="\n").write("\n".join(lines) + "\n")
-    print(path, "nodes", len(remap), "edges", len(edge_blob) // 4, "raw", len(blob), "packed", len(packed), "text", len(text))
+    print(path, "nodes", len(remap), "edges", len(edge_blob) // 4, "shapes", len(shape_blob), "raw", len(blob),
+          "packed", len(packed), "text", len(text))
 
 
 if __name__ == "__main__":

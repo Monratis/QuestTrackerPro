@@ -4,6 +4,7 @@
 local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
 local ROOT = LUA_DIR:gsub("[/\\]tests[/\\]?$", ""):gsub("^tests[/\\]?$", ".")
 if ROOT == "" then ROOT = "." end
+local addonfile = dofile((ROOT ~= "" and ROOT or ".") .. "/tests/files.lua")(ROOT) -- addon files by name, through the .toc
 
 local passed, failed = 0, 0
 local function check(cond, msg)
@@ -538,7 +539,7 @@ local function setupAddon()
     local ns = {}
     ns_ref = ns
     local function load(file)
-        local chunk, err = loadfile(ROOT .. "/" .. file)
+        local chunk, err = addonfile(file)
         assert(chunk, err)
         chunk("QuestTrackerPro", ns)
     end
@@ -771,6 +772,36 @@ state.playerPos = { x = 0.40, y = 0.60 }
 runCheckNow()
 check(af:IsShown() and af.text:GetText():find("Ley Surveyor", 1, true) ~= nil,
     "Quest with o[2] object spots triggers HERE alert when standing at the spot")
+
+-- 6b. A place only PlacesData knows (Thunderhorn Cleansing: the totem used at the well): the alert fires within a
+--     few yards of the well's point (it is read off a guide), never from far off.
+setupAddon()
+state.zoneText = "Azshara"
+state.mapID = 1447
+state.resting = false
+state.quests[50003] = { name = "Well Cleansing", zoneOrSort = 16, sourceItemId = 50013 }
+state.itemCounts[50013] = 1
+state.itemNames[50013] = "Cleansing Totem"
+ns_ref.PlacesData = ns_ref.PlacesData or {}
+ns_ref.PlacesData[50003] = { [1] = { 1447, "40.0,60.0", 50013 } }
+state.playerPos = { x = 0.42, y = 0.60 } -- 80 yards off
+state.logEntries = {
+    { title = "Azshara", isHeader = true },
+    { questID = 50003, title = "Well Cleansing", level = 54, isHeader = false, isOnMap = true },
+}
+state.objectives[50003] = { { text = "Cleanse the well: 0/1", finished = false } }
+state.specialItems[2] = "|Hitem:50013::::::::54|h[Cleansing Totem]|h"
+state.specialRange[2] = 0
+state.target = nil
+fireEvent("PLAYER_ENTERING_WORLD", true, false)
+runCheckNow()
+af = _G.QuestTrackerProAlertFrame
+check(not af:IsShown(), "PlacesData place: no alert 80 yards off")
+state.playerPos = { x = 0.403, y = 0.60 } -- 12 yards off: at the well
+runCheckNow()
+check(af:IsShown() and af.text:GetText():find("Cleansing Totem", 1, true) ~= nil,
+    "PlacesData place: use-here alert at the well")
+ns_ref.PlacesData[50003] = nil
 
 -- 7. Explicit mob target (Screecher Spirits: Yeh'kinya's Bramble on Vale Screecher 5307) still works in Feralas,
 --    and does NOT fire inside Ragefire Chasm instance.

@@ -1,5 +1,5 @@
 -- Tier 0.5 (Dungeon Set 2) chain: the gold still to spend, step by step, grouped by the gear each part upgrades.
--- Pure data and logic; QuestTracker.lua gives it the game (quest state, item counts, prices) through `api`.
+-- Pure data and logic; Tracker/Bags.lua gives it the game (quest state, item counts, prices) through `api`.
 local _, ns = ...
 
 local M = {}

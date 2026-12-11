@@ -3,6 +3,7 @@
 -- Run with: lua.exe tests/test_error_window.lua
 
 local ROOT = "."
+local addonfile = dofile((ROOT ~= "" and ROOT or ".") .. "/tests/files.lua")(ROOT) -- addon files by name, through the .toc
 
 local passed, failed = 0, 0
 local function check(cond, msg)
@@ -40,7 +41,7 @@ env.tinsert = table.insert
 env.UISpecialFrames = {}
 
 local ns = {}
-local f = assert(loadfile(ROOT .. "/Core.lua", "t", env))
+local f = assert(addonfile("Core.lua", "t", env))
 local ok, err = pcall(f, "QuestTrackerPro", ns)
 check(ok, "Core.lua loads in the test environment: " .. tostring(err))
 
@@ -67,7 +68,7 @@ do
     env2.debugstack = function() stackReads = stackReads + 1 return "" end
     env2.GetTime = function() return 100 end
     local ns2 = {}
-    assert(pcall(assert(loadfile(ROOT .. "/Core.lua", "t", env2)), "QuestTrackerPro", ns2))
+    assert(pcall(assert(addonfile("Core.lua", "t", env2)), "QuestTrackerPro", ns2))
     local reported = 0
     ns2.ReportError = function() reported = reported + 1 end
     check(installed ~= nil, "error handler installed")

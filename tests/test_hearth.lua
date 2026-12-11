@@ -4,6 +4,7 @@
 local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
 local ROOT = LUA_DIR:gsub("[/\\]tests[/\\]?$", ""):gsub("^tests[/\\]?$", ".")
 if ROOT == "" then ROOT = "." end
+local addonfile = dofile((ROOT ~= "" and ROOT or ".") .. "/tests/files.lua")(ROOT) -- addon files by name, through the .toc
 
 local passed, failed = 0, 0
 local function check(cond, msg)
@@ -50,7 +51,7 @@ local ns = {
         end,
     },
 }
-assert(loadfile(ROOT .. "/Hearth.lua"))("QuestTrackerPro", ns)
+assert(addonfile("Hearth.lua"))("QuestTrackerPro", ns)
 local H = ns.Hearth
 local function event(...) frame.scripts.OnEvent(frame, ...) end
 local function runTimers()

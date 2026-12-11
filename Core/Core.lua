@@ -4,7 +4,7 @@ local L = ns.L
 
 ns.ADDON = ADDON
 
--- fn, measured by /qtp perf under key while it runs (ns.Perf comes with QuestTracker.lua; off, one flag test).
+-- fn, measured by /qtp perf under key while it runs (ns.Perf comes with Tracker/Render.lua; off, one flag test).
 function ns.Measured(key, fn)
     return function(...)
         local P = ns.Perf

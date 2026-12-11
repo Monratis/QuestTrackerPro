@@ -1,7 +1,7 @@
 -- Quest Tracker Pro: quest givers with a quest the player can take now, as a "!" over them on the world map
 -- (Blizzard's, or OpenMap's stitched one) and on the minimap - the way Questie shows its available quests.
 --
--- Only quests the player can really take: the tracker's own rules (canTake in QuestTracker.lua, through ns.QT:
+-- Only quests the player can really take: the tracker's own rules (canTake in Tracker/Base.lua, through ns.QT:
 -- race, class, level, prerequisites, exclusive and breadcrumb quests, not done, not in the log, not on Questie's
 -- blacklist), plus Questie's (QuestieDB.IsDoable's) other ones: a quest with no level to take it is not shown
 -- before its own level, reputation, learned spells, the parent quest in the log, the follow-up not done yet, a
@@ -157,7 +157,8 @@ end
 -- Questie hides them on its map too.
 local HIDDEN_PREFIX = { "Legacy Reward:" }
 
-local function doable(id, level, isDoable, hidden, events)
+-- assume: a quest of the log counted as handed in (QG_FollowUps: it no longer blocks what it leads to).
+local function doable(id, level, isDoable, hidden, events, assume)
     local Q = QDB.Quest
     if EVENT_SORT[field(Q, id, "zoneOrSort") or 0] and not (events and events[id]) then return false end
     local name = field(Q, id, "name")
@@ -179,7 +180,7 @@ local function doable(id, level, isDoable, hidden, events)
     local crumbs = field(Q, id, "breadcrumbs")
     if type(crumbs) == "table" then
         for _, b in ipairs(crumbs) do
-            if QT.onQuest(b) then return false end
+            if b ~= assume and QT.onQuest(b) then return false end
         end
     end
     local startingWith = field(Q, id, "availableStartingWith")
@@ -377,6 +378,54 @@ local function dungeonOf(id)
     if not d then return nil end
     local name = (C_Map.GetAreaInfo and C_Map.GetAreaInfo(area)) or (type(d) == "table" and d[1]) or "?"
     return name, BATTLEGROUNDS[area] or false
+end
+
+-- For the route (Route.lua): the quests the player can take once quest `a` is handed in, from the one it is handed
+-- in to (its next quest in the chain and the quests it unlocks, given out by the same NPC or object): planned with
+-- the rest, so the trip back to the camp is made once. Grey, dungeon, battleground, repeatable and profession quests
+-- are left out (as for the quest givers on the map). -> { questID, ... } (a new table; the caller keeps it).
+function ns.QG_FollowUps(a, level)
+    local nextOf = QT.nextOf
+    if not nextOf then return {} end
+    local by = field(QDB.Quest, a, "finishedBy")
+    local enders = {}
+    if type(by) == "table" then
+        for _, id in ipairs(by[1] or {}) do enders["1:" .. id] = true end
+        for _, id in ipairs(by[2] or {}) do enders["2:" .. id] = true end
+    end
+    if not next(enders) then return {} end
+    local out = {}
+    local hidden = QT.hidden()
+    local green = greenRange()
+    local events
+    for _, b in ipairs(nextOf(a) or {}) do
+        local st = field(QDB.Quest, b, "startedBy")
+        local same = false
+        if type(st) == "table" then
+            for _, id in ipairs(st[1] or {}) do
+                if enders["1:" .. id] then same = true end
+            end
+            for _, id in ipairs(st[2] or {}) do
+                if enders["2:" .. id] then same = true end
+            end
+        end
+        if same and QT.canTake(b, level, hidden, false, a) then
+            events = events or activeEventQuests()
+        else
+            same = false
+        end
+        if same and doable(b, level, nil, hidden, events, a) then
+            local qLevel = field(QDB.Quest, b, "questLevel")
+            local low = type(qLevel) == "number" and qLevel > 0 and level - qLevel > green
+            local flags = field(QDB.Quest, b, "specialFlags")
+            local rep = type(flags) == "number" and flags % 2 == 1
+            if not low and not rep and not dungeonOf(b) and not professionQuest(b, rep)
+                and not QT.tooHard(qLevel, level) then
+                out[#out + 1] = b
+            end
+        end
+    end
+    return out
 end
 
 -- The dungeon quest a chain leads to (following nextQuestInChain), or false: a grey quest opening the way to a

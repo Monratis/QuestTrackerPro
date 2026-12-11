@@ -1,0 +1,789 @@
+-- Quest Tracker Pro, tracker: The lines: hover, click, line and card drawing, section headers, spotted-mob glow.
+-- Part of the tracker (Tracker/*.lua, loaded in .toc order): the names its files share come through
+-- ns.TrackerShare (see the end of Tracker/Base.lua); state that changes while playing is kept in C.
+local _, ns = ...
+local L = ns.L
+local S = ns.TrackerShare
+local C = S.C
+local FONT_HEAD, FONT_TEXT, FONT_TITLE, QDB, areaName, buyText = S.FONT_HEAD, S.FONT_TEXT, S.FONT_TITLE, S.QDB, S.areaName, S.buyText
+local canon, difficultyRGB, field, journalQuest, journalStartPoint, journalText = S.canon, S.difficultyRGB, S.field, S.journalQuest, S.journalStartPoint, S.journalText
+local journalWaypoint, lines, linkQuest, makePortrait, openJournal, pointTo = S.journalWaypoint, S.lines, S.linkQuest, S.makePortrait, S.openJournal, S.pointTo
+local questZone, readyAt, setPortrait, settings, showDetails, showInLog = S.questZone, S.readyAt, S.setPortrait, S.settings, S.showDetails, S.showInLog
+
+---------------------------------------------------------------------------
+-- Tracker lines
+---------------------------------------------------------------------------
+
+local function lineEnter(self)
+    C.hideCard()
+    -- Blizzard theme: a quest's title turns white under the mouse, as in the game's tracker.
+    if C.hoverWhite and self.head and self.text then self.text:SetTextColor(1, 1, 1) end
+    if self.section then
+        -- Brightened to the text colour (the title colour may be a dark class colour).
+        if self.mark and self.mark:IsShown() then
+            self.mark:SetVertexColor(C.text[1], C.text[2], C.text[3])
+        end
+        if self.right and self.right:IsShown() then
+            self.right:SetTextColor(C.text[1], C.text[2], C.text[3])
+        end
+        if self.section == "weekly" then
+            local label = C.weeklyResetLabel(C.weeklyResetSeconds())
+            if label then
+                local side = C.tipSideFor(self)
+                GameTooltip:SetOwner(self, side == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
+                GameTooltip:SetText(L.QT_WEEKLY_HEAD, 1, 0.82, 0)
+                local fmt = self.weeklyDone and L.QT_WEEKLY_TIP_NEXT or L.QT_WEEKLY_TIP_LEFT
+                GameTooltip:AddLine(fmt:format(label), 1, 1, 1)
+                GameTooltip:Show()
+            end
+        end
+        return
+    end
+    local side = C.tipSideFor(self)
+    local anchor = side == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT"
+    if self.kind == "next" and self.nextZone then
+        local z = self.nextZone
+        GameTooltip:SetOwner(self, anchor)
+        GameTooltip:SetText(z.name, C.done[1], C.done[2], C.done[3])
+        GameTooltip:AddLine(L.QT_NEXT_TIP:format(z.count), 0.9, 0.9, 0.9, true)
+        for i = 1, math.min(8, #z.quests) do
+            local q = z.quests[i]
+            local c = { difficultyRGB(q.level) }
+            GameTooltip:AddLine(("[%s] %s"):format(tostring(q.level or "?"), field(QDB.Quest, q.id, "name") or ("#" .. q.id)),
+                c[1], c[2], c[3])
+        end
+        if #z.quests > 8 then GameTooltip:AddLine("...", 0.7, 0.7, 0.7) end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L.QT_NEXT_CLICK:format(z.hub.label), 0.4, 1, 0.4)
+        GameTooltip:Show()
+        return
+    end
+    if self.kind == "hearth" and self.hearth then
+        local h = self.hearth
+        GameTooltip:SetOwner(self, anchor)
+        GameTooltip:SetText(L.QT_HEARTH:format(h.name), C.done[1], C.done[2], C.done[3])
+        for _, q in ipairs(h.quests) do GameTooltip:AddLine("- " .. q.title, 0.9, 0.9, 0.9, true) end
+        if h.xp > 0 then GameTooltip:AddLine(L.QT_D_XP:format(h.xp), 0.7, 0.7, 0.7) end
+        if h.levelUp then GameTooltip:AddLine(L.QT_HEARTH_LEVEL, C.done[1], C.done[2], C.done[3]) end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L.QT_HEARTH_TIP, C.info[1], C.info[2], C.info[3], true)
+        GameTooltip:Show()
+        return
+    end
+    if self.kind == "turnin" and self.advice then
+        local a = self.advice
+        GameTooltip:SetOwner(self, anchor)
+        GameTooltip:SetText(L.QT_TURNIN_AT:format(a.name or "?"), C.done[1], C.done[2], C.done[3])
+        for _, q in ipairs(a.quests) do GameTooltip:AddLine("- " .. q.title, 0.9, 0.9, 0.9, true) end
+        if a.xp > 0 then GameTooltip:AddLine(L.QT_D_XP:format(a.xp), 0.7, 0.7, 0.7) end
+        GameTooltip:AddLine(" ")
+        for _, r in ipairs(a.reasons) do GameTooltip:AddLine(r, C.info[1], C.info[2], C.info[3], true) end
+        if #a.next > 0 then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(L.QT_TURNIN_NEXT_TIP, C.purple[1], C.purple[2], C.purple[3])
+            for _, id in ipairs(a.next) do
+                GameTooltip:AddLine("- " .. (field(QDB.Quest, id, "name") or ("#" .. id)), 0.9, 0.9, 0.9, true)
+            end
+        end
+        if #a.later > 0 then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(L.QT_TURNIN_LATER_TIP, C.warn[1], C.warn[2], C.warn[3])
+            for _, id in ipairs(a.later) do
+                local ql = field(QDB.Quest, id, "questLevel") or 0
+                GameTooltip:AddLine("- " .. (field(QDB.Quest, id, "name") or ("#" .. id)) .. "  |cff8f949e("
+                    .. readyAt(ql) .. ")|r", 0.9, 0.9, 0.9, true)
+            end
+        end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L.QT_CLICK_TURNIN, 0.4, 1, 0.4)
+        GameTooltip:Show()
+        return
+    end
+    if self.kind == "drop" and self.dropItem then
+        GameTooltip:SetOwner(self, anchor)
+        GameTooltip:SetItemByID(self.dropItem)
+        C.addItemSourceTooltip(GameTooltip, self.dropItem)
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L.QT_SRC_CLICK, 0.4, 1, 0.4)
+        local boss = C.itemBossSources(self.dropItem)
+        if boss and C.wwtCanOpen() then
+            GameTooltip:AddLine(L.QT_SRC_CLICK_WWT:format(boss[1].name), 0.4, 1, 0.4)
+        end
+        GameTooltip:AddLine(L.QT_SRC_CLICK_DETAILS, 0.4, 1, 0.4)
+        GameTooltip:Show()
+        return
+    end
+    if self.kind == "route" and self.route then
+        GameTooltip:SetOwner(self, anchor)
+        GameTooltip:SetText(self.route.item or "?", 1, 0.82, 0)
+        GameTooltip:AddLine(L.QT_WEEKLY_ROUTE_TIP:format(self.route.boss or "?", self.route.dungeon or "?"), 1, 1, 1, true)
+        GameTooltip:AddLine(L.QT_WEEKLY_ROUTE_CLICK, 0.4, 1, 0.4)
+        GameTooltip:Show()
+        return
+    end
+    if self.kind == "wwt_wish" and self.wwtWish then
+        local w = self.wwtWish
+        GameTooltip:SetOwner(self, anchor)
+        GameTooltip:SetItemByID(w.itemID)
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L.QT_WWT_WISH_TIP:format(w.bossName or "?"), 1, 0.82, 0, true)
+        GameTooltip:AddLine(L.QT_WWT_WISH_CLICK, 0.4, 1, 0.4)
+        GameTooltip:Show()
+        return
+    end
+    local id = self.questID
+    if not id then return end
+    GameTooltip:SetOwner(self, anchor)
+    if self.kind == "buy" and self.buy then
+        GameTooltip:SetText(self.title or ("#" .. id), 1, 0.82, 0)
+        GameTooltip:AddLine(buyText(self.buy), 1, 0.75, 0.3, true)
+        local z = questZone(id)
+        if z then GameTooltip:AddLine(L.QT_QUEST_IN:format(areaName(z)), 0.7, 0.7, 0.7) end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(self.buy.pick and L.QT_CLICK_SPOT or L.QT_CLICK_VENDOR, 0.4, 1, 0.4)
+        GameTooltip:AddLine(L.QT_CLICK_LINK, 0.4, 1, 0.4)
+        GameTooltip:Show()
+        return
+    end
+    GameTooltip:SetText(self.title or field(QDB.Quest, id, "name") or ("#" .. id), 1, 0.82, 0)
+    local z = questZone(id)
+    if z then GameTooltip:AddLine(areaName(z), 0.7, 0.7, 0.7) end
+    -- A step of a key chain (Onyxia attunement, Tier 0.5): the icon beside its name says which.
+    local fc = C.chainGroup(id)
+    if fc and fc.tip then
+        local line = fc.step and ("%s  %d/%d"):format(fc.tip, fc.step, fc.total) or fc.tip
+        GameTooltip:AddLine(line, C.purple[1], C.purple[2], C.purple[3])
+    end
+    if self.take then
+        local t = self.take
+        local entry = journalQuest(id)
+        local pickup = entry and journalText(id, entry, "pickup")
+        if t.inside then GameTooltip:AddLine(L.QT_TAKE_IN_DUNGEON, C.purple[1], C.purple[2], C.purple[3], true) end
+        if pickup then GameTooltip:AddLine(L.QT_PICKUP:format(pickup), 1, 1, 1, true) end
+        if t.leads then GameTooltip:AddLine(L.QT_LEADS_TO:format(t.leads), C.info[1], C.info[2], C.info[3], true) end
+        if t.loot then GameTooltip:AddLine(t.loot, 1, 0.82, 0, true) end
+        if t.pickup then
+            GameTooltip:AddLine(L.QT_PICKUP_FROM:format(t.giver or "?"), 1, 1, 1, true)
+            local text = field(QDB.Quest, id, "objectivesText")
+            if type(text) == "table" and text[1] then GameTooltip:AddLine(text[1], 0.9, 0.9, 0.9, true) end
+        end
+        GameTooltip:AddLine(" ")
+        local how = (t.here and t.loot and L.QT_CLICK_JOURNAL_OPEN) or (t.inside and not t.here and L.QT_CLICK_ENTRANCE)
+            or L.QT_CLICK_TAKE
+        GameTooltip:AddLine(how, 0.4, 1, 0.4)
+        if t.pickup then GameTooltip:AddLine(L.QT_PICKUP_RCLICK, 0.4, 1, 0.4) end
+        GameTooltip:AddLine(L.QT_CLICK_LINK, 0.4, 1, 0.4)
+        GameTooltip:Show()
+        return
+    end
+    if self.kind ~= "avail" then
+        if C_QuestLog.IsFailed and C_QuestLog.IsFailed(id) then
+            GameTooltip:AddLine(FAILED or "Failed", C.warn[1], C.warn[2], C.warn[3])
+        else
+            local left, total = C.timeLeft(id)
+            if left then
+                local col = C.timerColor(left, total)
+                GameTooltip:AddLine(C.timerText(left), col[1], col[2], col[3])
+            end
+        end
+    end
+    for _, w in ipairs(C.worth(id)) do GameTooltip:AddLine(w[1], w[2][1], w[2][2], w[2][3], true) end
+    local text = field(QDB.Quest, id, "objectivesText")
+    if type(text) == "table" and text[1] then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(text[1], 0.9, 0.9, 0.9, true)
+    end
+    C.addPartyTooltip(GameTooltip, id)
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine(L.QT_CLICK_DETAILS, 0.4, 1, 0.4)
+    GameTooltip:AddLine(self.kind == "avail" and L.QT_CLICK_GO_GIVER or L.QT_CLICK_GO, 0.4, 1, 0.4)
+    if self.kind ~= "avail" then
+        GameTooltip:AddLine(L.QT_CLICK_MAP, 0.4, 1, 0.4)
+        GameTooltip:AddLine(L.QT_CLICK_SHARE, 0.4, 1, 0.4)
+    end
+    local entry = journalQuest(id)
+    if entry and entry.dungeon then GameTooltip:AddLine(L.QT_CLICK_JOURNAL, 0.4, 1, 0.4) end
+    GameTooltip:AddLine(L.QT_CLICK_LINK, 0.4, 1, 0.4)
+    GameTooltip:Show()
+    -- The upgrade it leads to, in a small card beside the tooltip.
+    local u, r, from = C.bestFor(id)
+    if u then C.showCard(GameTooltip, u, r, from ~= id and from or nil, side) end
+end
+
+local function lineClick(self, mouse)
+    if self.section then
+        local s = settings()
+        local prevH = C.frame and C.frame:GetHeight() or C.HEADER_H
+        if IsShiftKeyDown() and C.renderedSections and #C.renderedSections > 0 then
+            local anyOpen = false
+            for _, k in ipairs(C.renderedSections) do
+                if not s.closed[k] then
+                    anyOpen = true
+                    break
+                end
+            end
+            for _, k in ipairs(C.renderedSections) do
+                s.closed[k] = anyOpen and true or nil
+            end
+            C.pendingFold = { kind = "section", fromH = prevH }
+        else
+            s.closed[self.section] = not s.closed[self.section]
+            C.pendingFold = { kind = "section", key = self.section, fromH = prevH,
+                closing = s.closed[self.section] and true or false }
+        end
+        C.queueRender(true)
+        return
+    end
+    if self.kind == "hearth" then return end -- (the Hearthstone is the player's own click: a protected action)
+    if self.kind == "next" and self.nextZone then
+        local h = self.nextZone.hub
+        C.waypoint(h.map, h.x, h.y, h.label .. " - " .. self.nextZone.name)
+        ns.say(L.QT_GO_POINT:format(h.label .. " (" .. self.nextZone.name .. ")"))
+        return
+    end
+    if self.kind == "turnin" and self.advice then
+        local a = self.advice
+        pointTo(a.point.area, a.point.x, a.point.y, (a.name or "?") .. " - " .. L.QT_TURNIN)
+        ns.say(L.QT_GO_SET:format(a.name or "?", areaName(canon(a.point.area)), a.point.x, a.point.y))
+        return
+    end
+    if self.kind == "drop" and self.dropItem then
+        local boss = C.itemBossSources(self.dropItem)
+        if IsShiftKeyDown() then
+            linkQuest(self.questID, self.title)
+        elseif IsControlKeyDown() and boss and C.openBossInWWT(boss[1]) then
+            return
+        elseif mouse == "RightButton" then
+            showDetails(self.questID)
+        else
+            C.goItemSource(self.dropItem)
+        end
+        return
+    end
+    if self.kind == "route" and self.route and mouse ~= "RightButton" and not IsShiftKeyDown() then
+        C.goDungeon(self.route.dungeon, self.route.boss)
+        return
+    end
+    if self.kind == "wwt_wish" and self.wwtWish then
+        local wwt = _G.WhoWonThatAPI
+        if type(wwt) == "table" and type(wwt.OpenDungeon) == "function" then
+            pcall(wwt.OpenDungeon, self.wwtWish.dungeonKey or self.wwtWish.dungeonName)
+        end
+        return
+    end
+    local id = self.questID
+    if not id then return end
+    -- A dungeon quest still to be taken: where to get it.
+    if self.take and mouse ~= "RightButton" and not IsShiftKeyDown() and not IsControlKeyDown() then
+        -- Inside the dungeon already, a drop is looted here: its journal page tells from whom.
+        if self.take.here and self.take.loot then
+            if not openJournal(id) then showDetails(id) end
+        else
+            C.goTake(self.take)
+        end
+        return
+    end
+    if mouse == "RightButton" and IsControlKeyDown() then
+        if self.kind ~= "avail" then C.shareQuest(id) end
+    elseif IsShiftKeyDown() then
+        linkQuest(id, self.title)
+    elseif self.kind == "buy" and self.buy then
+        local v = self.buy.vendor
+        pointTo(v.area, v.x, v.y, v.name .. " - " .. self.buy.name)
+    elseif IsControlKeyDown() then
+        openJournal(id)
+    elseif mouse == "RightButton" then
+        if self.kind ~= "avail" then showInLog(id) else showDetails(id) end
+    elseif IsAltKeyDown() then
+        if self.kind == "avail" then
+            if not journalWaypoint(journalStartPoint(id), self.title) then C.goThere(id, "giver", self.title) end
+        else
+            local complete = C_QuestLog.IsComplete(id)
+            local entry = journalQuest(id)
+            if complete or not (entry and journalWaypoint(entry.q.objectiveMap, self.title)) then
+                C.goThere(id, complete and "turnin" or "objective", self.title)
+            end
+        end
+    else
+        showDetails(id)
+    end
+end
+
+local function acquire()
+    -- `used` only counts lines that exist: a build cut short (the game's "script ran too long") must not leave
+    -- it ahead of `lines`, or every later pass crashes on lines[i]:Hide().
+    local n = C.used + 1
+    local l = lines[n]
+    if not l then
+        l = CreateFrame("Button", nil, C.content)
+        l:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        l.hl = l:CreateTexture(nil, "HIGHLIGHT")
+        l.hl:SetPoint("TOPLEFT", -2, 1)
+        l.hl:SetPoint("BOTTOMRIGHT", 2, -1)
+        l.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
+        -- Lights up softly while a quest mob of this quest is spotted (C.spotGlow).
+        l.spot = l:CreateTexture(nil, "BACKGROUND", nil, 1)
+        l.spot:SetPoint("TOPLEFT", -2, 1)
+        l.spot:SetPoint("BOTTOMRIGHT", 2, -1)
+        l.spot:Hide()
+        l.chipBg = l:CreateTexture(nil, "BACKGROUND")
+        l.chip = l:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        l.chip:SetJustifyH("CENTER")
+        l.mark = l:CreateTexture(nil, "ARTWORK")
+        l.text = l:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        l.text:SetJustifyH("LEFT")
+        l.text:SetJustifyV("TOP")
+        l.right = l:CreateFontString(nil, "OVERLAY", FONT_TEXT)
+        l.right:SetJustifyH("RIGHT")
+        -- The X at the right of a quest's title: abandon it (the game asks first).
+        local x = CreateFrame("Button", nil, l)
+        x:SetSize(C.abandonW, C.abandonW)
+        x:SetPoint("TOPRIGHT", 0, 0)
+        x.icon = x:CreateTexture(nil, "ARTWORK")
+        x.icon:SetAllPoints()
+        x.icon:SetTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up")
+        x.icon:SetAlpha(0.45)
+        x:SetScript("OnEnter", function(self)
+            C.hideCard()
+            self.icon:SetAlpha(1)
+            local p = self:GetParent()
+            GameTooltip:SetOwner(self, C.tipSideFor(self) == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
+            GameTooltip:SetText(L.QT_ABANDON_TIP, 1, 0.5, 0.4)
+            if p and p.title and p.title ~= "" then
+                GameTooltip:AddLine(p.title, 1, 1, 1, true)
+            end
+            GameTooltip:Show()
+        end)
+        x:SetScript("OnLeave", function(self)
+            self.icon:SetAlpha(0.45)
+            GameTooltip:Hide()
+        end)
+        x:SetScript("OnClick", function(self) C.abandonQuest(self:GetParent().questID) end)
+        l.abandon = x
+        l.right:SetWordWrap(false)
+        l.barBg = l:CreateTexture(nil, "BACKGROUND")
+        l.barBg:SetColorTexture(C.barBg[1], C.barBg[2], C.barBg[3], C.barBg[4])
+        l.bar = l:CreateTexture(nil, "ARTWORK")
+        l.rule = l:CreateTexture(nil, "BACKGROUND")
+        l.rule:SetColorTexture(C.rule[1], C.rule[2], C.rule[3], C.rule[4])
+        l.rule:SetHeight(1)
+        l:SetScript("OnClick", lineClick)
+        l:SetScript("OnEnter", lineEnter)
+        l:SetScript("OnLeave", function(self)
+            if self.head and self.textColor and C.hoverWhite then
+                local tc = self.textColor
+                self.text:SetTextColor(tc[1], tc[2], tc[3])
+            end
+            if self.section then
+                if self.mark and self.mark:IsShown() then
+                    self.mark:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
+                end
+                if self.right and self.right:IsShown() then
+                    local rc = self.rightColor or C.dim
+                    self.right:SetTextColor(rc[1], rc[2], rc[3])
+                end
+            end
+            C.hideTips()
+        end)
+        lines[n] = l
+    end
+    C.used = n
+    l:SetAlpha(1)
+    l.kind, l.questID, l.section, l.title, l.buy, l.advice, l.wwtWish, l.dropItem = nil, nil, nil, nil, nil, nil, nil, nil
+    l.take, l.head, l.rightColor, l.weeklyDone = nil, nil, nil, nil
+    l.spot:Hide()
+    l.chip:Hide()
+    l.chipBg:Hide()
+    l.mark:Hide()
+    l.right:Hide()
+    l.abandon:Hide()
+    l.barBg:Hide()
+    l.bar:Hide()
+    l.rule:Hide()
+    if l.barEdge then l.barEdge:Hide() end
+    if l.spark then l.spark:Hide() end
+    if l.caps then for i = 1, 4 do l.caps[i]:Hide() end end
+    if l.strike then l.strike:Hide() end
+    if l.sband then l.sband:Hide() end
+    if l.face then l.face:Hide() end
+    l:Show()
+    return l
+end
+
+-- Adds one line at y (from the top of the content) and returns the y below it, and the line.
+-- color: { r, g, b }. o (optional): chip = level text + chipColor; icon (+ iconSize, iconColor, rotate) in the
+-- mark column; right = text at the right edge (+ rightColor); bar = progress 0-1 (+ barColor); rule = a divider
+-- below; flat = no hover highlight; npc = the NPC's face at the left (FACE_SIZE).
+local FACE_SIZE = 30
+-- Quest cards: each quest of the log sits on a card of its own (the theme's C.card), so it is clear where one quest
+-- ends and the next begins. Lines added while a card is open (C.cardTop) are inset into it. All on C: the main
+-- chunk has no locals to spare, and render() is near Lua 5.1's 60 upvalues.
+C.CARD_IN = 4
+C.lay = C.lay or { questGap = 5, cardTop = 4, cardBottom = 3 }
+C.qcards, C.usedQC = {}, 0
+
+function C.resetQuestCards()
+    for i = 1, C.usedQC do ns.Theme.HideCard(C.qcards[i]) end
+    C.usedQC, C.cardTop = 0, nil
+end
+
+-- stripe (optional): the colour of the strip at the card's left (the quest's level colour).
+function C.cardBegin(y, stripe)
+    C.cardTop, C.cardStripe = y, stripe
+    return y + C.lay.cardTop
+end
+
+-- Closes the open card at y (as addLine returned it); tint colours its border (a quest ready to turn in).
+function C.cardEnd(y, tint)
+    local top = C.cardTop
+    if not top then return y end
+    local bottom = y - C.LINE_GAP + C.lay.cardBottom
+    C.usedQC = C.usedQC + 1
+    local c = C.qcards[C.usedQC]
+    if not c then
+        c = ns.Theme.MakeCard(C.content)
+        C.qcards[C.usedQC] = c
+    end
+    ns.Theme.PaintCard(c, C.content, 0, top, C.WIDTH - 2 * C.PAD, bottom - top, C.card, tint, C.cardStripe)
+    C.cardTop, C.cardStripe = nil, nil
+    return bottom
+end
+
+-- An unfinished objective's look: a dot in the accent colour, or the game's own grey "-" (Blizzard theme).
+function C.objectiveOpts(bar)
+    if C.objNub then
+        return { icon = C.dot, iconAtlas = C.objNub, iconSize = 10, iconColor = C.objective, bar = bar,
+            iconH = C.objDash and 2 or nil, iconSizeFallback = 6 }
+    end
+    if C.objDash then
+        return { icon = C.dot, iconSize = 6, iconH = 2, iconColor = C.objective, bar = bar }
+    end
+    local b = C.bullet
+    if b and b.tex then
+        return { icon = b.tex, iconSize = b.size or 8, iconColor = b.color or C.accent, bar = bar, rotate = b.rotate }
+    end
+    return { icon = C.dot, iconSize = 5, iconColor = C.accent, bar = bar }
+end
+
+-- One half-circle end of a pill bar (Media\Dot cut in half), at x / y from the line's top left.
+function C.barCap(l, t, side, x, y, r, bh, color, alpha)
+    t:ClearAllPoints()
+    t:SetPoint("TOPLEFT", l, "TOPLEFT", x, y)
+    t:SetSize(r, bh)
+    if side == "L" then t:SetTexCoord(0, 0.5, 0, 1) else t:SetTexCoord(0.5, 1, 0, 1) end
+    t:SetVertexColor(color[1], color[2], color[3], alpha)
+    t:Show()
+end
+
+local function addLine(y, x, text, font, color, o)
+    o = o or C.none
+    local l = acquire()
+    local inCard = C.cardTop and C.CARD_IN or 0
+    local padR = o.rightPad or inCard
+    x = x + inCard
+    local w = C.WIDTH - 2 * C.PAD - x - padR
+    local fo = _G[font]
+    local size = fo and select(2, fo:GetFont()) or 12
+    local tx = 0
+    if o.npc then
+        if not l.face then
+            l.face = makePortrait(l, FACE_SIZE)
+            l.face:SetPoint("TOPLEFT", 0, 0)
+            l.face:EnableMouse(false)
+        end
+        setPortrait(l.face, o.npc)
+        l.face:Show()
+        tx = FACE_SIZE + 7
+    elseif o.chip and C.levelInTitle then
+        -- "[26] Title", the level in its colour, as the game's quest log writes it.
+        local c = o.chipColor or C.text
+        text = ("|cff%02x%02x%02x[%s]|r %s"):format(math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5),
+            math.floor(c[3] * 255 + 0.5), o.chip, text)
+    elseif o.chip then
+        local c = o.chipColor or C.text
+        l.chip:SetFontObject(FONT_TEXT)
+        l.chip:SetText(o.chip)
+        l.chip:SetTextColor(c[1], c[2], c[3])
+        l.chip:ClearAllPoints()
+        l.chip:SetPoint("TOPLEFT", 0, -1)
+        l.chip:SetWidth(C.chipW)
+        l.chipBg:ClearAllPoints()
+        l.chipBg:SetPoint("TOPLEFT", l.chip, "TOPLEFT", 0, 2)
+        l.chipBg:SetPoint("BOTTOMRIGHT", l.chip, "BOTTOMRIGHT", 0, -2)
+        -- On a card the level's colour is the card's strip: the number alone, no box.
+        l.chipBg:SetColorTexture(c[1], c[2], c[3], C.cardTop and 0 or 0.16)
+        l.chip:Show()
+        l.chipBg:Show()
+        tx = C.chipW + 4
+    elseif o.icon then
+        local s = o.iconSize or math.floor(size * 0.95)
+        local c = o.iconColor or { 1, 1, 1 }
+        l.mark:SetTexCoord(0, 1, 0, 1)
+        if o.iconAtlas and ns.Theme.SetAtlasSafe(l.mark, o.iconAtlas) then
+            -- The game's own art, in its own colours.
+            l.mark:SetSize(s, s)
+            l.mark:SetVertexColor(1, 1, 1)
+        else
+            if o.iconAtlas then s = o.iconSizeFallback or s end
+            l.mark:SetTexture(o.icon)
+            l.mark:SetSize(s, o.iconH or s)
+            l.mark:SetVertexColor(c[1], c[2], c[3])
+        end
+        if l.mark.SetRotation then l.mark:SetRotation(o.rotate or 0) end
+        l.mark:ClearAllPoints()
+        l.mark:SetPoint("CENTER", l, "TOPLEFT", C.markW / 2 - 1, -math.floor(size / 2) - 1)
+        l.mark:Show()
+        tx = C.markW
+    end
+    local rw = 0
+    if o.abandon then
+        -- Centred on the title's first line.
+        l.abandon:ClearAllPoints()
+        l.abandon:SetPoint("TOPRIGHT", 0, -math.max(0, math.floor((size - C.abandonW) / 2 + 0.5)))
+        l.abandon:Show()
+        rw = C.abandonW + 6
+    end
+    -- The right-hand note is in the smaller text font: dropped onto the title's baseline.
+    local rfo = _G[FONT_TEXT]
+    local rsize = rfo and select(2, rfo:GetFont()) or size
+    l.right:ClearAllPoints()
+    l.right:SetPoint("TOPRIGHT", -rw, -math.max(0, size - rsize))
+    if o.right then
+        local c = o.rightColor or C.dim
+        l.rightColor = c
+        l.right:SetFontObject(FONT_TEXT)
+        l.right:SetText(o.right)
+        l.right:SetTextColor(c[1], c[2], c[3])
+        l.right:Show()
+        rw = rw + math.ceil(l.right:GetStringWidth()) + 8
+    end
+    local c = color or C.text
+    l.text:SetFontObject(font)
+    l.text:ClearAllPoints()
+    if o.center then
+        -- In the middle of the line: as far in from both sides as the wider one.
+        local inset = math.max(tx, rw)
+        l.text:SetPoint("TOPLEFT", inset, 0)
+        l.text:SetWidth(math.max(40, w - 2 * inset))
+        l.text:SetJustifyH("CENTER")
+    else
+        l.text:SetPoint("TOPLEFT", tx, 0)
+        l.text:SetWidth(math.max(40, w - tx - rw))
+        l.text:SetJustifyH("LEFT")
+    end
+    l.text:SetText(text)
+    l.text:SetTextColor(c[1], c[2], c[3])
+    local h = math.max(math.ceil(l.text:GetStringHeight()), size, o.npc and FACE_SIZE or 0)
+    if o.strike then
+        -- A finished objective crossed out, as wide as its text.
+        if not l.strike then l.strike = l:CreateTexture(nil, "OVERLAY") end
+        l.strike:ClearAllPoints()
+        l.strike:SetPoint("LEFT", l.text, "TOPLEFT", 0, -math.floor(size / 2) - 1)
+        l.strike:SetSize(math.min(math.ceil(l.text:GetStringWidth()), math.max(40, w - tx - rw)), 1)
+        l.strike:SetColorTexture(c[1], c[2], c[3], 0.75)
+        l.strike:Show()
+    end
+    if o.bar then
+        local bw = o.barW or (w - tx)
+        -- On a card the bar is thin and close under its text: the gap between quests stays the larger one.
+        local slim = inCard > 0 and not o.barH
+        -- The theme's bar (C.bar: style, height); a bar with its own height and colours keeps them flat.
+        local look = (o.barH or o.barColor or o.barTrack) and C.none or C.bar
+        local bh = o.barH or (look and look.h) or (slim and 2 or 3)
+        -- The track: the bar's own hue, lighter (o.barTrack), else the neutral one.
+        local tc = o.barTrack or C.barBg
+        local gap = slim and 2 or 3
+        if not l.barEdge then
+            l.barEdge = l:CreateTexture(nil, "BACKGROUND", nil, -1)
+        end
+        l.barBg:ClearAllPoints()
+        l.barBg:SetPoint("TOPLEFT", tx, -(h + gap))
+        l.barBg:SetSize(bw, bh)
+        l.barEdge:ClearAllPoints()
+        l.barEdge:SetPoint("TOPLEFT", l.barBg, "TOPLEFT", -1, 1)
+        l.barEdge:SetPoint("BOTTOMRIGHT", l.barBg, "BOTTOMRIGHT", 1, -1)
+        local bc = o.barColor or C.accent
+        local pill = look and look ~= C.none and look.round
+        if pill then
+            -- A pill: the track and the fill are a flat middle with a half circle (Media\Dot) at each end.
+            ns.Theme.StyleBar(l.barBg, l.bar, l.barEdge, { style = "flat", fill = look.fill }, bc, tc)
+            if l.barEdge then l.barEdge:Hide() end
+            if not l.caps then
+                l.caps = {}
+                for i = 1, 4 do
+                    l.caps[i] = l:CreateTexture(nil, i <= 2 and "BACKGROUND" or "ARTWORK")
+                    l.caps[i]:SetTexture(C.dot == nil and "" or "Interface\\AddOns\\QuestTrackerPro\\Media\\Dot")
+                end
+            end
+            local r = bh / 2
+            local fc2 = look.fill or bc
+            l.barBg:ClearAllPoints()
+            l.barBg:SetPoint("TOPLEFT", tx + r, -(h + gap))
+            l.barBg:SetSize(math.max(1, bw - bh), bh)
+            local cap, cy = C.barCap, -(h + gap)
+            cap(l, l.caps[1], "L", tx, cy, r, bh, tc, tc[4] or 1)
+            cap(l, l.caps[2], "R", tx + bw - r, cy, r, bh, tc, tc[4] or 1)
+            l.barBg:Show()
+            local f = math.max(0, math.min(1, o.bar))
+            if f > 0 then
+                local fw = math.max(bh, bw * f)
+                l.bar:ClearAllPoints()
+                l.bar:SetPoint("TOPLEFT", l.barBg, "TOPLEFT", 0, 0)
+                l.bar:SetSize(math.max(1, fw - bh), bh)
+                l.bar:Show()
+                cap(l, l.caps[3], "L", tx, cy, r, bh, fc2, 0.95)
+                cap(l, l.caps[4], "R", tx + fw - r, cy, r, bh, fc2, 0.95)
+                if look.spark then
+                    if not l.spark then l.spark = l:CreateTexture(nil, "OVERLAY", nil, 1) end
+                    l.spark:SetTexture(look.spark)
+                    l.spark:SetVertexColor(1, 1, 1, 0.95)
+                    l.spark:SetSize(bh * 2 + 2, bh * 2 + 2)
+                    l.spark:ClearAllPoints()
+                    l.spark:SetPoint("CENTER", l.caps[4], "RIGHT", 0, 0)
+                    l.spark:Show()
+                end
+            end
+        else
+        ns.Theme.StyleBar(l.barBg, l.bar, l.barEdge, look ~= C.none and look or nil, bc, tc)
+        l.barBg:Show()
+        local f = math.max(0, math.min(1, o.bar))
+        if f > 0 then
+            -- The stat bar art has a rim: the fill sits inside it.
+            local inset = look and look.style == "stat" and l.bar.GetAtlas and l.bar:GetAtlas() and 1 or 0
+            l.bar:ClearAllPoints()
+            l.bar:SetPoint("TOPLEFT", l.barBg, "TOPLEFT", inset, -inset)
+            l.bar:SetSize(math.max(1, (bw - 2 * inset) * f), math.max(1, bh - 2 * inset))
+            l.bar:Show()
+            -- The theme's spark (C.bar.spark): a bright mark where the fill ends.
+            if look and look.spark and look ~= C.none then
+                if not l.spark then l.spark = l:CreateTexture(nil, "OVERLAY", nil, 1) end
+                l.spark:SetTexture(look.spark)
+                l.spark:SetVertexColor(1, 1, 1, 0.95)
+                l.spark:SetSize(bh * 2 + 2, bh * 2 + 2)
+                l.spark:ClearAllPoints()
+                l.spark:SetPoint("CENTER", l.bar, "RIGHT", 0, 0)
+                l.spark:Show()
+            end
+        end
+        end
+        h = h + gap + bh
+    end
+    if o.rule then
+        l.rule:ClearAllPoints()
+        l.rule:SetPoint("BOTTOMLEFT", 0, 0)
+        l.rule:SetPoint("BOTTOMRIGHT", 0, 0)
+        h = h + 4
+        -- A section header on the game's own header art (Blizzard theme), else the divider.
+        if C.headerArt then
+            if not l.sband then l.sband = l:CreateTexture(nil, "BACKGROUND", nil, -2) end
+            l.sband:ClearAllPoints()
+            l.sband:SetPoint("TOPLEFT", -2, 3)
+            l.sband:SetPoint("BOTTOMRIGHT", 2, -1)
+            if ns.Theme.SetAtlasSafe(l.sband, C.headerArt) then
+                l.sband:Show()
+            else
+                l.sband:Hide()
+                l.rule:Show()
+            end
+        else
+            l.rule:Show()
+        end
+    end
+    l.textColor = c
+    l.hl:SetShown(not o.flat)
+    l:ClearAllPoints()
+    l:SetPoint("TOPLEFT", C.content, "TOPLEFT", x, -y)
+    l:SetSize(w, h)
+    return y + h + C.LINE_GAP, l
+end
+
+-- A spotted quest mob (rare spotter): the titles of its quests in the tracker light up softly in the quest's
+-- colour for a few seconds, pulsing gently and fading out. Lines are redrawn meanwhile: each frame looks again.
+do
+local SPOT_GLOW = 8 -- seconds
+local glowUntil = {} -- questID -> time
+local lootQuests = {} -- questID -> true while an unlooted 100% drop sits on a corpse
+local driver
+local function glowTick()
+    local now, any = GetTime(), false
+    for q, untilT in pairs(glowUntil) do
+        if now >= untilT then glowUntil[q] = nil else any = true end
+    end
+    if next(lootQuests) then any = true end
+    for i = 1, C.used do
+        local l = lines[i]
+        local hasLoot = l.head and lootQuests[l.questID]
+        local untilT = l.head and glowUntil[l.questID]
+        if hasLoot then
+            local a = hasLoot == "subtle"
+                and (0.07 + 0.05 * (0.5 + 0.5 * math.sin(now * 3.5)))
+                or (0.16 + 0.14 * (0.5 + 0.5 * math.sin(now * 5.5)))
+            l.spot:SetColorTexture(1.0, 0.82, 0.12, a)
+            l.spot:Show()
+        elseif untilT then
+            local left = untilT - now
+            local fade = math.min(1, left / 1.5, (SPOT_GLOW - left) / 0.3)
+            local a = (0.14 + 0.12 * (0.5 + 0.5 * math.sin(now * 5))) * math.max(0, fade)
+            local r, g, b = difficultyRGB(type(l.head) == "number" and l.head or nil)
+            l.spot:SetColorTexture(r, g, b, a)
+            l.spot:Show()
+        elseif l.spot:IsShown() then
+            l.spot:Hide()
+        end
+    end
+    if not any then driver:SetScript("OnUpdate", nil) end
+end
+function C.spotGlow(questIDs)
+    local untilT = GetTime() + SPOT_GLOW
+    for _, q in ipairs(questIDs) do glowUntil[q] = untilT end
+    driver = driver or CreateFrame("Frame")
+    driver:SetScript("OnUpdate", glowTick)
+end
+function C.setLootGlow(questMap)
+    wipe(lootQuests)
+    if type(questMap) == "table" then
+        for q, v in pairs(questMap) do
+            if v then lootQuests[q] = v end
+        end
+    end
+    if next(lootQuests) or next(glowUntil) then
+        driver = driver or CreateFrame("Frame")
+        driver:SetScript("OnUpdate", glowTick)
+    elseif driver then
+        glowTick()
+    end
+end
+end
+
+-- A section header: arrow (down open, right closed), label, count at the right, a divider.
+local function addSection(y, key, label, count)
+    local closed = settings().closed[key]
+    if C.renderedSections then C.renderedSections[#C.renderedSections + 1] = key end
+    local name = (label:gsub("%s*%(%%d%)", "")):upper()
+    local l
+    local sec = C.section
+    if sec and sec.style == "flush" then
+        -- The theme's own header: its icon (dim when folded), the title flush left, the count in brackets or at the right.
+        local title = (label:gsub("%s*%(%%d%)", ""))
+        if sec.upper then title = title:upper() end
+        local brackets = sec.count == "brackets"
+        -- The header's colour: the accent, or the quiet "dim" a theme asks for (a folded one is dimmer still).
+        local sc = sec.color == "dim" and C.dim or C.accent
+        if closed then sc = { C.dim[1] * 0.7, C.dim[2] * 0.7, C.dim[3] * 0.7 } end
+        y, l = addLine(y, 0, brackets and ("%s (%s)"):format(title, tostring(count)) or title,
+            (sec.font == "text" and FONT_TEXT) or (sec.font == "head" and FONT_HEAD) or FONT_TITLE, sc, {
+            icon = sec.icon, iconSize = sec.iconSize or 12, iconColor = closed and C.dim or C.accent,
+            right = (not brackets) and tostring(count) or nil, rule = sec.rule ~= false,
+            center = sec.align == "center" })
+        l.section = key
+        return y + (C.lay.headGap or 1), closed
+    end
+    y, l = addLine(y, 0, name, FONT_TEXT, C.accent, {
+        icon = C.arrow, iconSize = 12, iconColor = C.accent, rotate = closed and 0 or -math.pi / 2,
+        right = tostring(count), rule = true, center = true })
+    l.section = key
+    return y + 1, closed
+end
+
+-- For the Tracker/ files after this one.
+S.FACE_SIZE, S.addLine, S.addSection = FACE_SIZE, addLine, addSection

@@ -5,7 +5,7 @@ local function check(ok, what)
 end
 _G.math.atan2 = math.atan2 or math.atan
 local ns = { L = setmetatable({}, { __index = function(_, k) return k end }) }
-assert(loadfile("Arrow.lua"))("QuestTrackerPro", ns)
+assert(dofile("tests/files.lua")(".")("Arrow.lua"))("QuestTrackerPro", ns)
 local T = ns.Arrow._test
 local pi = math.pi
 -- World x north, y west. Facing north, a target to the west: a quarter turn counter-clockwise (left).
@@ -15,5 +15,37 @@ check(math.abs(T.angle(0, 0, 100, 0, 0)) < 1e-9, "north while facing north: stra
 check(math.abs(T.angle(0, 0, 100, 0, pi / 2) + pi / 2) < 1e-9, "north while facing west: -pi/2")
 check(math.abs(T.toLeg(50, 30, { x = 0, y = 0 }, { x = 100, y = 0 }) - 30) < 1e-9, "beside a leg")
 check(math.abs(T.toLeg(-40, 30, { x = 0, y = 0 }, { x = 100, y = 0 }) - 50) < 1e-9, "before a leg's start")
+-- A stop with an objective and a quest handed in at the same place: both named in the title.
+_G.C_QuestLog = { GetTitleForQuestID = function(id) return "Q" .. id end }
+ns.L.ARROW_DO, ns.L.ARROW_ALSO, ns.L.ARROW_TURNIN, ns.L.ARROW_MORE = "%s: %s", "%s | %s", "Hand in: %s", "%s +%d"
+local title = T.stepTitle({ kind = "obj", label = "Wolves", quests = { 1, 2 }, turnins = { 2 }, doing = { [1] = true } })
+check(title == "Wolves: Q1 | Hand in: Q2", "mixed title: " .. title)
+check(T.stepTitle({ kind = "obj", label = "W", quests = { 1 }, turnins = { 1 }, doing = { [1] = true } }) == "W: Q1",
+    "a quest done and handed in at one place: named once")
+check(T.stepTitle({ kind = "turnin", quests = { 3 } }) == "Hand in: Q3", "turn-in title")
+-- A waypoint for a quest lets go only on real progress: of its own objective, the quest complete or gone; never on
+-- an empty read (a loading screen) or another objective finishing.
+do
+    local objs, complete, inLog = { { finished = false }, { finished = false } }, false, true
+    ns.QT = { onQuest = function() return inLog end }
+    _G.C_QuestLog.IsComplete = function() return complete end
+    _G.C_QuestLog.GetQuestObjectives = function() return objs end
+    local t = { forQuest = 5, forObjective = 2 }
+    t.progress = T.progress(5, 2)
+    check(not T.served(t), "nothing moved: kept")
+    objs = {}
+    check(not T.served(t), "empty read: kept")
+    objs = { { finished = true }, { finished = false } }
+    check(not T.served(t), "another objective finished: kept")
+    objs = { { finished = true }, { finished = true } }
+    check(T.served(t), "its objective finished: served")
+    local w = { forQuest = 5 }
+    objs = { { finished = false } }
+    w.progress = T.progress(5)
+    complete = true
+    check(T.served(w), "quest complete: served")
+    complete, inLog = false, false
+    check(T.served(w), "quest gone: served")
+end
 print(("Arrow Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

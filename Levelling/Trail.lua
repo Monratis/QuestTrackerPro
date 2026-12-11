@@ -248,7 +248,9 @@ do
     end
 
     -- Dashes from (ax, ay) to (bx, by), canvas pixels; dash and gap in pixels.
-    local function dashes(ax, ay, bx, by, dash, gap, thick, r, g, b, a, w, h)
+    -- (ox, oy: where the clip box starts on the canvas; the points come relative to it)
+    local function dashes(ax, ay, bx, by, dash, gap, thick, r, g, b, a, w, h, ox, oy)
+        ox, oy = ox or 0, oy or 0
         local dx, dy = bx - ax, by - ay
         local len = sqrt(dx * dx + dy * dy)
         if len < 1 then return end
@@ -260,8 +262,8 @@ do
             -- (only what lies on the canvas)
             if not ((x1 < 0 and x2 < 0) or (y1 < 0 and y2 < 0) or (x1 > w and x2 > w) or (y1 > h and y2 > h)) then
                 local l = line()
-                l:SetStartPoint("TOPLEFT", canvas, x1, -y1)
-                l:SetEndPoint("TOPLEFT", canvas, x2, -y2)
+                l:SetStartPoint("TOPLEFT", canvas, x1 + ox, -(y1 + oy))
+                l:SetEndPoint("TOPLEFT", canvas, x2 + ox, -(y2 + oy))
                 l:SetThickness(thick)
                 l:SetVertexColor(r, g, b, a)
                 l:Show()
@@ -271,74 +273,107 @@ do
     end
 
     local pinBuf = {}
+    -- OpenMap's stitched world map (OpenMapAPI): the same trail over it, placed by its own projection.
+    local function openMap()
+        local api = _G.OpenMapAPI
+        if not (api and api.IsStitched and api.CanvasFromWorldPos) then return nil end
+        local ok, st = pcall(api.IsStitched)
+        return ok and st and api or nil
+    end
+
     function world.draw(force)
         if not (map and map:IsShown()) then return end
         local mapID = map:GetMapID()
-        local api = _G.OpenMapAPI
-        local stitched = false
-        if api and api.IsStitched then
-            local ok, s = pcall(api.IsStitched)
-            stitched = ok and s
-        end
+        local om = openMap()
         local path, idx, target, ride, cont
-        if on() and not stitched then path, idx, target, ride, cont = ns.Arrow.Path() end
-        local c = mapID and cornersOf(mapID)
+        if on() then path, idx, target, ride, cont = ns.Arrow.Path() end
         local p = path and QT.playerPos()
-        if not (path and idx and c and p and p.wx and p.cont == c.cont and cont == c.cont) then
+        local w, h = canvas:GetWidth(), canvas:GetHeight()
+        -- proj(world x, world y) -> canvas pixels (nil where the map has no place for it); lo/hi: where dashes are
+        -- drawn at all (the map's own rectangle; on OpenMap's map more, it shows past it)
+        local proj, lo, hiW, hiH, viewKey
+        if om and path and p and p.wx and p.cont == cont then
+            proj = function(wx, wy)
+                local ok, x, y = pcall(om.CanvasFromWorldPos, cont, wx, wy)
+                if ok and x and y then return x * w, y * h end
+            end
+            lo, hiW, hiH = -2, 3, 3
+            local gok, u, v, z = pcall(om.GetView)
+            viewKey = gok and ("%.4f:%.4f:%.3f"):format(u or 0, v or 0, z or 0) or ""
+            local top = om.ArtTopLevel and om.ArtTopLevel()
+            local want = math.max(canvas:GetFrameLevel() + 3, (tonumber(top) or 0) + 1)
+            if layer:GetFrameLevel() ~= want then layer:SetFrameLevel(want) end
+        elseif not om then
+            local c = mapID and cornersOf(mapID)
+            if path and idx and c and p and p.wx and p.cont == c.cont and cont == c.cont then
+                -- (world yards -> canvas pixels: x grows to the north, y to the west; the map's x is world y)
+                local sx, sy = w / (c.y1 - c.y0), h / (c.x1 - c.x0)
+                proj = function(wx, wy) return (wy - c.y0) * sx, (wx - c.x0) * sy end
+                lo, hiW, hiH = 0, 1, 1
+                viewKey = ""
+            end
+        end
+        local here0x, here0y
+        if proj then here0x, here0y = proj(p.wx, p.wy) end
+        if not (proj and idx and here0x) then
             if used > 0 then clear() end
             drawnKey = nil
             return
         end
-        local w, h = canvas:GetWidth(), canvas:GetHeight()
         local ui = UIParent:GetEffectiveScale() / canvas:GetEffectiveScale()
         local pinsGen = ns.Route and ns.Route.MapPins and select(2, ns.Route.MapPins()) or 0
         local key = table.concat({ mapID, tostring(path), idx, floor(p.wx / 4), floor(p.wy / 4),
-            ("%.1f:%.1f:%.3f"):format(w, h, ui), pinsGen, tostring(target.key), tostring(ride) }, "|")
+            ("%.1f:%.1f:%.3f"):format(w, h, ui), pinsGen, tostring(target.key), tostring(ride), viewKey }, "|")
         if not force and key == drawnKey then return end
         drawnKey = key
         clear()
-        -- world yards -> canvas pixels (x grows to the north, y to the west: the map's x is world y)
-        local sx, sy = w / (c.y1 - c.y0), h / (c.x1 - c.x0)
-        local function px(wy) return (wy - c.y0) * sx end
-        local function py(wx) return (wx - c.x0) * sy end
+        local cw0, ch0, cw1, ch1 = lo * w, lo * h, hiW * w, hiH * h
+        local function dash(ax, ay, bx, by, d, g, thick, r, gg, b, a)
+            if ax and bx then
+                dashes(ax - cw0, ay - ch0, bx - cw0, by - ch0, d, g, thick, r, gg, b, a, cw1 - cw0, ch1 - ch0, cw0, ch0)
+            end
+        end
         local col = accent()
-        local dash, gap = DASH * ui, GAP * ui
+        local dashPx, gapPx = DASH * ui, GAP * ui
         -- The walk ahead: one dash every (dash + gap) yards worth of pixels, kept in place as the player walks.
-        local yardsPerPx = 1 / math.abs(sx)
-        local step = (dash + gap) * yardsPerPx
+        local ex, ey = proj(p.wx + 100, p.wy)
+        local pxPerYard = ex and sqrt((ex - here0x) ^ 2 + (ey - here0y) ^ 2) / 100 or 0
+        if pxPerYard <= 0 then
+            drawnKey = nil
+            return
+        end
+        local step = (dashPx + gapPx) / pxPerYard
         local rest = restFor(path)
         local total = rest[idx] + sqrt((p.wx - path[idx].x) ^ 2 + (p.wy - path[idx].y) ^ 2)
         step = max(step, total / (MAP_MAX * 0.7))
-        local half = step * dash / (dash + gap)
+        local half = step * dashPx / (dashPx + gapPx)
         -- (each dash from a mark to half a step further along the way: drawn as short straight pieces)
         local marks = {}
         alongWay(path, idx, p.wx, p.wy, half, 1e9, function(x, y) marks[#marks + 1] = x marks[#marks + 1] = y end)
         for i = 1, #marks - 2, 4 do
-            dashes(px(marks[i + 1]), py(marks[i]), px(marks[i + 3]), py(marks[i + 2]), 1e6, 0,
-                THICK * ui, col[1], col[2], col[3], 0.95, w, h)
+            local ax, ay = proj(marks[i], marks[i + 1])
+            local bx, by = proj(marks[i + 2], marks[i + 3])
+            dash(ax, ay, bx, by, 1e6, 0, THICK * ui, col[1], col[2], col[3], 0.95)
         end
         -- The first ride: a fainter dotted leg from the dock to where it lands (same continent).
         local from = path[#path]
-        local aX, aY = px(from.y), py(from.x)
-        if ride and ride.to and ride.to.cont == c.cont and ride.to.x then
-            local bX, bY = px(ride.to.y), py(ride.to.x)
-            dashes(aX, aY, bX, bY, 2 * ui, 4 * ui, THICK_NEXT * ui, col[1], col[2], col[3], 0.55, w, h)
+        local aX, aY = proj(from.x, from.y)
+        if ride and ride.to and ride.to.cont == cont and ride.to.x then
+            local bX, bY = proj(ride.to.x, ride.to.y)
+            dash(aX, aY, bX, bY, 2 * ui, 4 * ui, THICK_NEXT * ui, col[1], col[2], col[3], 0.55)
             aX, aY = bX, bY
-        elseif target.x and target.cont == c.cont then
-            aX, aY = px(target.y), py(target.x)
+        elseif target.x and target.cont == cont then
+            aX, aY = proj(target.x, target.y)
         end
         -- On through the next numbered steps (their order), fainter.
         if ns.Route and ns.Route.MapPins and not ride then
             wipe(pinBuf)
             local byMap = ns.Route.MapPins()
             for m, list in pairs(byMap) do
-                local mc = cornersOf(m)
-                if mc and mc.cont == c.cont then
-                    for _, pin in ipairs(list) do
-                        local cont2, wx, wy = QT.toWorld(m, pin.x, pin.y)
-                        if cont2 == c.cont and wx then
-                            pinBuf[#pinBuf + 1] = { step = pin.step, x = wx, y = wy }
-                        end
+                for _, pin in ipairs(list) do
+                    local cont2, wx, wy = QT.toWorld(m, pin.x, pin.y)
+                    if cont2 == cont and wx then
+                        pinBuf[#pinBuf + 1] = { step = pin.step, x = wx, y = wy }
                     end
                 end
             end
@@ -347,9 +382,9 @@ do
             for _, pin in ipairs(pinBuf) do
                 local near = target.x and (pin.x - target.x) ^ 2 + (pin.y - target.y) ^ 2 < 30 * 30
                 if started then
-                    local bX, bY = px(pin.y), py(pin.x)
-                    dashes(aX, aY, bX, bY, 4 * ui, 5 * ui, THICK_NEXT * ui, col[1], col[2], col[3], 0.5, w, h)
-                    aX, aY = bX, bY
+                    local bX, bY = proj(pin.x, pin.y)
+                    dash(aX, aY, bX, bY, 4 * ui, 5 * ui, THICK_NEXT * ui, col[1], col[2], col[3], 0.5)
+                    if bX then aX, aY = bX, bY end
                 elseif near then
                     started = true
                 end
@@ -374,6 +409,13 @@ do
             world.draw(false)
         end)
         map:HookScript("OnShow", function() world.draw(true) end)
+        -- (OpenMap's stitched map: drawn again as its view moves and when it turns on or off)
+        local api = _G.OpenMapAPI
+        if api and api.RegisterCallback then
+            local owner = {}
+            pcall(api.RegisterCallback, owner, "OpenMap_ViewChanged", function() world.draw(false) end)
+            pcall(api.RegisterCallback, owner, "OpenMap_StitchedChanged", function() world.draw(true) end)
+        end
         if map.OnMapChanged then hooksecurefunc(map, "OnMapChanged", function() world.draw(true) end) end
         if map.OnCanvasScaleChanged then
             hooksecurefunc(map, "OnCanvasScaleChanged", function() world.draw(false) end)

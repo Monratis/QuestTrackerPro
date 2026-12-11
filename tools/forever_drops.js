@@ -1,11 +1,11 @@
-// Refreshes ForeverDrops.lua: drop counts of quest items from Wowhead's WoW Forever database.
+// Refreshes Data/ForeverDrops.lua: drop counts of quest items from Wowhead's WoW Forever database.
 //
 // Wowhead blocks scripted clients (CloudFront), so this runs in a normal browser tab:
 //   1. Open https://www.wowhead.com/forever/item=725 in Chrome and open the DevTools console.
 //   2. Set the item IDs: window.qtpIds = [ ...quest item IDs that have NPC drops in QuestieDB... ];
 //   3. Paste this file. It fetches one page every 7-9 s (faster gets HTTP 405 and a captcha) and stops at the
 //      first error; progress is kept in localStorage ("qtpRes"), so a reload can continue where it stopped.
-//   4. When window.qtpSlowDone is true, run qtpLua() and save the text as ForeverDrops.lua.
+//   4. When window.qtpSlowDone is true, run qtpLua() and save the text as Data/ForeverDrops.lua.
 //
 // Per item: { npcID, chance (percent, 2 decimals), kills (Wowhead's sample) } for every NPC with kills.
 

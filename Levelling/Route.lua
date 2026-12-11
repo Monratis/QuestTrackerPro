@@ -23,7 +23,7 @@ local GRID = 100           -- yards: the cells spawn points are counted in
 local MERGE = 150          -- yards: stops this close are one
 local EXACT = 9            -- stops ordered exactly
 local LIMIT = 24           -- stops routed at all (the nearest ones)
-local REPLAN = 300         -- yards walked from where the plan was made before planning again
+local REPLAN = 200         -- yards walked from where the plan was made before planning again
 local REPLAN_SECONDS = 20
 local KEEP = 0.85          -- a new plan replaces the old one only when this much shorter or better
 
@@ -35,7 +35,10 @@ local floor, sqrt, huge = math.floor, math.sqrt, math.huge
 -- The places a group is done on continent `cont`, busiest first: the centre of each busy 3x3 block of cells, kept
 -- only when SPOT_APART yards from a busier one and with at least SPOT_SHARE of the busiest one's points; at most
 -- SPOTS. { { cont, x, y, label, n, map, mx, my } }, cached on the group (groups() keeps its tables).
-local SPOTS, SPOT_APART, SPOT_SHARE = 3, 400, 0.25
+-- Per zone: a quest done in two zones (its mobs in both) keeps the places of each zone, so the zone the player is in
+-- is never left out because the other one has more mobs (SPOTS and SPOT_SHARE count within a zone; at most SPOTS_ALL).
+local SPOTS, SPOT_APART, SPOT_SHARE = 4, 400, 0.1 -- (a small camp near the player is a real place too)
+local SPOTS_ALL = 12
 local function clusters(g, cont)
     if not cont then return nil end
     local all = g.routeSpots
@@ -73,8 +76,17 @@ local function clusters(g, cont)
         return a.p.wy < b.p.wy
     end)
     list = {}
+    local zoneTop, zoneCount = {}, {}
     for _, bk in ipairs(blocks) do
-        if #list >= SPOTS or bk.n < blocks[1].n * SPOT_SHARE then break end
+        if #list >= SPOTS_ALL then break end
+        local z = bk.p.map or 0
+        -- (blocks come busiest first: the first of a zone is its busiest)
+        local top = zoneTop[z]
+        if not top then
+            top = bk.n
+            zoneTop[z] = top
+        end
+        if (zoneCount[z] or 0) < SPOTS and bk.n >= top * SPOT_SHARE then
         -- (a block next to a place already kept is that place: skipped before its points are summed)
         local near = false
         local bx, by = (bk.cx + 0.5) * GRID, (bk.cy + 0.5) * GRID
@@ -103,7 +115,11 @@ local function clusters(g, cont)
                 break
             end
         end
-        if far then list[#list + 1] = c end
+        if far then
+            list[#list + 1] = c
+            zoneCount[z] = (zoneCount[z] or 0) + 1
+        end
+        end
         end
     end
     all[cont] = list
@@ -131,10 +147,99 @@ local function apart(a, b)
     return sqrt(dx * dx + dy * dy)
 end
 
+---------------------------------------------------------------------------
+-- The whole area a group is done in (a quest's mobs can be spread over half a zone): the player standing anywhere
+-- among them is there already, not only at the busiest spot's middle.
+---------------------------------------------------------------------------
+local AREA_GRID = 50   -- yards: the cells of an area; the player's cell or one next to it with a point: inside
+local AREA_MIN = 3     -- points at least (a single spawn or a place to use an item: its own spot, not an area)
+local LOCAL = 150      -- yards: the points around the player that make the spot of the area part they are in
+
+local function cellKey(x, y)
+    return (floor(x / AREA_GRID) + 4096) * 8192 + floor(y / AREA_GRID) + 4096
+end
+
+-- The cells with points of group g on cont (a set), cached on the group; nil for a group that is no area.
+local function areaCells(g, cont)
+    local all = g.routeCells
+    if not all then
+        all = {}
+        g.routeCells = all
+    end
+    local set = all[cont]
+    if set ~= nil then return set or nil end
+    set = false
+    if not g.manual then
+        local n, s = 0, {}
+        for _, p in ipairs(g.pts or {}) do
+            if p.cont == cont and p.wx and not p.entrance then
+                s[cellKey(p.wx, p.wy)] = true
+                n = n + 1
+            end
+        end
+        if n >= AREA_MIN then set = s end
+    end
+    all[cont] = set
+    return set or nil
+end
+
+-- Whether (x, y) on cont is among group g's points (within one cell of one: about 50-140 yards).
+local function inArea(g, cont, x, y)
+    local set = cont and areaCells(g, cont)
+    if not set then return false end
+    local k = cellKey(x, y)
+    for dx = -8192, 8192, 8192 do
+        for dy = -1, 1 do
+            if set[k + dx + dy] then return true end
+        end
+    end
+    return false
+end
+
+-- The spot of the part of group g's area the player stands in: the middle of its points within LOCAL yards
+-- (and on the nearest point's map, in map percent). nil when the player is not inside.
+local function localSpot(g, cont, player)
+    if not inArea(g, cont, player.x, player.y) then return nil end
+    local sx, sy, n, near, nearD = 0, 0, 0, nil, nil
+    for _, p in ipairs(g.pts) do
+        if p.cont == cont and p.wx and not p.entrance then
+            local d = sqrt((p.wx - player.x) ^ 2 + (p.wy - player.y) ^ 2)
+            if d <= LOCAL then sx, sy, n = sx + p.wx, sy + p.wy, n + 1 end
+            if not nearD or d < nearD then near, nearD = p, d end
+        end
+    end
+    if n == 0 or not near then return nil end
+    local c = { cont = cont, x = sx / n, y = sy / n, label = g.label, n = n, here = true }
+    if near.map then
+        local mx, my, mn = 0, 0, 0
+        for _, p in ipairs(g.pts) do
+            if p.cont == cont and p.wx and p.map == near.map and p.x and not p.entrance
+                and sqrt((p.wx - player.x) ^ 2 + (p.wy - player.y) ^ 2) <= LOCAL then
+                mx, my, mn = mx + p.x, my + p.y, mn + 1
+            end
+        end
+        if mn > 0 then c.map, c.mx, c.my = near.map, mx / mn, my / mn end
+    end
+    return c
+end
+
 -- The stops stop i needs before it: the other stops with an objective of a quest handed in at i.
 local function needs(stops, i)
     local out = {}
     for _, m in ipairs(stops[i].members) do
+        -- (a follow-up quest: taken where the quest before it is handed in, so done after that stop)
+        if m.after then
+            for j, t in ipairs(stops) do
+                if j ~= i then
+                    for _, o in ipairs(t.members) do
+                        if o.q == m.after and o.kind == "turnin" then
+                            out[#out + 1] = j
+                            break
+                        end
+                    end
+                end
+            end
+        end
         if m.kind == "turnin" then
             for j, t in ipairs(stops) do
                 if j ~= i then
@@ -154,6 +259,7 @@ end
 local function mixed(s)
     local t, o = false, false
     for _, m in ipairs(s.members) do
+        if m.after then return true end
         if m.kind == "turnin" then t = true else o = true end
     end
     return t and o
@@ -195,14 +301,20 @@ end
 -- The stops: { x, y, label, members = { { q, kind = "obj" | "turnin" } }, pre = { stop indices before it } }
 ---------------------------------------------------------------------------
 local STAY = 0.7
+local OPT_DETOUR, OPT_ALONE, OPT_KEEP = 300, 1000, 1.3
+local FOLLOW_MAX, FOLLOW_SPOTS, FOLLOW_FAR = 2, 4, 1200
+local optIn = {} -- questID -> true: an optional hand-in taken into the last plan
+local ANCHOR_SHARE = 0.6 -- of the walk from the player a place beside another place of the route still costs
+local THIN_MAX = 1.6     -- a thin camp counts as at most this much farther than a busy one
 local chosenSpot, chosenCount = {}, 0 -- quest:objective -> the place chosen last (kept unless clearly beaten)
 local function buildStops(list, pos)
     local QT = ns.QT
     local raw = {}
-    local function add(spot, q, kind)
+    local function add(spot, q, kind, g, after)
         raw[#raw + 1] = { x = spot.x, y = spot.y, label = spot.label, q = q, kind = kind, map = spot.map, mx = spot.mx,
-            my = spot.my }
+            my = spot.my, g = g, after = after }
     end
+    local player = { x = pos.x or pos.wx or 0, y = pos.y or pos.wy or 0 }
     -- Objectives done in more than one place: each takes the place that fits best - near the player and the other
     -- quests' places, and busy (a thin camp counts as farther). Chosen against the player first, then once again
     -- against everything else chosen.
@@ -215,7 +327,20 @@ local function buildStops(list, pos)
                 if not (g.key and QT.objectiveDone(e.id, g.key)) and not (g.item and QT.owned and not QT.owned(g.item)) then
                     local cands = clusters(g, pos.cont)
                     if cands and cands[1] then
-                        local en = { cands = cands, spot = cands[1], ck = e.id .. ":" .. tostring(g.key or g.label) }
+                        local en = { cands = cands, spot = cands[1], ck = e.id .. ":" .. tostring(g.key or g.label), g = g }
+                        -- Standing among its mobs already (anywhere in a wide area, not only near its busiest spot):
+                        -- done here, where the player is. The spot chosen last stays while it is still close, so
+                        -- each kill does not move the step.
+                        local here = localSpot(g, pos.cont, player)
+                        if here then
+                            local prev = chosenSpot[en.ck]
+                            -- (a spot of this continent; a middle point made here before is kept even without a
+                            -- map, else every kill would make a new one and plan again)
+                            en.spot = (prev and prev.cont == pos.cont and (prev.map or prev.here)
+                                and (apart(prev, player) <= LOCAL or (prev.here and inArea(g, pos.cont, prev.x, prev.y))))
+                                and prev or here
+                            en.fixed = true
+                        end
                         mine[#mine + 1] = en
                         entries[#entries + 1] = en
                     end
@@ -227,10 +352,9 @@ local function buildStops(list, pos)
     -- The score: how far (from the player, or from another place of the route - never much more than from the
     -- player) times how thin the camp is. The place chosen last time stays unless another is clearly better
     -- (STAY): a kill or a few steps never move the route to the other camp.
-    local player = { x = pos.x or pos.wx or 0, y = pos.y or pos.wy or 0 }
     local function choose(en, anchors)
         local cands = en.cands
-        if #cands < 2 then return end
+        if en.fixed or #cands < 2 then return end
         local top = cands[1].n
         local prev = chosenSpot[en.ck]
         local best, bestS
@@ -239,11 +363,13 @@ local function buildStops(list, pos)
             local d = dp
             for _, a in ipairs(anchors) do
                 if a ~= en then
-                    local dd = apart(c, a.spot or a) + 0.25 * dp
+                    -- (a camp beside a quest giver saves part of the walk, never most of it: a camp at the far
+                    -- end of the zone by the hub must not beat the mobs next to the player)
+                    local dd = apart(c, a.spot or a) + ANCHOR_SHARE * dp
                     if dd < d then d = dd end
                 end
             end
-            local score = d * sqrt(top / c.n)
+            local score = d * math.min(THIN_MAX, sqrt(top / c.n))
             -- (by place, not by table: the quest's data may have been read anew)
             if prev and apart(c, prev) < 1 then score = score * STAY end
             if not bestS or score < bestS then best, bestS = c, score end
@@ -277,10 +403,10 @@ local function buildStops(list, pos)
             local id = e.id
             local objs = 0
             for _, en in ipairs(objOf[id] or {}) do
-                add(en.spot, id, "obj")
+                add(en.spot, id, "obj", en.g)
                 objs = objs + 1
             end
-            if e.complete or objs > 0 then
+            if (e.complete or objs > 0) and not e.optional then
                 -- The turn-in: the nearest of its spots (one NPC as a rule).
                 local best, bestD
                 for _, g in ipairs(QT.groups(id, "turnin")) do
@@ -292,6 +418,105 @@ local function buildStops(list, pos)
                 end
                 if best then
                     add(best, id, "turnin")
+                end
+            end
+        end
+    end
+    -- Hand-ins on the way: a complete quest of elsewhere (e.optional) joins when fitting its turn-in into the walk
+    -- through the places above (the player, then nearest first: a quick guess of the route) costs at most OPT_DETOUR
+    -- yards more - OPT_ALONE from the player when there is nothing else to do. Kept a little longer once in (OPT_KEEP),
+    -- so the plan does not flicker at the edge.
+    local walk, left = { player }, {}
+    for _, r in ipairs(raw) do left[#left + 1] = r end
+    while #left > 0 do
+        local at, bi, bd = walk[#walk], nil, nil
+        for k, r in ipairs(left) do
+            local d = apart(at, r)
+            if not bd or d < bd then bi, bd = k, d end
+        end
+        walk[#walk + 1] = table.remove(left, bi)
+    end
+    -- (no objective left anywhere on the route: only hand-ins are left to do, so every one is taken, however far)
+    local idle = true
+    for _, r in ipairs(raw) do
+        if r.kind ~= "turnin" then idle = false break end
+    end
+    local nowOpt = {}
+    for _, e in ipairs(list) do
+        if e.optional and e.complete then
+            local best, bestD
+            for _, g in ipairs(QT.groups(e.id, "turnin")) do
+                local spot = cluster(g, pos.cont)
+                if spot then
+                    local d = apart(spot, player)
+                    if not bestD or d < bestD then best, bestD = spot, d end
+                end
+            end
+            if best then
+                local extra = apart(walk[#walk], best)
+                for k = 1, #walk - 1 do
+                    local a, b = walk[k], walk[k + 1]
+                    local d = apart(a, best) + apart(best, b) - apart(a, b)
+                    if d < extra then extra = d end
+                end
+                local limit = #walk > 1 and OPT_DETOUR or OPT_ALONE
+                if optIn[e.id] then limit = limit * OPT_KEEP end
+                if idle then limit = math.huge end
+                if extra <= limit then
+                    nowOpt[e.id] = true
+                    add(best, e.id, "turnin")
+                end
+            end
+        end
+    end
+    optIn = nowOpt
+    -- Follow-up quests: what a quest handed in on this route opens, taken from the same NPC there (QG_FollowUps), is
+    -- planned too - its camp done on the same trip, not found out after walking back. Each comes after the stop where
+    -- the quest before it is handed in; at most FOLLOW_MAX quests and FOLLOW_SPOTS places, near the turn-in
+    -- (FOLLOW_FAR yards), and only while the quest before it is in the log (handed in: it is a quest to take, "On the
+    -- way" shows it).
+    local followUps = ns.QG_FollowUps
+    local level = UnitLevel and UnitLevel("player")
+    if followUps and level then
+        local inList, seenA, vq, vs = {}, {}, 0, 0
+        for _, e in ipairs(list) do inList[e.id] = true end
+        local turns = {}
+        for _, r in ipairs(raw) do
+            if r.kind == "turnin" and not seenA[r.q] then
+                seenA[r.q] = true
+                turns[#turns + 1] = r
+            end
+        end
+        table.sort(turns, function(a, b) return apart(a, player) < apart(b, player) end)
+        for _, t in ipairs(turns) do
+            if vq >= FOLLOW_MAX then break end
+            for _, b in ipairs(followUps(t.q, level)) do
+                if vq < FOLLOW_MAX and not inList[b] then
+                    local spots, ok = {}, true
+                    for _, g in ipairs(QT.groups(b, "objective")) do
+                        -- (the camp nearest where it is taken)
+                        local best, bd
+                        for _, c in ipairs(clusters(g, pos.cont) or {}) do
+                            local d = apart(c, t)
+                            if not bd or d < bd then best, bd = c, d end
+                        end
+                        if best and bd <= FOLLOW_FAR then
+                            spots[#spots + 1] = { best, "obj", g }
+                        elseif best or g.pts and #g.pts > 0 then
+                            ok = false -- (done elsewhere: not planned in part)
+                        end
+                    end
+                    local tb
+                    for _, g in ipairs(QT.groups(b, "turnin")) do
+                        local c = cluster(g, pos.cont)
+                        if c and apart(c, t) <= FOLLOW_FAR and (not tb or apart(c, t) < apart(tb, t)) then tb = c end
+                    end
+                    if ok and #spots > 0 and tb and vs + #spots + 1 <= FOLLOW_SPOTS then
+                        inList[b] = true
+                        for _, sp in ipairs(spots) do add(sp[1], b, sp[2], sp[3], t.q) end
+                        add(tb, b, "turnin", nil, t.q)
+                        vq, vs = vq + 1, vs + #spots + 1
+                    end
                 end
             end
         end
@@ -318,7 +543,14 @@ local function buildStops(list, pos)
             end
         end
         for _, e in ipairs(quests) do e.d = e.d or e.dt end
+        local virtual = {}
+        for _, r in ipairs(raw) do
+            if r.after then virtual[r.q] = true end
+        end
         table.sort(quests, function(a, b)
+            -- (the log's quests first: a follow-up only fills what is left)
+            local va, vb = virtual[a.q] or false, virtual[b.q] or false
+            if va ~= vb then return vb end
             if a.d ~= b.d then return a.d < b.d end
             return a.q < b.q
         end)
@@ -331,19 +563,23 @@ local function buildStops(list, pos)
         end
         local left = {}
         for _, r in ipairs(raw) do
-            if keep[r.q] then left[#left + 1] = r end
+            -- (a follow-up only with the turn-in that gives it)
+            if keep[r.q] and not (r.after and not keep[r.after]) then left[#left + 1] = r end
         end
         raw = left
     end
     -- Merge: each spot joins the first stop within MERGE yards whose order it keeps possible (a stop holding A's
     -- objective and B's turn-in, another B's objective and A's turn-in, could never both come first: then it is a
     -- stop of its own).
+    -- (a follow-up's places never share a stop with the log's quests: the camp is visited twice - before the turn-in
+    -- and after it - and one stop for both could never come in order)
+    local function merge(raw)
     local stops = {}
     for _, r in ipairs(raw) do
         local into
         for _, s in ipairs(stops) do
-            if apart(s, r) <= MERGE then
-                s.members[#s.members + 1] = { q = r.q, kind = r.kind }
+            if apart(s, r) <= MERGE and (s.virtual or false) == (r.after ~= nil) then
+                s.members[#s.members + 1] = { q = r.q, kind = r.kind, g = r.g, after = r.after }
                 -- (a loop needs a stop with both a turn-in and an objective: only then is it looked at)
                 if not mixed(s) or ordered(stops) then
                     into = s
@@ -353,10 +589,20 @@ local function buildStops(list, pos)
             end
         end
         if not into then
-            into = { x = r.x, y = r.y, label = r.label, members = { { q = r.q, kind = r.kind } }, pre = {}, map = r.map,
-                mx = r.mx, my = r.my }
+            into = { x = r.x, y = r.y, label = r.label, members = { { q = r.q, kind = r.kind, g = r.g, after = r.after } },
+                pre = {}, map = r.map, mx = r.mx, my = r.my, virtual = r.after ~= nil or nil }
             stops[#stops + 1] = into
         end
+    end
+    return stops
+    end
+    local stops = merge(raw)
+    if not ordered(stops) then
+        local mine = {}
+        for _, r in ipairs(raw) do
+            if not r.after then mine[#mine + 1] = r end
+        end
+        stops = merge(mine)
     end
     -- A turn-in comes after every other stop with an objective of its quest.
     for i, s in ipairs(stops) do
@@ -399,10 +645,16 @@ local function dist(a, b)
 end
 local function has(mask, i) return floor(mask / POW[i]) % 2 == 1 end
 
+-- The cost of an order: the walk, plus LATE of the walk counted again for every stop still waiting at its end (the
+-- time each stop is reached, summed): of two orders about as long, the one doing what is close first wins - the
+-- quests near the player are done now, not after a trip to the far end of the zone and back.
+local LATE = 0.2
+local function legWeight(n, done) return 1 + LATE * (n - done) end
+
 local function pathCost(order, stops, pos)
-    local cost, at = 0, pos
-    for _, i in ipairs(order) do
-        cost = cost + dist(at, stops[i])
+    local cost, at, n = 0, pos, #order
+    for k, i in ipairs(order) do
+        cost = cost + dist(at, stops[i]) * legWeight(n, k - 1)
         at = stops[i]
     end
     return cost
@@ -433,16 +685,19 @@ local function exact(stops, pos, free)
         return true
     end
     for k = 1, n do
-        if ready(0, k) then cost[idx(POW[k], k)] = dist(pos, stops[k]) end
+        if ready(0, k) then cost[idx(POW[k], k)] = dist(pos, stops[k]) * legWeight(n, 0) end
     end
+    local size = { [0] = 0 } -- stops in each mask
     for mask = 1, full do
+        size[mask] = size[floor(mask / 2)] + mask % 2
+        local w = legWeight(n, size[mask])
         for j = 1, n do
             local c = cost[idx(mask, j)]
             if c then
                 for k = 1, n do
                     if not has(mask, k) and ready(mask, k) then
                         local m2 = mask + POW[k]
-                        local c2 = c + dist(stops[j], stops[k])
+                        local c2 = c + dist(stops[j], stops[k]) * w
                         local key = idx(m2, k)
                         if not cost[key] or c2 < cost[key] then
                             cost[key], prev[key] = c2, j
@@ -501,6 +756,7 @@ local function heuristic(stops, pos)
             local s = stops[order[i]]
             local nxt = i < n and at(i + 1) or nil
             local gain = dist(at(i - 1), s) + link(s, nxt) - link(at(i - 1), nxt)
+            local before0 = pathCost(order, stops, pos)
             local idx = table.remove(order, i)
             local bestPos, bestAdd = i, gain
             for p = 1, n do
@@ -515,6 +771,12 @@ local function heuristic(stops, pos)
                 end
             end
             table.insert(order, bestPos, idx)
+            -- (shorter by the walk, but kept only when better by the whole cost too: near stops first counts)
+            if bestPos ~= i and pathCost(order, stops, pos) >= before0 then
+                table.remove(order, bestPos)
+                table.insert(order, i, idx)
+                bestPos = i
+            end
             if bestPos ~= i then improved = true end
         end
         if not improved then break end
@@ -821,6 +1083,15 @@ end
 
 Route.Order = ns.Measured and ns.Measured("route", planRoute) or planRoute
 
+-- A new level opens follow-ups and quests that were too hard: the stops are looked at again.
+if CreateFrame then
+    local lv = CreateFrame("Frame")
+    if lv and lv.RegisterEvent then
+        lv:RegisterEvent("PLAYER_LEVEL_UP")
+        lv:SetScript("OnEvent", function() Route.Forget() end)
+    end
+end
+
 ---------------------------------------------------------------------------
 -- On the way: quests to take whose giver is close to the route
 ---------------------------------------------------------------------------
@@ -1087,51 +1358,136 @@ Route.onChange = nil
 -- comes instead). -> { key, map, x, y (percent), kind = "take" | "obj" | "turnin", label, quests = { questID } } or
 -- nil, and whether skip was still among them. Cheap: read from the kept plan and its last pickups.
 local function stopStep(s)
-    -- (a stop of turn-ins only: "hand in"; any objective there: "do")
+    -- (a stop of turn-ins only: "hand in"; any objective there: "do", its quests first, and the quests handed in
+    -- there too as turnins - the title and the NPC mark name them, never lost behind the objective)
     local quests, seen, kind = {}, {}, "turnin"
+    local turnins, areas
     for _, m in ipairs(s.members) do
-        if not seen[m.q] then
-            seen[m.q] = true
-            quests[#quests + 1] = m.q
-        end
-        if m.kind ~= "turnin" then kind = "obj" end
-    end
-    -- (the key is the place: a new plan with the same stop keeps the arrow's path)
-    return { key = s.map .. ":" .. floor(s.mx * 10) .. ":" .. floor(s.my * 10), map = s.map, x = s.mx, y = s.my,
-        kind = kind, label = s.label, quests = quests }
-end
-
--- Every step ahead in order, to fn(step) until it returns true: the pickups that fit before the first stop, then
--- the stops. (Route.Next and Route.Steps both walk it: one rule for both.)
-local function walkSteps(withPickups, fn)
-    if not (kept and kept.order) then return end
-    local first
-    for _, i in ipairs(kept.order) do
-        local s = kept.stops[i]
-        if s.map and s.mx then
-            first = s
-            break
-        end
-    end
-    -- (only the pickups worked out over this very plan)
-    if withPickups and picked and picked.plan == planId then
-        for _, r in ipairs(stillOpen(picked.list)) do
-            if r.map and (not first or r.step == first.step) then
-                if fn({ key = "take:" .. r.id, map = r.map, x = r.x, y = r.y, kind = "take", label = r.giver,
-                    quests = { r.id }, giverId = r.giverId, giverKind = r.giverKind }) then return end
+        if m.kind ~= "turnin" then
+            kind = "obj"
+            if not seen[m.q] then
+                seen[m.q] = true
+                quests[#quests + 1] = m.q
+            end
+            if m.g then
+                areas = areas or {}
+                areas[#areas + 1] = m.g
             end
         end
     end
+    local seenObj = {}
+    for q in pairs(seen) do seenObj[q] = true end
+    local after, seenAfter
+    for _, m in ipairs(s.members) do
+        if m.after and not (seenAfter and seenAfter[m.after]) then
+            seenAfter = seenAfter or {}
+            seenAfter[m.after] = true
+            after = after or {}
+            after[#after + 1] = m.after
+        end
+    end
+    for _, m in ipairs(s.members) do
+        if m.kind == "turnin" then
+            turnins = turnins or {}
+            turnins[#turnins + 1] = m.q
+            if not seen[m.q] then
+                seen[m.q] = true
+                quests[#quests + 1] = m.q
+            end
+        end
+    end
+    -- (the follow-up quests taken at this stop's turn-ins: "then take" in the title)
+    local takes
+    if turnins and kept and kept.stops then
+        local here, got = {}, {}
+        for _, q in ipairs(turnins) do here[q] = true end
+        for _, st in ipairs(kept.stops) do
+            for _, m in ipairs(st.members) do
+                if m.after and here[m.after] and not got[m.q] then
+                    got[m.q] = true
+                    takes = takes or {}
+                    takes[#takes + 1] = m.q
+                end
+            end
+        end
+    end
+    -- (the key is the place: a new plan with the same stop keeps the arrow's path; a follow-up's stop at the same
+    -- camp is another visit, another key)
+    return { key = s.map .. ":" .. floor(s.mx * 10) .. ":" .. floor(s.my * 10) .. (s.virtual and ":f" or ""),
+        map = s.map, x = s.mx, y = s.my, kind = kind, label = s.label, quests = quests, turnins = turnins,
+        areas = areas, doing = seenObj, takes = takes, followUp = s.virtual, after = after }
+end
+
+-- Whether (x, y) on cont is inside the area of one of the step's objectives (Arrow.lua: there already, wherever
+-- among the mobs the player stands).
+function Route.Inside(step, cont, x, y)
+    if not (step and step.areas and cont and x) then return false end
+    for _, g in ipairs(step.areas) do
+        if inArea(g, cont, x, y) then return true end
+    end
+    return false
+end
+
+-- Every step ahead in order, to fn(step) until it returns true: the stops, each quest to take on the way just before
+-- the stop it is fitted in front of (its giver is passed on the way there), the ones fitted after the last stop at
+-- the end. (Route.Next, Route.Steps and Route.Find all walk it: one rule for all.)
+local function takeStep(r)
+    return { key = "take:" .. r.id, map = r.map, x = r.x, y = r.y, kind = "take", label = r.giver, quests = { r.id },
+        giverId = r.giverId, giverKind = r.giverKind }
+end
+
+local function walkSteps(withPickups, fn)
+    if not (kept and kept.order) then return end
+    -- (only the pickups worked out over this very plan)
+    local takes = withPickups and picked and picked.plan == planId and stillOpen(picked.list) or nil
+    local given = {}
+    local function takesBefore(step)
+        if not takes then return false end
+        for _, r in ipairs(takes) do
+            if r.map and not given[r.id] and (step == nil or r.step == step) then
+                given[r.id] = true
+                if fn(takeStep(r)) then return true end
+            end
+        end
+        return false
+    end
     for _, i in ipairs(kept.order) do
         local s = kept.stops[i]
-        if s.map and s.mx and fn(stopStep(s)) then return end
+        if s.map and s.mx then
+            if takesBefore(s.step or -1) then return end
+            if fn(stopStep(s)) then return end
+        end
     end
+    -- (after the last stop, or no stop at all)
+    takesBefore(nil)
+end
+
+-- skip: a step's key, or a set of them ({ [key] = true }).
+local function isSkip(skip, key)
+    if type(skip) == "table" then return skip[key] == true end
+    return skip ~= nil and key == skip
+end
+
+-- (a skipped step's turn-ins are not made: the follow-ups taken there are skipped with it)
+local function skipped(skip, step, gone)
+    if isSkip(skip, step.key) then
+        for _, q in ipairs(step.turnins or {}) do gone[q] = true end
+        return true
+    end
+    for _, a in ipairs(step.after or {}) do
+        if gone[a] then
+            -- (and what is handed in there: a follow-up of a follow-up goes too)
+            for _, q in ipairs(step.turnins or {}) do gone[q] = true end
+            return true
+        end
+    end
+    return false
 end
 
 function Route.Next(withPickups, skip)
-    local nx, skipSeen = nil, false
+    local nx, skipSeen, gone = nil, false, {}
     walkSteps(withPickups, function(step)
-        if step.key == skip then
+        if skipped(skip, step, gone) then
             skipSeen = true
             return false
         end
@@ -1146,8 +1502,9 @@ end
 function Route.Steps(withPickups, skip, limit)
     local out = {}
     limit = limit or 8
+    local gone = {}
     walkSteps(withPickups, function(step)
-        if step.key == skip then step.skipped = true end
+        if skipped(skip, step, gone) then step.skipped = true end
         out[#out + 1] = step
         return #out >= limit
     end)
@@ -1209,4 +1566,5 @@ end
 
 -- Tests reach the internals.
 Route._test = { cluster = cluster, clusters = clusters, exact = exact, heuristic = heuristic, buildStops = buildStops,
-    pathCost = pathCost, feasible = feasible, detour = detour, reset = function() kept, picked = nil, nil end }
+    pathCost = pathCost, feasible = feasible, detour = detour, inArea = inArea, localSpot = localSpot,
+    stopStep = stopStep, reset = function() kept, picked = nil, nil end }

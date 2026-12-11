@@ -113,7 +113,20 @@ local function paintRow(r, step, current)
     r.name:SetText(name)
     local d = detail(step)
     local word = "|cff" .. hex(c) .. kindWord(step.kind) .. "|r"
-    r.sub:SetText(d and d ~= "" and (word .. "  " .. d) or word)
+    local sub = d and d ~= "" and (word .. "  " .. d) or word
+    -- (quests handed in at the same stop as the objective: named after it, in the turn-in colour)
+    if step.kind == "obj" and step.turnins then
+        local turn = {}
+        for _, q in ipairs(step.turnins) do
+            if not (step.doing and step.doing[q]) then turn[#turn + 1] = q end
+        end
+        if turn[1] then
+            local tn = questName(turn[1])
+            if #turn > 1 then tn = L.ARROW_MORE:format(tn, #turn - 1) end
+            sub = sub .. "  |cff" .. hex(kindColor("turnin")) .. kindWord("turnin") .. "|r " .. tn
+        end
+    end
+    r.sub:SetText(sub)
     local t = step.skipped and C.dim or (current and (C.questTitle or C.title) or C.text)
     r.name:SetTextColor(t[1], t[2], t[3])
     r:SetAlpha(step.skipped and 0.55 or 1)
@@ -136,7 +149,7 @@ end
 local function makeRow(i)
     local font = QT.fonts.text
     local r = CreateFrame("Button", nil, rowsBox)
-    r:RegisterForClicks("LeftButtonUp")
+    r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     r.lit = r:CreateTexture(nil, "BACKGROUND")
     r.lit:SetAllPoints()
     r.bar = r:CreateTexture(nil, "BORDER")
@@ -159,7 +172,11 @@ local function makeRow(i)
     r.sub:SetPoint("RIGHT", r, "RIGHT", -PAD, 0)
     r.sub:SetJustifyH("LEFT")
     r.sub:SetWordWrap(false)
-    r:SetScript("OnClick", function(self)
+    r:SetScript("OnClick", function(self, button)
+        if button == "RightButton" then
+            if self.step then AP.Menu(self, self.step) end
+            return
+        end
         if self.step and not self.current then A.Pin(self.step.key) end
     end)
     r:SetScript("OnEnter", function(self)
@@ -168,7 +185,18 @@ local function makeRow(i)
         GameTooltip:SetOwner(self, side == "left" and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
         local c = kindColor(step.kind)
         GameTooltip:AddLine(kindWord(step.kind) .. (step.label and (": " .. step.label) or ""), c[1], c[2], c[3])
-        for _, q in ipairs(step.quests) do GameTooltip:AddLine(questName(q), 1, 1, 1) end
+        local isTurn = {}
+        for _, q in ipairs(step.turnins or {}) do
+            if step.kind ~= "turnin" and not (step.doing and step.doing[q]) then isTurn[q] = true end
+        end
+        for _, q in ipairs(step.quests) do
+            if isTurn[q] then
+                local tc = kindColor("turnin")
+                GameTooltip:AddLine(kindWord("turnin") .. ": " .. questName(q), tc[1], tc[2], tc[3])
+            else
+                GameTooltip:AddLine(questName(q), 1, 1, 1)
+            end
+        end
         if step.skipped then GameTooltip:AddLine(L.PANEL_SKIPPED, 0.6, 0.6, 0.6) end
         if not self.current then GameTooltip:AddLine(L.PANEL_ROW_HINT, 0.6, 0.8, 1, true) end
         GameTooltip:Show()
@@ -176,6 +204,103 @@ local function makeRow(i)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
     rows[i] = r
     return r
+end
+
+---------------------------------------------------------------------------
+-- A step's menu (right-click on its row): skip it or take it back, abandon its quests. Drawn in the tracker's look.
+---------------------------------------------------------------------------
+local menu
+local MENU_W, ITEM_H = 190, 20
+
+local function menuItem(i)
+    local b = menu.items[i]
+    if b then return b end
+    b = CreateFrame("Button", nil, menu)
+    b:SetHeight(ITEM_H)
+    b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+    b.hl:SetAllPoints()
+    b.text = b:CreateFontString(nil, "OVERLAY", QT.fonts.text)
+    b.text:SetPoint("LEFT", PAD, 0)
+    b.text:SetPoint("RIGHT", -PAD, 0)
+    b.text:SetJustifyH("LEFT")
+    b.text:SetWordWrap(false)
+    b:SetScript("OnClick", function(self)
+        menu:Hide()
+        if self.fn then self.fn() end
+    end)
+    menu.items[i] = b
+    return b
+end
+
+local function buildMenu()
+    if menu then return end
+    menu = CreateFrame("Frame", "QuestTrackerProStepMenu", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    menu:SetFrameStrata("DIALOG")
+    menu:SetClampedToScreen(true)
+    menu:EnableMouse(true)
+    menu:Hide()
+    menu.items = {}
+    menu.title = menu:CreateFontString(nil, "OVERLAY", QT.fonts.text)
+    menu.title:SetPoint("TOPLEFT", PAD, -6)
+    menu.title:SetPoint("TOPRIGHT", -PAD, -6)
+    menu.title:SetJustifyH("LEFT")
+    menu.title:SetWordWrap(false)
+    -- (Escape closes it; a click anywhere else too)
+    if UISpecialFrames then table.insert(UISpecialFrames, "QuestTrackerProStepMenu") end
+    menu:RegisterEvent("GLOBAL_MOUSE_DOWN")
+    menu:SetScript("OnEvent", function(self)
+        if self:IsShown() and not self:IsMouseOver() then self:Hide() end
+    end)
+end
+
+-- The menu of a step, by its row: { text, fn, color } items.
+function AP.Menu(owner, step)
+    buildMenu()
+    local C = look()
+    local list = {}
+    if step.skipped then
+        list[#list + 1] = { text = L.PANEL_MENU_UNSKIP, fn = function() A.Skip(step.key, false) end }
+    else
+        list[#list + 1] = { text = L.PANEL_MENU_SKIP, fn = function() A.Skip(step.key, true) end }
+    end
+    -- (only quests in the log can be abandoned: a quest to take is not there yet)
+    for _, q in ipairs(step.quests or {}) do
+        if QT.onQuest and QT.onQuest(q) and QT.abandon then
+            list[#list + 1] = { text = L.PANEL_MENU_ABANDON:format(questName(q)), color = { 1, 0.45, 0.4 },
+                fn = function() QT.abandon(q) end }
+        end
+    end
+    local t = C.title or C.text
+    menu.title:SetText(questName(step.quests and step.quests[1]))
+    menu.title:SetTextColor(t[1], t[2], t[3])
+    local top = 6 + math.ceil(menu.title:GetStringHeight()) + 4
+    for i, it in ipairs(list) do
+        local b = menuItem(i)
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", 1, -(top + (i - 1) * ITEM_H))
+        b:SetPoint("TOPRIGHT", -1, -(top + (i - 1) * ITEM_H))
+        b.text:SetText(it.text)
+        local c = it.color or C.text
+        b.text:SetTextColor(c[1], c[2], c[3])
+        b.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], math.max(0.12, C.hover[4] or 0.06))
+        b.fn = it.fn
+        b:Show()
+    end
+    for i = #list + 1, #menu.items do menu.items[i]:Hide() end
+    menu:SetSize(MENU_W, top + #list * ITEM_H + 6)
+    QT.skin(menu)
+    -- (a menu over the game: the theme's colours, but solid, with an edge, so it stands out from the world)
+    menu:SetBackdropColor(C.bg[1], C.bg[2], C.bg[3], 0.95)
+    if menu.SetBackdropBorderColor then
+        local e = C.border or C.accent
+        menu:SetBackdropBorderColor(e[1], e[2], e[3], math.max(0.6, e[4] or 1))
+    end
+    menu:ClearAllPoints()
+    local x, y = GetCursorPosition()
+    local scale = UIParent:GetEffectiveScale()
+    menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / scale - 4, y / scale + 4)
+    menu:Show()
+    GameTooltip:Hide()
 end
 
 local function build()

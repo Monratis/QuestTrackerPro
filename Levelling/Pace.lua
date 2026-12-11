@@ -1,5 +1,5 @@
 -- Quest Tracker Pro: levelling pace - XP an hour, time to the next level, and the XP waiting in finished quests.
--- Shown as the strip pinned at the bottom of the tracker (QuestTracker.lua, C.footer) while the character levels.
+-- Shown as the strip pinned at the bottom of the tracker (Tracker/Render.lua, C.footer) while the character levels.
 --
 --   ns.Pace.Active()   -> true while there is a level to gain (below max level, XP not switched off)
 --   ns.Pace.Stats()    -> one reused table (read it, do not keep it):
@@ -413,7 +413,7 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     end
 end)
 
--- The quest log really changed (the tracker tells, QuestTracker.lua C.forgetPlan): the XP waiting in it is summed
+-- The quest log really changed (the tracker tells, Tracker/DungeonReminders.lua C.forgetPlan): the XP waiting in it is summed
 -- again on the next read - not on every QUEST_LOG_UPDATE, which also comes for loot and party members.
 function P.LogChanged() ready.dirty = true end
 

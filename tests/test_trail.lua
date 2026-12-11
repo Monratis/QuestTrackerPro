@@ -4,6 +4,7 @@
 local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
 local ROOT = LUA_DIR:gsub("[/\\]tests[/\\]?$", ""):gsub("^tests[/\\]?$", ".")
 if ROOT == "" then ROOT = "." end
+local addonfile = dofile((ROOT ~= "" and ROOT or ".") .. "/tests/files.lua")(ROOT) -- addon files by name, through the .toc
 
 local passed, failed = 0, 0
 local function check(cond, msg)
@@ -23,7 +24,7 @@ _G.CreateFrame = function() return stub() end
 _G.hooksecurefunc = function() end
 _G.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 local ns = { QT = { settings = function() return {} end } }
-assert(loadfile(ROOT .. "/Trail.lua"))("QuestTrackerPro", ns)
+assert(addonfile("Trail.lua"))("QuestTrackerPro", ns)
 local along = ns.Trail._alongWay
 
 -- A straight way east 100 yd: player at its start, a dot every 10 yd.

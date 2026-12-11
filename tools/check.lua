@@ -62,6 +62,12 @@ do
     end
 end
 
+-- The enUS locale file (its path in the .toc).
+local LOCALES = "Locales.lua"
+for _, path in ipairs(addonFiles) do
+    if path:match("([^/]+)$") == "Locales.lua" then LOCALES = path end
+end
+
 ---------------------------------------------------------------------------------------------------
 -- 1. Compile
 print("[1/4] Syntax")
@@ -255,7 +261,7 @@ print("[3/4] Locale keys and format placeholders")
 local function loadLocale(locale)
     local ns = {}
     local env = setmetatable({ GetLocale = function() return locale end }, { __index = _G })
-    local chunk, err = load(sources["Locales.lua"] or "", "@Locales.lua", "t", env)
+    local chunk, err = load(sources[LOCALES] or "", "@" .. LOCALES, "t", env)
     if not chunk then return nil, err end
     local ok, e = pcall(chunk, "QuestTrackerPro", ns)
     if not ok then return nil, e end
@@ -321,7 +327,7 @@ else
     end
     -- Keys used in the code
     for _, path in ipairs(addonFiles) do
-        if path ~= "Locales.lua" and sources[path] then
+        if path ~= LOCALES and sources[path] then
             local ln = 0
             for lineText in (sources[path] .. "\n"):gmatch("([^\n]*)\n") do
                 ln = ln + 1
@@ -334,7 +340,7 @@ else
     end
     -- Translations
     local locales = {}
-    for name in (sources["Locales.lua"] or ""):gmatch("\n    (%a%a%u%u) = {") do locales[#locales + 1] = name end
+    for name in (sources[LOCALES] or ""):gmatch("\n    (%a%a%u%u) = {") do locales[#locales + 1] = name end
     for _, locale in ipairs(locales) do
         if locale ~= "enUS" then
             local tr, lerr = loadLocale(locale)

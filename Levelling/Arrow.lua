@@ -25,8 +25,10 @@ local TICK = 0.2
 local NEAR = 18        -- yards: a path point this close is passed
 local ARRIVE = 10      -- yards from the goal: there
 local OFF_PATH = 70    -- yards from the path's leg: a new path
+local PROBE = 8        -- seconds between looks for a shorter way from where the player is (while walking)
+local BETTER = 0.85    -- a way from here this much shorter than what is left of the path followed: taken
 local REPATH = 4       -- seconds between new paths at most
-local LOOK = 8         -- path points looked ahead for a shortcut the player took
+local LOOK = 120       -- yards of path looked ahead for a shortcut the player took (the points of a road lie close)
 local RUN, MOUNT = 7, 11
 
 local sqrt, atan2, floor, min, pi, abs = math.sqrt, math.atan2 or math.atan, math.floor, math.min, math.pi, math.abs
@@ -53,7 +55,8 @@ local atDock           -- at the dock of the first ride, waiting or riding
 local inFlight         -- a path is being worked out (the straight line stands meanwhile: no new path off it)
 local DOCK = 50        -- yards from a dock: there (ships stop off the pier)
 local THERE = 40       -- yards from a route step: there (an objective's spot is the middle of where it is done)
-local skipped          -- the key of the route step the player right-clicked away
+local inside           -- the player is among the mobs of the step's objective (Route.Inside): there, no trail
+local skips = {}       -- the keys of the route steps the player skipped ({ [key] = true }), while the route has them
 local chosen           -- the quest the player picked in the game (the arrow goes to it first)
 local lastST           -- the game's chosen quest as last seen (an event that does not change it is no pick)
 local stOurs = true    -- the game's chosen quest is the arrow's to set (not a pick of the player's it must keep)
@@ -101,6 +104,20 @@ local function toLeg(x, y, a, b)
     local t = len > 0 and ((x - a.x) * dx + (y - a.y) * dy) / len or 0
     if t < 0 then t = 0 elseif t > 1 then t = 1 end
     return dist(x, y, a.x + t * dx, a.y + t * dy)
+end
+
+-- How far the player is from the path near the point aimed at: the nearest of the legs around it (a road's bends lie
+-- close together - the leg just passed or the next one may be the one walked along).
+local function offPath(x, y)
+    local best = math.huge
+    for i = math.max(1, idx - 2), min(#path - 1, idx + 1) do
+        -- (a tram, lift or tunnel leg is a line through rock or air: near it is not on the way)
+        if not path[i].link then
+            local d = toLeg(x, y, path[i], path[i + 1])
+            if d < best then best = d end
+        end
+    end
+    return best
 end
 
 local function areaName(area)
@@ -158,7 +175,7 @@ local function build()
     frame:SetScript("OnMouseUp", function(_, button)
         if button == "RightButton" then
             if target and target.auto then
-                skipped, chosen = target.key, nil
+                skips[target.key], chosen = true, nil
                 if pinned == target.key then pinned = nil end
             end
             A.Clear()
@@ -236,6 +253,72 @@ local function usePath(pts)
     if n > 1 then idx = 2 end
 end
 
+-- The cave a target is in: its point in one, and for a step done over a wide area most of the step's mobs in it too
+-- (mobs round a mine's mouth, with the middle of them over the mine, are outside).
+local CAVE_SHARE, CAVE_SAMPLE = 0.5, 60
+local playerCave
+local function caveOf(Caves, t)
+    local c = Caves.At(t.cont, t.x, t.y)
+    if not c then return false end
+    local areas = t.step and t.step.areas
+    if not areas then return c end
+    local n, inside = 0, 0
+    for _, g in ipairs(areas) do
+        local pts = g.pts or {}
+        local stepBy = math.max(1, floor(#pts / CAVE_SAMPLE))
+        for i = 1, #pts, stepBy do
+            local q = pts[i]
+            if q.cont == t.cont and q.wx then
+                n = n + 1
+                if Caves.At(q.cont, q.wx, q.wy) == c then inside = inside + 1 end
+            end
+        end
+    end
+    if n > 0 and inside < n * CAVE_SHARE then return false end
+    return c
+end
+
+-- Where Walk.Path is asked to go: the goal (over a cave, but its mobs mostly outside: no way in through the cave's
+-- entrance).
+local function wayTo()
+    local to = goal
+    if goal == target and ns.Caves then
+        if target.cave == nil then target.cave = caveOf(ns.Caves, target) end
+        if target.cave == false then to = { cont = goal.cont, x = goal.x, y = goal.y, noCave = true } end
+    end
+    return to
+end
+
+local function lengthOf(pts)
+    local n = 0
+    for i = 1, #pts - 1 do
+        if not pts[i].link then n = n + dist(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y) end
+    end
+    return n
+end
+
+-- Now and then, while walking: the way from where the player is now. Taken when clearly shorter than what is left of
+-- the one followed (the player took another road, a shortcut): the arrow keeps up with the player, not with where
+-- the path was made.
+local probing, lastProbe = false, -1e9
+local function probe()
+    local Walk = ns.Walk
+    -- (an answer never came - a search given up: looked again after a while)
+    if probing and GetTime() - lastProbe < PROBE * 2 then return end
+    if not (Walk and Walk.Path and target and goal and path and px) or goal.cont ~= lastCont then return end
+    local my = token
+    probing, lastProbe = true, GetTime()
+    Walk.Path({ cont = lastCont, x = px, y = py }, wayTo(), function(pts)
+        probing = false
+        if my ~= token or not (pts and #pts >= 2 and path) then return end
+        local left = dist(px, py, path[idx].x, path[idx].y) + (rest[idx] or 0)
+        if lengthOf(pts) < BETTER * left then
+            usePath(pts)
+            lastPath = GetTime()
+        end
+    end, function() return my == token end)
+end
+
 local repath
 local function plan()
     repath(true)
@@ -260,6 +343,7 @@ function repath(fromPlan)
         end
     end
     if fromPlan and newGoal == goal and path then return end
+    local sameGoal = goal and newGoal and goal.cont == newGoal.cont and goal.x == newGoal.x and goal.y == newGoal.y
     goal, ride, atDock = newGoal, newRide, false
     inFlight = false
     lastPath = GetTime()
@@ -269,11 +353,12 @@ function repath(fromPlan)
         path = nil
         return
     end
-    -- (meanwhile the straight line, so the arrow points somewhere at once)
-    usePath({ { x = px, y = py }, { x = goal.x, y = goal.y } })
+    -- (meanwhile the straight line, so the arrow points somewhere at once - for a new goal only: a way to the same
+    -- goal is kept until the new one comes, so the arrow and the trail do not jump)
+    if not (path and sameGoal) then usePath({ { x = px, y = py }, { x = goal.x, y = goal.y } }) end
     if Walk and Walk.Path then
         inFlight = true
-        Walk.Path(here, goal, function(pts)
+        Walk.Path(here, wayTo(), function(pts)
             if my ~= token then return end
             inFlight = false
             if pts and #pts >= 2 then usePath(pts) end
@@ -305,6 +390,16 @@ local function tick()
     end
     showFrame(true)
     px, py = p.wx, p.wy
+    -- A target inside a cave (Caves.lua): reached through its entrance (Walk.Path goes there first). Standing on the
+    -- hill above it is not there; inside the cave the walls make the path's legs meaningless (no new path). (Before
+    -- any new path: Walk.Path asks whether the player is in a cave.)
+    local Caves = ns.Caves
+    playerCave = nil
+    if Caves and Caves.Track then
+        if target.cave == nil then target.cave = caveOf(Caves, target) end
+        Caves.Track(p.cont, px, py)
+        playerCave = Caves.PlayerIn(p.cont, px, py)
+    end
     if done then
         if GetTime() - done > 3 then
             A.Clear()
@@ -315,6 +410,16 @@ local function tick()
     if p.cont ~= lastCont then
         lastCont = p.cont
         repath()
+    end
+    -- (a step's objective done over a wide area: anywhere among its mobs is there, not only its middle - and walking
+    -- about among them is no leaving the path)
+    local Route = ns.Route
+    inside = target.auto and (goal == nil or goal == target) and target.step and target.step.areas
+        and target.cont == p.cont and Route and Route.Inside and Route.Inside(target.step, p.cont, px, py) or false
+    local inCave = false
+    if target.cave then
+        inCave = playerCave == target.cave
+        if not inCave then inside = false end
     end
     if not path then
         setMode("arrow")
@@ -327,7 +432,12 @@ local function tick()
     -- Passed points; a shortcut the player took (a later point nearer than the one aimed at).
     local n = #path
     local best, bestD = idx, dist(px, py, path[idx].x, path[idx].y)
-    for j = idx + 1, min(n, idx + LOOK) do
+    for j = idx + 1, n do
+        -- (a place in a cave is no shortcut from the hill above it)
+        if path[j].cave and not inCave then break end
+        if j > idx + 1 and (rest[idx] or 0) - (rest[j] or 0) > LOOK then break end
+        -- (nor the far end of a lift from below it)
+        if path[j - 1].link then break end
         local d = dist(px, py, path[j].x, path[j].y)
         if d < bestD then best, bestD = j, d end
     end
@@ -347,23 +457,40 @@ local function tick()
             repath()
             return
         end
-    elseif not inFlight and back and not back.link and toLeg(px, py, back, aim) > OFF_PATH and GetTime() - lastPath > REPATH then
+    elseif not inside and not playerCave and not inFlight and not (UnitOnTaxi and UnitOnTaxi("player")) and back and not back.link and offPath(px, py) > OFF_PATH and GetTime() - lastPath > REPATH then
         -- Off the path: a new one (not too often).
         repath()
         return
+    elseif not inside and not playerCave and not inFlight and not ride and back and not back.link
+        and GetTime() - lastProbe > PROBE and GetUnitSpeed and GetUnitSpeed("player") > 0
+        and not (UnitOnTaxi and UnitOnTaxi("player")) then
+        probe()
     end
     local left = d + (rest[idx] or 0)
     local speed = (IsMounted and IsMounted()) and MOUNT or RUN
-    if target.auto and goal == target and dist(px, py, target.x, target.y) < THERE then
+    -- (a lift, tram or tunnel still ahead on the path: below a mesa, under the target, is not there)
+    local linkAhead = false
+    for j = math.max(1, idx - 1), n - 1 do
+        if path[j].link then
+            linkAhead = true
+            break
+        end
+    end
+    if target.auto and goal == target and not linkAhead
+        and (inside or (dist(px, py, target.x, target.y) < THERE and (not target.cave or inCave))) then
         -- (a route step: it stays until the route moves on - the quest done, taken or handed in)
         setMode("here", GOOD[1], GOOD[2], GOOD[3])
         line1:SetText(target.title or "")
         -- (a quest giver or the one to hand in to: who to talk to - the mark over their head shows which)
+        -- (among the mobs of a step that also has a turn-in: the objective first, the NPC once at their place)
         local _, _, who = A.Wanted()
+        if target.step and target.step.kind == "obj" and inside and dist(px, py, target.x, target.y) >= THERE then
+            who = nil
+        end
         line2:SetText(who and L.ARROW_TALK:format(who) or L.ARROW_HERE)
         return
     end
-    if atDock or (idx == n and d < ARRIVE) then
+    if atDock or (idx == n and d < ARRIVE and (not target.cave or inCave)) then
         if goal == target then
             done = GetTime()
             setMode("here", GOOD[1], GOOD[2], GOOD[3])
@@ -383,6 +510,8 @@ local function tick()
     setMode("arrow")
     if back and back.link then
         line1:SetText(L.ARROW_VIA:format(back.link))
+    elseif target.cave and not inCave and goal == target then
+        line1:SetText((target.cave.open and L.ARROW_LIFT or L.ARROW_CAVE):format(target.title or L.ARROW_TITLE))
     elseif ride then
         line1:SetText(L.ARROW_RIDE:format(areaName(ride.from.area), areaName(ride.to.area)))
     else
@@ -397,7 +526,8 @@ end
 -- A waypoint at (x, y) percent of zone map `map`. Returns false when the arrow is off or the map has no world place.
 local measuredTick = ns.Measured and ns.Measured("arrow", tick) or tick
 
-local function set(map, x, y, title, key)
+-- step: the route's step (before the first tick: whether it is done in a cave reads the step's mobs).
+local function set(map, x, y, title, key, step)
     if settings().waypointArrow == false then
         A.Clear()
         return false
@@ -407,8 +537,9 @@ local function set(map, x, y, title, key)
     if QT and QT.toWorld then cont, wx, wy = QT.toWorld(map, x, y) end
     if not (cont and wx) then return false end
     build()
-    target = { map = map, mx = x, my = y, cont = cont, x = wx, y = wy, title = title, auto = key ~= nil, key = key }
-    path, goal, ride, done, lastCont = nil, nil, nil, nil, nil
+    target = { map = map, mx = x, my = y, cont = cont, x = wx, y = wy, title = title, auto = key ~= nil, key = key,
+        step = step }
+    path, goal, ride, done, lastCont, inside = nil, nil, nil, nil, nil, false
     setMode("arrow")
     tex:SetAlpha(1)
     token = token + 1
@@ -418,12 +549,55 @@ local function set(map, x, y, title, key)
     return true
 end
 
-function A.Set(map, x, y, title)
-    return set(map, x, y, title)
+-- How far quest q has got: its finished objectives (only objective oi when given; 100 once complete); nil when it is
+-- not in the log; false when its objectives cannot be read now (a loading screen, data not in yet: no news).
+local function progress(q, oi)
+    local Q = C_QuestLog
+    if not (Q and q) then return nil end
+    local QT = ns.QT
+    if QT and QT.onQuest and not QT.onQuest(q) then return nil end
+    if Q.IsComplete and Q.IsComplete(q) then return 100 end
+    local objs = Q.GetQuestObjectives and Q.GetQuestObjectives(q)
+    if type(objs) ~= "table" or not objs[1] then return false end
+    if oi then
+        local o = objs[oi]
+        if not o then return false end
+        return o.finished and 1 or 0
+    end
+    local n = 0
+    for _, o in ipairs(objs) do
+        if o.finished then n = n + 1 end
+    end
+    return n
+end
+
+-- Whether a quest waypoint has served: the quest gone, or further on than when it was set (never on a read that
+-- tells nothing, nor on a count that fell back).
+local function served(t)
+    local now = progress(t.forQuest, t.forObjective)
+    if now == nil then return true end
+    if now == false then return false end
+    if t.progress == false or t.progress == nil then
+        t.progress = now
+        return false
+    end
+    return now > t.progress
+end
+
+-- forQuest: the quest the waypoint is for (a click on its objective, its mobs, its turn-in), objective: its index
+-- in the log when the waypoint is for one objective. Once that moves on - the objective finished, the quest complete,
+-- handed in or dropped - the waypoint has served and the route leads again.
+function A.Set(map, x, y, title, forQuest, objective)
+    local ok = set(map, x, y, title)
+    if ok and forQuest then
+        target.forQuest, target.forObjective = forQuest, objective
+        target.progress = progress(forQuest, objective)
+    end
+    return ok
 end
 
 function A.Clear()
-    target, path, goal, ride, done, lastCont = nil, nil, nil, nil, nil, nil
+    target, path, goal, ride, done, lastCont, inside = nil, nil, nil, nil, nil, nil, false
     token = token + 1
     if ticker then ticker:Cancel() end
     ticker = nil
@@ -447,14 +621,18 @@ function A.Wanted()
     local QT = ns.QT
     if st.kind == "take" and st.giverKind == 1 and st.giverId then
         wanted, wantedKind, wantedName = { [st.giverId] = true }, "take", st.label
-    elseif st.kind == "turnin" and QT and QT.field and QT.db then
-        for _, q in ipairs(st.quests or {}) do
-            local by = QT.field(QT.db.Quest, q, "finishedBy")
-            for _, id in ipairs(type(by) == "table" and by[1] or {}) do
-                wanted = wanted or {}
-                wanted[id] = true
-                wantedKind = "turnin"
-                wantedName = wantedName or QT.field(QT.db.Npc, id, "name")
+    elseif (st.kind == "turnin" or st.turnins) and QT and QT.field and QT.db then
+        -- (a stop of turn-ins, or objectives with quests handed in at the same place: whom to hand them in to)
+        for _, q in ipairs(st.turnins or st.quests or {}) do
+            -- (a quest whose objectives are still done here is not ready to hand in: no mark, no "talk to" yet)
+            if st.kind == "turnin" or not (st.doing and st.doing[q]) then
+                local by = QT.field(QT.db.Quest, q, "finishedBy")
+                for _, id in ipairs(type(by) == "table" and by[1] or {}) do
+                    wanted = wanted or {}
+                    wanted[id] = true
+                    wantedKind = "turnin"
+                    wantedName = wantedName or QT.field(QT.db.Npc, id, "name")
+                end
             end
         end
     end
@@ -465,7 +643,7 @@ end
 -- the point aimed at, the target (with .step from the route: kind, quests, giver), the first ride ({ from, to }) and
 -- the continent. All read-only.
 function A.Path()
-    if not (target and frame and frame:IsShown()) then return nil end
+    if not (target and frame and frame:IsShown()) or inside then return nil end
     return path, idx, target, ride, lastCont
 end
 
@@ -474,7 +652,7 @@ function A.Slash(rest)
     local x, y, title = (rest or ""):match("^%s*([%d%.]+)[%s,]+([%d%.]+)%s*(.*)$")
     if not x then
         if target and target.auto then
-            skipped, chosen = target.key, nil
+            skips[target.key], chosen = true, nil
             if pinned == target.key then pinned = nil end
         end
         A.Clear()
@@ -496,13 +674,36 @@ local function questName(id)
         or (QT and QT.field and QT.db and QT.field(QT.db.Quest, id, "name")) or ("#" .. id)
 end
 
-local function stepTitle(nx)
-    local q = nx.quests[1]
+local function namesOf(list)
+    local q = list[1]
     local name = q and questName(q) or ""
-    if #nx.quests > 1 then name = L.ARROW_MORE:format(name, #nx.quests - 1) end
-    if nx.kind == "take" then return L.ARROW_TAKE:format(name, nx.label or "?") end
-    if nx.kind == "turnin" then return L.ARROW_TURNIN:format(name) end
-    return nx.label and L.ARROW_DO:format(nx.label, name) or name
+    if #list > 1 then name = L.ARROW_MORE:format(name, #list - 1) end
+    return name
+end
+
+local function stepTitle(nx)
+    if nx.kind == "take" then return L.ARROW_TAKE:format(namesOf(nx.quests), nx.label or "?") end
+    if nx.kind == "turnin" then
+        local title = L.ARROW_TURNIN:format(namesOf(nx.quests))
+        -- (what is taken there right after: the route goes on with it)
+        if nx.takes then title = L.ARROW_ALSO:format(title, L.ARROW_THEN_TAKE:format(namesOf(nx.takes))) end
+        return title
+    end
+    -- (objectives here, and quests handed in at the same place: both named; a quest done and handed in at the same
+    -- place once, with its objective - it becomes a turn-in step of its own once complete)
+    local doing, turn, isDo = {}, {}, nx.doing or {}
+    for _, q in ipairs(nx.quests) do
+        if isDo[q] then doing[#doing + 1] = q end
+    end
+    for _, q in ipairs(nx.turnins or {}) do
+        if not isDo[q] then turn[#turn + 1] = q end
+    end
+    if #doing == 0 then doing = nx.quests end
+    local name = namesOf(doing)
+    local title = nx.label and L.ARROW_DO:format(nx.label, name) or name
+    if #turn > 0 then title = L.ARROW_ALSO:format(title, L.ARROW_TURNIN:format(namesOf(turn))) end
+    if nx.takes then title = L.ARROW_ALSO:format(title, L.ARROW_THEN_TAKE:format(namesOf(nx.takes))) end
+    return title
 end
 
 -- The route's next step, now (no waypoint of the player's in the way).
@@ -520,7 +721,11 @@ function follow()
         if target then A.Clear() end
         return
     end
-    if target and not target.auto then return end
+    if target and not target.auto then
+        -- (a waypoint for a quest that has moved on since: gone, the route again)
+        if not (target.forQuest and served(target)) then return end
+        A.Clear()
+    end
     local QT = ns.QT
     local nx
     if routeOn() and pinned then
@@ -537,10 +742,12 @@ function follow()
         end
         if chosen and Route.StopFor then nx = Route.StopFor(chosen) end
         if not nx then
-            local seen
-            nx, seen = Route.Next(settings().routePickups ~= false, skipped)
+            local withPicks = settings().routePickups ~= false
+            nx = Route.Next(withPicks, skips)
             -- (a skipped step stays skipped while the route still has it)
-            if not seen then skipped = nil end
+            for key in pairs(skips) do
+                if not Route.Find(withPicks, key) then skips[key] = nil end
+            end
         end
     end
     if not nx then
@@ -557,7 +764,7 @@ function follow()
         end
         return
     end
-    if not set(nx.map, nx.x, nx.y, title, nx.key) then
+    if not set(nx.map, nx.x, nx.y, title, nx.key, nx) then
         if target then A.Clear() end
         return
     end
@@ -653,13 +860,26 @@ function A.Pin(key)
     if not routeOn() then return end
     pinned, chosen = key, nil
     if target and not target.auto then A.Clear() end
-    if skipped == key then skipped = nil end
+    skips[key] = nil
     follow()
 end
 
--- The step the player right-clicked away, if any.
+-- The steps the player skipped ({ [key] = true }).
 function A.Skipped()
-    return skipped
+    return skips
+end
+
+-- Skip the route step with this key (on: true) or take it back (false); the arrow moves on at once.
+function A.Skip(key, on)
+    if not key then return end
+    skips[key] = on ~= false or nil
+    if on ~= false and pinned == key then pinned = nil end
+    if target and target.auto and target.key == key and on ~= false then
+        chosen = nil
+        A.Clear()
+    end
+    follow()
+    notify()
 end
 
 -- The pinned step, if any.
@@ -731,4 +951,7 @@ end
 A._test = {
     angle = function(fx, fy, tx, ty, facing) return atan2(ty - fy, tx - fx) - facing end,
     toLeg = toLeg,
+    stepTitle = stepTitle,
+    served = function(t) return served(t) end,
+    progress = function(q, oi) return progress(q, oi) end,
 }
