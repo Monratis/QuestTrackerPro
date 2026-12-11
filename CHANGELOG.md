@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.144
+
+- **No guide at level 60**: at the level cap the arrow no longer follows the levelling route or sends you to pick up quests; it only leads to the quest you picked in the game (quest log, map or objective tracker).
+
 ## 1.0.0.143
 
 - **Quest marker never on ordinary mobs**: only on a real rare a quest needs, on escort NPCs (to take the escort and while you walk with them), and on the NPC the arrow leads you to.

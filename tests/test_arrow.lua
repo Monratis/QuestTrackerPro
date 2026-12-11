@@ -55,5 +55,21 @@ do
     if fh then fh:close() end
     check(src ~= "" and not src:find("GetUnitSpeed%s*%(", 1), "Arrow.lua compares no GetUnitSpeed value")
 end
+-- At the level cap there is no guide: the arrow leads only to the quest the player picked in the game.
+do
+    local level, st, inLog = 59, 7, true
+    _G.UnitLevel = function() return level end
+    _G.GetMaxPlayerLevel = function() return 60 end
+    _G.C_SuperTrack = { GetSuperTrackedQuestID = function() return st end }
+    ns.QT = { onQuest = function() return inLog end }
+    check(not T.capped(), "level 59: the guide")
+    level = 60
+    check(T.capped(), "level 60: no guide")
+    check(T.pickedQuest() == 7, "the game's pick is the arrow's quest")
+    inLog = false
+    check(T.pickedQuest() == nil, "a pick no longer in the log: nothing")
+    inLog, st = true, 0
+    check(T.pickedQuest() == nil, "nothing picked: nothing")
+end
 print(("Arrow Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

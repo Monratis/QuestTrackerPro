@@ -718,6 +718,26 @@ local function routeOn()
         and not (CF and CF.Yields and CF.Yields("waypointArrow"))
 end
 
+-- At the level cap there is no guide: nothing to level for, no quests to gather. The arrow only leads to the quest
+-- the player picked in the game (the quest log, the map, the objective tracker), nowhere else.
+local function capped()
+    if GameRulesUtil and GameRulesUtil.IsPlayerAtEffectiveMaxLevel then
+        local ok, atMax = pcall(GameRulesUtil.IsPlayerAtEffectiveMaxLevel)
+        if ok and atMax then return true end
+    end
+    local cap = GetMaxPlayerLevel and GetMaxPlayerLevel() or 60
+    return (UnitLevel and UnitLevel("player") or 0) >= math.min(cap, 60)
+end
+
+-- The game's chosen quest, while it is open (0 / nil: none).
+local function pickedQuest()
+    local ST = C_SuperTrack
+    local q = ST and ST.GetSuperTrackedQuestID and ST.GetSuperTrackedQuestID()
+    local QT = ns.QT
+    if q and q ~= 0 and QT and QT.onQuest and QT.onQuest(q) then return q end
+    return nil
+end
+
 function follow()
     local Route = ns.Route
     -- (the arrow switched off: gone at once, a waypoint of the player's too)
@@ -732,7 +752,17 @@ function follow()
     end
     local QT = ns.QT
     local nx
-    if routeOn() and pinned then
+    if routeOn() and capped() then
+        -- (the level cap: only the quest the player picked, no route, no pickups, no pinned step)
+        pinned, chosen = nil, nil
+        local q = pickedQuest()
+        nx = q and Route.StopFor and Route.StopFor(q)
+        if not nx then
+            if target then A.Clear() end
+            return
+        end
+    end
+    if not nx and routeOn() and pinned then
         -- A step clicked in the panel first, while the route still has it.
         nx = Route.Find(settings().routePickups ~= false, pinned)
         if not nx then pinned = nil end
@@ -827,6 +857,12 @@ if CreateFrame then
             return
         end
         if not routeOn() then return end
+        if capped() then
+            -- (the level cap: the arrow follows the game's pick alone, the old target gone with it)
+            if target and not target.auto then A.Clear() end
+            follow()
+            return
+        end
         stOurs = false
         local nx = ns.Route.StopFor and ns.Route.StopFor(q)
         if not nx then
@@ -856,12 +892,12 @@ end
 
 -- Whether the route leads the arrow now (no waypoint of the player's, the option on).
 function A.RouteOn()
-    return routeOn() and true or false
+    return routeOn() and not capped() and true or false
 end
 
 -- The arrow goes to the route step with this key first (a click in the panel), while the route still has it.
 function A.Pin(key)
-    if not routeOn() then return end
+    if not routeOn() or capped() then return end
     pinned, chosen = key, nil
     if target and not target.auto then A.Clear() end
     skips[key] = nil
@@ -958,4 +994,6 @@ A._test = {
     stepTitle = stepTitle,
     served = function(t) return served(t) end,
     progress = function(q, oi) return progress(q, oi) end,
+    capped = capped,
+    pickedQuest = pickedQuest,
 }
