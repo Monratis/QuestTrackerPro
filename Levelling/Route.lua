@@ -22,6 +22,8 @@ ns.Route = Route
 local GRID = 100           -- yards: the cells spawn points are counted in
 local MERGE = 150          -- yards: stops this close are one
 local EXACT = 9            -- stops ordered exactly
+local TURNIN_W = 0.5       -- a stop's weight in the order: 1, and this much more for each quest handed in there...
+local TURNIN_MAX = 3       -- ...up to this much more
 local LIMIT = 24           -- stops routed at all (the nearest ones)
 local REPLAN = 200         -- yards walked from where the plan was made before planning again
 local REPLAN_SECONDS = 20
@@ -616,6 +618,13 @@ local function buildStops(list, pos)
     end
     for i, st in ipairs(stops) do
         st.i = i
+        -- (how much the stop waits: a hand-in of several quests counts more - their XP, the level and the next
+        -- quests come when they are handed in)
+        local tin = 0
+        for _, m in ipairs(st.members) do
+            if m.kind == "turnin" then tin = tin + 1 end
+        end
+        st.wt = 1 + math.min(TURNIN_MAX, TURNIN_W * tin)
         -- (where Walk.lua measures walks to and from it)
         st.place = { cont = pos.cont, x = st.x, y = st.y }
     end
@@ -648,13 +657,17 @@ local function has(mask, i) return floor(mask / POW[i]) % 2 == 1 end
 -- The cost of an order: the walk, plus LATE of the walk counted again for every stop still waiting at its end (the
 -- time each stop is reached, summed): of two orders about as long, the one doing what is close first wins - the
 -- quests near the player are done now, not after a trip to the far end of the zone and back.
+-- (each stop counts its weight `wt`: a hand-in of several quests waits more than a camp - see buildStops)
 local LATE = 0.2
-local function legWeight(n, done) return 1 + LATE * (n - done) end
+local function legWeight(waiting) return 1 + LATE * waiting end
+local function wtOf(s) return s.wt or 1 end
 
 local function pathCost(order, stops, pos)
-    local cost, at, n = 0, pos, #order
-    for k, i in ipairs(order) do
-        cost = cost + dist(at, stops[i]) * legWeight(n, k - 1)
+    local cost, at, waiting = 0, pos, 0
+    for _, i in ipairs(order) do waiting = waiting + wtOf(stops[i]) end
+    for _, i in ipairs(order) do
+        cost = cost + dist(at, stops[i]) * legWeight(waiting)
+        waiting = waiting - wtOf(stops[i])
         at = stops[i]
     end
     return cost
@@ -684,13 +697,18 @@ local function exact(stops, pos, free)
         end
         return true
     end
+    local total = 0
+    for k = 1, n do total = total + wtOf(stops[k]) end
     for k = 1, n do
-        if ready(0, k) then cost[idx(POW[k], k)] = dist(pos, stops[k]) * legWeight(n, 0) end
+        if ready(0, k) then cost[idx(POW[k], k)] = dist(pos, stops[k]) * legWeight(total) end
     end
-    local size = { [0] = 0 } -- stops in each mask
+    local wsum = { [0] = 0 } -- the weight of the stops in each mask
     for mask = 1, full do
-        size[mask] = size[floor(mask / 2)] + mask % 2
-        local w = legWeight(n, size[mask])
+        -- (the mask less its lowest stop)
+        local k = 1
+        while floor(mask / POW[k]) % 2 == 0 do k = k + 1 end
+        wsum[mask] = wsum[mask - POW[k]] + wtOf(stops[k])
+        local w = legWeight(total - wsum[mask])
         for j = 1, n do
             local c = cost[idx(mask, j)]
             if c then
@@ -723,7 +741,7 @@ local function exact(stops, pos, free)
     return order
 end
 
--- Nearest ready stop first, then single stops moved to cheaper places while the order stays valid.
+-- Nearest ready stop first (by its weight), then single stops moved to cheaper places while the order stays valid.
 local function heuristic(stops, pos)
     local n = #stops
     local order, used, at = {}, {}, pos
@@ -738,7 +756,8 @@ local function heuristic(stops, pos)
                         break
                     end
                 end
-                local d = dist(at, stops[k]) + (ok and 0 or 1e7) -- a stop not ready yet only when nothing is
+                -- (a stop not ready yet only when nothing is; a heavier stop - several hand-ins - counts as nearer)
+                local d = dist(at, stops[k]) / wtOf(stops[k]) + (ok and 0 or 1e7)
                 if not bestD or d < bestD then best, bestD = k, d end
             end
         end

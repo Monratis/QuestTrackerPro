@@ -85,6 +85,26 @@ list = { { id = 1 }, { id = 3, complete = true } }
 R.Order(list, pos, 40)
 check(list[2].routeStep == 1 and list[1].routeStep == 2, "turn-in on the way comes first")
 
+-- Five quests handed in at one stop count more than one camp: with the hand-in a little farther than the camp the
+-- other way, it is handed in first (the XP and the next quests come sooner); a single hand-in there would not be.
+do
+    local function run(n)
+        R.Forget()
+        local l = { { id = 60 } }
+        quest(60, { { "Kobold", { { 600, 0 } } } }, { { 600, 10 } })
+        for k = 1, n do
+            quest(60 + k, nil, { { -800, 0 } })
+            l[#l + 1] = { id = 60 + k, complete = true }
+        end
+        R.Order(l, pos, 40)
+        return l
+    end
+    local l = run(5)
+    check(l[2].routeStep == 1 and l[1].routeStep == 2, "five hand-ins at one stop: handed in first")
+    l = run(1)
+    check(l[1].routeStep == 1 and l[2].routeStep == 2, "one hand-in the other way: the nearer camp first")
+end
+
 -- Quests too hard yet and quests elsewhere get no step.
 R.Forget()
 quest(4, { { "Ogre", { { 100, 100, 2 } } } }, { { 100, 100, 2 } })

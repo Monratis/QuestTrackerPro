@@ -203,6 +203,7 @@ function ns.InitDB()
     if q.wwtIntegration == nil then q.wwtIntegration = true end
     if q.plater == nil then q.plater = true end
     if q.plateIcons == nil then q.plateIcons = true end
+    if q.questMarker ~= "square" and q.questMarker ~= "star" and q.questMarker ~= "off" then q.questMarker = "square" end
     if q.lootReminder == nil then q.lootReminder = true end
     if q.lootReminderParty == nil then q.lootReminderParty = true end
     if q.weeklyHideDone == nil then q.weeklyHideDone = true end

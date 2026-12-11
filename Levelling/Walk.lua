@@ -13,6 +13,7 @@ ns.Walk = Walk
 local MAX_KEPT = 4000      -- walks kept at most (all forgotten past it)
 local RUN = 7              -- yards a second on foot
 local MOUNT = 11           -- yards a second mounted (60%)
+local ROADS = 0.6          -- a road walk's yards in the graph against its length (tools/navgen/build.py ROAD)
 
 local floor, sqrt = math.floor, math.sqrt
 
@@ -485,9 +486,10 @@ function Walk.SecondsMany(here, targets, onReady)
             if y then best = y / sp end
         end
         for _, d in ipairs(docks) do
-            -- (the straight line is the shortest a walk can be: a dock that cannot beat the best so far is not asked)
+            -- (the straight line is the shortest a walk can be - along a road the graph counts a walk at ROADS of its
+            -- yards: a dock that cannot beat the best so far is not asked)
             if at[d] and d.cont == t.cont
-                and not (best and at[d] + sqrt((d.x - t.x) ^ 2 + (d.y - t.y) ^ 2) / sp >= best) then
+                and not (best and at[d] + ROADS * sqrt((d.x - t.x) ^ 2 + (d.y - t.y) ^ 2) / sp >= best) then
                 local y = walk(d, t)
                 if y and (not best or at[d] + y / sp < best) then
                     best = at[d] + y / sp

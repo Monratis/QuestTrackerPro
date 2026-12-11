@@ -321,7 +321,9 @@ def merge_caves(caves):
 # rectangles of grid cells - with the lifts' bottom ends (links.py) as its entrances; `extra`: the ride and the wait,
 # in yards. Whether the player is up there: the terrain has one height per place, so the place alone tells.
 MESAS = {
-    "kalimdor": [{"zone": "Thunder Bluff", "zmin": 90, "lifts": "Thunder Bluff lift", "extra": 150}],
+    "kalimdor": [{"zone": "Thunder Bluff", "zmin": 90, "lifts": "Thunder Bluff lift", "extra": 150},
+                 # (Freewind Post: a subzone - its two mesas by their box, world x0, y0, x1, y1)
+                 {"box": (-5530, -2520, -5350, -2240), "zmin": 50, "lifts": "Freewind Post lift", "extra": 150}],
 }
 
 
@@ -332,7 +334,15 @@ def mesas_of(name):
     z, names = gates.zone_ids(name)
     out = []
     for m in MESAS.get(name, []):
-        top = np.isin(z, names[m["zone"]]) & (cost > 0) & (h > m["zmin"])
+        if "box" in m:
+            x0, y0, x1, y1 = m["box"]
+            ra, ca = grid.cell_of(x1, y1)
+            rb, cb = grid.cell_of(x0, y0)
+            inside = np.zeros(h.shape, bool)
+            inside[min(ra, rb):max(ra, rb) + 1, min(ca, cb):max(ca, cb) + 1] = True
+        else:
+            inside = np.isin(z, names[m["zone"]])
+        top = inside & (cost > 0) & (h > m["zmin"])
         rows = np.nonzero(top.any(axis=1))[0]
         rects = []
         for r in rows:

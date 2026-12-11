@@ -309,6 +309,8 @@ Nav.LINKS = {
         { "Thunder Bluff bridge north", -1083, 217, -1142, 208 },
         { "Thunder Bluff bridge south", -1083, -200, -1142, -158 },
         { "Thunder Bluff bridge west", -1362, -104, -1308, -100 },
+        { "Freewind Post lift", -5388, -2504, -5412, -2462 },
+        { "Freewind Post bridge", -5421, -2404, -5421, -2288 },
         { "Timbermaw to Moonglade", 6754, -2111, 7075, -2108 },
         { "Timbermaw to Winterspring", 6754, -2111, 6758, -2200 },
         { "Rut'theran portal", 8653, 970, 9952, 2419 },

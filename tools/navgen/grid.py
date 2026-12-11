@@ -72,6 +72,47 @@ def load(name):
     return h, cost, area
 
 
+QUAD_SLOPE = 52.0   # degrees between two neighbouring terrain quads (4.17 yards): steeper is a wall in game
+
+
+def steep(name):
+    """The steps between cells that cross a wall at the terrain's own resolution (cell heights are means of 2x2
+    quads: a cliff a few yards high hides in them). -> (east, south) bool [SIZE,SIZE]: the step from [r,c] to
+    [r,c+1] / [r+1,c] climbs a wall in both of its two lanes of quads. Holes (cave and building entrances) are no
+    walls."""
+    folder = os.path.join(CACHE, name)
+    cached = os.path.join(folder, "steep.npz")
+    if os.path.exists(cached):
+        z = np.load(cached)
+        if "slope" in z and float(z["slope"]) == QUAD_SLOPE:
+            return z["east"], z["south"]
+    tiles = json.load(open(os.path.join(folder, "tiles.json")))
+    Q = SIZE * 2
+    hq = np.full((Q, Q), np.nan, np.float32)
+    for t in tiles:
+        path = os.path.join(folder, "%d_%d.adt" % (t["x"], t["y"]))
+        if not os.path.exists(path):
+            continue
+        cls, hh, _ = terrain.read_adt(path)
+        hh = hh.astype(np.float32).copy()
+        hh[(cls == terrain.HOLE) | (cls == terrain.NONE)] = np.nan
+        r0, c0 = t["y"] * 2 * N, t["x"] * 2 * N
+        hq[r0:r0 + 2 * N, c0:c0 + 2 * N] = hh
+    lim = math.tan(math.radians(QUAD_SLOPE)) * terrain.QUAD
+    with np.errstate(invalid="ignore"):
+        we = np.abs(hq[:, 1:] - hq[:, :-1]) > lim      # [q, j]: between quad columns j and j+1
+        ws = np.abs(hq[1:, :] - hq[:-1, :]) > lim      # [i, q]: between quad rows i and i+1
+    we = np.concatenate([we, np.zeros((Q, 1), bool)], axis=1)
+    ws = np.concatenate([ws, np.zeros((1, Q), bool)], axis=0)
+    # east step of cell column c: quad transitions 2c, 2c+1, 2c+2 in lanes 2r and 2r+1
+    lane = we[:, 0::2] | we[:, 1::2] | np.concatenate([we[:, 2::2], np.zeros((Q, 1), bool)], axis=1)
+    east = lane[0::2, :] & lane[1::2, :]
+    lane = ws[0::2, :] | ws[1::2, :] | np.concatenate([ws[2::2, :], np.zeros((1, Q), bool)], axis=0)
+    south = lane[:, 0::2] & lane[:, 1::2]
+    np.savez_compressed(cached, east=east, south=south, slope=np.float32(QUAD_SLOPE))
+    return east, south
+
+
 def steps(h, cost):
     """-> list of 8 bool arrays: may one walk from [r,c] to [r+dr,c+dc] (both ways)."""
     out = []

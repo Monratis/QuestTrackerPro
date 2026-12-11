@@ -836,10 +836,17 @@ local function addRef(map, key, questID, i, item)
 end
 
 function buildIndex()
-    index = { npc = {}, item = {}, object = {} }
+    index = { npc = {}, item = {}, object = {}, finish = {} }
     for n = 1, C_QuestLog.GetNumQuestLogEntries() do
         local info = C_QuestLog.GetInfo(n)
         local questID = info and not info.isHeader and info.questID
+        -- (a finished quest: the NPCs it is handed in to, for the quest marker on nameplates)
+        if questID and questID > 0 and C_QuestLog.IsComplete and C_QuestLog.IsComplete(questID) then
+            local by = dbField("Quest", questID, "finishedBy")
+            for _, npc in ipairs(type(by) == "table" and type(by[1]) == "table" and by[1] or {}) do
+                index.finish[npc] = true
+            end
+        end
         local list = questID and questID > 0 and C_QuestLog.GetQuestObjectives(questID)
         if list and #list > 0 then
             for i, t in ipairs(targets(questID, list)) do
@@ -1539,10 +1546,50 @@ local function plateAnchor(plate)
     return plate
 end
 
+-- The quest marker: the game's own raid marker look (square or star, the player's choice) over every NPC that
+-- matters to a quest - a mob to kill or loot, a quest giver, the NPC to hand in to. Drawn by us and seen only by
+-- the player: the game does not let an addon set a real raid marker (SetRaidTarget is Blizzard-UI only).
+local MARKER_TEX = { square = [[Interface\TargetingFrame\UI-RaidTargetingIcon_6]],
+    star = [[Interface\TargetingFrame\UI-RaidTargetingIcon_1]] }
+local plateMarks = {} -- nameplate frame -> our marker frame
+
+local function markerTexture()
+    local m = settings().questMarker
+    if m == nil then m = "square" end
+    return MARKER_TEX[m]
+end
+
 local function hidePlateIcon(plate)
     if not plate or (plate.IsForbidden and plate:IsForbidden()) then return end
     local f = plateIcons[plate]
     if f then f:Hide() end
+    local m = plateMarks[plate]
+    if m then m:Hide() end
+end
+
+-- Next to the health bar's left end; a plate without a bar: over the head, or left of our icon there.
+local function showPlateMark(plate, anchor, tex)
+    local m = plateMarks[plate]
+    if not m then
+        m = CreateFrame("Frame", nil, plate)
+        m:EnableMouse(false)
+        m.icon = m:CreateTexture(nil, "ARTWORK")
+        m.icon:SetAllPoints(m)
+        plateMarks[plate] = m
+    end
+    m:SetFrameStrata("HIGH")
+    m:SetFrameLevel(10)
+    m:SetSize(20, 20)
+    m:ClearAllPoints()
+    if anchor ~= plate then
+        m:SetPoint("RIGHT", anchor, "LEFT", -4, 0)
+    elseif plateIcons[plate] and plateIcons[plate]:IsShown() then
+        m:SetPoint("RIGHT", plateIcons[plate], "LEFT", -2, 0)
+    else
+        m:SetPoint("BOTTOM", plate, "TOP", 0, 2)
+    end
+    m.icon:SetTexture(tex)
+    m:Show()
 end
 
 local function updatePlateIcon(unit)
@@ -1555,7 +1602,9 @@ local function updatePlateIcon(unit)
     -- the kill and loot marks are set to.
     local wanted, wantedKind = nil, nil
     if ns.Arrow and ns.Arrow.Wanted then wanted, wantedKind = ns.Arrow.Wanted() end
-    if (wanted or plateIconsOn()) and not secret(dead) and not dead then
+    local markTex = markerTexture()
+    local marked = false
+    if (wanted or markTex or plateIconsOn()) and not secret(dead) and not dead then
         local guid = UnitGUID(unit)
         if guid and not secret(guid) and type(guid) == "string" then
             local gtype, _, _, _, _, id = strsplit("-", guid)
@@ -1566,12 +1615,17 @@ local function updatePlateIcon(unit)
                 elseif plateIconsOn() then
                     kind = plateIconKind(npc)
                 end
+                if markTex and npc then
+                    marked = (kind or (wanted and wanted[npc]) or (not plateIconsOn() and plateIconKind(npc))
+                        or (index and index.finish[npc]) or (ns.QG_Gives and ns.QG_Gives(npc))) and true or false
+                end
             end
         end
     end
     if kind == "kill" and platerMarksKills() then kind = nil end
     if not kind then
         hidePlateIcon(plate)
+        if marked then showPlateMark(plate, plateAnchor(plate), markTex) end
         return
     end
     local f = plateIcons[plate]
@@ -1610,6 +1664,8 @@ local function updatePlateIcon(unit)
         end
         f.bounce:Play()
         f:Show()
+        if marked then showPlateMark(plate, anchor, markTex)
+        elseif plateMarks[plate] then plateMarks[plate]:Hide() end
         return
     end
     f:SetSize(18, 18)
@@ -1626,6 +1682,8 @@ local function updatePlateIcon(unit)
         f.icon:SetTexCoord(2 / 32, 26 / 32, 1 / 32, 31 / 32)
     end
     f:Show()
+    if marked then showPlateMark(plate, anchor, markTex)
+    elseif plateMarks[plate] then plateMarks[plate]:Hide() end
 end
 
 local function refreshPlatePass()

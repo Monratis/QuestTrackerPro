@@ -33,6 +33,11 @@ LINKS = {
         {"name": "Thunder Bluff bridge north", "dz": True, "a": (-1083, 217), "b": (-1142, 208), "factor": 1.1},
         {"name": "Thunder Bluff bridge south", "dz": True, "a": (-1083, -200), "b": (-1142, -158), "factor": 1.1},
         {"name": "Thunder Bluff bridge west", "dz": True, "a": (-1362, -104), "b": (-1308, -100), "factor": 1.1},
+        # Freewind Post (Thousand Needles): the lift up from the canyon floor - the WMO 112647, its groups "bottom"
+        # (the landing below) and "elevator" (the shaft at the mesa's edge) - and the rope bridge between its two mesas
+        # (over a gorge 125 yards deep: ends from the terrain)
+        {"name": "Freewind Post lift", "dz": True, "a": (-5388, -2504), "b": (-5412, -2462), "yards": 150},
+        {"name": "Freewind Post bridge", "dz": True, "a": (-5421, -2404), "b": (-5421, -2288), "factor": 1.1},
         # Timbermaw Hold (Felwood): the tunnel on to Moonglade and to Winterspring (the walk through the hold)
         {"name": "Timbermaw to Moonglade", "a": (6754, -2111), "b": (7075, -2108), "yards": 450},
         {"name": "Timbermaw to Winterspring", "a": (6754, -2111), "b": (6758, -2200), "yards": 600},

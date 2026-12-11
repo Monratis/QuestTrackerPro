@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.141
+
+- **New: quest marker on nameplates.** A square or star like the game's raid markers next to every NPC that matters to your quests: mobs to kill or loot, quest givers with a quest for you, the NPC to hand a finished quest in to. Only you see it (addons may not set real raid markers). Square, Star or Off in the options (map page).
+- **Route: several quests to hand in at one place come first** when they are not much farther than the next camp, so the XP and the follow-up quests come sooner.
+- **The arrow's way no longer climbs walls**: steep cliffs a few yards high are walls now, roads count a little more, and Freewind Post is reached by its lift and bridge.
+
 ## 1.0.0.140
 
 - Fixed a Lua error from the arrow every moment you moved ("attempt to compare a secret number value").
