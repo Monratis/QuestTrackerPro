@@ -691,5 +691,96 @@ complete = true
 _G.GetTime = function() return 200 end
 check(#G(500, "turnin") == 1 and G(500, "turnin")[1].game, "complete quest without data: its turn-in at the game's mark")
 
+-- 14. A flight master near the player whose flight path the character does not know: said once (and not when the
+-- game's flight points know it, nor after the flight map was opened at them).
+local function band(a, b)
+    local r, v = 0, 1
+    while a > 0 and b > 0 do
+        if a % 2 == 1 and b % 2 == 1 then r = r + v end
+        a, b, v = math.floor(a / 2), math.floor(b / 2), v * 2
+    end
+    return r
+end
+local function flightRun(nodes, opened)
+    setupEnv()
+    _G.bit = { band = band }
+    _G.IsInInstance = function() return false end
+    _G.QuestTrackerProDB = nil
+    local sounds = 0
+    _G.PlaySound = function() sounds = sounds + 1 end
+    _G.C_TaxiMap = { GetTaxiNodesForMap = function() return nodes end }
+    local Q = _G.LibQuestieDB
+    Q.Enum.npcFlags = { FLIGHT_MASTER = 8 }
+    local get = Q.Npc.Get
+    Q.Npc.Get = function(id, key)
+        if id == 352 then
+            local fm = { name = "Dungar Longdrink", npcFlags = 8 + 2, spawns = { [1581] = { { 50, 50 } } } }
+            return fm[key]
+        end
+        return get(id, key)
+    end
+    Q.Npc.GetAllIds = function() return { 11867, 352 } end
+    local fns = loadAddon()
+    local tick = fns.TrackerShare.C.flightTick
+    if opened then
+        _G.UnitGUID = function(u) if u == "npc" then return "Creature-0-1-2-3-352-0000" end end
+        fireEvent("TAXIMAP_OPENED")
+    end
+    tick() -- finds the flight masters
+    for _, t in ipairs(timers) do t.fn() end
+    tick()
+    local first = sounds
+    tick()
+    return first, sounds
+end
+local first, again = flightRun({})
+check(first == 1 and again == 1, "an unknown flight master near: said once (" .. first .. ", " .. again .. ")")
+first = flightRun({ { nodeID = 1, position = { x = 0.5, y = 0.5 }, isUndiscovered = false } })
+check(first == 0, "a flight point the game knows there: nothing said")
+first = flightRun({ { nodeID = 1, position = { x = 0.5, y = 0.5 }, isUndiscovered = true } })
+check(first == 1, "a flight point the game marks undiscovered there: said")
+first = flightRun({}, true)
+check(first == 0, "the flight map opened at them: known")
+-- The other side's flight point next to it says nothing about this one.
+first = flightRun({ { nodeID = 2, position = { x = 0.5, y = 0.5 }, isUndiscovered = false, faction = 1 },
+    { nodeID = 1, position = { x = 0.5, y = 0.5 }, isUndiscovered = true, faction = 2 } })
+check(first == 1, "a known flight point of the other side there: still said")
+-- Known when it was on the flight map last opened (anywhere).
+do
+    local saved
+    local function run()
+        setupEnv()
+        _G.bit = { band = band }
+        _G.IsInInstance = function() return false end
+        _G.QuestTrackerProDB = saved
+        local sounds = 0
+        _G.PlaySound = function() sounds = sounds + 1 end
+        _G.C_TaxiMap = { GetTaxiNodesForMap = function() return {} end,
+            GetAllTaxiNodes = function() return { { nodeID = 1, position = { x = 0.5, y = 0.5 }, state = 1 } } end }
+        _G.GetTaxiMapID = function() return 1415 end
+        local Q = _G.LibQuestieDB
+        Q.Enum.npcFlags = { FLIGHT_MASTER = 8 }
+        local get = Q.Npc.Get
+        Q.Npc.Get = function(id, key)
+            if id == 352 then return ({ name = "Dungar Longdrink", npcFlags = 8, spawns = { [1581] = { { 50, 50 } } } })[key] end
+            return get(id, key)
+        end
+        Q.Npc.GetAllIds = function() return { 352 } end
+        local fns = loadAddon()
+        return fns, function() return sounds end
+    end
+    local fns = run()
+    _G.UnitGUID = function(u) if u == "npc" then return "Creature-0-1-2-3-999-0000" end end
+    fireEvent("TAXIMAP_OPENED")
+    saved = _G.QuestTrackerProDB
+    check(type(saved.flightNodes) == "table" and #saved.flightNodes == 1, "the known flight points saved")
+    local fns2, count = run()
+    local tick = fns2.TrackerShare.C.flightTick
+    tick()
+    for _, t in ipairs(timers) do t.fn() end
+    tick()
+    check(count() == 0, "a flight point saved from the flight map: nothing said")
+end
+
 print(("Reward Usability Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

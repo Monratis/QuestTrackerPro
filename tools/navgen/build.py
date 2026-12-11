@@ -39,6 +39,11 @@ ROAD = 0.7     # a road cell's cost against the same ground off the road
 SHAPE_OFF = 1.5   # cells (12.5 yards): an in-tile walk straying this far from the straight line gets its shape stored
 SHAPE_TOL = 0.8   # cells: Douglas-Peucker tolerance of a stored shape
 SHAPE_MAX = 12    # points of a stored shape at most
+SWIM = 5.0     # a deep water cell's cost (the grid's 2.0 is too cheap: nobody swims a river next to a bridge)
+BRIDGE = 8     # cells (66 yards): water at most this wide with a road leading to it on both banks, in a line, is a bridge
+CLIMB = 1.0    # yards added per yard of height climbed or gone down (a way round a hill beats one over it)
+STEEP = 0.7    # a step steeper than this (35 degrees)...
+STEEP_COST = 3.0   # ...costs this many times its length (a slope the grid calls walkable may be a cliff in game)
 LINK_DZ = 15   # yards: a "dz" link's end is snapped to ground at about the height of its given point
 
 
@@ -76,7 +81,7 @@ def local_components(walk, ts):
     return lab
 
 
-def dijkstra(src, tc, ts):
+def dijkstra(src, tc, ts, th):
     """Walk (yards) from cell src to every cell of the tile, and each cell's previous cell on it (r*N+c, -1 none)."""
     dist = np.full((N, N), np.inf)
     prev = np.full((N, N), -1, np.int32)
@@ -86,11 +91,16 @@ def dijkstra(src, tc, ts):
         d, a, b = heapq.heappop(heap)
         if d > dist[a, b]:
             continue
-        ca = tc[a, b]
+        ca, ha = tc[a, b], th[a, b]
         for k, (dr, dc) in enumerate(grid.DIRS):
             if ts[k][a, b]:
                 x, y = a + dr, b + dc
-                nd = d + grid.CELL * (SQ2 if dr and dc else 1.0) * (ca + tc[x, y]) * 0.5
+                ln = grid.CELL * (SQ2 if dr and dc else 1.0)
+                dz = abs(float(th[x, y]) - float(ha))
+                step = ln * (ca + tc[x, y]) * 0.5
+                if dz > STEEP * ln:
+                    step *= STEEP_COST
+                nd = d + step + CLIMB * dz
                 if nd < dist[x, y]:
                     dist[x, y] = nd
                     prev[x, y] = a * N + b
@@ -140,14 +150,59 @@ def shape_of(prev, a, b):
     return pts
 
 
+def shifted(a, dr, dc):
+    """a moved so that out[r, c] = a[r + dr, c + dc] (False off the edge)."""
+    out = np.zeros_like(a)
+    n = a.shape[0]
+    rs, rt = slice(max(0, -dr), n - max(0, dr)), slice(max(0, dr), n - max(0, -dr))
+    cs, ct = slice(max(0, -dc), n - max(0, dc)), slice(max(0, dc), n - max(0, -dc))
+    out[rs, cs] = a[rt, ct]
+    return out
+
+
 def build(name):
     h, cost, _ = grid.load(name)
     # Roads (roads.py, from the terrain's textures): cheaper, so the way keeps to them - a road up to 1 / ROAD
     # longer than across country is taken (and walks along roads count a little shorter).
     roads_at = os.path.join(grid.CACHE, name, "roads.npz")
     road = np.zeros(cost.shape, bool)
+    deep = cost == np.float32(grid.COST[grid.terrain.DEEP])
+    water = deep | (cost == np.float32(grid.COST[grid.terrain.SHALLOW]))
     if os.path.exists(roads_at):
         road = np.load(roads_at)["road"]
+        # Bridges: the terrain has the river under them, not the bridge - water in a line between road on both
+        # banks (at most BRIDGE cells across) is walked as road.
+        # (the bridge's height: halfway between the banks' road, not the river bed below it)
+        bridge = np.zeros_like(road)
+        h = h.copy()
+        land_road = road & ~water
+        for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)):
+            # (each side: the first road on land along the line, and the road going on away from the water past
+            # it - a road along the bank is no bridge's end; both sides together at most BRIDGE cells apart)
+            reach, bank, steps = [], [], []
+            for sg in (1, -1):
+                got = np.zeros_like(road)
+                hv = np.full(h.shape, np.nan, np.float32)
+                kv = np.zeros(h.shape, np.int16)
+                still = np.ones_like(road)
+                for k in range(1, BRIDGE + 1):
+                    sr, sc = sg * k * dr, sg * k * dc
+                    hit = still & ~got & shifted(land_road, sr, sc) & shifted(land_road, sr + sg * dr, sc + sg * dc)
+                    hv[hit] = shifted(h, sr, sc)[hit]
+                    kv[hit] = k
+                    got |= hit
+                    still &= shifted(water, sr, sc)
+                reach.append(got)
+                bank.append(hv)
+                steps.append(kv)
+            new = water & reach[0] & reach[1] & ~bridge & (steps[0] + steps[1] - 1 <= BRIDGE)
+            h[new] = ((bank[0] + bank[1]) * 0.5)[new]
+            bridge |= new
+        road = road | bridge
+        print(name, "bridge cells:", int(bridge.sum()))
+        cost = np.where(road & water, 1.0, cost).astype(cost.dtype)
+    cost = np.where(deep & ~road, SWIM, cost).astype(cost.dtype)
+    if road.any():
         cost = np.where(road & (cost > 0), cost * ROAD, cost).astype(cost.dtype)
         print(name, "road cells:", int((road & (cost > 0)).sum()))
     st = grid.steps(h, cost)
@@ -280,13 +335,14 @@ def build(name):
         r0, c0 = ty * N, tx * N
         tw = walk[r0:r0 + N, c0:c0 + N]
         tc = cost[r0:r0 + N, c0:c0 + N]
+        th = h[r0:r0 + N, c0:c0 + N]
         ts = tile_steps(cost, st, ty, tx)
         lab = labs.get(t)
         if lab is None:
             lab = local_components(tw, ts)
         mine = nodes_of[t]
         assert len(mine) <= 255, ("too many nodes in a tile", t, len(mine))
-        runs = [dijkstra((nodes[i][2], nodes[i][3]), tc, ts) for i in mine]
+        runs = [dijkstra((nodes[i][2], nodes[i][3]), tc, ts, th) for i in mine]
         dists = [d for d, _ in runs]
         shapes = []              # (a, b, inner points) per walk between two nodes of the tile
         # Areas renumbered 1..k: only those a node stands in (the others cannot be joined: 0).

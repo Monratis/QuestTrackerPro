@@ -47,6 +47,7 @@ local token = 0        -- the path asked for last (older answers are dropped)
 local lastPath = -1e9
 local lastCont
 local px, py           -- the player, last tick
+local moving = false   -- the player moved since the last tick
 local frame, tex, line1, line2, ticker
 local pos = {}
 local done             -- GetTime() of arriving, the arrow goes a moment later
@@ -389,6 +390,9 @@ local function tick()
         return
     end
     showFrame(true)
+    -- (moving: the player's own place against the last tick - GetUnitSpeed may answer a secret value, which an
+    -- addon cannot compare)
+    moving = px ~= nil and (p.wx - px) ^ 2 + (p.wy - py) ^ 2 > 0.25
     px, py = p.wx, p.wy
     -- A target inside a cave (Caves.lua): reached through its entrance (Walk.Path goes there first). Standing on the
     -- hill above it is not there; inside the cave the walls make the path's legs meaningless (no new path). (Before
@@ -452,7 +456,7 @@ local function tick()
         -- from the dock and off the sea lane, so walking on deck does not count)
         local there = dist(px, py, ride.to.x, ride.to.y) < 150
         local left = dist(px, py, ride.from.x, ride.from.y) > 400 and toLeg(px, py, ride.from, ride.to) > 300
-            and GetUnitSpeed and GetUnitSpeed("player") > 0
+            and moving
         if (there or left) and GetTime() - lastPath > REPATH then
             repath()
             return
@@ -462,7 +466,7 @@ local function tick()
         repath()
         return
     elseif not inside and not playerCave and not inFlight and not ride and back and not back.link
-        and GetTime() - lastProbe > PROBE and GetUnitSpeed and GetUnitSpeed("player") > 0
+        and GetTime() - lastProbe > PROBE and moving
         and not (UnitOnTaxi and UnitOnTaxi("player")) then
         probe()
     end

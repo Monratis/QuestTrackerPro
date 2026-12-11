@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.140
+
+- Fixed a Lua error from the arrow every moment you moved ("attempt to compare a secret number value").
+- **The arrow's way crosses water by bridges and goes round hills**: swimming counts as slow, water a road leads to from both banks is a bridge, and climbing or steep slopes cost extra, so a way round a hill wins when it is not much longer.
+- **New: flight master reminder.** Near a flight master of your side whose flight path you do not know yet, a note says so, so you do not walk past it. Opening the flight map remembers every flight path you know. Off in the options (Tracker page).
+
 ## 1.0.0.139
 
 - **The arrow keeps to roads.** The way it leads (and the dotted trail) follows the roads the game's terrain shows instead of cutting across fields, and it adapts as you walk: when a shorter way opens up from where you are, it takes it. Nothing is worked out while you are on a flight path.

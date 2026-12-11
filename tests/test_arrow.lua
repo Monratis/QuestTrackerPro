@@ -47,5 +47,13 @@ do
     complete, inLog = false, false
     check(T.served(w), "quest gone: served")
 end
+-- In game GetUnitSpeed may answer a secret number: comparing it raised "attempt to compare a secret number value"
+-- every tick. Moving is told from the player's own place instead.
+do
+    local fh = io.open("Levelling/Arrow.lua", "r")
+    local src = fh and fh:read("*a") or ""
+    if fh then fh:close() end
+    check(src ~= "" and not src:find("GetUnitSpeed%s*%(", 1), "Arrow.lua compares no GetUnitSpeed value")
+end
 print(("Arrow Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
