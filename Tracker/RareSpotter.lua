@@ -73,6 +73,8 @@ function C.rareSpotter()
         if C.spotDirty or GetTime() - wantedAt > WANTED_TTL then
             C.spotDirty = nil
             rebuild()
+            -- (the quest marker on nameplates follows the new list)
+            if ns.PlateIcons_Refresh then ns.PlateIcons_Refresh() end
         end
         if not next(wanted) then return end
         for _, n in ipairs(nearbyNpcs(buf)) do
@@ -101,6 +103,11 @@ function C.rareSpotter()
                 end
             end
         end
+    end
+
+    -- The quest marker on nameplates (QuestProgress.lua): is this NPC a rare quest mob we would alert about?
+    ns.QT_RareWanted = function(npcID)
+        return settings().rareAlert ~= false and wanted[npcID] ~= nil
     end
 
     local starter = CreateFrame("Frame")
