@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.145
+
+- **Arrow leads you to your corpse**: when you are a ghost, the arrow points to your body (whichever zone you released in) and returns to the route once you are alive again.
+
 ## 1.0.0.144
 
 - **No guide at level 60**: at the level cap the arrow no longer follows the levelling route or sends you to pick up quests; it only leads to the quest you picked in the game (quest log, map or objective tracker).

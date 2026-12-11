@@ -738,12 +738,47 @@ local function pickedQuest()
     return nil
 end
 
+-- A ghost's way back: where the body lies (map, x, y in percent), looked for on the player's map and the ones above
+-- it (the body may be on the continent map when the graveyard is in another zone); nil when alive or not known.
+local function corpseSpot()
+    if not (UnitIsGhost and UnitIsGhost("player")) then return nil end
+    local CM = C_Map
+    local m = CM and CM.GetBestMapForUnit and CM.GetBestMapForUnit("player")
+    local get = C_DeathInfo and C_DeathInfo.GetCorpseMapPosition or GetCorpseMapPosition
+    if not (m and get) then return nil end
+    for _ = 1, 6 do
+        local ok, a, b = pcall(get, m)
+        local x, y
+        if ok and type(a) == "table" then
+            if a.GetXY then x, y = a:GetXY() else x, y = a.x, a.y end
+        elseif ok then
+            x, y = a, b
+        end
+        if type(x) == "number" and type(y) == "number" and (x ~= 0 or y ~= 0) then return m, x * 100, y * 100 end
+        local info = CM.GetMapInfo and CM.GetMapInfo(m)
+        m = info and info.parentMapID
+        if not m or m == 0 then return nil end
+    end
+    return nil
+end
+
 function follow()
     local Route = ns.Route
     -- (the arrow switched off: gone at once, a waypoint of the player's too)
     if settings().waypointArrow == false then
         if target then A.Clear() end
         return
+    end
+    -- A ghost: the body first, before any route or waypoint.
+    local cm, cx, cy = corpseSpot()
+    if cm then
+        if not (target and target.key == "corpse") then
+            if target then A.Clear() end
+            set(cm, cx, cy, L.ARROW_CORPSE, "corpse")
+        end
+        return
+    elseif target and target.key == "corpse" then
+        A.Clear()
     end
     if target and not target.auto then
         -- (a waypoint for a quest that has moved on since: gone, the route again)
@@ -842,7 +877,16 @@ if CreateFrame then
     local ev = CreateFrame("Frame")
     ev:RegisterEvent("SUPER_TRACKING_CHANGED")
     ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+    ev:RegisterEvent("PLAYER_DEAD")
+    ev:RegisterEvent("PLAYER_ALIVE")
+    ev:RegisterEvent("PLAYER_UNGHOST")
     ev:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_DEAD" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" or
+            (event == "PLAYER_ENTERING_WORLD" and UnitIsGhost and UnitIsGhost("player")) then
+            -- (the body's place is known a moment after the release or a loading screen)
+            A.Follow()
+            C_Timer.After(1.5, function() A.Follow() end)
+        end
         local ST = C_SuperTrack
         local q = ST and ST.GetSuperTrackedQuestID and ST.GetSuperTrackedQuestID() or 0
         -- (only a real change of the quest is a pick: a waypoint or a map pin set beside it fires the event too)
@@ -995,5 +1039,6 @@ A._test = {
     served = function(t) return served(t) end,
     progress = function(q, oi) return progress(q, oi) end,
     capped = capped,
+    corpseSpot = corpseSpot,
     pickedQuest = pickedQuest,
 }

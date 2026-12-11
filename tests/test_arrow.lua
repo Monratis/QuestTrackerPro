@@ -71,5 +71,24 @@ do
     inLog, st = true, 0
     check(T.pickedQuest() == nil, "nothing picked: nothing")
 end
+-- A ghost is led to the body: found on the player's map or a parent of it; alive: nothing.
+do
+    local ghost, at = true, { [20] = { 0.25, 0.5 } }
+    _G.UnitIsGhost = function() return ghost end
+    _G.C_Map = {
+        GetBestMapForUnit = function() return 10 end,
+        GetMapInfo = function(m) return { parentMapID = m == 10 and 20 or 0 } end,
+    }
+    _G.C_DeathInfo = { GetCorpseMapPosition = function(m)
+        local p = at[m]
+        return p and { GetXY = function() return p[1], p[2] end } or nil
+    end }
+    local m, x, y = T.corpseSpot()
+    check(m == 20 and math.abs(x - 25) < 1e-9 and math.abs(y - 50) < 1e-9, "ghost: body on the parent map")
+    at = {}
+    check(T.corpseSpot() == nil, "body not known: nothing")
+    ghost, at = false, { [10] = { 0.1, 0.1 } }
+    check(T.corpseSpot() == nil, "alive: nothing")
+end
 print(("Arrow Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
