@@ -698,6 +698,15 @@ check(not plateShowsIcon("nameplate5"), "No quest marker over an ordinary quest 
 ns.QT_RareWanted = function(npc) return npc == 639 end
 check(plateShowsIcon("nameplate6"), "Quest marker over the rare quest mob we alert about")
 ns.QT_RareWanted = nil
+ns.QG_EscortGiver = function(npc) return npc == 639 end
+check(plateShowsIcon("nameplate7"), "Quest marker over a friendly escort NPC")
+state.units.nameplate8 = nil
+local oldCanAttack = _G.UnitCanAttack
+_G.UnitCanAttack = function() return true end
+check(not plateShowsIcon("nameplate8"), "No quest marker over a hostile mob, even one listed as an escort giver")
+_G.UnitCanAttack = oldCanAttack
+ns.QG_EscortGiver = nil
+ns.QT_RareWanted = nil
 ns.InitDB().quests.questMarker = "off"
 _G.Plater = nil
 

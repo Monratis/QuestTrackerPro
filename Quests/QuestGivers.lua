@@ -1328,6 +1328,16 @@ function ns.QG_All()
     return byMap, generation
 end
 
+-- The quest marker on nameplates (QuestProgress.lua): an escort quest (by its ID), and an NPC with an escort quest
+-- the player can take. One table read each.
+function ns.QG_IsEscortQuest(questID)
+    return isEscort(questID)
+end
+function ns.QG_EscortGiver(npcID)
+    local g = giverIndex["1:" .. npcID]
+    return g ~= nil and g.escort and true or false
+end
+
 -- A setting changed (our page, the setup guide, the Questie choice, OpenMap's menu).
 function ns.QG_Refresh()
     computeSoon(0.1)

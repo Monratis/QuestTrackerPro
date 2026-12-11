@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.143
+
+- **Quest marker never on ordinary mobs**: only on a real rare a quest needs, on escort NPCs (to take the escort and while you walk with them), and on the NPC the arrow leads you to.
+
 ## 1.0.0.142
 
 - **Quest marker only where it helps**: the square or star now marks just the rare quest mob you get an alert about and the NPC the arrow leads you to (to take a quest or hand one in), not every quest mob and quest giver.
