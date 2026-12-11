@@ -836,10 +836,17 @@ local function addRef(map, key, questID, i, item)
 end
 
 function buildIndex()
-    index = { npc = {}, item = {}, object = {} }
+    index = { npc = {}, item = {}, object = {}, escort = {} }
     for n = 1, C_QuestLog.GetNumQuestLogEntries() do
         local info = C_QuestLog.GetInfo(n)
         local questID = info and not info.isHeader and info.questID
+        -- (an escort quest in the log: the NPC walked with, for the quest marker on nameplates)
+        if questID and questID > 0 and ns.QG_IsEscortQuest and ns.QG_IsEscortQuest(questID) then
+            local by = dbField("Quest", questID, "startedBy")
+            for _, npc in ipairs(type(by) == "table" and type(by[1]) == "table" and by[1] or {}) do
+                index.escort[npc] = true
+            end
+        end
         local list = questID and questID > 0 and C_QuestLog.GetQuestObjectives(questID)
         if list and #list > 0 then
             for i, t in ipairs(targets(questID, list)) do
@@ -1540,8 +1547,8 @@ local function plateAnchor(plate)
 end
 
 -- The quest marker: the game's own raid marker look (square or star, the player's choice) over the few NPCs we
--- point the player to - the rare (or scarce) quest mob the rare spotter alerts about, and the NPC the arrow leads
--- to (to take a quest or hand one in). Drawn by us and seen only by the player: the game does not let an addon set a
+-- point the player to - a real rare a quest needs (the rare spotter's alert), an escort NPC (to take the escort or
+-- walked with), and the friendly NPC the arrow leads to (to take a quest or hand one in). Never an ordinary mob. Drawn by us and seen only by the player: the game does not let an addon set a
 -- real raid marker (SetRaidTarget is Blizzard-UI only).
 local MARKER_TEX = { square = [[Interface\TargetingFrame\UI-RaidTargetingIcon_6]],
     star = [[Interface\TargetingFrame\UI-RaidTargetingIcon_1]] }
@@ -1610,8 +1617,14 @@ local function updatePlateIcon(unit)
                     kind = plateIconKind(npc)
                 end
                 if markTex and npc then
-                    marked = (wanted and wanted[npc] or (ns.QT_RareWanted and ns.QT_RareWanted(npc))) and true
-                        or false
+                    if ns.QT_RareWanted and ns.QT_RareWanted(npc) then
+                        marked = true
+                    elseif (wanted and wanted[npc]) or (ns.QG_EscortGiver and ns.QG_EscortGiver(npc))
+                        or (index or (buildIndex() or index)).escort[npc] then
+                        -- (a friendly NPC only: never a mob to fight)
+                        local foe = UnitCanAttack and UnitCanAttack("player", unit)
+                        marked = not secret(foe) and not foe
+                    end
                 end
             end
         end
