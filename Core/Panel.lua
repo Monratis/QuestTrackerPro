@@ -23,7 +23,7 @@ local DEFAULTS = {
     questGiversProf = true, questGiversHigh = false, escortAlert = true, rareAlert = true,
     autoAccept = true, autoTurnIn = true, autoShareDungeon = true,
     partyProgress = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
-    linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true, lootReminder = true,
+    linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true, questMarker = "square", lootReminder = true,
     lootReminderParty = true, weeklyHideDone = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
 }
 
@@ -407,6 +407,19 @@ function ns.RegisterPanel()
         AddBool(map, "escortAlert", L.OPT_ESCORT, L.QT_ESCORT_OPT)
         AddBool(map, "rareAlert", L.OPT_RARE, L.QT_RARE_OPT)
         AddBool(map, "plateIcons", L.OPT_PLATE_ICONS, L.QT_PLATE_ICONS_OPT)
+        do
+            local marker = register(map, "questMarker", Settings.VarType.String, L.OPT_QUEST_MARKER)
+            marker:SetValueChangedCallback(function()
+                if ns.PlateIcons_Refresh then ns.PlateIcons_Refresh() end
+            end)
+            Settings.CreateDropdown(map, marker, function()
+                local container = Settings.CreateControlTextContainer()
+                container:Add("square", "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_6:0|t " .. L.OPT_MARKER_SQUARE)
+                container:Add("star", "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:0|t " .. L.OPT_MARKER_STAR)
+                container:Add("off", L.OPT_MARKER_OFF)
+                return container:GetData()
+            end, L.QT_QUEST_MARKER_OPT)
+        end
         AddBool(map, "lootReminder", L.OPT_LOOT_REMIND, L.QT_LOOT_REMIND_OPT)
 
         -- ===== Quests on autopilot =====

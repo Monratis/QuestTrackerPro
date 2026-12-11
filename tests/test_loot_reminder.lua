@@ -686,9 +686,15 @@ local function plateShowsIcon(token)
     end
     return false
 end
+-- (the quest marker, a frame of its own, is switched off here: only the kill icon is counted)
+ns.InitDB().quests.questMarker = "off"
 check(plateShowsIcon("nameplate3"), "Plater with its quest option off: our kill icon still shows")
 platerCfg.quest_enabled = true
 check(not plateShowsIcon("nameplate4"), "Plater marking quest mobs itself: no second kill icon from us")
+-- The quest marker (square / star) is not Plater's to replace: it stays over the quest mob.
+ns.InitDB().quests.questMarker = "square"
+check(plateShowsIcon("nameplate5"), "Quest marker shows over a quest mob even while Plater marks it")
+ns.InitDB().quests.questMarker = "off"
 _G.Plater = nil
 
 print(("Loot Reminder Tests finished: %d passed, %d failed"):format(passed, failed))

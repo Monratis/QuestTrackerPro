@@ -35,7 +35,7 @@ OUT = os.path.join(os.path.dirname(__file__), "..", "..", "Data")
 CONT = {"azeroth": 0, "kalimdor": 1}
 
 
-ROAD = 0.7     # a road cell's cost against the same ground off the road
+ROAD = 0.6     # a road cell's cost against the same ground off the road (Levelling/Walk.lua ROADS: keep the same)
 SHAPE_OFF = 1.5   # cells (12.5 yards): an in-tile walk straying this far from the straight line gets its shape stored
 SHAPE_TOL = 0.8   # cells: Douglas-Peucker tolerance of a stored shape
 SHAPE_MAX = 12    # points of a stored shape at most
@@ -166,6 +166,7 @@ def build(name):
     # longer than across country is taken (and walks along roads count a little shorter).
     roads_at = os.path.join(grid.CACHE, name, "roads.npz")
     road = np.zeros(cost.shape, bool)
+    bridge = np.zeros(cost.shape, bool)
     deep = cost == np.float32(grid.COST[grid.terrain.DEEP])
     water = deep | (cost == np.float32(grid.COST[grid.terrain.SHALLOW]))
     if os.path.exists(roads_at):
@@ -206,6 +207,35 @@ def build(name):
         cost = np.where(road & (cost > 0), cost * ROAD, cost).astype(cost.dtype)
         print(name, "road cells:", int((road & (cost > 0)).sum()))
     st = grid.steps(h, cost)
+    # Walls the cells' mean heights hide (a cliff a few yards high): checked at the terrain's own resolution. Not
+    # between two water cells (swum) nor onto a bridge.
+    east, south = grid.steep(name)
+    # (nor out of water: the bank under it is the river bed, one swims at the top; nor at a hand link's end: a lift's
+    # top or a ramp stays joined to its ledge)
+    free = water | bridge
+    for L in hand.LINKS.get(name, []):
+        for wx, wy in (L["a"], L["b"]):
+            r, c = grid.cell_of(wx, wy)
+            free[max(0, r - 2):r + 3, max(0, c - 2):c + 3] = True
+    east = east & ~free & ~shifted(free, 0, 1)
+    south = south & ~free & ~shifted(free, 1, 0)
+    before = sum(int(x.sum()) for x in st)
+    for k, (dr, dc) in enumerate(grid.DIRS):
+        if dr == 0 and dc == 1:
+            st[k] &= ~east
+        elif dr == 0 and dc == -1:
+            st[k] &= ~shifted(east, 0, -1)
+        elif dr == 1 and dc == 0:
+            st[k] &= ~south
+        elif dr == -1 and dc == 0:
+            st[k] &= ~shifted(south, -1, 0)
+    # (a diagonal step: walled when both ways round its corner cross a wall - its height is checked already)
+    wall = {(0, 1): east, (0, -1): shifted(east, 0, -1), (1, 0): south, (-1, 0): shifted(south, -1, 0)}
+    for k, (dr, dc) in enumerate(grid.DIRS):
+        if dr and dc:
+            wh, wv = wall[(0, dc)], wall[(dr, 0)]
+            st[k] &= ~((wh | shifted(wv, 0, dc)) & (wv | shifted(wh, dr, 0)))
+    print(name, "steps over walls taken out:", before - sum(int(x.sum()) for x in st))
     print(name, "steps over closed zone borders taken out:", gates.close(name, st))
     walk = cost > 0
     walk0 = walk
