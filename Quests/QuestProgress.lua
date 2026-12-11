@@ -836,17 +836,10 @@ local function addRef(map, key, questID, i, item)
 end
 
 function buildIndex()
-    index = { npc = {}, item = {}, object = {}, finish = {} }
+    index = { npc = {}, item = {}, object = {} }
     for n = 1, C_QuestLog.GetNumQuestLogEntries() do
         local info = C_QuestLog.GetInfo(n)
         local questID = info and not info.isHeader and info.questID
-        -- (a finished quest: the NPCs it is handed in to, for the quest marker on nameplates)
-        if questID and questID > 0 and C_QuestLog.IsComplete and C_QuestLog.IsComplete(questID) then
-            local by = dbField("Quest", questID, "finishedBy")
-            for _, npc in ipairs(type(by) == "table" and type(by[1]) == "table" and by[1] or {}) do
-                index.finish[npc] = true
-            end
-        end
         local list = questID and questID > 0 and C_QuestLog.GetQuestObjectives(questID)
         if list and #list > 0 then
             for i, t in ipairs(targets(questID, list)) do
@@ -1546,9 +1539,10 @@ local function plateAnchor(plate)
     return plate
 end
 
--- The quest marker: the game's own raid marker look (square or star, the player's choice) over every NPC that
--- matters to a quest - a mob to kill or loot, a quest giver, the NPC to hand in to. Drawn by us and seen only by
--- the player: the game does not let an addon set a real raid marker (SetRaidTarget is Blizzard-UI only).
+-- The quest marker: the game's own raid marker look (square or star, the player's choice) over the few NPCs we
+-- point the player to - the rare (or scarce) quest mob the rare spotter alerts about, and the NPC the arrow leads
+-- to (to take a quest or hand one in). Drawn by us and seen only by the player: the game does not let an addon set a
+-- real raid marker (SetRaidTarget is Blizzard-UI only).
 local MARKER_TEX = { square = [[Interface\TargetingFrame\UI-RaidTargetingIcon_6]],
     star = [[Interface\TargetingFrame\UI-RaidTargetingIcon_1]] }
 local plateMarks = {} -- nameplate frame -> our marker frame
@@ -1616,8 +1610,8 @@ local function updatePlateIcon(unit)
                     kind = plateIconKind(npc)
                 end
                 if markTex and npc then
-                    marked = (kind or (wanted and wanted[npc]) or (not plateIconsOn() and plateIconKind(npc))
-                        or (index and index.finish[npc]) or (ns.QG_Gives and ns.QG_Gives(npc))) and true or false
+                    marked = (wanted and wanted[npc] or (ns.QT_RareWanted and ns.QT_RareWanted(npc))) and true
+                        or false
                 end
             end
         end

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.142
+
+- **Quest marker only where it helps**: the square or star now marks just the rare quest mob you get an alert about and the NPC the arrow leads you to (to take a quest or hand one in), not every quest mob and quest giver.
+
 ## 1.0.0.141
 
 - **New: quest marker on nameplates.** A square or star like the game's raid markers next to every NPC that matters to your quests: mobs to kill or loot, quest givers with a quest for you, the NPC to hand a finished quest in to. Only you see it (addons may not set real raid markers). Square, Star or Off in the options (map page).

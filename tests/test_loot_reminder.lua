@@ -691,9 +691,13 @@ ns.InitDB().quests.questMarker = "off"
 check(plateShowsIcon("nameplate3"), "Plater with its quest option off: our kill icon still shows")
 platerCfg.quest_enabled = true
 check(not plateShowsIcon("nameplate4"), "Plater marking quest mobs itself: no second kill icon from us")
--- The quest marker (square / star) is not Plater's to replace: it stays over the quest mob.
+-- The quest marker (square / star) is only for the rare mob we alert about and the arrow's NPC: an ordinary
+-- quest mob gets none.
 ns.InitDB().quests.questMarker = "square"
-check(plateShowsIcon("nameplate5"), "Quest marker shows over a quest mob even while Plater marks it")
+check(not plateShowsIcon("nameplate5"), "No quest marker over an ordinary quest mob")
+ns.QT_RareWanted = function(npc) return npc == 639 end
+check(plateShowsIcon("nameplate6"), "Quest marker over the rare quest mob we alert about")
+ns.QT_RareWanted = nil
 ns.InitDB().quests.questMarker = "off"
 _G.Plater = nil
 

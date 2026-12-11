@@ -580,8 +580,6 @@ local function work()
     byMap = result
     giverIndex = givers
     generation = generation + 1
-    -- (the quest marker on nameplates follows the new givers)
-    if ns.PlateIcons_Refresh then C_Timer.After(0, ns.PlateIcons_Refresh) end
 end
 
 local worker = CreateFrame("Frame")
@@ -1328,11 +1326,6 @@ end
 -- Every map's givers (mapID -> the list above), and the generation ("Where next" in Next.lua).
 function ns.QG_All()
     return byMap, generation
-end
-
--- Does this NPC give a quest the player can take (the quest marker on nameplates)? One table read.
-function ns.QG_Gives(npcID)
-    return giverIndex["1:" .. npcID] ~= nil
 end
 
 -- A setting changed (our page, the setup guide, the Questie choice, OpenMap's menu).
