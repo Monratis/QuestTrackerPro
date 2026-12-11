@@ -13,7 +13,7 @@ end
 -- The defaults of InitDB (Core.lua), for the panel's "Defaults" button.
 local DEFAULTS = {
     enabled = true, locked = false, fontSize = 13, theme = "auto",
-    turnInAdvice = true, paceFooter = true, routeOrder = true, routePickups = true, hearthHint = true, whereNext = true, realPaths = true, routeMap = true, routeMapMinimap = true, waypointArrow = true, arrowRoute = true, arrowSound = false, arrowAttached = true, arrowPanelOpen = false, routeTrail = true, reminders = true, bagsFullReminder = true, bagsFullThreshold = 6, mapAreas = true, objectiveMap = true, objectiveMapMinimap = true,
+    turnInAdvice = true, paceFooter = true, routeOrder = true, routePickups = true, hearthHint = true, flightReminder = true, whereNext = true, realPaths = true, routeMap = true, routeMapMinimap = true, waypointArrow = true, arrowRoute = true, arrowSound = false, arrowAttached = true, arrowPanelOpen = false, routeTrail = true, reminders = true, bagsFullReminder = true, bagsFullThreshold = 6, mapAreas = true, objectiveMap = true, objectiveMapMinimap = true,
     gatherNodes = true, gatherMinimap = true, gatherWorldMap = true, gatherOnlyCan = false,
     gatherMastercraft = true, gatherGatherMate = true,
     itemButton = true, itemAlert = true, lootToast = true, hideBlizzMsgs = true, dropRates = true,
@@ -343,6 +343,7 @@ function ns.RegisterPanel()
         AddSub(tracker, arrow, "waypointArrow", "routeTrail", L.OPT_ROUTE_TRAIL, L.QT_ROUTE_TRAIL)
         AddSub(tracker, arrow, "waypointArrow", "arrowSound", L.OPT_ARROW_SOUND, L.QT_ARROW_SOUND)
         AddBool(tracker, "hearthHint", L.OPT_HEARTH, L.QT_HEARTH_OPT)
+        AddBool(tracker, "flightReminder", L.OPT_FLIGHT, L.QT_FLIGHT_OPT)
         AddBool(tracker, "whereNext", L.OPT_NEXT, L.QT_NEXT_OPT)
         AddBool(tracker, "realPaths", L.OPT_REAL_PATHS, L.QT_REAL_PATHS)
         AddBool(tracker, "reminders", L.OPT_REMINDERS, L.QT_REMINDERS)

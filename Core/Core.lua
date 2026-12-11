@@ -163,6 +163,7 @@ function ns.InitDB()
     if q.routeOrder == nil then q.routeOrder = true end
     if q.routePickups == nil then q.routePickups = true end
     if q.hearthHint == nil then q.hearthHint = true end
+    if q.flightReminder == nil then q.flightReminder = true end
     if q.whereNext == nil then q.whereNext = true end
     if q.realPaths == nil then q.realPaths = true end
     if q.routeMap == nil then q.routeMap = true end

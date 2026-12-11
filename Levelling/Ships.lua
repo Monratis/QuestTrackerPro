@@ -57,10 +57,13 @@ local function sample()
     local moved = lastX and math.sqrt((x - lastX) ^ 2 + (y - lastY) ^ 2) or 0
     lastX, lastY = x, y
     -- (near a dock, or moving while standing still - on a ship)
-    local still = GetUnitSpeed and GetUnitSpeed("player") == 0
+    -- (GetUnitSpeed may answer a secret value: not compared then)
+    local speed = GetUnitSpeed and GetUnitSpeed("player")
+    if type(speed) ~= "number" or (issecretvalue and issecretvalue(speed)) then speed = nil end
+    local still = speed == 0
     if not (dd and dd <= NEAR) and not (still and moved > 3) then return end
     add({ k = "pos", x = math.floor(x * 10) / 10, y = math.floor(y * 10) / 10, z = z and math.floor(z) or nil,
-        cont = inst, speed = GetUnitSpeed and GetUnitSpeed("player") or nil, moved = math.floor(moved * 10) / 10,
+        cont = inst, speed = speed, moved = math.floor(moved * 10) / 10,
         falling = IsFalling and IsFalling() or nil, taxi = UnitOnTaxi and UnitOnTaxi("player") or nil,
         dock = d and (d.cont .. ":" .. d.x .. ":" .. d.y) or nil, dist = dd and math.floor(dd) or nil })
 end
