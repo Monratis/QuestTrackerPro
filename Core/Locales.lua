@@ -805,6 +805,7 @@ local strings = {
         ARROW_LIFT = "Take the lift: %s",
         ARROW_THEN_TAKE = "then take %s",
         ARROW_HERE = "You are there",
+        ARROW_CORPSE = "Your corpse",
         ARROW_TALK = "Talk to %s",
         ARROW_MORE = "%s +%d more",
         OPT_ARROW_ATTACHED = "Pinned to the tracker",
