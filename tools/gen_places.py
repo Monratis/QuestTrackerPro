@@ -1,6 +1,6 @@
 """Builds PlacesData.lua: places of quest objectives (quest, objective index -> map and spots), read from the
 Polestar guides installed in the game. The tracker uses them only for objectives the quest database has no place for
-(QuestTracker.lua, questGroups). Run from the repo root:
+(Tracker/GoThere.lua, questGroups). Run from the repo root:
 
     python tools/gen_places.py "G:/World of Warcraft/_forever_/Interface/AddOns"
 """
@@ -10,7 +10,7 @@ from pathlib import Path
 
 ADDONS = Path(sys.argv[1] if len(sys.argv) > 1 else "G:/World of Warcraft/_forever_/Interface/AddOns")
 GUIDES = ["Polestar_Guides_Horde/Guides.lua", "Polestar_Guides_Alliance/Guides.lua"]
-OUT = Path(__file__).resolve().parent.parent / "PlacesData.lua"
+OUT = Path(__file__).resolve().parent.parent / "Data" / "PlacesData.lua"
 
 GOAL = re.compile(r'\{\s*t = "(\w+)",(.*)\}')
 NUM = lambda key: re.compile(r'\b' + key + r' = (-?[\d.]+)')

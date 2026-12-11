@@ -5,6 +5,7 @@
 local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
 local ROOT = LUA_DIR:gsub("[/\\]tests[/\\]?$", ""):gsub("^tests[/\\]?$", ".")
 if ROOT == "" then ROOT = "." end
+local addonfile = dofile((ROOT ~= "" and ROOT or ".") .. "/tests/files.lua")(ROOT) -- addon files by name, through the .toc
 
 local passed, failed = 0, 0
 local function check(cond, msg)
@@ -28,7 +29,7 @@ _G.CreateFrame = function()
 end
 
 local ns = {}
-assert(loadfile(ROOT .. "/Nav.lua"))("QuestTrackerPro", ns)
+assert(addonfile("Nav.lua"))("QuestTrackerPro", ns)
 local Nav = ns.Nav
 local TILE = 1600 / 3
 
@@ -38,9 +39,10 @@ local function u16(v) return string.char(v % 256, math.floor(v / 256) % 256) end
 local function u32(v) return u16(v % 65536) .. u16(math.floor(v / 65536)) end
 -- tiles: { { ty, tx, nodes = { { r, c, comp, edges = { { to, yards } } } }, sub = function(sr, sc) -> anchor, area,
 -- costs (per node of the tile, units of 8 yards), comp (the connected area of the continent, default 1) } }
-local function blob(tiles)
+-- version 3 (shaped): a tile's shapes = { { a, b, { { r, c }, ... } } } (nodes of the tile from 0, a < b).
+local function blob(tiles, shaped)
     local head, tileB, nodeB, edgeB, subB = {}, {}, {}, {}, {}
-    local first, nedges, subLen = 0, 0, 0
+    local first, nedges, subLen, shpB, shpLen = 0, 0, 0, {}, 0
     local all = {}
     for _, t in ipairs(tiles) do
         for _, n in ipairs(t.nodes) do all[#all + 1] = n end
@@ -54,6 +56,17 @@ local function blob(tiles)
     end
     for _, t in ipairs(tiles) do
         tileB[#tileB + 1] = u16(t.ty * 64 + t.tx) .. u16(first) .. u8(#t.nodes) .. u32(subLen)
+            .. (shaped and u32(shpLen) or "")
+        if shaped then
+            local list = t.shapes or {}
+            local sb = u16(#list)
+            for _, e in ipairs(list) do
+                sb = sb .. u8(e[1]) .. u8(e[2]) .. u8(#e[3])
+                for _, q in ipairs(e[3]) do sb = sb .. u8(q[1]) .. u8(q[2]) end
+            end
+            shpB[#shpB + 1] = sb
+            shpLen = shpLen + #sb
+        end
         for sr = 0, 7 do
             for sc = 0, 7 do
                 local a, area, costs, comp = t.sub(sr, sc)
@@ -68,8 +81,9 @@ local function blob(tiles)
         end
         first = first + #t.nodes
     end
-    head = "QTPN" .. u8(2) .. u8(0) .. u16(#tiles) .. u16(#all) .. u32(nedges)
+    head = "QTPN" .. u8(shaped and 3 or 2) .. u8(0) .. u16(#tiles) .. u16(#all) .. u32(nedges)
     return head .. table.concat(tileB) .. table.concat(nodeB) .. table.concat(edgeB) .. table.concat(subB)
+        .. table.concat(shpB)
 end
 
 -- World position of a cell (row, col) of tile (ty, tx).
@@ -149,6 +163,39 @@ local gotPts
 Nav.Path(0, ax, ay, bx, by, function(p, y) gotPts = p end)
 frames[1]()
 check(gotPts and #gotPts == #pts, "a path answered on the next frame")
+
+-- Version 3: a walk inside a tile drawn along its stored shape (a road), backwards when walked the other way; a
+-- step between two nodes of a tile with no walk listed is no walk (a hand link).
+do
+    local T = { ty = 20, tx = 20, nodes = {
+        { 5, 5, 1, edges = { { 1, 100 } } },
+        { 5, 58, 1, edges = { { 0, 100 }, { 2, 50 } } },
+        { 58, 58, 1, edges = { { 1, 50 } } } },
+        shapes = { { 0, 1, { { 20, 30 }, { 10, 45 } } } } }
+    T.sub = function(sr, sc)
+        if sr == 0 and sc == 0 then return 5 * 8 + 5, 1, { 1, 255, 255 } end
+        if sr == 7 and sc == 7 then return 2 * 8 + 2, 1, { 255, 255, 1 } end
+        return 255, 0, { 255, 255, 255 }
+    end
+    Nav.Load(1, blob({ T }, true))
+    local sx, sy = at(20, 20, 4, 4)
+    local gx, gy = at(20, 20, 59, 59)
+    local p = Nav.PathNow(1, sx, sy, gx, gy)
+    local function has(list, r, c, from)
+        local wx, wy = at(20, 20, r, c)
+        for i = from or 1, #list do
+            if math.abs(list[i].x - wx) < 0.01 and math.abs(list[i].y - wy) < 0.01 then return i end
+        end
+    end
+    local i1 = p and has(p, 20, 30)
+    local i2 = i1 and has(p, 10, 45, i1)
+    check(i1 and i2 and i2 == i1 + 1, "the walk's shape in order")
+    local n1 = i2 and has(p, 5, 58, i2)
+    check(n1 == i2 + 1 and has(p, 58, 58, n1) == n1 + 1, "no shape for the link step: straight to its end")
+    local q = Nav.PathNow(1, gx, gy, sx, sy)
+    local j1 = q and has(q, 10, 45)
+    check(j1 and has(q, 20, 30, j1) == j1 + 1, "walked the other way: the shape backwards")
+end
 
 print(("Nav Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

@@ -4,6 +4,7 @@
 local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
 local ROOT = LUA_DIR:gsub("[/\\]tests[/\\]?$", ""):gsub("^tests[/\\]?$", ".")
 if ROOT == "" then ROOT = "." end
+local addonfile = dofile((ROOT ~= "" and ROOT or ".") .. "/tests/files.lua")(ROOT) -- addon files by name, through the .toc
 
 local passed, failed = 0, 0
 local function check(cond, msg)
@@ -42,7 +43,7 @@ local ns = {
 }
 local byMap, gen = {}, 1
 ns.QG_All = function() return byMap, gen end
-assert(loadfile(ROOT .. "/Next.lua"))("QuestTrackerPro", ns)
+assert(addonfile("Next.lua"))("QuestTrackerPro", ns)
 local N = ns.Next
 
 local qid = 0

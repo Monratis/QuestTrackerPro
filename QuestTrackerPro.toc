@@ -3,7 +3,7 @@
 ## Notes: Quest tracker for WoW Forever: quests of your zone or dungeon, turn-in advice, party progress, quest tooltips, chat links, objective hints, upgrade tags and dungeon reminders (from QuestieDB). /qtp, /mqt
 ## Author: Monratis
 ## X-Credits: Forever dungeon maps by Santiago Reyes (Atlas de Azeroth: Forever, sreyesmaps.com), used with permission
-## Version: 1.0.0.138
+## Version: 1.0.0.139
 ## X-License: MIT
 ## X-Curse-Project-ID: 1842465
 ## X-Website: https://github.com/Monratis/QuestTrackerPro
@@ -26,37 +26,64 @@
 ## SavedVariablesPerCharacter: QuestTrackerProDB
 ## SavedVariables: QuestTrackerProNodes
 libs\MonraConflictCenter.lua
-Locales.lua
-ForeverDrops.lua
-Core.lua
-Pace.lua
-Nav.lua
-NavEK.lua
-NavKalimdor.lua
-Walk.lua
-Ships.lua
-Arrow.lua
-Route.lua
-Hearth.lua
-Next.lua
-VersionCheck.lua
-Theme.lua
-Conflicts.lua
-QuestProgress.lua
-QuestLinks.lua
-Tier05Cost.lua
-QuestTracker.lua
-ArrowPanel.lua
-QuestGivers.lua
-PartyMap.lua
-ObjectiveMap.lua
-RouteMap.lua
-Trail.lua
-Gathering.lua
-EasyTankRoutes.lua
-EasyTankLocator.lua
-EasyTank.lua
-EasyTankShare.lua
-Integrations.lua
-Setup.lua
-Panel.lua
+Core\Locales.lua
+Data\ForeverDrops.lua
+Core\Core.lua
+Levelling\Pace.lua
+Levelling\Nav.lua
+Data\NavEK.lua
+Data\NavKalimdor.lua
+Data\CavesData.lua
+Levelling\Caves.lua
+Levelling\Walk.lua
+Levelling\Ships.lua
+Levelling\Arrow.lua
+Levelling\Route.lua
+Levelling\Hearth.lua
+Levelling\Next.lua
+Core\VersionCheck.lua
+Core\Theme.lua
+Core\Conflicts.lua
+Quests\QuestProgress.lua
+Quests\QuestLinks.lua
+Quests\Tier05Cost.lua
+Tracker\Base.lua
+Tracker\BlizzardTracker.lua
+Tracker\ItemData.lua
+Tracker\Alert.lua
+Tracker\Toasts.lua
+Tracker\ItemButtons.lua
+Tracker\ObjectiveSources.lua
+Tracker\Journal.lua
+Tracker\DungeonReminders.lua
+Tracker\Bags.lua
+Tracker\Rewards.lua
+Tracker\GoThere.lua
+Tracker\Timers.lua
+Tracker\Details.lua
+Tracker\Lines.lua
+Tracker\Sections.lua
+Tracker\LogQuests.lua
+Tracker\Demo.lua
+Tracker\Render.lua
+Tracker\AutoQuests.lua
+Tracker\AutoShare.lua
+Tracker\QuestAreas.lua
+Tracker\Settings.lua
+Tracker\RareSpotter.lua
+Tracker\API.lua
+Tracker\Events.lua
+Levelling\ArrowPanel.lua
+Quests\QuestGivers.lua
+Quests\PartyMap.lua
+Quests\ObjectiveMap.lua
+Levelling\RouteMap.lua
+Levelling\Trail.lua
+Quests\Gathering.lua
+EasyTank\EasyTankRoutes.lua
+EasyTank\EasyTankLocator.lua
+EasyTank\EasyTank.lua
+EasyTank\EasyTankShare.lua
+Core\Integrations.lua
+Core\Setup.lua
+Core\Panel.lua

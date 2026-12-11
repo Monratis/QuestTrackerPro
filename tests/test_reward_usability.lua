@@ -3,6 +3,7 @@
 
 local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
 local ROOT = LUA_DIR:gsub("[/\\]tests[/\\]?$", ""):gsub("^tests[/\\]?$", ".")
+local addonfile = dofile((ROOT ~= "" and ROOT or ".") .. "/tests/files.lua")(ROOT) -- addon files by name, through the .toc
 if ROOT == "" then ROOT = "." end
 
 local passed, failed = 0, 0
@@ -443,7 +444,7 @@ end
 local function loadAddon()
     local ns = {}
     for _, file in ipairs({ "Locales.lua", "Core.lua", "VersionCheck.lua", "Theme.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" }) do
-        local chunk = assert(loadfile(ROOT .. "/" .. file))
+        local chunk = assert(addonfile(file))
         chunk("QuestTrackerPro", ns)
     end
     fireEvent("ADDON_LOADED", "QuestTrackerPro")
@@ -671,6 +672,24 @@ for _, ch in ipairs(detailsScrollChild()._children or {}) do
     if ch.itemID == 1003 and ch.reward and ch.reward.wwtBestChoice then sawStar = true end
 end
 check(sawStar, "WhoWonThat best-value choice works even with unusable weapon in choices")
+
+-- 13. A quest the database knows no places for (one Forever added): placed where the game marks it - its objective
+-- while open, its turn-in once complete.
+setupEnv()
+local complete = false
+_G.C_QuestLog.IsComplete = function() return complete end
+_G.C_QuestLog.GetLogIndexForQuestID = function(id) if id == 500 then return 1 end end
+_G.C_QuestLog.GetNextWaypoint = function(id) if id == 500 then return 1429, 0.4, 0.6 end end
+local qns = loadAddon()
+local G = qns.QT.groups
+local og = G(500, "objective")
+check(#og == 1 and og[1].game and og[1].pts[1].map == 1429 and og[1].pts[1].x == 40 and og[1].pts[1].y == 60,
+    "open quest without data: its objective at the game's mark")
+check(og[1].pts[1].cont ~= nil, "the game's mark has a world position")
+check(#G(500, "turnin") == 0, "open quest without data: no turn-in guessed")
+complete = true
+_G.GetTime = function() return 200 end
+check(#G(500, "turnin") == 1 and G(500, "turnin")[1].game, "complete quest without data: its turn-in at the game's mark")
 
 print(("Reward Usability Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

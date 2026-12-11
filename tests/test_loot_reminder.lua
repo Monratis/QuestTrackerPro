@@ -4,6 +4,7 @@
 local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
 local ROOT = LUA_DIR:gsub("[/\\]tests[/\\]?$", ""):gsub("^tests[/\\]?$", ".")
 if ROOT == "" then ROOT = "." end
+local addonfile = dofile((ROOT ~= "" and ROOT or ".") .. "/tests/files.lua")(ROOT) -- addon files by name, through the .toc
 
 local passed, failed = 0, 0
 local function check(cond, msg)
@@ -282,7 +283,7 @@ resetState = function()
 end
 _G.QuestTrackerProDB = state.db
 for _, file in ipairs({ "Locales.lua", "Core.lua" }) do
-    assert(loadfile(ROOT .. "/" .. file))("QuestTrackerPro", ns)
+    assert(addonfile(file))("QuestTrackerPro", ns)
 end
 ns.DropRate = function(itemID, npcID)
     return state.dropRates[itemID] and state.dropRates[itemID][npcID] or nil
@@ -291,7 +292,7 @@ ns.Conflicts = { Yields = function() return false end }
 ns.EasyTankRoutes = {
     [36] = { steps = { { kind = "boss", npcID = 639, name = "Edwin VanCleef" } } },
 }
-assert(loadfile(ROOT .. "/QuestProgress.lua"))("QuestTrackerPro", ns)
+assert(addonfile("QuestProgress.lua"))("QuestTrackerPro", ns)
 ns.QT_UpdateLootReminder = function(entries)
     local copy = {}
     for i, e in ipairs(entries or {}) do copy[i] = e end

@@ -25,7 +25,7 @@ jobs:
           luaVersion: "5.4"
 
       - name: Compile & Check Lua Syntax
-        run: for f in *.lua libs/*.lua; do echo "$f"; luac -p "$f" || exit 1; done
+        run: grep -v '^##' QuestTrackerPro.toc | tr -d '\r' | tr '\\' '/' | grep '\.lua$' | while read -r f; do echo "$f"; luac -p "$f" || exit 1; done
 
       - name: Local checks (Lua 5.1 syntax, locale keys, unit tests)
         run: lua tools/check.lua

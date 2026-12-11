@@ -4,6 +4,7 @@
 local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
 local ROOT = LUA_DIR:gsub("[/\\]tests[/\\]?$", ""):gsub("^tests[/\\]?$", ".")
 if ROOT == "" then ROOT = "." end
+local addonfile = dofile((ROOT ~= "" and ROOT or ".") .. "/tests/files.lua")(ROOT) -- addon files by name, through the .toc
 
 local passed, failed = 0, 0
 local function check(cond, msg)
@@ -24,7 +25,7 @@ _G.UIParent = frame()
 
 local ns = {}
 for _, file in ipairs({ "Locales.lua", "Core.lua" }) do
-    assert(loadfile(ROOT .. "/" .. file))("QuestTrackerPro", ns)
+    assert(addonfile(file))("QuestTrackerPro", ns)
 end
 
 -- Three Kings of Flame: QuestieDB still lists the Cinder of Cynders (21989); Forever asks for the Ash of Asharell.

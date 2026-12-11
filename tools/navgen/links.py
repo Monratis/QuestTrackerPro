@@ -1,9 +1,9 @@
 """Hand links: walks the terrain cannot see (bridges over gorges, tunnels, lifts, gates). World coordinates (x north,
 y west, yards), each end on walkable ground near the opening (the build snaps it to the nearest big walkable area
-within 80 yards). yards: the walk's length (default: straight * factor, factor 1.2).
+within 80 yards; with "dz", to ground at the given point's own height, however small the area: a bridge to a rise). yards: the walk's length (default: straight * factor, factor 1.2).
 Places from the client's own subzones (AreaTable cells: South Gate Pass, Dun Algaz, Blackrock Mountain, The Great Lift,
-The Talondeep Path, Thandol Span, Timbermaw Hold, Rut'theran Village, Darnassus); the Thunder Bluff lift and bridges
-from the terrain (the mesa's nearest edge to the ground below and to each rise)."""
+The Talondeep Path, Thandol Span, Timbermaw Hold, Rut'theran Village, Darnassus); the Thunder Bluff lifts from the
+city's WMOs, its bridges from the terrain (the mesa's nearest edge to each rise)."""
 
 LINKS = {
     "azeroth": [
@@ -24,12 +24,15 @@ LINKS = {
         {"name": "The Great Lift", "a": (-4562, -1875), "b": (-4662, -1833), "yards": 300},
         # Ashenvale - Stonetalon: the Talondeep Path tunnel
         {"name": "Talondeep Path", "a": (1899, -746), "b": (1575, -683), "factor": 1.2},
-        # Thunder Bluff: the lift up from the Bloodhoof side (the ride and the wait), and the rope bridges from the
-        # main mesa to the three rises (ends: the nearest ground of each, from the terrain)
-        {"name": "Thunder Bluff lift", "a": (-1325, -25), "b": (-1308, -19), "yards": 150},
-        {"name": "Thunder Bluff bridge north", "a": (-1083, 217), "b": (-1142, 208), "factor": 1.1},
-        {"name": "Thunder Bluff bridge south", "a": (-1083, -200), "b": (-1142, -158), "factor": 1.1},
-        {"name": "Thunder Bluff bridge west", "a": (-1358, -100), "b": (-1308, -100), "factor": 1.1},
+        # Thunder Bluff: the two lifts up onto the mesa (the ride and the wait) - their top landings are the groups
+        # named "elevator" in the city's own WMOs (113782 north-east, 113761 south-west), the bottom the nearest
+        # walkable ground below - and the rope bridges from the main mesa to the three rises (ends: the nearest
+        # ground of each, from the terrain)
+        {"name": "Thunder Bluff lift", "a": (-1054, -38), "b": (-1104, -38), "yards": 150},
+        {"name": "Thunder Bluff lift", "a": (-1279, 179), "b": (-1246, 154), "yards": 150},
+        {"name": "Thunder Bluff bridge north", "dz": True, "a": (-1083, 217), "b": (-1142, 208), "factor": 1.1},
+        {"name": "Thunder Bluff bridge south", "dz": True, "a": (-1083, -200), "b": (-1142, -158), "factor": 1.1},
+        {"name": "Thunder Bluff bridge west", "dz": True, "a": (-1362, -104), "b": (-1308, -100), "factor": 1.1},
         # Timbermaw Hold (Felwood): the tunnel on to Moonglade and to Winterspring (the walk through the hold)
         {"name": "Timbermaw to Moonglade", "a": (6754, -2111), "b": (7075, -2108), "yards": 450},
         {"name": "Timbermaw to Winterspring", "a": (6754, -2111), "b": (6758, -2200), "yards": 600},

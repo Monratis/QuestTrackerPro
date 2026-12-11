@@ -3,6 +3,7 @@
 
 local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
 local ROOT = LUA_DIR:gsub("[/\\]tests[/\\]?$", ""):gsub("^tests[/\\]?$", ".")
+local addonfile = dofile((ROOT ~= "" and ROOT or ".") .. "/tests/files.lua")(ROOT) -- addon files by name, through the .toc
 if ROOT == "" then ROOT = "." end
 
 local passed, failed = 0, 0
@@ -16,7 +17,7 @@ local function checkEq(actual, expected, msg)
 end
 
 local ns = {}
-local chunk = assert(loadfile(ROOT .. "/Tier05Cost.lua"))
+local chunk = assert(addonfile("Tier05Cost.lua"))
 chunk("QuestTrackerPro", ns)
 local M = ns.T05Cost
 

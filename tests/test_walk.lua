@@ -5,6 +5,7 @@
 local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
 local ROOT = LUA_DIR:gsub("[/\\]tests[/\\]?$", ""):gsub("^tests[/\\]?$", ".")
 if ROOT == "" then ROOT = "." end
+local addonfile = dofile((ROOT ~= "" and ROOT or ".") .. "/tests/files.lua")(ROOT) -- addon files by name, through the .toc
 
 local passed, failed = 0, 0
 local function check(cond, msg)
@@ -83,8 +84,8 @@ local ns = {
         objectiveDone = function() return false end,
     },
 }
-assert(loadfile(ROOT .. "/Walk.lua"))("QuestTrackerPro", ns)
-assert(loadfile(ROOT .. "/Route.lua"))("QuestTrackerPro", ns)
+assert(addonfile("Walk.lua"))("QuestTrackerPro", ns)
+assert(addonfile("Route.lua"))("QuestTrackerPro", ns)
 local Walk, R = ns.Walk, ns.Route
 
 -- Walk.lua alone: walks kept, known walks not asked again, walks from the player, travel times.

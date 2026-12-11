@@ -4,6 +4,7 @@
 local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
 local ROOT = LUA_DIR:gsub("[/\\]tests[/\\]?$", ""):gsub("^tests[/\\]?$", ".")
 if ROOT == "" then ROOT = "." end
+local addonfile = dofile((ROOT ~= "" and ROOT or ".") .. "/tests/files.lua")(ROOT) -- addon files by name, through the .toc
 
 local passed, failed = 0, 0
 local function check(cond, msg)
@@ -48,7 +49,7 @@ local ns = {
         objectiveDone = function(id, key) return done[id] and done[id][key] or false end,
     },
 }
-assert(loadfile(ROOT .. "/Route.lua"))("QuestTrackerPro", ns)
+assert(addonfile("Route.lua"))("QuestTrackerPro", ns)
 local R, T = ns.Route, ns.Route._test
 
 -- Cluster: the busy camp wins over a lone spawn far away.
@@ -346,6 +347,11 @@ do
     check(#R.Steps(false, nil, 1) == 1, "at most limit steps")
     check(R.Steps(false)[1].key == R.Next(false).key, "Next is the first of Steps")
     check(R.Find(false, steps[2].key).kind == "turnin" and R.Find(false, "nowhere") == nil, "a step found by its key")
+    -- A set of skipped steps (the panel's menu): each one passed over, each marked.
+    local both = R.Steps(false, { [a.key] = true, [steps[2].key] = true })
+    check(both[1].skipped and both[2].skipped, "a set of skipped steps: all marked")
+    check(R.Next(false, { [a.key] = true }).kind == "turnin", "a set: the first skipped one passed over")
+    check(R.Next(false, { [a.key] = true, [steps[2].key] = true }) == nil, "all skipped: no next step")
     check(R.StepsGen() == R.StepsGen(), "the steps' generation is stable while nothing changes")
     R.Clear()
     check(#R.Steps() == 0, "cleared: no steps")
@@ -378,6 +384,233 @@ do
         end
     end
     check(okAll, "every turn-in after its objective")
+end
+
+-- A wide area: the mobs spread over 1000 yards, the busiest part at the far end. The player standing among them at
+-- the near end is there already: the step's spot is where they stand, and Route.Inside says so.
+do
+    T.reset()
+    local spread = {}
+    for x = 0, 1000, 60 do spread[#spread + 1] = { x, 0 } end
+    for i = 1, 12 do spread[#spread + 1] = { 950 + i, 5 } end -- (the busy camp at 950)
+    local g = { label = "Wolves", pts = pts(spread) }
+    for _, p in ipairs(g.pts) do p.map, p.x, p.y = 1, p.wx / 10000, p.wy / 10000 end
+    check(T.inArea(g, 1, 130, 20), "among the mobs at the near end: inside")
+    check(not T.inArea(g, 1, 130, 400), "300 yards off the line of mobs: outside")
+    check(not T.inArea(g, 2, 130, 20), "another continent: outside")
+    local few = { pts = pts({ { 0, 0 }, { 10, 0 } }) }
+    check(not T.inArea(few, 1, 0, 0), "two points are no area (their own spot)")
+    local spot = T.localSpot(g, 1, { x = 130, y = 20 })
+    check(spot and spot.x < 300 and spot.here and spot.map == 1, "local spot where the player stands")
+    check(T.localSpot(g, 1, { x = 130, y = 600 }) == nil, "no local spot outside")
+    ns.QT.groups = function(id, mode)
+        if id ~= 901 then return {} end
+        if mode == "objective" then return { g } end
+        return { { label = "giver", pts = pts({ { -2000, 0 } }) } }
+    end
+    local stops, order = R.Order({ { id = 901 } }, { cont = 1, wx = 130, wy = 20 }, 42)
+    local first = stops and stops[order[1]]
+    check(first and first.x < 300, "the route's objective stop is where the player stands, not the busy camp: "
+        .. tostring(first and first.x))
+    -- Away from the mobs: the busy camp again.
+    T.reset()
+    stops, order = R.Order({ { id = 901 } }, { cont = 1, wx = 2500, wy = 0 }, 43)
+    first = stops and stops[order[1]]
+    check(first and first.x > 900, "from afar: the busiest camp")
+    -- The step knows its area.
+    local st = T.stopStep({ map = 1, mx = 0.1, my = 0.1, label = "Wolves", members = { { q = 901, kind = "obj", g = g },
+        { q = 902, kind = "turnin" } } })
+    check(st.kind == "obj" and st.quests[1] == 901 and st.turnins and st.turnins[1] == 902, "mixed stop: objective first, turn-in kept")
+    check(st.doing[901] and not st.doing[902], "doing set")
+    check(R.Inside(st, 1, 400, 10) and not R.Inside(st, 1, 400, 500), "Route.Inside by the step's areas")
+end
+
+-- Near first: from the hub, a quest 300 yards behind and one 2000 yards ahead, both handed in at the hub. Both
+-- orders walk 4600 yards; the near quest comes first (not a trip to the far end and back for it).
+do
+    T.reset()
+    local QQ = {
+        [911] = { obj = { { -300, 0 } }, turnin = { { 0, 0 } } },
+        [912] = { obj = { { 2000, 0 } }, turnin = { { 0, 10 } } },
+    }
+    ns.QT.groups = function(id, mode)
+        local q = QQ[id]
+        if not q then return {} end
+        if mode == "objective" then return { { key = "k" .. id, label = "o" .. id, pts = pts(q.obj) } } end
+        return { { label = "t" .. id, pts = pts(q.turnin) } }
+    end
+    local list = { { id = 911 }, { id = 912 } }
+    local stops, order = R.Order(list, { cont = 1, wx = 0, wy = 0 }, 44)
+    local first = stops and stops[order[1]]
+    check(first and first.x < 0, "the quest close by first: " .. tostring(first and first.x))
+    check(list[1].routeStep == 1, "the near quest is step 1")
+end
+
+-- A quest with a thin camp near the player and a busy one at the far end beside its quest giver: the near camp.
+do
+    T.reset()
+    local far = {}
+    for i = 1, 20 do far[#far + 1] = { 2000 + i * 3, 0 } end
+    local near = { { 250, 0 }, { 255, 5 }, { 260, 0 }, { 250, 8 } }
+    local all = {}
+    for _, p in ipairs(far) do all[#all + 1] = p end
+    for _, p in ipairs(near) do all[#all + 1] = p end
+    ns.QT.groups = function(id, mode)
+        if id ~= 921 then return {} end
+        if mode == "objective" then return { { key = "k921", label = "Boars", pts = pts(all) } } end
+        return { { label = "giver", pts = pts({ { 2050, 0 } }) } }
+    end
+    local stops, order = R.Order({ { id = 921 } }, { cont = 1, wx = 0, wy = 300 }, 45)
+    local first = stops and stops[order[1]]
+    check(first and first.x < 600, "the thin camp near the player, not the busy one by the far hub: "
+        .. tostring(first and first.x))
+end
+
+-- A quest done in two zones: 120 mobs in the other zone (map 2, 2500 yards off) and 6 in the player's zone (map 1,
+-- under 10% of the busiest): the camp in the player's zone is still a place, and it is chosen.
+do
+    T.reset()
+    local all = {}
+    for i = 1, 120 do all[#all + 1] = { cont = 1, wx = 2500 + (i % 10) * 20, wy = math.floor(i / 10) * 20, map = 2 } end
+    for i = 1, 6 do all[#all + 1] = { cont = 1, wx = 200 + i * 4, wy = 0, map = 1 } end
+    ns.QT.groups = function(id, mode)
+        if id ~= 925 then return {} end
+        if mode == "objective" then return { { key = "k925", label = "Wolves", pts = all } } end
+        return { { label = "giver", pts = pts({ { 2600, 0 } }) } }
+    end
+    local stops, order = R.Order({ { id = 925 } }, { cont = 1, wx = -300, wy = 0 }, 44)
+    local first = stops and stops[order[1]]
+    check(first and first.x < 600, "two zones: the camp in the player's zone, not the busy one in the other: "
+        .. tostring(first and first.x))
+end
+
+-- Follow-up quests: 951 (complete) is handed in at (800, 0); that NPC then gives 952, done at a camp (900, 300) and
+-- handed in at (800, 0) again. 952 is planned: its camp after 951's turn-in, never before it; the turn-in step says
+-- what is taken there. A follow-up whose camp is far off (953, 5000 yards) is not planned.
+do
+    T.reset()
+    local QQ = {
+        [951] = { turnin = { { 800, 0 } } },
+        [952] = { obj = { { 900, 300 }, { 905, 305 } }, turnin = { { 800, 0 } } },
+        [953] = { obj = { { 5800, 0 } }, turnin = { { 800, 0 } } },
+    }
+    -- (with map percent: steps are made of stops that have them)
+    local function mpts(list)
+        local out = pts(list)
+        for _, p in ipairs(out) do p.map, p.x, p.y = 1, p.wx / 100, p.wy / 100 + 10 end
+        return out
+    end
+    ns.QT.groups = function(id, mode)
+        local q = QQ[id]
+        if not q then return {} end
+        if mode == "objective" then
+            return q.obj and { { key = "k" .. id, label = "o" .. id, pts = mpts(q.obj) } } or {}
+        end
+        return { { label = "t" .. id, pts = mpts(q.turnin) } }
+    end
+    _G.UnitLevel = function() return 20 end
+    ns.QG_FollowUps = function(a) return a == 951 and { 952, 953 } or {} end
+    local list = { { id = 951, complete = true } }
+    local stops, order = R.Order(list, { cont = 1, wx = 0, wy = 0 }, 49)
+    local seq, turnAt, campAt = {}, nil, nil
+    for k, i in ipairs(order or {}) do
+        for _, m in ipairs(stops[i].members) do
+            seq[#seq + 1] = m.q .. m.kind
+            if m.q == 951 and m.kind == "turnin" then turnAt = turnAt or k end
+            if m.q == 952 and m.kind == "obj" then campAt = k end
+            check(m.q ~= 953, "the far follow-up is not planned")
+        end
+    end
+    check(turnAt and campAt and campAt > turnAt, "the follow-up's camp after the turn-in that gives it: "
+        .. table.concat(seq, " "))
+    local first = R.Next(false)
+    check(first and first.kind == "turnin" and first.takes and first.takes[1] == 952,
+        "the turn-in step names the quest taken there")
+    check(first and first.key ~= (R.Steps(false)[2] or {}).key, "the follow-up's steps have keys of their own")
+    -- The turn-in skipped: the follow-up taken there is skipped with it (never its camp for a quest not taken).
+    local after = R.Next(false, { [first.key] = true })
+    check(after == nil, "the turn-in skipped: its follow-up's steps skipped too: " .. tostring(after and after.key))
+    local all = R.Steps(false, { [first.key] = true })
+    local allSkipped = true
+    for _, st in ipairs(all) do
+        if not st.skipped then allSkipped = false end
+    end
+    check(allSkipped, "the panel marks the follow-up's steps skipped too")
+    -- Taken (in the log now): planned as an ordinary quest, no follow-up any more.
+    T.reset()
+    ns.QG_FollowUps = function() return {} end
+    stops, order = R.Order({ { id = 952 } }, { cont = 1, wx = 0, wy = 0 }, 50)
+    check(stops and #stops >= 1, "the quest once taken: an ordinary stop")
+    ns.QG_FollowUps = nil
+end
+
+-- Hand-ins on the way: quest A 3000 yards east; quest C (complete, of another zone) handed in halfway there; quest D
+-- (complete) handed in 1500 yards off to the side. C joins and comes before A; D stays out.
+do
+    T.reset()
+    local QQ = {
+        [931] = { obj = { { 3000, 0 } }, turnin = { { 3050, 0 } } },
+        [932] = { turnin = { { 1500, 40 } } },
+        [933] = { turnin = { { 0, 1500 } } },
+    }
+    ns.QT.groups = function(id, mode)
+        local q = QQ[id]
+        if not q then return {} end
+        if mode == "objective" then
+            return q.obj and { { key = "k" .. id, label = "o" .. id, pts = pts(q.obj) } } or {}
+        end
+        return { { label = "t" .. id, pts = pts(q.turnin) } }
+    end
+    local list = { { id = 931 }, { id = 932, complete = true, optional = true }, { id = 933, complete = true, optional = true } }
+    local stops, order = R.Order(list, { cont = 1, wx = 0, wy = 0 }, 46)
+    check(list[2].routeStep == 1, "the hand-in on the way comes first: " .. tostring(list[2].routeStep))
+    check(list[1].routeStep == 2, "then quest A")
+    check(list[3].routeStep == nil, "the hand-in off to the side stays out")
+    -- Nothing else to do: every hand-in joins, near or far.
+    T.reset()
+    local alone = { { id = 932, complete = true, optional = true } }
+    R.Order(alone, { cont = 1, wx = 1000, wy = 0 }, 47)
+    check(alone[1].routeStep == 1, "alone: a hand-in 500 yards off joins")
+    T.reset()
+    alone = { { id = 933, complete = true, optional = true } }
+    R.Order(alone, { cont = 1, wx = 3000, wy = 0 }, 48)
+    check(alone[1].routeStep == 1, "alone: nothing else to do, so a hand-in 3000 yards off joins too")
+    -- Something to do still: a far hand-in waits.
+    T.reset()
+    alone = { { id = 931 }, { id = 933, complete = true, optional = true } }
+    R.Order(alone, { cont = 1, wx = 3000, wy = 0 }, 49)
+    check(alone[2].routeStep == nil, "with a quest to do, a hand-in far to the side waits")
+end
+
+-- Quests to take on the way, along the whole route: each just before the stop it is fitted in front of (not only
+-- before the first one).
+do
+    T.reset()
+    cache = {}
+    local function mapPts(list)
+        local out = pts(list)
+        for _, p in ipairs(out) do p.map, p.x, p.y = 1429, p.wx / 100, p.wy / 100 end
+        return out
+    end
+    ns.QT.groups = function(id, mode)
+        if id ~= 941 then return {} end
+        if mode == "objective" then return { { key = "Wolf", label = "Wolf", pts = mapPts({ { 1000, 0 } }) } } end
+        return { { label = "Marshal", pts = mapPts({ { 1000, 1000 } }) } }
+    end
+    local giver = function(id, qs) return { kind = 1, id = id, quests = qs } end
+    local marks = {
+        { map = 1429, x = 5, y = 0.2, giver = giver(951, { { id = 961, level = 10 } }) },   -- on the way to the wolves
+        { map = 1429, x = 10.3, y = 5, giver = giver(952, { { id = 962, level = 10 } }) },  -- on the way to the marshal
+    }
+    ns.QG_OnMap = function() return marks, 7 end
+    local pp = { cont = 1, wx = 0, wy = 0, map = 1429 }
+    R.Order({ { id = 941 } }, pp, 49)
+    local picks = R.Pickups(pp, 10)
+    check(#picks == 2, "both givers on the way: " .. #picks)
+    local steps = R.Steps(true)
+    local kinds = {}
+    for _, st in ipairs(steps) do kinds[#kinds + 1] = st.kind .. (st.kind == "take" and st.quests[1] or "") end
+    check(table.concat(kinds, ",") == "take961,obj,take962,turnin", "each taken before its stop: " .. table.concat(kinds, ","))
 end
 
 print(("Route Tests finished: %d passed, %d failed"):format(passed, failed))

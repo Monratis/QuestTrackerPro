@@ -1716,7 +1716,7 @@ local combatEndedAt = -1000     -- last PLAYER_REGEN_ENABLED
 local lootActivityAt = -1000    -- last LOOT_OPENED / LOOT_CLOSED
 local lootWindowOpen = false
 local pollTicker
-local lootVisualRefresh         -- optional hook set by QuestTracker.lua
+local lootVisualRefresh         -- optional hook set by Tracker/Toasts.lua
 
 -- Helpers in their own scope (Lua allows 200 locals alive at once in the file): only these names are used below.
 local isLootInstance, lootReminderOn, normName, inspectSeenUnit, activeSelfEntries, pushVisualUpdate, stopPollIfIdle
