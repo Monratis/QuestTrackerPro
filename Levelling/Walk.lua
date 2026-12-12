@@ -172,6 +172,24 @@ local function costs(nav, cont, x, y, targets, done, live, player)
     nav.Costs(cont, fx, fy, list, finish, live)
 end
 
+local MESH_REACH = 1200  -- yards straight up to which the mesh finds the whole drawn way
+local MESH_AHEAD = 800   -- yards of a longer way it shapes
+
+local function distance(a, b)
+    return sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+end
+
+-- The point of the graph's way about `yards` along it (never past a lift or the tram), or nil.
+local function ahead(pts, yards)
+    local gone = 0
+    for i = 2, #pts do
+        if pts[i - 1].link then return i > 2 and i - 1 or nil end
+        gone = gone + distance(pts[i - 1], pts[i])
+        if gone >= yards then return i end
+    end
+    return #pts
+end
+
 -- The walk from `from` to `to` (same continent) as world points, for the arrow: done(points, yards), nil when
 -- given up. Through a city's entrance when either end is inside one; the straight line with no graph.
 function Walk.Path(from, to, done, live)
@@ -182,7 +200,7 @@ function Walk.Path(from, to, done, live)
     -- (a mesa's lift: the ride is a leg of its own, named like the graph's links - "Via Thunder Bluff lift")
     local fTop = fc and fc.entrance.top
     local tTop = tc and tc.entrance.top
-    local function finish(pts, yards)
+    local function finish(pts, yards, refined)
         if not pts then return done(nil) end
         local out = {}
         if fc then out[1] = { x = from.x, y = from.y } end
@@ -194,13 +212,58 @@ function Walk.Path(from, to, done, live)
             out[#out + 1] = { x = tTop.x, y = tTop.y }
         end
         if tc then out[#out + 1] = { x = to.x, y = to.y, cave = tc.cave and true or nil } end
+        -- (how far into the points the mesh shaped the way; the rest is the graph's)
+        if refined then out.refined = refined + (fc and 1 or 0) + (fTop and 1 or 0) end
         done(out, yards)
     end
-    if same(fc, tc) then return done({ { x = from.x, y = from.y }, { x = to.x, y = to.y, cave = tc.cave and true or nil } }) end
-    if not (nav and nav.Path) then
-        return finish({ { x = a.x, y = a.y }, { x = b.x, y = b.y } })
+    local function known()
+        if same(fc, tc) then
+            return done({ { x = from.x, y = from.y }, { x = to.x, y = to.y, cave = tc.cave and true or nil } })
+        end
+        if not (nav and nav.Path) then
+            return finish({ { x = a.x, y = a.y }, { x = b.x, y = b.y } })
+        end
+        nav.Path(from.cont, a.x, a.y, b.x, b.y, finish, live)
     end
-    nav.Path(from.cont, a.x, a.y, b.x, b.y, finish, live)
+    local Mesh = ns.Mesh
+    if not (nav and nav.Path and Mesh and Mesh.Has(from.cont)) then return known() end
+    -- A city inside a mountain is all in the mesh (its gate, its streets): the whole way on it when it is near. A
+    -- cave keeps its entrance (the arrow must know it goes in).
+    if (fc or tc) and not (fc and fc.cave) and not (tc and tc.cave) and distance(from, to) <= MESH_REACH then
+        return Mesh.Path(from.cont, from.x, from.y, to.x, to.y, function(pts)
+            if pts then done(pts) else known() end
+        end, live)
+    end
+    if same(fc, tc) then return known() end
+    -- A long way: the graph finds it, the mesh shapes its first stretch (the arrow asks again near that stretch's
+    -- end, see Arrow.lua).
+    local function long()
+        nav.Path(from.cont, a.x, a.y, b.x, b.y, function(coarse, yards)
+            if not coarse then return finish(nil) end
+            local cut = ahead(coarse, MESH_AHEAD)
+            if not cut then return finish(coarse, yards) end
+            local c = coarse[cut]
+            Mesh.Path(from.cont, a.x, a.y, c.x, c.y, function(fine)
+                if not fine then return finish(coarse, yards) end
+                local joined = {}
+                for i, p in ipairs(fine) do joined[i] = p end
+                local refined = #joined
+            -- (cut where one gets on a lift or the tram: the ride goes on from there)
+            if c.link then
+                local p = joined[refined]
+                joined[refined] = { x = p.x, y = p.y, z = p.z, link = c.link }
+            end
+                for i = cut + 1, #coarse do joined[#joined + 1] = coarse[i] end
+                finish(joined, yards, refined)
+            end, live)
+        end, live)
+    end
+    if distance(a, b) > MESH_REACH then return long() end
+    -- (near as the crow flies can still be far round a canyon: then the long way's manner)
+    Mesh.Path(from.cont, a.x, a.y, b.x, b.y, function(pts)
+        if pts then return finish(pts) end
+        long()
+    end, live)
 end
 
 -- The walks from place `from` to each of `targets` that are not known yet; done(ok) once they are. live(): still
@@ -560,7 +623,13 @@ do
     local f = CreateFrame and CreateFrame("Frame")
     if f then
         f:RegisterEvent("PLAYER_ENTERING_WORLD")
-        f:SetScript("OnEvent", function()
+        f:RegisterEvent("PLAYER_REGEN_ENABLED")
+        f:SetScript("OnEvent", function(_, event)
+            -- (the mesh data is a few MB of Lua: loaded while the loading screen is still up)
+            local at = UnitPosition and select(4, UnitPosition("player"))
+            if at and ns.Mesh and Walk.Api(at) then ns.Mesh.Load(at) end
+            -- (the end of a fight: only the data one that started in it could not load)
+            if event == "PLAYER_REGEN_ENABLED" then return end
             C_Timer.After(8, function()
                 local cont = UnitPosition and select(4, UnitPosition("player"))
                 if cont and Walk.Api(cont) and ns.Nav.Preload then ns.Nav.Preload(cont) end

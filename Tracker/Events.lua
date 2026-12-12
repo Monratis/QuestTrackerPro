@@ -320,6 +320,8 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
         if ns.Pace then ns.Pace.Print() end
     elseif word == "way" then
         if ns.Arrow then ns.Arrow.Slash((msg or ""):match("^%s*%S+%s*(.*)$")) end
+    elseif word == "maps" then
+        if ns.Mesh then ns.Mesh.Slash((msg or ""):lower():match("^%s*%S+%s+(%S+)")) end
     elseif word == "shiplog" then
         if ns.Ships then ns.Ships.Toggle() end
     elseif word == "where" or word == "next" then

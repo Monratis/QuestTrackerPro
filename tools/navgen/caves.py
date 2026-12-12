@@ -78,6 +78,7 @@ def placements(name):
                     "fdid": nid, "uid": uid,
                     "pos": struct.unpack_from("<3f", data, p + 8),
                     "rot": struct.unpack_from("<3f", data, p + 20),
+                    "set": struct.unpack_from("<H", data, p + 58)[0],
                     "scale": (struct.unpack_from("<H", data, p + 62)[0] or 1024) / 1024.0,
                     "x0": 17066.666 - hi[2], "x1": 17066.666 - lo[2],
                     "y0": 17066.666 - hi[0], "y1": 17066.666 - lo[0],

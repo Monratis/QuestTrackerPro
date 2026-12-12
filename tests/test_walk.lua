@@ -180,5 +180,41 @@ cache = {}
 R.Order(list, pos, 40)
 check(asked == before and list[1].routeStep == 1, "real routes off: the straight-line route")
 
+-- The drawn way on the mesh (Mesh.lua): taken when it answers, the graph's way when it does not; a long way has its
+-- first stretch shaped and the rest from the graph.
+do
+    settings.realPaths = true
+    local meshAnswer, meshAsked = true, {}
+    ns.Mesh = {
+        Has = function(cont) return cont == 1 end,
+        Path = function(_, x, y, tx, ty, done)
+            meshAsked[#meshAsked + 1] = { x = x, y = y, tx = tx, ty = ty }
+            done(meshAnswer and { { x = x, y = y, z = 1 }, { x = (x + tx) / 2, y = 7, z = 1 }, { x = tx, y = ty, z = 1 } }
+                or nil)
+        end,
+    }
+    local graph = 0
+    nav.Path = function(_, x, y, tx, ty, done)
+        graph = graph + 1
+        local out = { { x = x, y = y } }
+        for i = 1, 10 do out[#out + 1] = { x = x + (tx - x) * i / 10, y = y + (ty - y) * i / 10 } end
+        done(out, 0)
+    end
+    local function way(tx)
+        local got
+        Walk.Path({ cont = 1, x = 0, y = 0 }, { cont = 1, x = tx, y = 0, noCave = true }, function(p) got = p end)
+        return got
+    end
+    local near = way(500)
+    check(near and #near == 3 and near[2].y == 7 and graph == 0, "a near goal: the mesh's way, the graph not asked")
+    local far = way(3000)
+    check(graph == 1 and meshAsked[#meshAsked].tx == 900, "a far goal: the graph's way, its first stretch on the mesh")
+    check(far and far.refined == 3 and far[3].x == 900 and far[#far].x == 3000 and #far == 10,
+        "the mesh's points first, the graph's after them: " .. tostring(far and #far))
+    meshAnswer = false
+    check(#way(500) == 11 and #way(3000) == 11 and not way(3000).refined, "no answer from the mesh: the graph's way")
+    ns.Mesh, nav.Path = nil, nil
+end
+
 print(("Walk Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
