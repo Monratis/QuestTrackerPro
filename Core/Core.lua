@@ -154,6 +154,7 @@ function ns.InitDB()
     if q.lootToast == nil then q.lootToast = true end
     if q.shopHighlight == nil then q.shopHighlight = true end
     if q.shopAutoBuy == nil then q.shopAutoBuy = false end
+    if q.ahUpgrades == nil then q.ahUpgrades = false end
     if q.autoRepair == nil then q.autoRepair = true end
     if q.autoSellJunk == nil then q.autoSellJunk = true end
     if q.autoAccept == nil then q.autoAccept = true end

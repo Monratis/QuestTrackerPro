@@ -24,7 +24,7 @@ local DEFAULTS = {
     autoAccept = true, autoTurnIn = true, autoShareDungeon = true,
     partyProgress = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
     linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true, questMarker = "square", lootReminder = true,
-    lootReminderParty = true, weeklyHideDone = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
+    lootReminderParty = true, weeklyHideDone = true, ahUpgrades = false, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
 }
 
 -- A toggle changed in the panel: what depends on it follows (conflicts with Questie, the tracker, the maps). The
@@ -278,6 +278,15 @@ function ns.RegisterPanel()
         Header(main, L.OPT_GENERAL)
         AddBool(main, "enabled", L.OPT_ENABLE, L.QT_ENABLE)
         AddBool(main, "locked", L.OPT_LOCK, L.QT_LOCK)
+        do
+            local auction = AddBool(main, "ahUpgrades", L.OPT_AH_UPGRADES, L.QT_AH_UPGRADES, function()
+                if ns.Auction then ns.Auction.Update() end
+            end)
+            -- Greyed out without Auctionator and Pawn or GearQuest: there would be nothing to show.
+            if auction and auction.AddModifyPredicate then
+                auction:AddModifyPredicate(function() return ns.Auction ~= nil and ns.Auction.Available() end)
+            end
+        end
         if hasSlider then
             local size = register(main, "fontSize", Settings.VarType.Number, L.OPT_FONT_SIZE)
             size:SetValueChangedCallback(function()

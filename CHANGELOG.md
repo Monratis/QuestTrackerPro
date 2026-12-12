@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.151
+
+- **New, off by default: gear upgrades on the auction house** - a "QTP Upgrades" tab listing gear better than what you wear, by slot, with the best upgrade and the best value marked. Scored by Pawn or GearQuest, whichever you pick, with prices from Auctionator. Switch it on in the options ("Auction house upgrades"); it needs Auctionator and Pawn or GearQuest.
+- Filters: items per slot, least upgrade, one-hand or two-hand, most gold, only what you can afford, best armor type, hide worse deals. Click an item to find it in Auctionator.
+- **Restart the game after updating** (new files were added).
+
 ## 1.0.0.150
 
 - **Prices without Who Won That**: auction prices, reward values and the Tier 0.5 cost are read straight from Auctionator, TradeSkillMaster, AuctionDB, Naowh, Forever Ledger or Booty Bay Broker, with vendor and disenchant values. With Who Won That installed its values are used.
