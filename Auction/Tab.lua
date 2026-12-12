@@ -6,13 +6,19 @@ local A = ns.Auction
 
 local TAB_ID = "QuestTrackerProUpgrades"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local ROW_H, ROWS = 28, 13
+local ROW_H, ROWS = 30, 11
+local HEAD_H = 20 -- the column titles above the rows
+-- Where the columns stand in a row: from the left edge, or (below zero) from the right one.
+local NAME_X, NAME_W, PICK_X, PICK_W, GAIN_X, PRICE_X = 46, 310, 366, 180, -150, -10
 local RESCAN_DELAY = 2
 
 local frame, lib, T
-local found, job, stale = nil, nil, true
+local found, job, stale = nil, nil, true -- the list is kept until the prices, the gear or the choices change
+local requested = false -- a scan was asked for because there were no prices at all
 local age, problem, unread
-local lines, offset = {}, 0
+local scanning = false -- Auctionator is scanning: nothing of ours runs until it is done
+local lines, offset, shown = {}, 0, 0
+local folded = {} -- slots folded away, until logout
 
 -- The switch can be used: a price source and a scoring addon are there.
 function A.Available()
@@ -179,10 +185,6 @@ local function statusText()
     if problem then return L["AU_ERR_" .. problem:upper()] end
     if found and #lines == 0 then return #found == 0 and L.AU_NONE or L.AU_NONE_FILTERED:format(#found) end
     if not found then return "" end
-    local shown = 0
-    for _, line in ipairs(lines) do
-        if line.item then shown = shown + 1 end
-    end
     local out = L.AU_SHOWN:format(shown, #found)
     if unread and unread > 0 then out = out .. " " .. L.AU_UNREAD:format(unread) end
     return out
@@ -194,24 +196,30 @@ local function draw()
     for i, row in ipairs(frame.rows) do
         local line = lines[offset + i]
         local item = line and line.item
-        row.item = item
+        row.item, row.group = item, line and line.group
         row:SetShown(line ~= nil)
-        row.head:SetText(line and line.head or "")
-        row.head:SetShown(line ~= nil and not item)
-        row.headRule:SetShown(line ~= nil and not item)
+        for _, part in ipairs(row.headParts) do part:SetShown(line ~= nil and not item) end
         for _, part in ipairs(row.parts) do part:SetShown(item ~= nil) end
-        if item then
+        row.stripe:SetShown(item ~= nil and (offset + i) % 2 == 0)
+        if line and not item then
+            row.head:SetText((line.folded and "+  " or "-  ") .. line.head)
+            row.count:SetText(line.count)
+        elseif item then
             row.icon:SetTexture(item.icon)
             local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[item.quality or 1]
+            local r, g, b = color and color.r or 1, color and color.g or 1, color and color.b or 1
+            row.rim:SetVertexColor(r, g, b)
             row.name:SetText(item.name)
-            row.name:SetTextColor(color and color.r or 1, color and color.g or 1, color and color.b or 1)
+            row.name:SetTextColor(r, g, b)
             local note = item.note == "offhand" and L.AU_OFFHAND_EMPTY or nil
             local tag = item.best and item.value and L.AU_BOTH or item.best and L.AU_BEST
                 or item.value and L.AU_VALUE or ""
             row.tag:SetText(note and (tag ~= "" and (tag .. " - " .. note) or note) or tag)
-            row.gain:SetText(item.pct and ("+%d%%"):format(math.floor(item.pct * 100 + 0.5)) or L.AU_NEW)
+            row.gain:SetText(item.extra and item.extra ~= "ammo" and ("+%d"):format(item.delta)
+                or item.pct and ("+%d%%"):format(math.floor(item.pct * 100 + 0.5)) or L.AU_NEW)
+            row.meter:SetWidth(math.max(2, 60 * line.share))
             row.price:SetText(money(item.price))
-            row.price:SetAlpha(item.price > GetMoney() and 0.45 or 1)
+            row.price:SetAlpha(item.price > GetMoney() and 0.5 or 1)
         end
     end
     local track = frame.track
@@ -229,18 +237,27 @@ end
 
 local function rebuild()
     if not frame then return end
-    lines = {}
+    lines, shown = {}, 0
     if found then
         for _, group in ipairs(A.Rows(found, options())) do
-            lines[#lines + 1] = { head = slotName(group.group) }
-            for _, item in ipairs(group.items) do lines[#lines + 1] = { item = item } end
+            local closed = folded[group.group] == true
+            lines[#lines + 1] = { head = slotName(group.group), group = group.group, count = #group.items,
+                folded = closed }
+            local best = 0
+            for _, item in ipairs(group.items) do best = math.max(best, item.delta or 0) end
+            for _, item in ipairs(group.items) do
+                shown = shown + 1
+                if not closed then
+                    lines[#lines + 1] = { item = item, share = best > 0 and (item.delta or 0) / best or 0 }
+                end
+            end
         end
     end
     draw()
 end
 
 local function search()
-    if not frame or not frame:IsShown() then return end
+    if not frame or not frame:IsShown() or scanning then return end
     stale, problem = false, nil
     job = A.Find(function(current)
         job = current
@@ -255,6 +272,11 @@ local function search()
             stale = true
         end
         rebuild()
+        -- With no prices at all there is nothing to show: ask for a scan, once. Any later scan is the player's click.
+        if not requested and not scanning and (result == "no_source" or done.empty) then
+            requested = true
+            A.Refresh()
+        end
     end)
     rebuild()
 end
@@ -263,7 +285,7 @@ local queued = false
 -- The prices, the gear or the choice of scale changed: search again, now or when the tab is next opened.
 local function invalidate(delay)
     stale = true
-    if queued or not frame or not frame:IsShown() then return end
+    if scanning or queued or not frame or not frame:IsShown() then return end
     queued = true
     C_Timer.After(delay or RESCAN_DELAY, function()
         queued = false
@@ -271,43 +293,68 @@ local function invalidate(delay)
     end)
 end
 
+-- A column's left edge, `x` from the left of a row or (below zero) its right edge from the right.
+local function place(region, row, x, y)
+    if x < 0 then
+        region:SetPoint("RIGHT", row, "RIGHT", x, y or 0)
+    else
+        region:SetPoint("LEFT", row, "LEFT", x, y or 0)
+    end
+end
+
+local function fill(row, layer, key, alpha)
+    local tex = row:CreateTexture(nil, layer)
+    tex:SetTexture(WHITE)
+    themed(function(t) tex:SetVertexColor(t[key][1], t[key][2], t[key][3], alpha) end)
+    return tex
+end
+
 local function makeRow(parent, i)
     local row = CreateFrame("Button", nil, parent)
     row:SetHeight(ROW_H)
     row:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_H)
     row:SetPoint("TOPRIGHT", -10, -(i - 1) * ROW_H)
-    local hover = row:CreateTexture(nil, "BACKGROUND")
-    hover:SetTexture(WHITE)
+    row.stripe = fill(row, "BACKGROUND", "text", 0.05)
+    row.stripe:SetAllPoints()
+    local hover = fill(row, "BORDER", "accent", 0.18)
     hover:SetAllPoints()
-    themed(function(t) hover:SetVertexColor(t.accent[1], t.accent[2], t.accent[3], 0.12) end)
     hover:Hide()
 
-    row.head = text(row, 12, "title")
-    row.head:SetPoint("BOTTOMLEFT", 4, 5)
-    row.headRule = row:CreateTexture(nil, "ARTWORK")
-    row.headRule:SetTexture(WHITE)
-    row.headRule:SetHeight(1)
-    row.headRule:SetPoint("BOTTOMLEFT", 4, 1)
-    row.headRule:SetPoint("BOTTOMRIGHT", -4, 1)
-    themed(function(t) row.headRule:SetVertexColor(t.accent[1], t.accent[2], t.accent[3], 0.35) end)
+    -- A slot's heading: a band with its name, how many items it lists, and a click folds it.
+    local band = fill(row, "BORDER", "accent", 0.22)
+    band:SetPoint("TOPLEFT", 0, -3)
+    band:SetPoint("BOTTOMRIGHT", 0, 3)
+    row.head = text(row, 13, "title")
+    row.head:SetPoint("LEFT", 8, 0)
+    row.count = text(row, 11, "text", "RIGHT")
+    row.count:SetPoint("RIGHT", -8, 0)
+    row.headParts = { band, row.head, row.count }
 
+    row.rim = row:CreateTexture(nil, "BORDER", nil, 1)
+    row.rim:SetTexture(WHITE)
+    row.rim:SetSize(ROW_H - 4, ROW_H - 4)
+    row.rim:SetPoint("LEFT", 8, 0)
     row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(ROW_H - 4, ROW_H - 4)
-    row.icon:SetPoint("LEFT", 6, 0)
+    row.icon:SetSize(ROW_H - 7, ROW_H - 7)
+    row.icon:SetPoint("CENTER", row.rim)
     row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    row.name = text(row, 12, "text")
-    row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
-    row.name:SetWidth(320)
-    row.tag = text(row, 10, "shop")
-    row.tag:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
-    row.tag:SetWidth(190)
-    row.price = text(row, 11, "text", "RIGHT")
-    row.price:SetPoint("RIGHT", -6, 0)
-    row.price:SetWidth(100)
-    row.gain = text(row, 12, "done", "RIGHT")
-    row.gain:SetPoint("RIGHT", row.price, "LEFT", -12, 0)
-    row.gain:SetWidth(60)
-    row.parts = { row.icon, row.name, row.tag, row.price, row.gain }
+    row.name = text(row, 13, "text")
+    place(row.name, row, NAME_X)
+    row.name:SetWidth(NAME_W)
+    row.tag = text(row, 11, "shop")
+    place(row.tag, row, PICK_X)
+    row.tag:SetWidth(PICK_W)
+    row.gain = text(row, 14, "done", "RIGHT")
+    place(row.gain, row, GAIN_X, 3)
+    row.gain:SetWidth(70)
+    -- How this upgrade compares with the best one of its slot.
+    row.meter = fill(row, "ARTWORK", "done", 0.85)
+    row.meter:SetHeight(3)
+    row.meter:SetPoint("BOTTOMLEFT", row, "BOTTOMRIGHT", GAIN_X - 60, 4)
+    row.price = text(row, 12, "text", "RIGHT")
+    place(row.price, row, PRICE_X)
+    row.price:SetWidth(130)
+    row.parts = { row.rim, row.icon, row.name, row.tag, row.gain, row.meter, row.price }
 
     row:SetScript("OnEnter", function(self)
         if not self.item then return end
@@ -323,7 +370,13 @@ local function makeRow(parent, i)
     end)
     row:SetScript("OnClick", function(self)
         local item = self.item
-        if not item then return end
+        if not item then
+            if self.group then
+                folded[self.group] = not folded[self.group] or nil
+                rebuild()
+            end
+            return
+        end
         local _, link = ((C_Item and C_Item.GetItemInfo) or GetItemInfo)(item.shownLink)
         if link and IsModifiedClick and IsModifiedClick() and HandleModifiedItemClick then
             HandleModifiedItemClick(link)
@@ -343,10 +396,62 @@ local function refreshControls()
     for _, control in ipairs(controls) do control.Update() end
 end
 
+-- The middle of the list while Auctionator scans: what is going on, how far it is, and that it takes a while.
+local BAR_W = 320
+local function buildWait(list)
+    local wait = box(list, "bg", 0.98)
+    wait:SetAllPoints(list)
+    wait:SetFrameLevel(list:GetFrameLevel() + 10)
+    wait:EnableMouse(true)
+
+    local bar = box(wait, "band", 0.9)
+    bar:SetSize(BAR_W, 14)
+    bar:SetPoint("CENTER")
+    local fill = bar:CreateTexture(nil, "ARTWORK")
+    fill:SetTexture(WHITE)
+    fill:SetPoint("TOPLEFT", 1, -1)
+    fill:SetPoint("BOTTOMLEFT", 1, 1)
+    themed(function(t) fill:SetVertexColor(t.accent[1], t.accent[2], t.accent[3], 0.9) end)
+
+    local heading = text(wait, 16, "title", "CENTER")
+    heading:SetPoint("BOTTOM", bar, "TOP", 0, 16)
+    heading:SetText(L.AU_SCANNING)
+    local percent = text(wait, 12, "text", "CENTER")
+    percent:SetPoint("TOP", bar, "BOTTOM", 0, -8)
+    local hint = text(wait, 11, "dim", "CENTER")
+    hint:SetPoint("TOP", percent, "BOTTOM", 0, -10)
+    hint:SetText(L.AU_SCAN_WAIT)
+
+    wait:Hide()
+    A.WatchScan(function(progress, completed)
+        local was = scanning
+        scanning = progress ~= nil
+        wait:SetShown(scanning)
+        if not scanning then
+            -- New prices: what was kept is dropped, and one search follows.
+            if completed then
+                A.Forget()
+                invalidate()
+            elseif was and stale then
+                invalidate()
+            end
+            return
+        end
+        if job then
+            A.Cancel()
+            job, stale = nil, true
+            rebuild()
+        end
+        fill:SetWidth(math.max(1, (BAR_W - 2) * progress))
+        percent:SetText(("%d%%"):format(math.floor(progress * 100)))
+    end)
+    return wait
+end
+
 local function build()
     T = ns.Theme.Resolve()
     local s = A.Settings()
-    frame = box(AuctionHouseFrame, "bg", 0.97)
+    frame = box(AuctionHouseFrame, "bg", 1)
     frame:SetPoint("TOPLEFT", 6, -28)
     frame:SetPoint("BOTTOMRIGHT", -6, 30)
     frame:SetFrameLevel(AuctionHouseFrame:GetFrameLevel() + 10)
@@ -445,12 +550,22 @@ local function build()
     worse:SetPoint("LEFT", armor, "RIGHT", 14, 0)
     controls = { engine, scale, top, gain, hands, affordable, armor, worse }
 
-    local list = box(frame, "bg", 0.5)
+    local list = box(frame, "bg", 1)
     list:SetPoint("TOPLEFT", 10, -92)
     list:SetPoint("TOPRIGHT", -10, -92)
-    list:SetHeight(ROWS * ROW_H + 4)
+    list:SetHeight(HEAD_H + ROWS * ROW_H + 4)
+    local titles = CreateFrame("Frame", nil, list)
+    titles:SetPoint("TOPLEFT", 2, -2)
+    titles:SetPoint("TOPRIGHT", -12, -2)
+    titles:SetHeight(HEAD_H)
+    for _, column in ipairs({ { L.AU_COL_ITEM, NAME_X }, { L.AU_COL_PICK, PICK_X },
+        { L.AU_COL_UPGRADE, GAIN_X, "RIGHT" }, { L.AU_COL_PRICE, PRICE_X, "RIGHT" } }) do
+        local title = text(titles, 11, "dim", column[3])
+        place(title, titles, column[2])
+        title:SetText(column[1])
+    end
     local body = CreateFrame("Frame", nil, list)
-    body:SetPoint("TOPLEFT", 2, -2)
+    body:SetPoint("TOPLEFT", 2, -2 - HEAD_H)
     body:SetPoint("BOTTOMRIGHT", -2, 2)
     frame.rows = {}
     for i = 1, ROWS do frame.rows[i] = makeRow(body, i) end
@@ -468,6 +583,8 @@ local function build()
     frame.track.thumb:SetWidth(4)
     themed(function(t) frame.track.thumb:SetVertexColor(t.accent[1], t.accent[2], t.accent[3], 0.6) end)
 
+    frame.wait = buildWait(list)
+
     frame.status = text(frame, 11, "dim")
     frame.status:SetPoint("BOTTOMLEFT", 12, 8)
     frame.status:SetPoint("BOTTOMRIGHT", -12, 8)
@@ -476,11 +593,13 @@ local function build()
         T = ns.Theme.Resolve()
         for _, fn in ipairs(paint) do fn(T) end
     end)
-    ns.WatchAuctionPrices(function() invalidate() end)
+    -- What is worn changes what counts as an upgrade, also while the tab is closed.
+    local gear = CreateFrame("Frame")
+    gear:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+    gear:RegisterEvent("PLAYER_LEVEL_UP")
+    gear:SetScript("OnEvent", function() invalidate() end)
 
     frame:SetScript("OnShow", function(self)
-        self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
-        self:RegisterEvent("PLAYER_LEVEL_UP")
         self:RegisterEvent("PLAYER_MONEY")
         refreshControls()
         if stale then search() else rebuild() end
@@ -493,7 +612,7 @@ local function build()
         end
     end)
     frame:SetScript("OnEvent", function(_, event)
-        if event == "PLAYER_MONEY" then rebuild() else invalidate() end
+        if event == "PLAYER_MONEY" then rebuild() end
     end)
     frame:Hide()
 end
@@ -523,7 +642,6 @@ function A.Update()
             watcher:SetScript("OnEvent", function()
                 -- A moment later, so that the tab stands after Auctionator's own.
                 C_Timer.After(0.1, addTab)
-                stale = true
             end)
         end
         watcher:RegisterEvent("AUCTION_HOUSE_SHOW")

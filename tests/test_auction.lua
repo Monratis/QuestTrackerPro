@@ -186,5 +186,93 @@ _G.PawnGetAllScalesEx = function() return {} end
 find()
 check(result.how == "no_scale", "no visible scale")
 
+-- Items the client does not have yet are asked for a few per frame, not all at once
+_G.PawnGetAllScalesEx = function() return { { Name = "combat", IsVisible = true } } end
+local known = _G.C_Item.GetItemInfo
+local misses, worst = 0, 0
+_G.C_Item.GetItemInfo = function(link)
+    if idOf(link) >= 100 then misses = misses + 1; return nil end
+    return known(link)
+end
+for i = 100, 200 do items[i] = { "Late", "INVTYPE_HEAD", 4, 2, 10, 1 } end
+for i = 100, 200 do db[tostring(i)] = { m = 5, h = { ["101"] = 5 } } end
+A.Forget()
+do
+    result = nil
+    A.Find(function() end, function(done, how) result = { how = how, job = done } end)
+    local guard = 0
+    while driver.shown and guard < 10000 do
+        guard = guard + 1
+        misses = 0
+        clock = clock + 0.01
+        driver.update()
+        worst = math.max(worst, misses)
+    end
+end
+check(result and result.job.unread == 101 and worst > 0 and worst <= 10,
+    "unknown items are asked for at most ten a frame, got " .. worst)
+_G.C_Item.GetItemInfo = known
+
+-- Auctionator's scan, as the tab follows it
+local listener, names
+_G.Auctionator.EventBus = { Register = function(_, l, n) listener, names = l, n end }
+_G.Auctionator.IncrementalScan = { Events = { ScanStart = "i_start", ScanProgress = "i_progress",
+    ScanComplete = "i_done", ScanFailed = "i_failed" } }
+_G.Auctionator.FullScan = nil
+local seen = "none"
+A.WatchScan(function(progress) seen = progress end)
+check(#names == 4, "every scan event is followed")
+listener:ReceiveEvent("i_start")
+check(seen == 0, "a scan starts at nothing")
+listener:ReceiveEvent("i_progress", 0.4)
+check(seen == 0.4, "the progress is passed on")
+listener:ReceiveEvent("i_done")
+check(seen == nil, "the end of the scan")
+
+-- Red on the tooltip: not for this character
+local white, red = { r = 1, g = 1, b = 1 }, { r = 1, g = 0.125, b = 0.125 }
+local tip
+_G.C_TooltipInfo = { GetHyperlink = function() return { lines = tip } end }
+tip = { { leftText = "Helm", leftColor = white }, { leftText = "Head", leftColor = white, rightText = "Cloth", rightColor = white } }
+check(A.Wearable("item:2"), "nothing red: wearable")
+tip[2].rightColor = red
+check(not A.Wearable("item:2"), "a kind the character cannot wear")
+tip = { { leftText = "Helm", leftColor = white }, { leftText = "Classes: Priest", leftColor = red } }
+check(not A.Wearable("item:2"), "another class only")
+
+-- Bags for everyone, ammo only for a hunter's ranged weapon
+items[500] = { "Big Bag", "INVTYPE_BAG", 1, 0, 1, 0 }
+items[501] = { "Sharp Arrow", "INVTYPE_NON_EQUIP_IGNORE", 6, 2, 1, 0 }
+items[502] = { "Heavy Shot", "INVTYPE_NON_EQUIP_IGNORE", 6, 3, 1, 0 }
+items[503] = { "Bow", "INVTYPE_RANGED", 2, 2, 1, 1 }
+items[504] = { "Old Arrow", "INVTYPE_NON_EQUIP_IGNORE", 6, 2, 1, 0 }
+for i = 500, 502 do db[tostring(i)] = { m = 5, h = { ["101"] = 5 } } end
+local tips = { [500] = "10 Slot Bag", [501] = "Adds 7.5 damage per second", [502] = "Adds 9 damage per second",
+    [504] = "Adds 5 damage per second" }
+_G.C_TooltipInfo = { GetHyperlink = function(link)
+    return { lines = { { leftText = "x", leftColor = white }, { leftText = tips[idOf(link)] or "", leftColor = white } } }
+end }
+worn[18], worn[0], worn[31] = "item:503", "item:504", "item:505"
+items[505] = { "Small Bag", "INVTYPE_BAG", 1, 0, 1, 0 }
+_G.C_Container = { ContainerIDToInventoryID = function(bag) return 30 + bag end,
+    GetContainerNumSlots = function() return 6 end }
+local function extras()
+    A.Forget()
+    find()
+    local out = {}
+    for _, item in ipairs(result.job.found) do out[item.itemID] = item end
+    return out
+end
+local mine = extras()
+check(mine[500] and mine[500].delta == 10, "a bag for an empty bag slot")
+check(not mine[501] and not mine[502], "no ammo for a rogue")
+_G.UnitClass = function() return "Hunter", "HUNTER" end
+mine = extras()
+check(mine[501] and mine[501].delta == 2.5, "better arrows for a hunter with a bow")
+check(not mine[502], "no bullets for a bow")
+_G.UnitClass = function() return "Rogue", "ROGUE" end
+worn[18], worn[0], worn[31] = nil, nil, nil
+_G.C_TooltipInfo, _G.C_Container = nil, nil
+
 print(string.format("Auction Tests finished: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

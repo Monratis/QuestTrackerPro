@@ -111,24 +111,13 @@ local PROVIDERS = {
 
 -- Auctionator says when its prices change (a search or a scan): the remembered ones are dropped then.
 local watching = false
-local listeners = {}
-local function pricesChanged()
-    forget()
-    for _, listener in ipairs(listeners) do listener() end
-end
 local function watchAuctionator()
     if watching then return end
     local a = _G.Auctionator
     local api = type(a) == "table" and type(a.API) == "table" and a.API.v1
     if type(api) ~= "table" or type(api.RegisterForDBUpdate) ~= "function" then return end
     watching = true
-    pcall(api.RegisterForDBUpdate, CALLER_ID, pricesChanged)
-end
-
--- Calls `listener` whenever Auctionator's prices change.
-function ns.WatchAuctionPrices(listener)
-    listeners[#listeners + 1] = listener
-    watchAuctionator()
+    pcall(api.RegisterForDBUpdate, CALLER_ID, forget)
 end
 
 local function ownAuctionPrice(link)

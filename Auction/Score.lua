@@ -248,6 +248,8 @@ local SLOTS = {
     INVTYPE_WEAPON = { 16, 17 }, INVTYPE_2HWEAPON = { 16 }, INVTYPE_WEAPONMAINHAND = { 16 },
     INVTYPE_WEAPONOFFHAND = { 17 }, INVTYPE_SHIELD = { 17 }, INVTYPE_HOLDABLE = { 17 }, INVTYPE_RANGED = { 18 },
     INVTYPE_RANGEDRIGHT = { 18 }, INVTYPE_THROWN = { 18 }, INVTYPE_RELIC = { 18 },
+    -- Bags, quivers and ammo are listed after the gear; Finder.lua compares them itself, without a score.
+    INVTYPE_BAG = { 20 }, INVTYPE_QUIVER = { 21 }, INVTYPE_AMMO = { 22 },
 }
 A.SLOTS = SLOTS
 
