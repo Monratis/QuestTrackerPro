@@ -129,8 +129,22 @@ local function passed(x, y, i)
     local a, b = path[i], path[i + 1]
     local d = dist(x, y, a.x, a.y)
     if d >= NEAR then return false end
-    if d < TURN or a.link then return true end
-    return (x - a.x) * (b.x - a.x) + (y - a.y) * (b.y - a.y) > 0 and toLeg(x, y, a, b) < TURN
+    -- (a way shaped by the mesh - its points carry a height - has corners close together: stairs, doorways. None is
+    -- passed from further than half the leg after it)
+    local turn = a.z and math.max(3, math.min(TURN, dist(a.x, a.y, b.x, b.y) / 2)) or TURN
+    if d < turn or a.link then return true end
+    return (x - a.x) * (b.x - a.x) + (y - a.y) * (b.y - a.y) > 0 and toLeg(x, y, a, b) < turn
+end
+
+-- A way the mesh shaped only the first stretch of (Walk.lua): whether the player is near that stretch's end, so the
+-- next one is wanted. d: yards to the point aimed at.
+local function pastShaped(d)
+    local r = path.refined
+    if not r or r >= #path then return false end
+    -- (a lift or the tram right there: the next stretch is found after the ride)
+    if idx <= r and path[r].link then return false end
+    local shaped = rest[1] - rest[r]
+    return d + rest[idx] - rest[r] < math.min(150, shaped * 0.4)
 end
 
 local function areaName(area)
@@ -475,6 +489,11 @@ local function tick()
             repath()
             return
         end
+    elseif not inside and not playerCave and not inFlight and not ride and pastShaped(d)
+        and GetTime() - lastPath > REPATH then
+        -- (near the end of the stretch the mesh shaped: the next one)
+        repath()
+        return
     elseif not inside and not playerCave and not inFlight and not (UnitOnTaxi and UnitOnTaxi("player")) and back and not back.link and offPath(px, py) > OFF_PATH and GetTime() - lastPath > REPATH then
         -- Off the path: a new one (not too often).
         repath()

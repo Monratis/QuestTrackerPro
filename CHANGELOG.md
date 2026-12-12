@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.148
+
+- **New route maps**: the line now goes round fences, walls, trees and furniture, over bridges and through doorways, across both continents. They come as two extra addons in the same download (Maps - Eastern Kingdoms and Kalimdor).
+- **Restart the game after updating** (a /reload does not find the new map addons).
+- **/qtp maps** tells whether the maps are loaded and what made the last route; **/qtp maps off** shows the old line for comparison.
+- Caves, very long distances and lifts still work as before.
+
 ## 1.0.0.147
 
 - **Clearer route on the maps**: a continuous outlined line instead of dots and thin dashes, a ring at the goal, ship and lift legs in their own colour.

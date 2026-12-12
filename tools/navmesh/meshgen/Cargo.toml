@@ -1,0 +1,10 @@
+[package]
+name = "meshgen"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+flate2 = "1.1.11"
+glam = "0.33"
+rayon = "1.12.0"
+rerecast = "1.0.0"

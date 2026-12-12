@@ -25,3 +25,6 @@ AGENTS.md
 # Python caches
 __pycache__/
 PlacesData.lua
+
+# Rust build output
+tools/navmesh/**/target/

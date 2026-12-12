@@ -2,6 +2,11 @@ package-as: QuestTrackerPro
 
 enable-toc-creation: no
 
+# the navigation meshes: addons of their own, loaded when needed
+move-folders:
+  QuestTrackerPro/Nav/QuestTrackerPro_Nav_EK: QuestTrackerPro_Nav_EK
+  QuestTrackerPro/Nav/QuestTrackerPro_Nav_Kalimdor: QuestTrackerPro_Nav_Kalimdor
+
 manual-changelog:
   filename: CHANGELOG.md
   markup-type: markdown
