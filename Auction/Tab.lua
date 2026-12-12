@@ -192,6 +192,38 @@ local function statusText()
     return out
 end
 
+-- Which filters are on, as advice: what to loosen when they hide every upgrade.
+local function filterTips()
+    local s, tips = A.Settings(), {}
+    if s.maxGold > 0 then tips[#tips + 1] = L.AU_TIP_GOLD end
+    if s.affordable then tips[#tips + 1] = L.AU_TIP_AFFORD end
+    if s.minGain > 0 then tips[#tips + 1] = L.AU_TIP_GAIN end
+    if s.armorOnly then tips[#tips + 1] = L.AU_TIP_ARMOR end
+    if s.hands ~= "any" then tips[#tips + 1] = L.AU_TIP_HANDS end
+    return table.concat(tips, "\n")
+end
+
+-- The big panel in the list, where the player looks: how far a scan or a search is, or why there is nothing to
+-- show and what to do about it. Hidden while there are items.
+local function notice()
+    local n = frame.notice
+    if scanning then
+        n.Say(L.AU_SCANNING, L.AU_SCAN_WAIT, scanned)
+    elseif job then
+        local scoring = job.scoring and job.total > 0
+        n.Say(L.AU_SEARCH_TITLE, scoring and L.AU_SEARCHING:format(job.done, job.total) or L.AU_READING,
+            scoring and job.done / job.total or 0)
+    elseif problem then
+        n.Say(L.AU_ERR_TITLE, L["AU_ERR_" .. problem:upper()])
+    elseif found and #found == 0 then
+        n.Say(L.AU_NONE_TITLE, L.AU_NONE .. "\n\n" .. L.AU_NONE_TIP)
+    elseif found and #lines == 0 then
+        n.Say(L.AU_FILTERED_TITLE, L.AU_NONE_FILTERED:format(#found) .. "\n\n" .. filterTips())
+    else
+        n:Hide()
+    end
+end
+
 local function draw()
     local maxOffset = math.max(0, #lines - ROWS)
     offset = math.max(0, math.min(offset, maxOffset))
@@ -234,6 +266,7 @@ local function draw()
         track.thumb:SetPoint("TOP", track, "TOP", 0, -(h - thumb) * offset / maxOffset)
     end
     frame.status:SetText(statusText())
+    notice()
     frame.age:SetText(not age and "" or age == 0 and L.AU_AGE_TODAY or L.AU_AGE_DAYS:format(age))
 end
 
@@ -264,6 +297,7 @@ local function search()
     job = A.Find(function(current)
         job = current
         frame.status:SetText(statusText())
+        notice()
     end, function(done, result)
         job = nil
         age, unread = done.age, done.unread
@@ -398,15 +432,15 @@ local function refreshControls()
     for _, control in ipairs(controls) do control.Update() end
 end
 
--- The middle of the list while Auctionator scans: what is going on, how far it is, and that it takes a while.
+-- The panel over the list: a large heading, a progress bar (only while something runs) and a text under it.
 local BAR_W, BAR_H = 460, 24
-local function buildWait(list)
-    local wait = box(list, "bg", 0.98)
-    wait:SetAllPoints(list)
-    wait:SetFrameLevel(list:GetFrameLevel() + 10)
-    wait:EnableMouse(true)
+local function buildNotice(list)
+    local panel = box(list, "bg", 1)
+    panel:SetAllPoints(list)
+    panel:SetFrameLevel(list:GetFrameLevel() + 10)
+    panel:EnableMouse(true)
 
-    local bar = box(wait, "band", 0.9)
+    local bar = box(panel, "band", 0.9)
     bar:SetSize(BAR_W, BAR_H)
     bar:SetPoint("CENTER")
     local fill = bar:CreateTexture(nil, "ARTWORK")
@@ -414,21 +448,41 @@ local function buildWait(list)
     fill:SetPoint("TOPLEFT", 1, -1)
     fill:SetPoint("BOTTOMLEFT", 1, 1)
     themed(function(t) fill:SetVertexColor(t.accent[1], t.accent[2], t.accent[3], 0.9) end)
-
-    local heading = text(wait, 24, "title", "CENTER")
-    heading:SetPoint("BOTTOM", bar, "TOP", 0, 22)
-    heading:SetText(L.AU_SCANNING)
     local percent = text(bar, 14, "text", "CENTER")
     percent:SetPoint("CENTER")
-    local hint = text(wait, 13, "text", "CENTER")
-    hint:SetPoint("TOP", bar, "BOTTOM", 0, -16)
-    hint:SetText(L.AU_SCAN_WAIT)
 
-    wait:Hide()
+    local heading = text(panel, 24, "title", "CENTER")
+    heading:SetPoint("BOTTOM", panel, "CENTER", 0, BAR_H / 2 + 22)
+    local body = text(panel, 14, "text", "CENTER")
+    body:SetWidth(620)
+    body:SetWordWrap(true)
+    body:SetSpacing(5)
+
+    -- progress: 0..1 shows the bar; without it the text moves up into its place.
+    function panel.Say(title, message, progress)
+        heading:SetText(title)
+        body:SetText(message)
+        body:ClearAllPoints()
+        if progress then
+            body:SetPoint("TOP", panel, "CENTER", 0, -BAR_H / 2 - 16)
+            local share = math.max(0, math.min(1, progress))
+            fill:SetWidth(math.max(1, (BAR_W - 2) * share))
+            percent:SetText(("%d%%"):format(math.floor(share * 100)))
+        else
+            body:SetPoint("TOP", panel, "CENTER", 0, BAR_H / 2)
+        end
+        bar:SetShown(progress ~= nil)
+        panel:Show()
+    end
+    panel:Hide()
+    return panel
+end
+
+-- Follows Auctionator's scans for as long as the tab exists.
+local function watchScans()
     A.WatchScan(function(progress, completed)
         local was = scanning
         scanning, scanned = progress ~= nil, progress or 0
-        wait:SetShown(scanning)
         if not scanning then
             -- New prices: what was kept is dropped, and one search follows.
             if completed then
@@ -437,19 +491,16 @@ local function buildWait(list)
             elseif was and stale then
                 invalidate()
             end
-            return
-        end
-        if job then
+            rebuild()
+        elseif job then
             A.Cancel()
             job, stale = nil, true
             rebuild()
+        else
+            frame.status:SetText(statusText())
+            notice()
         end
-        fill:SetWidth(math.max(1, (BAR_W - 2) * progress))
-        local done = math.floor(progress * 100)
-        percent:SetText(("%d%%"):format(done))
-        frame.status:SetText(L.AU_SCAN_STATUS:format(done))
     end)
-    return wait
 end
 
 local function build()
@@ -587,7 +638,7 @@ local function build()
     frame.track.thumb:SetWidth(4)
     themed(function(t) frame.track.thumb:SetVertexColor(t.accent[1], t.accent[2], t.accent[3], 0.6) end)
 
-    frame.wait = buildWait(list)
+    frame.notice = buildNotice(list)
 
     frame.status = text(frame, 11, "dim")
     frame.status:SetPoint("BOTTOMLEFT", 12, 8)
@@ -619,6 +670,7 @@ local function build()
         if event == "PLAYER_MONEY" then rebuild() end
     end)
     frame:Hide()
+    watchScans()
 end
 
 ---------------------------------------------------------------------------

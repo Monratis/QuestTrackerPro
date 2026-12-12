@@ -411,6 +411,7 @@ local function run(job, pause)
     local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
     local dual = dualWield()
     local canUse = ns.TrackerShare and ns.TrackerShare.C.canUse
+    job.scoring = true -- from here done and total say how far the search is
     local todo, total, done = candidates, #candidates, 0
     local deadline -- counted from the last time an item arrived
     local misses = 0

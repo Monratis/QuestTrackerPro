@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.154
+
+- **Auction upgrades: everything you wait for is in the middle of the list** - a large progress bar while Auctionator scans and while your upgrades are looked for, and when there is nothing to show, why and what to do (such as which filter to loosen).
+
 ## 1.0.0.153
 
 - **Auction upgrades: fixed "Your worn gear could not be scored"** - a worn item without stats (such as a shirt or a use-only trinket) no longer stops the search; it simply scores nothing.
