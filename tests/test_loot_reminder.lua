@@ -293,6 +293,7 @@ ns.EasyTankRoutes = {
     [36] = { steps = { { kind = "boss", npcID = 639, name = "Edwin VanCleef" } } },
 }
 assert(addonfile("QuestProgress.lua"))("QuestTrackerPro", ns)
+assert(addonfile("LootReminder.lua"))("QuestTrackerPro", ns)
 ns.QT_UpdateLootReminder = function(entries)
     local copy = {}
     for i, e in ipairs(entries or {}) do copy[i] = e end

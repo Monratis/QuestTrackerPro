@@ -2,7 +2,7 @@
 -- as small numbered marks in the accent colour, the same numbers the tracker shows beside the quests. Hover: the
 -- step's place and its quests; click: a waypoint there.
 --
--- Drawn by the same map layers as the quest givers and objectives (QuestGivers.lua, ns.MapLayer); redrawn only when
+-- Drawn by the same map layers as the quest givers and objectives (MapLayer.lua, ns.MapLayer); redrawn only when
 -- the numbered stops change (Route.onChange), never per frame.
 local _, ns = ...
 local L = ns.L
@@ -107,7 +107,6 @@ local function setMark(f, p)
     f.num:SetTextColor(c[1], c[2], c[3])
 end
 
-ns.RouteMap_Test = { make = makeMark, set = setMark }
 local layer = {
     on = on, miniOn = miniOn, ref = "QuestTrackerProRoute", make = makeMark, set = setMark, above = 6,
     byMap = function() return (ns.Route.MapPins()) end,

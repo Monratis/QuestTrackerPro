@@ -16,7 +16,6 @@ ns.Nav = Nav
 
 local TILE = 1600 / 3
 local CELLS = 64
-local CELL = TILE / CELLS
 local SUB = 8
 local UNIT = 8               -- yards per unit in the subcell costs
 local UNKNOWN = 1.3          -- the straight line times this when the graph has no walk

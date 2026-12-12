@@ -23,8 +23,9 @@ local L = ns.L
 
 local TICK = 0.2
 local NEAR = 18        -- yards: a path point this close is passed
+local TURN = 8         -- yards: a turn not yet gone past is passed this close (nearer corners are not cut)
 local ARRIVE = 10      -- yards from the goal: there
-local OFF_PATH = 70    -- yards from the path's leg: a new path
+local OFF_PATH = 35    -- yards from the path's leg: a new path
 local PROBE = 8        -- seconds between looks for a shorter way from where the player is (while walking)
 local BETTER = 0.85    -- a way from here this much shorter than what is left of the path followed: taken
 local REPATH = 4       -- seconds between new paths at most
@@ -119,6 +120,17 @@ local function offPath(x, y)
         end
     end
     return best
+end
+
+-- Whether point i of the path is behind the player: right at it, or near it and already on along the next leg. (Going by
+-- the distance alone would aim past a corner long before it, across the wall or the drop the way goes round. A link's
+-- start - a lift, a tram - is taken from NEAR yards: there is no walking along it.)
+local function passed(x, y, i)
+    local a, b = path[i], path[i + 1]
+    local d = dist(x, y, a.x, a.y)
+    if d >= NEAR then return false end
+    if d < TURN or a.link then return true end
+    return (x - a.x) * (b.x - a.x) + (y - a.y) * (b.y - a.y) > 0 and toLeg(x, y, a, b) < TURN
 end
 
 local function areaName(area)
@@ -376,7 +388,9 @@ local function minutes(sec)
     return floor(sec / 60 + 0.5) .. " min"
 end
 
+local etaLeft, etaSec
 local function tick()
+    etaLeft, etaSec = nil, nil
     if not target then return end
     -- (in an instance or on a taxi: hidden, and the place is not even read)
     if (IsInInstance and IsInInstance()) or (UnitOnTaxi and UnitOnTaxi("player")) then
@@ -446,7 +460,7 @@ local function tick()
         if d < bestD then best, bestD = j, d end
     end
     idx = best
-    while idx < n and dist(px, py, path[idx].x, path[idx].y) < NEAR do idx = idx + 1 end
+    while idx < n and passed(px, py, idx) do idx = idx + 1 end
     local aim = path[idx]
     local d = dist(px, py, aim.x, aim.y)
     local back = path[idx - 1]
@@ -521,7 +535,8 @@ local function tick()
     else
         line1:SetText(target.title or L.ARROW_TITLE)
     end
-    line2:SetText(("%d yd  \194\183  %s"):format(floor(left), minutes(left / speed)))
+    etaLeft, etaSec = left, left / speed
+    line2:SetText(("%d yd  \194\183  %s"):format(floor(left), minutes(etaSec)))
 end
 
 ---------------------------------------------------------------------------
@@ -649,6 +664,20 @@ end
 function A.Path()
     if not (target and frame and frame:IsShown()) or inside then return nil end
     return path, idx, target, ride, lastCont
+end
+
+-- "Goal  -  340 yd  -  2 min" for the world map (Trail.lua); nil without a way being walked.
+function A.Eta()
+    if not (target and etaLeft) then return nil end
+    return ("%s  \194\183  %d yd  \194\183  %s"):format(target.title or L.ARROW_TITLE, floor(etaLeft), minutes(etaSec))
+end
+
+-- A waypoint set by hand gone, the route leads again; false when there was none.
+function A.ClearManual()
+    if not (target and not target.auto) then return false end
+    A.Clear()
+    follow()
+    return true
 end
 
 -- /qtp way [x y [title]]: on the player's map; nothing: clears.

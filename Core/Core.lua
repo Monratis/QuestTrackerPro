@@ -196,7 +196,6 @@ function ns.InitDB()
     if q.questGiversLow == nil then q.questGiversLow = false end
     if q.questGiversRepeat == nil then q.questGiversRepeat = true end
     if q.questGiversProf == nil then q.questGiversProf = true end
-    if q.questGiversHigh == nil then q.questGiversHigh = false end
     if q.escortAlert == nil then q.escortAlert = true end
     if q.rareAlert == nil then q.rareAlert = true end
     if q.autoShareDungeon == nil then q.autoShareDungeon = true end

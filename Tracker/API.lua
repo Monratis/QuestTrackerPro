@@ -1,4 +1,4 @@
--- Quest Tracker Pro, tracker: Who Won That bridge, the public QuestTrackerProAPI and ns.QT for the other files.
+-- Quest Tracker Pro, tracker: Who Won That bridge, the public QuestTrackerProAPI.
 -- Part of the tracker (Tracker/*.lua, loaded in .toc order): the names its files share come through
 -- ns.TrackerShare (see the end of Tracker/Base.lua); state that changes while playing is kept in C.
 local _, ns = ...

@@ -3,7 +3,7 @@
 ## Notes: Quest tracker for WoW Forever: quests of your zone or dungeon, turn-in advice, party progress, quest tooltips, chat links, objective hints, upgrade tags and dungeon reminders (from QuestieDB). /qtp, /mqt
 ## Author: Monratis
 ## X-Credits: Forever dungeon maps by Santiago Reyes (Atlas de Azeroth: Forever, sreyesmaps.com), used with permission
-## Version: 1.0.0.146
+## Version: 1.0.0.147
 ## X-License: MIT
 ## X-Curse-Project-ID: 1842465
 ## X-Website: https://github.com/Monratis/QuestTrackerPro
@@ -45,6 +45,7 @@ Core\VersionCheck.lua
 Core\Theme.lua
 Core\Conflicts.lua
 Quests\QuestProgress.lua
+Quests\LootReminder.lua
 Quests\QuestLinks.lua
 Quests\Tier05Cost.lua
 Tracker\Base.lua
@@ -57,6 +58,8 @@ Tracker\ObjectiveSources.lua
 Tracker\Journal.lua
 Tracker\DungeonReminders.lua
 Tracker\Bags.lua
+Tracker\Waypoint.lua
+Tracker\ItemSources.lua
 Tracker\Rewards.lua
 Tracker\GoThere.lua
 Tracker\Timers.lua
@@ -65,6 +68,7 @@ Tracker\Lines.lua
 Tracker\Sections.lua
 Tracker\LogQuests.lua
 Tracker\Demo.lua
+Tracker\Body.lua
 Tracker\Render.lua
 Tracker\AutoQuests.lua
 Tracker\AutoShare.lua
@@ -74,7 +78,9 @@ Tracker\RareSpotter.lua
 Tracker\FlightMasters.lua
 Tracker\API.lua
 Tracker\Events.lua
+Tracker\Exports.lua
 Levelling\ArrowPanel.lua
+Quests\MapLayer.lua
 Quests\QuestGivers.lua
 Quests\PartyMap.lua
 Quests\ObjectiveMap.lua

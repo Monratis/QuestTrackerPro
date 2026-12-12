@@ -1,4 +1,4 @@
--- Quest Tracker Pro: a route through the quests here, instead of "nearest first".
+-- Quest Tracker Pro: a route through the quests here (used by the waypoint arrow).
 --
 -- Stops are places, not quests: each open objective of a quest here is the densest spot of where it is done (its
 -- spawn points bucketed into GRID-yard cells, the busiest 3x3 block), the same for each turn-in. Stops closer than
@@ -9,7 +9,8 @@
 --   * more (up to LIMIT): nearest first, then moving single stops to cheaper places until nothing improves.
 -- Each quest gets e.routeStep: the number of the first stop where it has something to do; quests sharing a stop share
 -- the number. Quests without a place on this continent, and quests too hard yet, get none (the tracker lists them
--- after, as before).
+-- after).
+-- Since 1.0.0.146 only the waypoint arrow follows this order; the tracker list stays nearest first.
 --
 -- Cost: the plan is kept until the quest log, the zone or the list of quests changes (Route.Forget), so the tracker's
 -- frequent redraws only read it. Walking far from where it was made (REPLAN yards, at most once per REPLAN_SECONDS)
@@ -1126,7 +1127,7 @@ local picked -- { key, list }
 
 -- The givers are kept per zone map: a city, cave or subzone map the player stands on is read as its zone.
 local zoneOf = {}
-local function zoneMap(map)
+function ns.ZoneMap(map)
     local z = zoneOf[map]
     if z ~= nil then return z end
     z = map
@@ -1146,6 +1147,9 @@ local function zoneMap(map)
     zoneOf[map] = z
     return z
 end
+local zoneMap = ns.ZoneMap
+-- (for the tests: the zone maps are looked up again)
+function ns.ZoneMapForget() for k in pairs(zoneOf) do zoneOf[k] = nil end end
 
 -- The marks of map (and of the player's zone), without the ones already looked at.
 local function marksAround(map)

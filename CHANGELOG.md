@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0.147
+
+- **Clearer route on the maps**: a continuous outlined line instead of dots and thin dashes, a ring at the goal, ship and lift legs in their own colour.
+- **Arrow keeps to the way**: it no longer cuts corners, and a new way is found sooner after you leave it.
+- **Routes go round walls, fences and rocks**: buildings and solid objects in the Eastern Kingdoms and Kalimdor are now part of the walking map, the big cities included (Ironforge and Undercity stay as before).
+- **Bridges, piers and city streets have their height**: routes cross them instead of the water or the drop beneath.
+- **Goal, distance and time** shown at the top of the world map.
+- **Alt + click on the world map** sets a waypoint; Alt + right click removes it.
+- PathLab added to "Who does what", so the route line is not drawn twice.
+- **Tidy-up under the hood**: the tracker's render pass, the cross-module functions, waypoints and item sources, the loot reminder and the map layers moved into files named for what they do; unused texts and settings removed.
+
 ## 1.0.0.146
 
 - **Tracker list nearest first again**: the quests in the tracker are sorted by distance, no longer by the route's steps. The route still guides the arrow and its steps panel.

@@ -114,7 +114,7 @@ def zone_ids(name):
     return z, names
 
 
-def close(name, st):
+def close(name, st, heights=None):
     """Steps across a closed border are taken out of st (the 8 direction arrays, changed in place)."""
     pairs = CLOSED.get(name) or []
     z, names = zone_ids(name)
@@ -152,7 +152,7 @@ def close(name, st):
     onlyk = np.array(sorted(i * 100000 + j for i, j in only), np.int64)
     isl = np.zeros((S, S), bool)
     if ISLANDS.get(name):
-        h = grid.load(name)[0]
+        h = grid.load(name)[0] if heights is None else heights   # (with the decks: a bridge is up there too)
         for zn, zmin in ISLANDS[name]:
             for i in names[zn]:
                 isl |= (z == i) & (h > zmin)

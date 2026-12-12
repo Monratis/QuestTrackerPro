@@ -20,7 +20,7 @@ local DEFAULTS = {
     hintsEverywhere = false, shopHighlight = true, shopAutoBuy = false,
     autoRepair = true, autoSellJunk = true,
     questGivers = true, questGiversMinimap = true, questGiversLow = false, questGiversRepeat = true,
-    questGiversProf = true, questGiversHigh = false, escortAlert = true, rareAlert = true,
+    questGiversProf = true, escortAlert = true, rareAlert = true,
     autoAccept = true, autoTurnIn = true, autoShareDungeon = true,
     partyProgress = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
     linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true, questMarker = "square", lootReminder = true,

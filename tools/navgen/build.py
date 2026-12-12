@@ -22,9 +22,11 @@ import zlib
 
 import numpy as np
 
+import approach
 import gates
 import grid
 import links as hand
+import objects
 
 N = grid.N
 RUN = 24                     # border cells per crossing node at most (200 yards)
@@ -206,13 +208,18 @@ def build(name):
     if road.any():
         cost = np.where(road & (cost > 0), cost * ROAD, cost).astype(cost.dtype)
         print(name, "road cells:", int((road & (cost > 0)).sum()))
+    # Bridges, piers and raised streets of the buildings (objects.py): walked at the floor's height.
+    h, cost, deck = objects.decks(name, h, cost)
+    cost = np.where(deck & road, ROAD, cost).astype(cost.dtype)
+    print(name, "deck cells:", int(deck.sum()))
     st = grid.steps(h, cost)
+    print(name, "steps at decks taken out, added:", objects.level(name, st, h, cost, deck))
     # Walls the cells' mean heights hide (a cliff a few yards high): checked at the terrain's own resolution. Not
     # between two water cells (swum) nor onto a bridge.
     east, south = grid.steep(name)
     # (nor out of water: the bank under it is the river bed, one swims at the top; nor at a hand link's end: a lift's
     # top or a ramp stays joined to its ledge)
-    free = water | bridge
+    free = water | bridge | deck
     for L in hand.LINKS.get(name, []):
         for wx, wy in (L["a"], L["b"]):
             r, c = grid.cell_of(wx, wy)
@@ -236,7 +243,16 @@ def build(name):
             wh, wv = wall[(0, dc)], wall[(dr, 0)]
             st[k] &= ~((wh | shifted(wv, 0, dc)) & (wv | shifted(wh, dr, 0)))
     print(name, "steps over walls taken out:", before - sum(int(x.sum()) for x in st))
-    print(name, "steps over closed zone borders taken out:", gates.close(name, st))
+    open_ = [s.copy() for s in st]
+    print(name, "steps over closed zone borders taken out:", gates.close(name, st, h))
+    shut = [a & ~b for a, b in zip(open_, st)]
+    before = [s.copy() for s in st]
+    print(name, "steps through walls taken out:", objects.block(name, st, free & ~deck))
+    print(name, "given back where they cut an area off:", objects.keep_open(name, h, cost, before, st))
+    print(name, "spots and cave entrances given a way in, still without:", approach.open_ways(name, h, cost, before, st, shut))
+    # (for check_walls.py: the steps with and without the buildings)
+    bits = lambda a: sum(s.astype(np.uint8) << k for k, s in enumerate(a))
+    np.savez_compressed(os.path.join(grid.CACHE, name, "steps.npz"), before=bits(before), after=bits(st))
     walk = cost > 0
     walk0 = walk
     # Connected areas of the whole continent (a goal in another one has no walk: no search needed), numbered by size.

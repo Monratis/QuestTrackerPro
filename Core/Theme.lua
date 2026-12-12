@@ -292,9 +292,6 @@ local function baseTheme(bg, band, border, accent, title, questTitle)
     }
 end
 
-local DOT = "Interface\\AddOns\\QuestTrackerPro\\Media\\Dot"
-local RING = "Interface\\AddOns\\QuestTrackerPro\\Media\\DotRing"
-local BOX = "Interface\\Buttons\\WHITE8X8"
 local STAR = "Interface\\AddOns\\QuestTrackerPro\\Media\\Star"
 
 -- A theme defines shape as well as colour; each theme is self-contained and shares nothing with another. Besides
