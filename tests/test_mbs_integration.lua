@@ -464,6 +464,7 @@ local function setupAddon(preDB)
     end
     load("Locales.lua")
     load("Core.lua")
+    load("Prices.lua")
     ns.say = function(msg) state.said[#state.said + 1] = msg end
     ns.Conflicts = { Yields = function() return false end }
     load("Theme.lua")

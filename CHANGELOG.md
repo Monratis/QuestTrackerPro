@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.150
+
+- **Prices without Who Won That**: auction prices, reward values and the Tier 0.5 cost are read straight from Auctionator, TradeSkillMaster, AuctionDB, Naowh, Forever Ledger or Booty Bay Broker, with vendor and disenchant values. With Who Won That installed its values are used.
+- **Marks on the quest mobs you hunt**: a skull over the first rare or scarce mob a quest needs, a star over the second, then further marks. Scarce mobs you get an alert about are now marked too, not only rares.
+- **Restart the game after updating** (a new file was added).
+
 ## 1.0.0.149
 
 - **Hearthstone and teleports in your travel**: the arrow says to use your Hearthstone, Astral Recall, a mage or druid teleport or an engineering transporter when that is much quicker - only what your character has and can use now.

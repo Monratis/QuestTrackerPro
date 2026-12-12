@@ -142,16 +142,8 @@ function C.buyPriceText(itemID)
     return price and (" - " .. ns.FormatMoney(price)) or ""
 end
 
--- The Auction House price of an item from Auctionator, in copper, or nil.
-function C.auctionPrice(itemID)
-    local api = _G.Auctionator and _G.Auctionator.API and _G.Auctionator.API.v1
-    if not (api and api.GetAuctionPriceByItemID) then return nil end
-    local ok, price = pcall(api.GetAuctionPriceByItemID, "QuestTrackerPro", itemID)
-    return ok and type(price) == "number" and price > 0 and price or nil
-end
-
 -- The gold the Tier 0.5 chain still takes from this character (Tier05Cost.lua), or nil for a quest outside it.
--- Prices: a vendor's, else the Auction House's (Auctionator); items already in the bags or bank cost nothing.
+-- Prices: a vendor's, else the Auction House's (ns.AuctionPrice); items already in the bags or bank cost nothing.
 function C.t05Summary(questID)
     local m = ns.T05Cost
     if not (m and questID and m.isStep(questID)) then return nil end
@@ -159,7 +151,7 @@ function C.t05Summary(questID)
     return m.summary({
         faction = UnitFactionGroup("player"), class = class, done = done, onQuest = onQuest,
         count = function(id) return getCount(id, true) or 0 end,
-        price = function(id) return C.buyPrice(id) or C.auctionPrice(id) end,
+        price = function(id) return C.buyPrice(id) or ns.AuctionPrice(id) end,
         itemName = function(id, fallback)
             return (itemInfo and itemInfo(id)) or field(QDB.Item, id, "name") or fallback
         end,
@@ -230,7 +222,7 @@ function C.auctionSpots(questID, buys, fetched)
         if not covered and C.auctionable(id) then
             local name = itemLabel(id)
             if not objectiveDone(questID, name) then
-                local price = C.auctionPrice(id)
+                local price = ns.AuctionPrice(id)
                 out = out or {}
                 out[#out + 1] = { itemID = id, text = price and L.QT_BUY_AH_PRICE:format(name, ns.FormatMoney(price))
                     or L.QT_BUY_AH:format(name) }

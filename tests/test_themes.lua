@@ -769,7 +769,7 @@ do
         GetFontOutlineFlag = function() return "OUTLINE" end,
         GetFontUseShadow = function() return false end,
     }
-    local ns = loadAddon({ "Locales.lua", "Core.lua", "Theme.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" })
+    local ns = loadAddon({ "Locales.lua", "Core.lua", "Prices.lua", "Theme.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" })
     fireEvent("ADDON_LOADED", "QuestTrackerPro")
     fireEvent("PLAYER_LOGIN")
     flushTimers()
@@ -1011,7 +1011,7 @@ do
     }
 
     local ns = loadAddon({
-        "Locales.lua", "Core.lua", "Theme.lua", "Conflicts.lua",
+        "Locales.lua", "Core.lua", "Prices.lua", "Theme.lua", "Conflicts.lua",
         "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua",
         "Integrations.lua", "Setup.lua", "Panel.lua",
     })
@@ -1135,7 +1135,7 @@ do
         return id == 101 and { { text = "Wolf Pelt: 2/5", type = "item", finished = false, numFulfilled = 2, numRequired = 5 } } or {}
     end
 
-    loadAddon({ "Locales.lua", "Core.lua", "Theme.lua", "Conflicts.lua", "QuestProgress.lua" })
+    loadAddon({ "Locales.lua", "Core.lua", "Prices.lua", "Theme.lua", "Conflicts.lua", "QuestProgress.lua" })
     fireEvent("ADDON_LOADED", "QuestTrackerPro")
     fireEvent("PLAYER_LOGIN")
 

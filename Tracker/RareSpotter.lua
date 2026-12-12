@@ -105,12 +105,10 @@ function C.rareSpotter()
         end
     end
 
-    -- The quest marker on nameplates (QuestProgress.lua): is this NPC a real rare (rare or rare elite, not just a
-    -- mob with few spawns) a quest in the log needs and we would alert about?
+    -- The quest marker on nameplates (QuestProgress.lua): is this a mob we would alert about (a rare, or one with
+    -- only a few spawns, that a quest in the log needs)?
     ns.QT_RareWanted = function(npcID)
-        if settings().rareAlert == false or wanted[npcID] == nil then return false end
-        local rank = field(QDB.Npc, npcID, "rank")
-        return rank == 2 or rank == 4
+        return settings().rareAlert ~= false and wanted[npcID] ~= nil
     end
 
     local starter = CreateFrame("Frame")

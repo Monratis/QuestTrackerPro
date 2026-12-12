@@ -207,8 +207,8 @@ _G.LibQuestieDB = {
 }
 
 local frames = {}
-_G.CreateFrame = function(_, name)
-    local f = { _events = {}, _scripts = {}, _hooks = {} }
+_G.CreateFrame = function(_, name, parent)
+    local f = { _events = {}, _scripts = {}, _hooks = {}, _parent = parent }
     if name then _G[name] = f end
     function f:RegisterEvent(ev) self._events[ev] = true end
     function f:UnregisterEvent(ev) self._events[ev] = nil end
@@ -232,7 +232,7 @@ _G.CreateFrame = function(_, name)
     function f:CreateTexture()
         return {
             SetSize = function() end, SetPoint = function() end, SetAllPoints = function() end,
-            SetTexture = function() end, SetTexCoord = function() end, Hide = function() end, Show = function() end,
+            SetTexture = function(self, t) self._texture = t end, SetTexCoord = function() end, Hide = function() end, Show = function() end,
         }
     end
     function f:CreateFontString()
@@ -698,6 +698,33 @@ ns.InitDB().quests.questMarker = "square"
 check(not plateShowsIcon("nameplate5"), "No quest marker over an ordinary quest mob")
 ns.QT_RareWanted = function(npc) return npc == 639 end
 check(plateShowsIcon("nameplate6"), "Quest marker over the rare quest mob we alert about")
+-- Several wanted mobs in sight: a skull for the first, a star for the second, then the next marks; a mob keeps
+-- its mark, and one that leaves frees it.
+local plates = {}
+local function markOf(token)
+    local plate = state.nameplates[token]
+    for _, f in ipairs(frames) do
+        if f._shown and f._parent == plate and f.icon then return f.icon._texture end
+    end
+end
+local function mobPlate(token, n)
+    state.units[token] = { guid = VANCLEEF_GUID .. n, name = "Edwin VanCleef", dead = false }
+    state.nameplates[token] = { IsForbidden = function() return false end }
+    fireEvent("NAME_PLATE_UNIT_ADDED", token)
+end
+local function isMark(token, id) return tostring(markOf(token)):find("RaidTargetingIcon_" .. id, 1, true) ~= nil end
+fireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate6")
+mobPlate("nameplate11", "a")
+mobPlate("nameplate12", "b")
+mobPlate("nameplate13", "c")
+check(isMark("nameplate11", 8), "first wanted mob: skull")
+check(isMark("nameplate12", 1), "second: star")
+check(isMark("nameplate13", 2), "third: the next mark")
+fireEvent("NAME_PLATE_UNIT_ADDED", "nameplate12")
+check(isMark("nameplate12", 1), "a mob keeps its mark")
+fireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate11")
+mobPlate("nameplate14", "d")
+check(isMark("nameplate14", 8), "a freed skull goes to the next one")
 ns.QT_RareWanted = nil
 ns.QG_EscortGiver = function(npc) return npc == 639 end
 check(plateShowsIcon("nameplate7"), "Quest marker over a friendly escort NPC")
