@@ -19,7 +19,7 @@ end
 local g = { bind = "Crossroads", stones = 1, cdStart = 0, cdDur = 0, time = 1000, pos = nil, inInstance = false,
     level = 20, xp = 1000, xpMax = 10000, rewards = {} }
 _G.GetBindLocation = function() return g.bind end
-_G.GetItemCount = function() return g.stones end
+_G.GetItemCount = function(item) return item == 6948 and g.stones or 0 end
 _G.GetItemCooldown = function() return g.cdStart, g.cdDur, 1 end
 _G.GetTime = function() return g.time end
 _G.IsInInstance = function() return g.inInstance end
@@ -147,6 +147,38 @@ g.pos = nil
 g.pos = { cont = 2, wx = 1, wy = 1, map = 20 }
 event("PLAYER_ENTERING_WORLD")
 check(QuestTrackerProDB.bind and QuestTrackerProDB.bind.cont == 2, "learned after the loading screen")
+
+-- A mage's teleport: offered for the hand-ins of the city it lands in, only when the spell is known.
+g.pos = nil
+local town = { { id = 6, complete = true, info = { title = "E" } }, { id = 7, complete = true, info = { title = "F" } } }
+turnins[6], turnins[7] = { 1, 1700, -4300 }, { 1, 2100, -4600 }
+check(H.Advice(town, {}, { cont = 1, wx = -5000, wy = 0 }) == nil, "no teleport known: nothing")
+_G.IsSpellKnown = function(id) return id == 3567 end
+_G.GetSpellInfo = function() return "Teleport: Orgrimmar" end
+_G.GetSpellCooldown = function() return 0, 0 end
+g.time = g.time + 5
+a = H.Advice(town, {}, { cont = 1, wx = -5000, wy = 0 })
+check(a and a.spell == "Teleport: Orgrimmar" and #a.quests == 2, "teleport to the city's hand-ins")
+-- Without its reagent: not offered.
+_G.IsUsableSpell = function() return false, false end
+check(H.Advice(town, {}, { cont = 1, wx = -5000, wy = 0 }) == nil, "no reagent: no teleport")
+_G.IsUsableSpell, _G.IsSpellKnown = nil, nil
+
+-- The inn not learned: the innkeeper in the place of that name.
+QuestTrackerProDB.bind = nil
+g.bind = "Razor Hill"
+_G.CreateVector2D = function(x, y) return { x = x, y = y } end
+_G.C_Map = { GetAreaInfo = function(id) return id == 362 and "Razor Hill" or "Elsewhere" end }
+_G.C_MapExplorationInfo = { GetExploredAreaIDsAtPosition = function(_, v) return { v.x > 0.5 and 362 or 1 } end }
+_G.bit = _G.bit or { band = function(a, b) return math.floor(a / b) % 2 == 1 and b or 0 end }
+local npcs = { [1] = { npcFlags = 128, spawns = { [14] = { { 20, 20 } } } }, [2] = { npcFlags = 128, spawns = { [14] = { { 51, 41 } } } } }
+ns.QT.db = { Enum = { npcFlags = { INNKEEPER = 128 } }, Npc = { GetAllIds = function() return { 1, 2 } end } }
+ns.QT.field = function(_, id, key) return npcs[id][key] end
+ns.QT.zone = { areaToMap = { [14] = 1411 } }
+ns.QT.toWorld = function(_, x, y) return 1, x * 10, y * 10 end
+H._test.findInn()
+local b = QuestTrackerProDB.bind
+check(b and b.name == "Razor Hill" and b.wx == 510 and b.wy == 410, "the inn found by its innkeeper")
 
 print(("Hearth Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

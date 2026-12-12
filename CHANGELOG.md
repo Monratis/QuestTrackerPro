@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.149
+
+- **Hearthstone and teleports in your travel**: the arrow says to use your Hearthstone, Astral Recall, a mage or druid teleport or an engineering transporter when that is much quicker - only what your character has and can use now.
+- **Knows where your Hearthstone is set**, without you having to use it first.
+- **The tracker hint** covers teleports too: finished quests waiting where one of them lands.
+- **Hand in them all**: hand-ins side by side follow each other, and the arrow says how many wait there.
+
 ## 1.0.0.148
 
 - **New route maps**: the line now goes round fences, walls, trees and furniture, over bridges and through doorways, across both continents. They come as two extra addons in the same download (Maps - Eastern Kingdoms and Kalimdor).

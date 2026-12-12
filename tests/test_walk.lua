@@ -145,6 +145,25 @@ do
     local viaGate = 796 + math.sqrt(179 ^ 2 + 154 ^ 2) * 1.25
     check(yardsIn and math.abs(yardsIn - viaGate) < 1, "into Ironforge through its gates: " .. tostring(yardsIn))
     ns.QT.zone, ns.QT.toWorld = nil, nil
+    -- The Hearthstone and teleports from where the player stands: a long-cooldown one only when asked for.
+    ns.Hearth = { Options = function()
+        return { { key = "hearth", place = "Inn", cont = 1, wx = 9000, wy = 0, cost = 165, long = true } }
+    end }
+    local from, goal = { cont = 1, x = 0, y = 0 }, { cont = 1, x = 9100, y = 0 }
+    local function ask(long)
+        local out, plans
+        for _ = 1, 3 do
+            out, plans = Walk.SecondsMany(from, { goal }, nil, long)
+            flush()
+        end
+        return out[1], plans[1]
+    end
+    local secs, way = ask(false)
+    check(secs and math.abs(secs - 9100 / 7) < 1 and not way[1], "the Hearthstone not used unasked: " .. tostring(secs))
+    secs, way = ask(true)
+    check(secs and math.abs(secs - (165 + 100 / 7)) < 1 and way[1] and way[1].teleport.place == "Inn",
+        "by the Hearthstone: " .. tostring(secs))
+    ns.Hearth = nil
     nav.Has = function(cont) return cont == 1 end
     settings.realPaths = false
     check(Walk.Api(1) == nil, "the option off: no walks")

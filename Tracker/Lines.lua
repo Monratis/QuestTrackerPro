@@ -61,12 +61,13 @@ local function lineEnter(self)
     if self.kind == "hearth" and self.hearth then
         local h = self.hearth
         GameTooltip:SetOwner(self, anchor)
-        GameTooltip:SetText(L.QT_HEARTH:format(h.name), C.done[1], C.done[2], C.done[3])
+        GameTooltip:SetText(h.spell or L.QT_HEARTH:format(h.name), C.done[1], C.done[2], C.done[3])
         for _, q in ipairs(h.quests) do GameTooltip:AddLine("- " .. q.title, 0.9, 0.9, 0.9, true) end
         if h.xp > 0 then GameTooltip:AddLine(L.QT_D_XP:format(h.xp), 0.7, 0.7, 0.7) end
         if h.levelUp then GameTooltip:AddLine(L.QT_HEARTH_LEVEL, C.done[1], C.done[2], C.done[3]) end
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine(L.QT_HEARTH_TIP, C.info[1], C.info[2], C.info[3], true)
+        GameTooltip:AddLine(h.spell and L.QT_JUMP_TIP:format(h.spell) or L.QT_HEARTH_TIP, C.info[1], C.info[2],
+            C.info[3], true)
         GameTooltip:Show()
         return
     end

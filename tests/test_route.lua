@@ -633,5 +633,14 @@ do
     check(table.concat(kinds, ",") == "take961,obj,take962,turnin", "each taken before its stop: " .. table.concat(kinds, ","))
 end
 
+-- Hand-ins side by side are made one after another, before going on.
+do
+    local function st(x, kind, pre) return { x = x, y = 0, members = { { q = x, kind = kind } }, pre = pre or {} } end
+    local stops = { st(0, "turnin"), st(3000, "obj"), st(200, "turnin"), st(150, "turnin", { 2 }) }
+    local out = T.together({ 1, 2, 3, 4 }, stops)
+    check(out[1] == 1 and out[2] == 3 and out[3] == 2 and out[4] == 4,
+        "the hand-in beside is made at once, one not ready yet is not: " .. table.concat(out, ","))
+end
+
 print(("Route Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
