@@ -443,7 +443,7 @@ end
 
 local function loadAddon()
     local ns = {}
-    for _, file in ipairs({ "Locales.lua", "Core.lua", "VersionCheck.lua", "Theme.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" }) do
+    for _, file in ipairs({ "Locales.lua", "Core.lua", "Prices.lua", "VersionCheck.lua", "Theme.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" }) do
         local chunk = assert(addonfile(file))
         chunk("QuestTrackerPro", ns)
     end

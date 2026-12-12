@@ -333,13 +333,11 @@ function C.setupDetails()
             GameTooltip:Show()
         end
         local r = self.reward
-        local wwt = _G.WhoWonThatAPI
-        if settings().wwtIntegration ~= false and r and r.wwtVal and r.wwtVal > 0
-            and type(wwt) == "table" and type(wwt.FormatMoney) == "function" then
+        if r and r.wwtVal and r.wwtVal > 0 then
             local srcLabel = r.wwtSrc == "disenchant" and L.QT_WWT_VAL_DE
                 or (r.wwtSrc == "vendor" and L.QT_WWT_VAL_VENDOR or L.QT_WWT_VAL_AH)
             local fmt = r.wwtBestChoice and L.QT_WWT_VALUE_BEST or L.QT_WWT_VALUE
-            GameTooltip:AddLine(fmt:format(srcLabel, wwt.FormatMoney(r.wwtVal)), 0.88, 0.74, 0.45)
+            GameTooltip:AddLine(fmt:format(srcLabel, ns.ValueText(r.wwtVal)), 0.88, 0.74, 0.45)
             GameTooltip:Show()
         end
     end
@@ -401,14 +399,11 @@ function C.setupDetails()
         local tagText = u and C.upgradeText(u) or ""
         local tc = (u and u.needsTrain) and C.shop or (C.upgradeBig(u) and C.done or C.dim)
         local featured = C.upgradeBig(u)
-        if tagText == "" and settings().wwtIntegration ~= false and r.wwtVal and r.wwtVal > 0 then
-            local wwt = _G.WhoWonThatAPI
-            if type(wwt) == "table" and type(wwt.FormatMoney) == "function" then
-                local suffix = r.wwtSrc == "disenchant" and (" " .. L.QT_WWT_VAL_DE) or ""
-                tagText = (r.wwtBestChoice and "|cffffd100* |r" or "") .. wwt.FormatMoney(r.wwtVal) .. suffix
-                tc = r.wwtBestChoice and C.shop or C.dim
-                if r.wwtBestChoice then featured = true end
-            end
+        if tagText == "" and r.wwtVal and r.wwtVal > 0 then
+            local suffix = r.wwtSrc == "disenchant" and (" " .. L.QT_WWT_VAL_DE) or ""
+            tagText = (r.wwtBestChoice and "|cffffd100* |r" or "") .. ns.ValueText(r.wwtVal) .. suffix
+            tc = r.wwtBestChoice and C.shop or C.dim
+            if r.wwtBestChoice then featured = true end
         end
         b.featured = featured and tc or nil
         if b.SetBackdrop then
@@ -1375,25 +1370,20 @@ function C.setupDetails()
             for _, r in ipairs(rewards) do
                 r.wwtVal, r.wwtSrc, r.wwtBestChoice = nil, nil, nil
             end
-            if settings().wwtIntegration ~= false and type(_G.WhoWonThatAPI) == "table"
-                and type(_G.WhoWonThatAPI.GetItemValue) == "function" then
-                local hasChoiceUpgrade, bestChoiceVal, bestChoiceRow = false, 0, nil
-                local choiceCount = 0
-                for _, r in ipairs(rewards) do
-                    local ok, val, src = pcall(_G.WhoWonThatAPI.GetItemValue, "item:" .. r.itemID)
-                    r.wwtVal = ok and type(val) == "number" and val or nil
-                    r.wwtSrc = ok and src or nil
-                    if r.choice then
-                        choiceCount = choiceCount + 1
-                        if C.upgrade(r.itemID) then hasChoiceUpgrade = true end
-                        if r.wwtVal and r.wwtVal > bestChoiceVal then
-                            bestChoiceVal, bestChoiceRow = r.wwtVal, r
-                        end
+            local hasChoiceUpgrade, bestChoiceVal, bestChoiceRow = false, 0, nil
+            local choiceCount = 0
+            for _, r in ipairs(rewards) do
+                r.wwtVal, r.wwtSrc = ns.ItemValue(r.itemID)
+                if r.choice then
+                    choiceCount = choiceCount + 1
+                    if C.upgrade(r.itemID) then hasChoiceUpgrade = true end
+                    if r.wwtVal and r.wwtVal > bestChoiceVal then
+                        bestChoiceVal, bestChoiceRow = r.wwtVal, r
                     end
                 end
-                if choiceCount > 1 and not hasChoiceUpgrade and bestChoiceRow and bestChoiceVal > 0 then
-                    bestChoiceRow.wwtBestChoice = true
-                end
+            end
+            if choiceCount > 1 and not hasChoiceUpgrade and bestChoiceRow and bestChoiceVal > 0 then
+                bestChoiceRow.wwtBestChoice = true
             end
             y = section(y, L.QT_D_REWARDS)
             local line = {}

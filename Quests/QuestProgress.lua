@@ -1111,20 +1111,17 @@ local function onItem(tip)
     local _, link = tip:GetItem()
     if not link or secret(link) then return end
     decorate(tip, "item", tonumber(link:match("item:(%d+)")))
-    if not shownWWT[tip] and wwtOn() then
+    if not shownWWT[tip] then
         local owner = tip.GetOwner and tip:GetOwner()
         local oname = owner and owner.GetName and owner:GetName()
         if type(oname) == "string" and oname:find("QuestInfo", 1, true) then
-            local wwt = _G.WhoWonThatAPI
-            if type(wwt) == "table" and type(wwt.GetItemValue) == "function" and type(wwt.FormatMoney) == "function" then
-                local ok, val, src = pcall(wwt.GetItemValue, link)
-                if ok and type(val) == "number" and val > 0 then
-                    shownWWT[tip] = true
-                    local srcLabel = src == "disenchant" and ns.L.QT_WWT_VAL_DE
-                        or (src == "vendor" and ns.L.QT_WWT_VAL_VENDOR or ns.L.QT_WWT_VAL_AH)
-                    tip:AddLine(ns.L.QT_WWT_VALUE:format(srcLabel, wwt.FormatMoney(val)), 0.88, 0.74, 0.45)
-                    tip:Show()
-                end
+            local val, src = ns.ItemValue(link)
+            if val then
+                shownWWT[tip] = true
+                local srcLabel = src == "disenchant" and ns.L.QT_WWT_VAL_DE
+                    or (src == "vendor" and ns.L.QT_WWT_VAL_VENDOR or ns.L.QT_WWT_VAL_AH)
+                tip:AddLine(ns.L.QT_WWT_VALUE:format(srcLabel, ns.ValueText(val)), 0.88, 0.74, 0.45)
+                tip:Show()
             end
         end
     end
@@ -1546,12 +1543,35 @@ local function plateAnchor(plate)
 end
 
 -- The quest marker: the game's own raid marker look (square or star, the player's choice) over the few NPCs we
--- point the player to - a real rare a quest needs (the rare spotter's alert), an escort NPC (to take the escort or
+-- point the player to - a rare or scarce mob a quest needs (the rare spotter's alert), an escort NPC (to take the escort or
 -- walked with), and the friendly NPC the arrow leads to (to take a quest or hand one in). Never an ordinary mob. Drawn by us and seen only by the player: the game does not let an addon set a
 -- real raid marker (SetRaidTarget is Blizzard-UI only).
 local MARKER_TEX = { square = [[Interface\TargetingFrame\UI-RaidTargetingIcon_6]],
     star = [[Interface\TargetingFrame\UI-RaidTargetingIcon_1]] }
 local plateMarks = {} -- nameplate frame -> our marker frame
+
+-- Rare and scarce quest mobs in sight together get different raid marks, to tell them apart: a skull for the
+-- first, then a star, then the others.
+local RARE_ORDER = { 8, 1, 2, 3, 4, 5, 6, 7 }
+local heldMarks = {} -- nameplate frame -> { guid, slot }
+local lastSlot = {}  -- guid -> the slot it had, kept while other mobs hold marks
+
+local function rareTexture(plate, guid)
+    local held = heldMarks[plate]
+    if not (held and held.guid == guid) then
+        heldMarks[plate] = nil
+        local used = {}
+        for _, h in pairs(heldMarks) do used[h.slot] = true end
+        local slot = next(used) and lastSlot[guid]
+        if not slot or used[slot] then
+            slot = 1
+            while used[slot] do slot = slot + 1 end
+        end
+        held = { guid = guid, slot = slot }
+        heldMarks[plate], lastSlot[guid] = held, slot
+    end
+    return [[Interface\TargetingFrame\UI-RaidTargetingIcon_]] .. RARE_ORDER[(held.slot - 1) % #RARE_ORDER + 1]
+end
 
 local function markerTexture()
     local m = settings().questMarker
@@ -1603,7 +1623,7 @@ local function updatePlateIcon(unit)
     local wanted, wantedKind = nil, nil
     if ns.Arrow and ns.Arrow.Wanted then wanted, wantedKind = ns.Arrow.Wanted() end
     local markTex = markerTexture()
-    local marked = false
+    local marked, rare = false, false
     if (wanted or markTex or plateIconsOn()) and not secret(dead) and not dead then
         local guid = UnitGUID(unit)
         if guid and not secret(guid) and type(guid) == "string" then
@@ -1617,7 +1637,8 @@ local function updatePlateIcon(unit)
                 end
                 if markTex and npc then
                     if ns.QT_RareWanted and ns.QT_RareWanted(npc) then
-                        marked = true
+                        marked, rare = true, true
+                        markTex = rareTexture(plate, guid)
                     elseif (wanted and wanted[npc]) or (ns.QG_EscortGiver and ns.QG_EscortGiver(npc))
                         or (index or (buildIndex() or index)).escort[npc] then
                         -- (a friendly NPC only: never a mob to fight)
@@ -1628,6 +1649,7 @@ local function updatePlateIcon(unit)
             end
         end
     end
+    if not rare then heldMarks[plate] = nil end
     if kind == "kill" and platerMarksKills() then kind = nil end
     if not kind then
         hidePlateIcon(plate)
@@ -1728,9 +1750,13 @@ plateEvents:SetScript("OnEvent", function(_, event, unit)
         updatePlateIcon(unit)
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
         if unit and not secret(unit) and C_NamePlate and C_NamePlate.GetNamePlateForUnit then
-            hidePlateIcon(C_NamePlate.GetNamePlateForUnit(unit))
+            local plate = C_NamePlate.GetNamePlateForUnit(unit)
+            if plate then heldMarks[plate] = nil end
+            hidePlateIcon(plate)
         end
     else
+        wipe(heldMarks)
+        wipe(lastSlot)
         C_Timer.After(1, refreshPlateIcons)
     end
 end)

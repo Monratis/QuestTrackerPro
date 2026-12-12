@@ -373,7 +373,7 @@ _G.LibQuestieDB = {
 }
 
 local ns = {}
-for _, f in ipairs({ "Locales.lua", "Core.lua", "Theme.lua", "Conflicts.lua", "QuestProgress.lua", "LootReminder.lua", "QuestTracker.lua", "EasyTankRoutes.lua", "EasyTank.lua" }) do
+for _, f in ipairs({ "Locales.lua", "Core.lua", "Prices.lua", "Theme.lua", "Conflicts.lua", "QuestProgress.lua", "LootReminder.lua", "QuestTracker.lua", "EasyTankRoutes.lua", "EasyTank.lua" }) do
     local chunk, err = addonfile(f)
     assert(chunk, f .. ": " .. tostring(err))
     local ok, runErr = pcall(chunk, "QuestTrackerPro", ns)

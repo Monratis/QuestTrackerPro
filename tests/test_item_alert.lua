@@ -545,6 +545,7 @@ local function setupAddon()
     end
     load("Locales.lua")
     load("Core.lua")
+    load("Prices.lua")
     ns.say = function() end
     load("Theme.lua")
     load("QuestTracker.lua")

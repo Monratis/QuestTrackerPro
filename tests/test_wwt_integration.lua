@@ -411,7 +411,7 @@ end
 
 local function loadAll()
     local ns = {}
-    for _, f in ipairs({ "Locales.lua", "Core.lua", "Theme.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua", "Integrations.lua" }) do
+    for _, f in ipairs({ "Locales.lua", "Core.lua", "Prices.lua", "Theme.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua", "Integrations.lua" }) do
         local chunk, err = addonfile(f)
         assert(chunk, "loadfile failed for " .. f .. ": " .. tostring(err))
         chunk("QuestTrackerPro", ns)
