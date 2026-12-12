@@ -415,6 +415,8 @@ end
 -- with a zeppelin or a boat (one or more) where that is quicker or the only way: out[i] seconds, false when there
 -- is no way (another continent, no trip there), nil while being worked out - onReady() once more is known. Walks
 -- from `here` are kept per 500-yard cell of it; walks from the docks are kept like any other (Walk.Get).
+-- The Hearthstone and teleports (Hearth.lua) are taken too, from where the player stands, each counted as its
+-- `cost` seconds; useLong: the ones with a long cooldown as well. A plan then starts with { teleport = way }.
 local times, timesCell, timesAsking = {}, nil, {}
 local readySoon = {}
 -- Decode continent `cont` a moment later, out of combat, then call cb (once per continent at a time).
@@ -437,7 +439,25 @@ local UNKNOWN = 1.3        -- no graph: the straight line times this
 local function speed()
     return (IsMounted and IsMounted()) and MOUNT or RUN
 end
-function Walk.SecondsMany(here, targets, onReady)
+local landings = {} -- the way's key .. place -> its dock (kept: walks from it are kept by place)
+local function jumps(useLong)
+    local H = ns.Hearth
+    local out = {}
+    for _, o in ipairs(H and H.Options and H.Options() or {}) do
+        if useLong or not o.long then
+            local k = tostring(o.key) .. ":" .. floor(o.wx) .. ":" .. floor(o.wy)
+            local d = landings[k]
+            if not d then
+                d = dock(o.cont, o.wx, o.wy)
+                landings[k] = d
+            end
+            out[#out + 1] = { to = d, way = o }
+        end
+    end
+    return out
+end
+
+function Walk.SecondsMany(here, targets, onReady, useLong)
     local out = {}
     if not (here and here.cont) then return out end
     local nav = Walk.Api(here.cont)
@@ -454,6 +474,18 @@ function Walk.SecondsMany(here, targets, onReady)
     end
     local tab, asking = times, timesAsking
     local legs, docks, dockConts = trips()
+    local ways = jumps(useLong)
+    if ways[1] then
+        local all, conts = {}, {}
+        for i, d in ipairs(docks) do all[i] = d end
+        for c in pairs(dockConts) do conts[c] = true end
+        for _, j in ipairs(ways) do
+            all[#all + 1] = j.to
+            conts[j.to.cont] = true
+            conts[here.cont] = true
+        end
+        docks, dockConts = all, conts
+    end
     local waiting = false
     -- (several answers in a row: one call a moment later)
     local function ready()
@@ -513,6 +545,12 @@ function Walk.SecondsMany(here, targets, onReady)
         if d.cont == here.cont then
             local y = fromHere(d)
             if y then at[d] = y / sp end
+        end
+    end
+    for _, j in ipairs(ways) do
+        if not at[j.to] or j.way.cost < at[j.to] then
+            at[j.to] = j.way.cost
+            pred[j.to] = { leg = { to = j.to, sec = j.way.cost, teleport = j.way } }
         end
     end
     for _ = 1, #docks do

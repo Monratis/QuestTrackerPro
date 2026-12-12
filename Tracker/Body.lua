@@ -252,7 +252,7 @@ function C.renderBody()
     local hearth = s.hearthHint ~= false and ns.Hearth and ns.Hearth.Advice(all, mine, pos, hearthSkip) or nil
     local function drawHearth()
         local l
-        y, l = addLine(y, 0, L.QT_HEARTH:format(hearth.name), FONT_TITLE, C.done,
+        y, l = addLine(y, 0, hearth.spell or L.QT_HEARTH:format(hearth.name), FONT_TITLE, C.done,
             { icon = C.hearthIcon, iconSize = 13 })
         l.kind, l.hearth = "hearth", hearth
         local why = L.QT_HEARTH_SUB:format(#hearth.quests)

@@ -804,12 +804,51 @@ local function heuristic(stops, pos)
     return order
 end
 
+-- Hand-ins side by side are all made before going on: stops of turn-ins only within BESIDE yards of one reached
+-- follow it at once (when what they need is done by then).
+local BESIDE = 250
+local function handInsOnly(s)
+    for _, m in ipairs(s.members) do
+        if m.kind ~= "turnin" then return false end
+    end
+    return true
+end
+
+local function together(order, stops)
+    if not order then return nil end
+    local out, placed = {}, {}
+    local function ready(s)
+        for _, j in ipairs(s.pre) do
+            if not placed[j] then return false end
+        end
+        return true
+    end
+    local function put(i)
+        out[#out + 1] = i
+        placed[i] = true
+    end
+    for _, i in ipairs(order) do
+        if not placed[i] then
+            put(i)
+            if handInsOnly(stops[i]) then
+                for _, k in ipairs(order) do
+                    if not placed[k] and handInsOnly(stops[k]) and apart(stops[i], stops[k]) <= BESIDE
+                        and ready(stops[k]) then
+                        put(k)
+                    end
+                end
+            end
+        end
+    end
+    return out
+end
+
 local function plan(stops, pos)
     if #stops == 0 then return {} end
     if #stops <= EXACT then
-        return exact(stops, pos) or exact(stops, pos, true)
+        return together(exact(stops, pos) or exact(stops, pos, true), stops)
     end
-    return heuristic(stops, pos)
+    return together(heuristic(stops, pos), stops)
 end
 
 ---------------------------------------------------------------------------
@@ -862,10 +901,35 @@ end
 -- Real walks (Walk.lua): asked for once a plan is made, then the plan is made again over them
 ---------------------------------------------------------------------------
 -- The plan's table of walks: what Walk.lua knows between its stops, and the row from where the player was.
-local function matrix(stops, originRow)
+-- The first leg by the Hearthstone or a teleport (Hearth.lua), where that is shorter than walking: its cost as yards
+-- on foot plus the straight line on from where it lands. The Hearthstone only to a stop with several hand-ins.
+local RUN = 7
+local function jumpRow(row, stops, here)
+    local ways = ns.Hearth and ns.Hearth.Options and ns.Hearth.Options()
+    if not (here and ways and ways[1]) then return row end
+    local out = {}
+    for i, v in pairs(row) do out[i] = v end
+    for i, st in ipairs(stops) do
+        local turnins = 0
+        for _, m in ipairs(st.members) do
+            if m.kind == "turnin" then turnins = turnins + 1 end
+        end
+        for _, o in ipairs(ways) do
+            if o.cont == here.cont and (not o.long or turnins >= 2) then
+                local v = o.cost * RUN + UNKNOWN * apart({ x = o.wx, y = o.wy }, st)
+                local walk = out[i] or UNKNOWN * apart(here, st)
+                if v < walk then out[i] = v end
+            end
+        end
+    end
+    return out
+end
+
+local function matrix(stops, originRow, here)
     local M = { [0] = originRow or {} }
     local Wk = ns.Walk
     local walked = next(M[0]) ~= nil
+    M[0] = jumpRow(M[0], stops, here)
     for i, a in ipairs(stops) do
         local row = {}
         if Wk and a.place then
@@ -1024,7 +1088,7 @@ local function planRoute(list, pos, area)
         if kept.rewalk then
             -- The real walks are in: plan again over them (the first time the straight-line plan simply goes).
             kept.rewalk = nil
-            W = matrix(kept.stops, kept.originRow)
+            W = matrix(kept.stops, kept.originRow, here)
             kept.W = W
             local order = plan(kept.stops, here)
             if order and not sameOrder(order, kept.order) and (kept.straight
@@ -1085,14 +1149,16 @@ local function planRoute(list, pos, area)
             if st.place then originRow[i] = byKey[ns.Walk.key(st.place)] end
         end
     end
-    W = matrix(stops, originRow)
+    W = matrix(stops, originRow, here)
     local order = plan(stops, here)
     if not order then return nil end
     -- The same quests, a stop came or went (an objective finished): keep to the old order unless clearly worse.
     -- Other quests (one taken, finished or handed in): the best order for them.
     if kept and kept.key == key then
         local carried = carryOrder(kept, stops, here)
-        if carried and pathCost(order, stops, here) >= KEEP * pathCost(carried, stops, here) then order = carried end
+        if carried and pathCost(order, stops, here) >= KEEP * pathCost(carried, stops, here) then
+            order = together(carried, stops)
+        end
     end
     kept = { key = key, sig = sig, stops = stops, order = order, origin = here, at = now, W = W, originRow = originRow }
     planId = planId + 1
@@ -1434,10 +1500,25 @@ local function stopStep(s)
             end
         end
     end
+    -- (hand-ins waiting here and in the stops of turn-ins right after and beside it: "hand in all")
+    local handIns = turnins and #turnins or 0
+    if handIns > 0 and kind == "turnin" and kept and kept.order then
+        local from
+        for _, i in ipairs(kept.order) do
+            local st = kept.stops[i]
+            if st == s then
+                from = true
+            elseif from then
+                if not (handInsOnly(st) and apart(s, st) <= BESIDE) then break end
+                handIns = handIns + #st.members
+            end
+        end
+    end
     -- (the key is the place: a new plan with the same stop keeps the arrow's path; a follow-up's stop at the same
     -- camp is another visit, another key)
     return { key = s.map .. ":" .. floor(s.mx * 10) .. ":" .. floor(s.my * 10) .. (s.virtual and ":f" or ""),
         map = s.map, x = s.mx, y = s.my, kind = kind, label = s.label, quests = quests, turnins = turnins,
+        handIns = handIns,
         areas = areas, doing = seenObj, takes = takes, followUp = s.virtual, after = after }
 end
 
@@ -1590,4 +1671,4 @@ end
 -- Tests reach the internals.
 Route._test = { cluster = cluster, clusters = clusters, exact = exact, heuristic = heuristic, buildStops = buildStops,
     pathCost = pathCost, feasible = feasible, detour = detour, inArea = inArea, localSpot = localSpot,
-    stopStep = stopStep, reset = function() kept, picked = nil, nil end }
+    stopStep = stopStep, together = together, reset = function() kept, picked = nil, nil end }

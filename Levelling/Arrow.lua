@@ -346,6 +346,15 @@ local function probe()
     end, function() return my == token end)
 end
 
+-- The way starts with the Hearthstone or a teleport (Walk's plan): no walking path, the arrow says which. The
+-- Hearthstone's hour only for a step with hand-ins worth it.
+local jump -- { way, cont, x, y }: the way to use and where the player stood when told
+local JUMPED = 200 -- yards: moved this far from there, the way is looked at again
+local function worthLong()
+    local st = target and target.step
+    return st ~= nil and st.turnins ~= nil and (st.handIns or #st.turnins) >= 2
+end
+
 local repath
 local function plan()
     repath(true)
@@ -359,17 +368,28 @@ function repath(fromPlan)
     local Walk = ns.Walk
     local newGoal, newRide = target, nil
     pending = false
+    local newJump
     if Walk and Walk.SecondsMany then
-        local out, plans = Walk.SecondsMany(here, { target }, plan)
+        local out, plans = Walk.SecondsMany(here, { target }, plan, worthLong())
         local rides = plans and plans[1]
-        if rides and rides[1] then
+        if rides and rides[1] and rides[1].teleport then
+            newJump = { way = rides[1].teleport, cont = here.cont, x = here.x, y = here.y }
+        elseif rides and rides[1] then
             newRide = rides[1]
             newGoal = newRide.from
         elseif out[1] == nil and target.cont ~= here.cont then
             pending = true -- (plan() comes back when it is known)
         end
     end
-    if fromPlan and newGoal == goal and path then return end
+    local same = (newJump and newJump.way.key) == (jump and jump.way.key)
+    jump = newJump
+    if jump then
+        goal, ride, atDock, path, inFlight = target, nil, false, nil, false
+        lastPath = GetTime()
+        token = token + 1
+        return
+    end
+    if fromPlan and same and newGoal == goal and path then return end
     local sameGoal = goal and newGoal and goal.cont == newGoal.cont and goal.x == newGoal.x and goal.y == newGoal.y
     goal, ride, atDock = newGoal, newRide, false
     inFlight = false
@@ -452,6 +472,19 @@ local function tick()
     if target.cave then
         inCave = playerCave == target.cave
         if not inCave then inside = false end
+    end
+    if jump then
+        if p.cont ~= jump.cont or dist(px, py, jump.x, jump.y) > JUMPED or GetTime() - lastPath > 5 then
+            -- (there, walked off, or on cooldown now: asked again)
+            repath()
+        end
+        if jump then
+            setMode("here", WAITC[1], WAITC[2], WAITC[3])
+            local w = jump.way
+            line1:SetText(w.spell and L.ARROW_JUMP:format(w.spell) or L.ARROW_HEARTH:format(w.place))
+            line2:SetText(target.title or "")
+            return
+        end
     end
     if not path then
         setMode("arrow")
@@ -577,7 +610,7 @@ local function set(map, x, y, title, key, step)
     build()
     target = { map = map, mx = x, my = y, cont = cont, x = wx, y = wy, title = title, auto = key ~= nil, key = key,
         step = step }
-    path, goal, ride, done, lastCont, inside = nil, nil, nil, nil, nil, false
+    path, goal, ride, done, lastCont, inside, jump = nil, nil, nil, nil, nil, false, nil
     setMode("arrow")
     tex:SetAlpha(1)
     token = token + 1
@@ -635,7 +668,7 @@ function A.Set(map, x, y, title, forQuest, objective)
 end
 
 function A.Clear()
-    target, path, goal, ride, done, lastCont, inside = nil, nil, nil, nil, nil, nil, false
+    target, path, goal, ride, done, lastCont, inside, jump = nil, nil, nil, nil, nil, nil, false, nil
     token = token + 1
     if ticker then ticker:Cancel() end
     ticker = nil
@@ -736,7 +769,9 @@ end
 local function stepTitle(nx)
     if nx.kind == "take" then return L.ARROW_TAKE:format(namesOf(nx.quests), nx.label or "?") end
     if nx.kind == "turnin" then
-        local title = L.ARROW_TURNIN:format(namesOf(nx.quests))
+        -- (several waiting here or right beside: all of them, before going on)
+        local title = (nx.handIns or 0) > 1 and L.ARROW_TURNIN_ALL:format(nx.handIns, namesOf(nx.quests))
+            or L.ARROW_TURNIN:format(namesOf(nx.quests))
         -- (what is taken there right after: the route goes on with it)
         if nx.takes then title = L.ARROW_ALSO:format(title, L.ARROW_THEN_TAKE:format(namesOf(nx.takes))) end
         return title
