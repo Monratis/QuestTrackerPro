@@ -63,11 +63,26 @@ function Pawn.default(scales)
     return scales[1] and scales[1].id
 end
 
+-- Pawn keeps no record of an item that adds no stats (a shirt, a trinket that is only used): that scores nothing.
+local function addsNothing(link)
+    if type(PawnCanItemHaveStats) == "function" then
+        local ok, can = pcall(PawnCanItemHaveStats, link)
+        if ok and not can then return true end
+    end
+    local getStats = (C_Item and C_Item.GetItemStats) or GetItemStats
+    local stats = getStats and getStats(link)
+    return type(stats) == "table" and next(stats) == nil
+end
+
 -- The scorer answers nil while Pawn cannot read the item yet (it is not loaded), so it is asked again.
 function Pawn.scorer(scaleID)
+    local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
     return function(link)
         local ok, item = pcall(PawnGetItemData, link)
-        if not ok or not item then return nil end
+        if not ok or not item then
+            if getInfo(link) and addsNothing(link) then return 0 end
+            return nil
+        end
         local done, value, base = pcall(PawnGetSingleValueFromItem, item, scaleID)
         if not done then return 0 end
         return base or value or 0

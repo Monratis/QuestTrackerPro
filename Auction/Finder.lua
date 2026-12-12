@@ -150,16 +150,20 @@ local function dualWield()
     return CanDualWield and CanDualWield() and true or false
 end
 
--- What is worn, scored by the same scorer as the auctions. Returns nil while something cannot be read yet.
-local function scoreWorn(scorer)
+-- What is worn, scored by the same scorer as the auctions. Returns nil while something cannot be read yet; with
+-- `final` what still cannot be read scores nothing, so that one odd item never stops the whole search.
+local function scoreWorn(scorer, final)
     local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
     local worn = {}
     for slot = 1, 18 do
-        local link = GetInventoryItemLink("player", slot)
+        local link = slot ~= 4 and GetInventoryItemLink("player", slot) -- (4: the shirt)
         if link then
             local itemID, _, _, invType = getInstant(link)
             local score = scorer(link)
-            if not score then return nil end
+            if not score then
+                if not final then return nil end
+                score = 0
+            end
             worn[slot] = { score = score, itemID = itemID, invType = invType, link = link }
         end
     end
@@ -398,9 +402,8 @@ local function run(job, pause)
     local worn = scoreWorn(scorer)
     local started = GetTime()
     while not worn do
-        if GetTime() - started > WAIT_FOR_ITEM then return "no_gear" end
         pause(0, #candidates, true)
-        worn = scoreWorn(scorer)
+        worn = scoreWorn(scorer, GetTime() - started > WAIT_FOR_ITEM)
     end
     job.worn = worn
     local have = carried(class)

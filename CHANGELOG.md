@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.153
+
+- **Auction upgrades: fixed "Your worn gear could not be scored"** - a worn item without stats (such as a shirt or a use-only trinket) no longer stops the search; it simply scores nothing.
+- **A bigger scan screen**: while Auctionator scans, a large progress bar with the percentage, also shown in the status line.
+
 ## 1.0.0.152
 
 - **Auction upgrades are much lighter**: only weapons, armor and bags are looked at (ammo and quivers for hunters), a few per frame, and the list is kept until Auctionator scans again.

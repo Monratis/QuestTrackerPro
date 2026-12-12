@@ -17,6 +17,7 @@ local found, job, stale = nil, nil, true -- the list is kept until the prices, t
 local requested = false -- a scan was asked for because there were no prices at all
 local age, problem, unread
 local scanning = false -- Auctionator is scanning: nothing of ours runs until it is done
+local scanned = 0 -- how far the running scan is, 0..1
 local lines, offset, shown = {}, 0, 0
 local folded = {} -- slots folded away, until logout
 
@@ -181,6 +182,7 @@ local function slotName(group)
 end
 
 local function statusText()
+    if scanning then return L.AU_SCAN_STATUS:format(math.floor(scanned * 100)) end
     if job then return L.AU_SEARCHING:format(job.done, job.total) end
     if problem then return L["AU_ERR_" .. problem:upper()] end
     if found and #lines == 0 then return #found == 0 and L.AU_NONE or L.AU_NONE_FILTERED:format(#found) end
@@ -397,7 +399,7 @@ local function refreshControls()
 end
 
 -- The middle of the list while Auctionator scans: what is going on, how far it is, and that it takes a while.
-local BAR_W = 320
+local BAR_W, BAR_H = 460, 24
 local function buildWait(list)
     local wait = box(list, "bg", 0.98)
     wait:SetAllPoints(list)
@@ -405,7 +407,7 @@ local function buildWait(list)
     wait:EnableMouse(true)
 
     local bar = box(wait, "band", 0.9)
-    bar:SetSize(BAR_W, 14)
+    bar:SetSize(BAR_W, BAR_H)
     bar:SetPoint("CENTER")
     local fill = bar:CreateTexture(nil, "ARTWORK")
     fill:SetTexture(WHITE)
@@ -413,19 +415,19 @@ local function buildWait(list)
     fill:SetPoint("BOTTOMLEFT", 1, 1)
     themed(function(t) fill:SetVertexColor(t.accent[1], t.accent[2], t.accent[3], 0.9) end)
 
-    local heading = text(wait, 16, "title", "CENTER")
-    heading:SetPoint("BOTTOM", bar, "TOP", 0, 16)
+    local heading = text(wait, 24, "title", "CENTER")
+    heading:SetPoint("BOTTOM", bar, "TOP", 0, 22)
     heading:SetText(L.AU_SCANNING)
-    local percent = text(wait, 12, "text", "CENTER")
-    percent:SetPoint("TOP", bar, "BOTTOM", 0, -8)
-    local hint = text(wait, 11, "dim", "CENTER")
-    hint:SetPoint("TOP", percent, "BOTTOM", 0, -10)
+    local percent = text(bar, 14, "text", "CENTER")
+    percent:SetPoint("CENTER")
+    local hint = text(wait, 13, "text", "CENTER")
+    hint:SetPoint("TOP", bar, "BOTTOM", 0, -16)
     hint:SetText(L.AU_SCAN_WAIT)
 
     wait:Hide()
     A.WatchScan(function(progress, completed)
         local was = scanning
-        scanning = progress ~= nil
+        scanning, scanned = progress ~= nil, progress or 0
         wait:SetShown(scanning)
         if not scanning then
             -- New prices: what was kept is dropped, and one search follows.
@@ -443,7 +445,9 @@ local function buildWait(list)
             rebuild()
         end
         fill:SetWidth(math.max(1, (BAR_W - 2) * progress))
-        percent:SetText(("%d%%"):format(math.floor(progress * 100)))
+        local done = math.floor(progress * 100)
+        percent:SetText(("%d%%"):format(done))
+        frame.status:SetText(L.AU_SCAN_STATUS:format(done))
     end)
     return wait
 end

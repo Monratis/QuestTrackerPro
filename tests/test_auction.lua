@@ -136,6 +136,18 @@ check(again[2] and again[2].price == 4000 and again[3] and result.job.age == 1, 
 check(A.WeighStats({ ITEM_MOD_RANGED_ATTACK_POWER_SHORT = 10 }, { classID = 4 }, { ap = 1 }) == 0,
     "ranged attack power is nothing without its own weight")
 
+-- Pawn keeps no record of an item without stats: a worn one scores nothing and does not stop the search.
+local pawnData = _G.PawnGetItemData
+_G.PawnCanItemHaveStats = function(link) return idOf(link) ~= 1 end
+_G.PawnGetItemData = function(link) if idOf(link) ~= 1 then return pawnData(link) end end
+find()
+check(result.how == "done" and result.job.worn[1].score == 0, "a worn item without stats scores nothing")
+_G.PawnCanItemHaveStats = function() return true end
+find()
+check(result.how == "done" and result.job.worn[1].score == 0, "a worn item Pawn never reads does not stop the search")
+_G.PawnGetItemData, _G.PawnCanItemHaveStats = pawnData, nil
+find()
+
 -- What the list shows
 local function options(over)
     local o = { minGain = 0, topN = 0, hands = "any" }
