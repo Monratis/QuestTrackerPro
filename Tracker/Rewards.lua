@@ -261,6 +261,7 @@ do
         end
         return true
     end
+    C.canUse = checkItemUsability -- (also asked by the auction upgrades)
 
     -- Nearest Weapon Master(s) or class trainer for an untrained upgrade: text, nearestNpcID.
     function C.trainInfo(u)
