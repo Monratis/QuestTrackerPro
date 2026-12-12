@@ -45,6 +45,8 @@ function A.Refresh()
         local replicate = a.Config and a.Config.Get(a.Config.Options.REPLICATE_SCAN)
         local frame = replicate and a.State.FullScanFrameRef or a.State.IncrementalScanFrameRef
         if not frame then return false end
+        -- A full scan is allowed once in 15 minutes: Auctionator would only say so in the chat.
+        if replicate and frame.CanInitiate and not frame:CanInitiate() then return false end
         frame:InitiateScan()
         return true
     end)
@@ -170,26 +172,6 @@ local function scoreWorn(scorer, final)
     return worn
 end
 
-local function isRed(color)
-    return color ~= nil and color.r > 0.9 and color.g < 0.2 and color.b < 0.2
-end
-
--- The game writes in red on an item's tooltip what keeps this character from wearing it: class, armor or weapon
--- skill, profession, faction, reputation or level.
-function A.Wearable(link)
-    local data = C_TooltipInfo and C_TooltipInfo.GetHyperlink(link)
-    local lines = data and data.lines
-    if not lines then return true end
-    for i = 2, #lines do
-        local line = lines[i]
-        if (line.leftText and line.leftText ~= "" and isRed(line.leftColor))
-            or (line.rightText and line.rightText ~= "" and isRed(line.rightColor)) then
-            return false
-        end
-    end
-    return true
-end
-
 ---------------------------------------------------------------------------
 -- What is kept between searches
 ---------------------------------------------------------------------------
@@ -199,6 +181,20 @@ local kinds, scanDay, scores, scoresFor = {}, nil, {}, nil
 
 function A.Forget()
     kinds, scanDay = {}, nil
+    scores, scoresFor = {}, nil
+end
+
+-- The weights of a scale changed: what was scored by them is scored again.
+function A.ForgetScores()
+    scores, scoresFor = {}, nil
+end
+
+-- What a search is made with: another answer later means the list is out of date.
+function A.Key()
+    local scale, _, engine = A.Scale()
+    if not scale then return "" end
+    local weights = engine.stamp and engine.stamp(scale.id) or ""
+    return engine.id .. "/" .. scale.id .. "/" .. UnitLevel("player") .. "/" .. weights
 end
 
 local IC_CONTAINER, IC_WEAPON, IC_ARMOR, IC_PROJECTILE, IC_QUIVER = 1, 2, 4, 6, 11
@@ -335,9 +331,8 @@ local function run(job, pause)
     if not db then return "no_source" end
     local scorer = A.Scorer()
     if not scorer then return "no_scale" end
-    local scale, _, engine = A.Scale()
     local level = currentLevel()
-    local wanted = engine.id .. "/" .. scale.id .. "/" .. level
+    local wanted = A.Key()
     if wanted ~= scoresFor then scores, scoresFor = {}, wanted end
 
     -- The keys first, in one go: Auctionator may add to the table between two frames.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.155
+
+- **Auction upgrades: a cleaner window** - clearer buttons, drop-downs and tick boxes, coloured "Best upgrade" / "Best value" labels, lighter slot headings and a scroll bar you can drag.
+- When there is nothing to show, a button does the next step: refresh the prices or show everything your filters hide.
+- The list is redone after you edit weights in Pawn or GearQuest, and "Refresh prices" is greyed out while a scan runs.
+
 ## 1.0.0.154
 
 - **Auction upgrades: everything you wait for is in the middle of the list** - a large progress bar while Auctionator scans and while your upgrades are looked for, and when there is nothing to show, why and what to do (such as which filter to loosen).
