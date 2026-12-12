@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.152
+
+- **Auction upgrades are much lighter**: only weapons, armor and bags are looked at (ammo and quivers for hunters), a few per frame, and the list is kept until Auctionator scans again.
+- **A scan screen** with its progress while Auctionator scans; nothing else of the list runs during the scan.
+- **A clearer list**: column titles, slot headings that fold, bigger rows and a bar showing how big each upgrade is. Only items your character can use are listed.
+- **New in the list**: bigger bags, and for hunters better ammo and quivers.
+
 ## 1.0.0.151
 
 - **New, off by default: gear upgrades on the auction house** - a "QTP Upgrades" tab listing gear better than what you wear, by slot, with the best upgrade and the best value marked. Scored by Pawn or GearQuest, whichever you pick, with prices from Auctionator. Switch it on in the options ("Auction house upgrades"); it needs Auctionator and Pawn or GearQuest.
