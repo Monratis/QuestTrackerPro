@@ -849,6 +849,7 @@ local strings = {
         AU_REFRESH_TIP = "Asks Auctionator for a new scan. The list follows when it is done.",
         AU_REFRESH_FAILED = "Auctionator cannot scan right now (open the auction house, or wait: a full scan is allowed every 15 minutes).",
         AU_SCANNING = "Scanning the auction house...",
+        AU_SCAN_STATUS = "Auctionator is scanning the auction house: %d%%",
         AU_SCAN_WAIT = "Please wait and keep the auction window open. This can take a few minutes.",
         AU_COL_ITEM = "Item",
         AU_COL_PICK = "Pick",
@@ -888,7 +889,6 @@ local strings = {
         AU_NONE_FILTERED = "%d upgrades, all left out by your filters.",
         AU_ERR_NO_SOURCE = "Auctionator has no prices yet: scan the auction house with it.",
         AU_ERR_NO_SCALE = "No scale: show a scale in Pawn, or pick a spec in GearQuest.",
-        AU_ERR_NO_GEAR = "Your worn gear could not be scored. Try again in a moment.",
         AU_ERR_ERROR = "The search failed. See /qtp errors.",
     },
     deDE = {
