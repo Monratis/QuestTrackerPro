@@ -9,7 +9,7 @@ local WHITE = "Interface\\Buttons\\WHITE8X8"
 local ROW_H, ROWS = 30, 11
 local HEAD_H = 20 -- the column titles above the rows
 -- Where the columns stand in a row: from the left edge, or (below zero) from the right one.
-local NAME_X, NAME_W, PICK_X, PICK_W, GAIN_X, PRICE_X = 46, 310, 366, 180, -150, -10
+local NAME_X, NAME_W, PICK_X, GAIN_X, PRICE_X = 46, 310, 366, -150, -10
 local RESCAN_DELAY = 2
 
 local frame, lib, T
@@ -20,6 +20,8 @@ local scanning = false -- Auctionator is scanning: nothing of ours runs until it
 local scanned = 0 -- how far the running scan is, 0..1
 local lines, offset, shown = {}, 0, 0
 local folded = {} -- slots folded away, until logout
+local madeWith -- the scale and level the list was made with
+local refused = false -- Auctionator would not scan just now: said at the bottom for a while
 
 -- The switch can be used: a price source and a scoring addon are there.
 function A.Available()
@@ -74,33 +76,51 @@ local function tooltip(owner, title, body)
     GameTooltip:Show()
 end
 
-local function button(parent, width, onClick)
+-- A flat button. `primary` fills it with the accent colour.
+local function button(parent, width, onClick, primary)
     local b = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     b:SetSize(width, 22)
     b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     b.label = text(b, 11, "text", "CENTER")
+    if primary then themed(function() b.label:SetTextColor(1, 1, 1) end) end
     b.label:SetPoint("LEFT", 6, 0)
     b.label:SetPoint("RIGHT", -6, 0)
-    themed(function(t)
-        setColor(function(...) b:SetBackdropColor(...) end, t.band, 0.9)
-        setColor(function(...) b:SetBackdropBorderColor(...) end, t.border, 0.9)
-    end)
+    local over = false
+    local function look()
+        if primary then
+            setColor(function(...) b:SetBackdropColor(...) end, T.accent, over and 0.55 or 0.32)
+        else
+            setColor(function(...) b:SetBackdropColor(...) end, over and T.accent or T.band, over and 0.22 or 0.95)
+        end
+        setColor(function(...) b:SetBackdropBorderColor(...) end, (over or primary) and T.accent or T.dim,
+            over and 1 or primary and 0.8 or 0.45)
+    end
+    themed(look)
     b:SetScript("OnEnter", function(self)
-        setColor(function(...) self:SetBackdropBorderColor(...) end, T.accent, 1)
+        over = true
+        look()
         if self.tipTitle then tooltip(self, self.tipTitle, self.tip) end
     end)
-    b:SetScript("OnLeave", function(self)
-        setColor(function(...) self:SetBackdropBorderColor(...) end, T.border, 0.9)
+    b:SetScript("OnLeave", function()
+        over = false
+        look()
         GameTooltip:Hide()
     end)
+    b:SetScript("OnMouseDown", function(self) self.label:SetPoint("LEFT", 7, -1) end)
+    b:SetScript("OnMouseUp", function(self) self.label:SetPoint("LEFT", 6, 0) end)
     b:SetScript("OnClick", onClick)
+    -- Greyed and not clickable while its work cannot be done.
+    function b.SetOn(on)
+        b:SetEnabled(on)
+        b:SetAlpha(on and 1 or 0.45)
+    end
     return b
 end
 
 -- A flat tick box with its label; get/set read and write the setting.
 local function check(parent, label, tip, get, set)
     local b = CreateFrame("Button", nil, parent)
-    local square = box(b, "band", 0.9)
+    local square = box(b, "band", 0.95)
     square:SetSize(14, 14)
     square:SetPoint("LEFT")
     local mark = square:CreateTexture(nil, "OVERLAY")
@@ -111,19 +131,32 @@ local function check(parent, label, tip, get, set)
     local fs = text(b, 11, "text")
     fs:SetPoint("LEFT", square, "RIGHT", 5, 0)
     fs:SetText(label)
-    b:SetSize(19 + fs:GetStringWidth() + 2, 20)
-    b.Update = function() mark:SetShown(get()) end
+    b:SetSize(19 + fs:GetStringWidth() + 2, 22)
+    local function edge(over)
+        local on = over or get()
+        setColor(function(...) square:SetBackdropBorderColor(...) end, on and T.accent or T.dim, on and 1 or 0.7)
+    end
+    b.Update = function()
+        mark:SetShown(get())
+        edge(false)
+    end
     b:SetScript("OnClick", function()
         set(not get())
         b.Update()
     end)
-    b:SetScript("OnEnter", function(self) tooltip(self, label, tip) end)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:SetScript("OnEnter", function(self)
+        edge(true)
+        tooltip(self, label, tip)
+    end)
+    b:SetScript("OnLeave", function()
+        edge(false)
+        GameTooltip:Hide()
+    end)
     return b
 end
 
--- A button that opens the game's context menu with one choice to pick; without that menu a click goes to the
--- next choice. choices() -> { { value, label }, ... }.
+-- A drop-down: what it chooses on the left, the choice in the accent colour, an arrow. It opens the game's context
+-- menu; without that menu a click goes to the next choice. choices() -> { { value, label }, ... }.
 local function chooser(parent, width, caption, choices, get, set)
     local b
     b = button(parent, width, function(self)
@@ -147,14 +180,45 @@ local function chooser(parent, width, caption, choices, get, set)
             self.Update()
         end
     end)
+    b.label:Hide()
+    local name = text(b, 11, "dim")
+    name:SetPoint("LEFT", 8, 0)
+    name:SetText(caption)
+    local arrow = b:CreateTexture(nil, "OVERLAY")
+    arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
+    arrow:SetSize(14, 14)
+    arrow:SetPoint("RIGHT", -4, 0)
+    if arrow.SetRotation then arrow:SetRotation(-math.pi / 2) end
+    local value = text(b, 11, "title", "RIGHT")
+    value:SetPoint("LEFT", name, "RIGHT", 6, 0)
+    value:SetPoint("RIGHT", arrow, "LEFT", -3, 0)
     function b.Update()
-        local shown = "-"
+        local chosen = "-"
         for _, choice in ipairs(choices()) do
-            if choice[1] == get() then shown = choice[2] end
+            if choice[1] == get() then chosen = choice[2] end
         end
-        b.label:SetText(caption:format(shown))
+        value:SetText(chosen)
     end
     return b
+end
+
+-- A small coloured label in a row.
+local function chip(row, key)
+    local c = CreateFrame("Frame", nil, row, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    c:SetHeight(16)
+    c:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    c.label = text(c, 10, "text", "CENTER")
+    c.label:SetPoint("CENTER")
+    function c.Set(message, colorKey)
+        local color = T[colorKey or key]
+        c:SetBackdropColor(color[1], color[2], color[3], 0.16)
+        c:SetBackdropBorderColor(color[1], color[2], color[3], 0.6)
+        c.label:SetTextColor(color[1], color[2], color[3])
+        c.label:SetText(message)
+        c:SetWidth(c.label:GetStringWidth() + 12)
+        c:Show()
+    end
+    return c
 end
 
 ---------------------------------------------------------------------------
@@ -182,6 +246,7 @@ local function slotName(group)
 end
 
 local function statusText()
+    if refused then return L.AU_REFRESH_FAILED end
     if scanning then return L.AU_SCAN_STATUS:format(math.floor(scanned * 100)) end
     if job then return L.AU_SEARCHING:format(job.done, job.total) end
     if problem then return L["AU_ERR_" .. problem:upper()] end
@@ -205,6 +270,9 @@ end
 
 -- The big panel in the list, where the player looks: how far a scan or a search is, or why there is nothing to
 -- show and what to do about it. Hidden while there are items.
+local showEverything -- (defined with the controls)
+local refreshPrices, draw
+
 local function notice()
     local n = frame.notice
     if scanning then
@@ -214,29 +282,38 @@ local function notice()
         n.Say(L.AU_SEARCH_TITLE, scoring and L.AU_SEARCHING:format(job.done, job.total) or L.AU_READING,
             scoring and job.done / job.total or 0)
     elseif problem then
-        n.Say(L.AU_ERR_TITLE, L["AU_ERR_" .. problem:upper()])
+        n.Say(L.AU_ERR_TITLE, L["AU_ERR_" .. problem:upper()], nil,
+            problem == "no_source" and L.AU_REFRESH or nil, refreshPrices)
     elseif found and #found == 0 then
-        n.Say(L.AU_NONE_TITLE, L.AU_NONE .. "\n\n" .. L.AU_NONE_TIP)
+        n.Say(L.AU_NONE_TITLE, L.AU_NONE .. "\n\n" .. L.AU_NONE_TIP, nil, L.AU_REFRESH, refreshPrices)
     elseif found and #lines == 0 then
-        n.Say(L.AU_FILTERED_TITLE, L.AU_NONE_FILTERED:format(#found) .. "\n\n" .. filterTips())
+        n.Say(L.AU_FILTERED_TITLE, L.AU_NONE_FILTERED:format(#found) .. "\n\n" .. filterTips(), nil,
+            L.AU_SHOW_ALL, showEverything)
     else
         n:Hide()
     end
+    frame.status:SetShown(refused or not n:IsShown())
+    frame.refresh.SetOn(not scanning)
 end
 
-local function draw()
+draw = function()
     local maxOffset = math.max(0, #lines - ROWS)
     offset = math.max(0, math.min(offset, maxOffset))
     for i, row in ipairs(frame.rows) do
         local line = lines[offset + i]
         local item = line and line.item
         row.item, row.group = item, line and line.group
+        if not item then
+            row.hover:Hide()
+            row.edge:Hide()
+        end
         row:SetShown(line ~= nil)
         for _, part in ipairs(row.headParts) do part:SetShown(line ~= nil and not item) end
         for _, part in ipairs(row.parts) do part:SetShown(item ~= nil) end
         row.stripe:SetShown(item ~= nil and (offset + i) % 2 == 0)
         if line and not item then
-            row.head:SetText((line.folded and "+  " or "-  ") .. line.head)
+            row.head:SetText(line.head)
+            if row.arrow.SetRotation then row.arrow:SetRotation(line.folded and 0 or -math.pi / 2) end
             row.count:SetText(line.count)
         elseif item then
             row.icon:SetTexture(item.icon)
@@ -245,10 +322,16 @@ local function draw()
             row.rim:SetVertexColor(r, g, b)
             row.name:SetText(item.name)
             row.name:SetTextColor(r, g, b)
-            local note = item.note == "offhand" and L.AU_OFFHAND_EMPTY or nil
-            local tag = item.best and item.value and L.AU_BOTH or item.best and L.AU_BEST
-                or item.value and L.AU_VALUE or ""
-            row.tag:SetText(note and (tag ~= "" and (tag .. " - " .. note) or note) or tag)
+            row.pick:Hide()
+            row.note:Hide()
+            if item.best and item.value then row.pick.Set(L.AU_BOTH, "purple")
+            elseif item.best then row.pick.Set(L.AU_BEST, "done")
+            elseif item.value then row.pick.Set(L.AU_VALUE, "shop") end
+            if item.note == "offhand" then
+                row.note:ClearAllPoints()
+                row.note:SetPoint("LEFT", row, "LEFT", PICK_X + (row.pick:IsShown() and row.pick:GetWidth() + 4 or 0), 0)
+                row.note.Set(L.AU_OFFHAND_EMPTY, "warn")
+            end
             row.gain:SetText(item.extra and item.extra ~= "ammo" and ("+%d"):format(item.delta)
                 or item.pct and ("+%d%%"):format(math.floor(item.pct * 100 + 0.5)) or L.AU_NEW)
             row.meter:SetWidth(math.max(2, 60 * line.share))
@@ -268,6 +351,8 @@ local function draw()
     frame.status:SetText(statusText())
     notice()
     frame.age:SetText(not age and "" or age == 0 and L.AU_AGE_TODAY or L.AU_AGE_DAYS:format(age))
+    local tone = T[age and age > 1 and "warn" or "dim"]
+    frame.age:SetTextColor(tone[1], tone[2], tone[3])
 end
 
 local function rebuild()
@@ -292,8 +377,9 @@ local function rebuild()
 end
 
 local function search()
-    if not frame or not frame:IsShown() or scanning then return end
+    if not frame or not frame:IsVisible() or scanning then return end
     stale, problem = false, nil
+    madeWith = A.Key()
     job = A.Find(function(current)
         job = current
         frame.status:SetText(statusText())
@@ -301,6 +387,9 @@ local function search()
     end, function(done, result)
         job = nil
         age, unread = done.age, done.unread
+        if result == "done" and done.empty then
+            result = "no_source"
+        end
         if result == "done" then
             found, offset = done.found, 0
         else
@@ -309,7 +398,7 @@ local function search()
         end
         rebuild()
         -- With no prices at all there is nothing to show: ask for a scan, once. Any later scan is the player's click.
-        if not requested and not scanning and (result == "no_source" or done.empty) then
+        if not requested and not scanning and result == "no_source" then
             requested = true
             A.Refresh()
         end
@@ -321,7 +410,7 @@ local queued = false
 -- The prices, the gear or the choice of scale changed: search again, now or when the tab is next opened.
 local function invalidate(delay)
     stale = true
-    if scanning or queued or not frame or not frame:IsShown() then return end
+    if scanning or queued or not frame or not frame:IsVisible() then return end
     queued = true
     C_Timer.After(delay or RESCAN_DELAY, function()
         queued = false
@@ -352,19 +441,33 @@ local function makeRow(parent, i)
     row:SetPoint("TOPRIGHT", -10, -(i - 1) * ROW_H)
     row.stripe = fill(row, "BACKGROUND", "text", 0.05)
     row.stripe:SetAllPoints()
-    local hover = fill(row, "BORDER", "accent", 0.18)
+    local hover = fill(row, "BORDER", "accent", 0.14)
     hover:SetAllPoints()
     hover:Hide()
+    local edge = fill(row, "ARTWORK", "accent", 1)
+    edge:SetPoint("TOPLEFT")
+    edge:SetPoint("BOTTOMLEFT")
+    edge:SetWidth(3)
+    edge:Hide()
+    row.hover, row.edge = hover, edge
 
     -- A slot's heading: a band with its name, how many items it lists, and a click folds it.
-    local band = fill(row, "BORDER", "accent", 0.22)
+    local band = fill(row, "BORDER", "accent", 0.10)
     band:SetPoint("TOPLEFT", 0, -3)
     band:SetPoint("BOTTOMRIGHT", 0, 3)
+    local stripe = fill(row, "ARTWORK", "accent", 0.9)
+    stripe:SetPoint("TOPLEFT", band)
+    stripe:SetPoint("BOTTOMLEFT", band)
+    stripe:SetWidth(3)
+    row.arrow = row:CreateTexture(nil, "ARTWORK")
+    row.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
+    row.arrow:SetSize(14, 14)
+    row.arrow:SetPoint("LEFT", 9, 0)
     row.head = text(row, 13, "title")
-    row.head:SetPoint("LEFT", 8, 0)
+    row.head:SetPoint("LEFT", 28, 0)
     row.count = text(row, 11, "text", "RIGHT")
     row.count:SetPoint("RIGHT", -8, 0)
-    row.headParts = { band, row.head, row.count }
+    row.headParts = { band, stripe, row.arrow, row.head, row.count }
 
     row.rim = row:CreateTexture(nil, "BORDER", nil, 1)
     row.rim:SetTexture(WHITE)
@@ -377,9 +480,9 @@ local function makeRow(parent, i)
     row.name = text(row, 13, "text")
     place(row.name, row, NAME_X)
     row.name:SetWidth(NAME_W)
-    row.tag = text(row, 11, "shop")
-    place(row.tag, row, PICK_X)
-    row.tag:SetWidth(PICK_W)
+    row.pick = chip(row, "done")
+    row.pick:SetPoint("LEFT", row, "LEFT", PICK_X, 0)
+    row.note = chip(row, "warn")
     row.gain = text(row, 14, "done", "RIGHT")
     place(row.gain, row, GAIN_X, 3)
     row.gain:SetWidth(70)
@@ -390,11 +493,12 @@ local function makeRow(parent, i)
     row.price = text(row, 12, "text", "RIGHT")
     place(row.price, row, PRICE_X)
     row.price:SetWidth(130)
-    row.parts = { row.rim, row.icon, row.name, row.tag, row.gain, row.meter, row.price }
+    row.parts = { row.rim, row.icon, row.name, row.pick, row.note, row.gain, row.meter, row.price }
 
     row:SetScript("OnEnter", function(self)
         if not self.item then return end
         hover:Show()
+        edge:Show()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetHyperlink(self.item.shownLink)
         GameTooltip:AddLine(L.AU_ROW_HINT, 0.6, 0.8, 1, true)
@@ -402,6 +506,7 @@ local function makeRow(parent, i)
     end)
     row:SetScript("OnLeave", function()
         hover:Hide()
+        edge:Hide()
         GameTooltip:Hide()
     end)
     row:SetScript("OnClick", function(self)
@@ -458,8 +563,16 @@ local function buildNotice(list)
     body:SetWordWrap(true)
     body:SetSpacing(5)
 
-    -- progress: 0..1 shows the bar; without it the text moves up into its place.
-    function panel.Say(title, message, progress)
+    local run
+    local action = button(panel, 180, function() if run then run() end end, true)
+    action:SetHeight(28)
+    action:SetPoint("TOP", body, "BOTTOM", 0, -18)
+
+    -- progress: 0..1 shows the bar; without it the text moves up into its place. label and onClick add a button.
+    function panel.Say(title, message, progress, label, onClick)
+        run = onClick
+        action.label:SetText(label or "")
+        action:SetShown(label ~= nil)
         heading:SetText(title)
         body:SetText(message)
         body:ClearAllPoints()
@@ -503,6 +616,17 @@ local function watchScans()
     end)
 end
 
+refreshPrices = function()
+    if refused or scanning or A.Refresh() then return end
+    ns.say(L.AU_REFRESH_FAILED)
+    refused = true
+    draw()
+    C_Timer.After(8, function()
+        refused = false
+        draw()
+    end)
+end
+
 local function build()
     T = ns.Theme.Resolve()
     local s = A.Settings()
@@ -512,22 +636,32 @@ local function build()
     frame:SetFrameLevel(AuctionHouseFrame:GetFrameLevel() + 10)
     frame:EnableMouse(true)
 
-    local title = text(frame, 14, "title")
-    title:SetPoint("TOPLEFT", 12, -11)
+    local band = fill(frame, "BORDER", "accent", 0.14)
+    band:SetPoint("TOPLEFT", 1, -1)
+    band:SetPoint("TOPRIGHT", -1, -1)
+    band:SetHeight(32)
+    local rule = fill(frame, "ARTWORK", "accent", 0.8)
+    rule:SetPoint("TOPLEFT", band, "BOTTOMLEFT")
+    rule:SetPoint("TOPRIGHT", band, "BOTTOMRIGHT")
+    rule:SetHeight(1)
+    local title = text(frame, 15, "title")
+    title:SetPoint("LEFT", band, "LEFT", 12, 0)
     title:SetText(L.AU_TITLE)
-    local refresh = button(frame, 110, function()
-        if not A.Refresh() then
-            ns.say(L.AU_REFRESH_FAILED)
-        end
-    end)
-    refresh:SetPoint("TOPRIGHT", -10, -7)
+    local refresh = button(frame, 130, function() refreshPrices() end, true)
+    frame.refresh = refresh
+    refresh:SetPoint("RIGHT", band, "RIGHT", -8, 0)
     refresh.label:SetText(L.AU_REFRESH)
     refresh.tipTitle, refresh.tip = L.AU_REFRESH, L.AU_REFRESH_TIP
     frame.age = text(frame, 11, "dim", "RIGHT")
     frame.age:SetPoint("RIGHT", refresh, "LEFT", -10, 0)
 
+    local bar = box(frame, "band", 0.55)
+    bar:SetPoint("TOPLEFT", 10, -37)
+    bar:SetPoint("TOPRIGHT", -10, -37)
+    bar:SetHeight(56)
+
     -- Who scores, and by which scale.
-    local engine = chooser(frame, 170, L.AU_ENGINE, function()
+    local engine = chooser(frame, 180, L.AU_ENGINE, function()
         local out = {}
         for _, e in ipairs(A.Engines()) do out[#out + 1] = { e.id, e.name } end
         return out
@@ -539,8 +673,8 @@ local function build()
         refreshControls()
         invalidate(0)
     end)
-    engine:SetPoint("TOPLEFT", 10, -36)
-    local scale = chooser(frame, 260, L.AU_SCALE, function()
+    engine:SetPoint("TOPLEFT", 16, -42)
+    local scale = chooser(frame, 270, L.AU_SCALE, function()
         local _, scales = A.Scale()
         local out = {}
         for _, entry in ipairs(scales) do out[#out + 1] = { entry.id, entry.name } end
@@ -560,24 +694,24 @@ local function build()
         offset = 0
         rebuild()
     end
-    local top = chooser(frame, 120, L.AU_TOP, function()
+    local top = chooser(frame, 130, L.AU_TOP, function()
         return { { 1, "1" }, { 3, "3" }, { 5, "5" }, { 10, "10" }, { 0, L.AU_ALL } }
     end, function() return s.topN end, function(v) filter("topN", v) end)
     top:SetPoint("LEFT", scale, "RIGHT", 6, 0)
-    local gain = chooser(frame, 140, L.AU_MIN_GAIN, function()
+    local gain = chooser(frame, 150, L.AU_MIN_GAIN, function()
         return { { 0, L.AU_ANY }, { 3, "+3%" }, { 5, "+5%" }, { 10, "+10%" }, { 20, "+20%" } }
     end, function() return s.minGain end, function(v) filter("minGain", v) end)
     gain:SetPoint("LEFT", top, "RIGHT", 6, 0)
 
-    local hands = chooser(frame, 170, L.AU_HANDS, function()
+    local hands = chooser(frame, 180, L.AU_HANDS, function()
         return { { "any", L.AU_ANY }, { "one", L.AU_HANDS_ONE }, { "two", L.AU_HANDS_TWO } }
     end, function() return s.hands end, function(v) filter("hands", v) end)
-    hands:SetPoint("TOPLEFT", 10, -62)
+    hands:SetPoint("TOPLEFT", 16, -68)
 
     local maxCaption = text(frame, 11, "text")
-    maxCaption:SetPoint("LEFT", hands, "RIGHT", 10, 0)
+    maxCaption:SetPoint("LEFT", hands, "RIGHT", 14, 0)
     maxCaption:SetText(L.AU_MAX_PRICE)
-    local goldBox = box(frame, "band", 0.9)
+    local goldBox = box(frame, "bg", 1)
     goldBox:SetSize(60, 22)
     goldBox:SetPoint("LEFT", maxCaption, "RIGHT", 6, 0)
     local gold = CreateFrame("EditBox", nil, goldBox)
@@ -590,9 +724,22 @@ local function build()
     gold:SetText(s.maxGold > 0 and tostring(s.maxGold) or "")
     gold:SetScript("OnEnterPressed", gold.ClearFocus)
     gold:SetScript("OnEscapePressed", gold.ClearFocus)
+    local any = text(goldBox, 11, "dim")
+    any:SetPoint("LEFT", 6, 0)
+    any:SetText(L.AU_ANY)
+    any:SetShown(s.maxGold == 0)
     gold:SetScript("OnTextChanged", function(self, userInput)
+        any:SetShown(self:GetText() == "")
         if userInput then filter("maxGold", tonumber(self:GetText()) or 0) end
     end)
+    showEverything = function()
+        s.maxGold, s.minGain, s.hands = 0, 0, "any"
+        s.affordable, s.armorOnly, s.hideWorse = false, false, false
+        gold:SetText("")
+        refreshControls()
+        offset = 0
+        rebuild()
+    end
 
     local affordable = check(frame, L.AU_AFFORD, L.AU_AFFORD_TIP,
         function() return s.affordable end, function(v) filter("affordable", v) end)
@@ -606,8 +753,8 @@ local function build()
     controls = { engine, scale, top, gain, hands, affordable, armor, worse }
 
     local list = box(frame, "bg", 1)
-    list:SetPoint("TOPLEFT", 10, -92)
-    list:SetPoint("TOPRIGHT", -10, -92)
+    list:SetPoint("TOPLEFT", 10, -97)
+    list:SetPoint("TOPRIGHT", -10, -97)
     list:SetHeight(HEAD_H + ROWS * ROW_H + 4)
     local titles = CreateFrame("Frame", nil, list)
     titles:SetPoint("TOPLEFT", 2, -2)
@@ -619,6 +766,10 @@ local function build()
         place(title, titles, column[2])
         title:SetText(column[1])
     end
+    local under = fill(titles, "ARTWORK", "accent", 0.5)
+    under:SetPoint("BOTTOMLEFT")
+    under:SetPoint("BOTTOMRIGHT")
+    under:SetHeight(1)
     local body = CreateFrame("Frame", nil, list)
     body:SetPoint("TOPLEFT", 2, -2 - HEAD_H)
     body:SetPoint("BOTTOMRIGHT", -2, 2)
@@ -630,12 +781,31 @@ local function build()
         draw()
     end)
     frame.track = CreateFrame("Frame", nil, body)
-    frame.track:SetWidth(4)
+    frame.track:SetWidth(6)
     frame.track:SetPoint("TOPRIGHT", -2, -2)
     frame.track:SetPoint("BOTTOMRIGHT", -2, 2)
     frame.track.thumb = frame.track:CreateTexture(nil, "ARTWORK")
     frame.track.thumb:SetTexture(WHITE)
-    frame.track.thumb:SetWidth(4)
+    frame.track.thumb:SetWidth(6)
+    frame.track:EnableMouse(true)
+    local function drag(self)
+        local top, height = self:GetTop(), self:GetHeight()
+        if not top or not height or height <= 0 then return end
+        local _, y = GetCursorPosition()
+        local share = (top - y / self:GetEffectiveScale()) / height
+        local to = math.floor(share * #lines - ROWS / 2 + 0.5)
+        to = math.max(0, math.min(math.max(0, #lines - ROWS), to))
+        if to ~= offset then
+            offset = to
+            draw()
+        end
+    end
+    frame.track:SetScript("OnMouseDown", function(self)
+        drag(self)
+        self:SetScript("OnUpdate", drag)
+    end)
+    frame.track:SetScript("OnMouseUp", function(self) self:SetScript("OnUpdate", nil) end)
+    frame.track:SetScript("OnHide", function(self) self:SetScript("OnUpdate", nil) end)
     themed(function(t) frame.track.thumb:SetVertexColor(t.accent[1], t.accent[2], t.accent[3], 0.6) end)
 
     frame.notice = buildNotice(list)
@@ -647,6 +817,8 @@ local function build()
     ns.Theme.OnChange(function()
         T = ns.Theme.Resolve()
         for _, fn in ipairs(paint) do fn(T) end
+        refreshControls()
+        draw()
     end)
     -- What is worn changes what counts as an upgrade, also while the tab is closed.
     local gear = CreateFrame("Frame")
@@ -657,7 +829,7 @@ local function build()
     frame:SetScript("OnShow", function(self)
         self:RegisterEvent("PLAYER_MONEY")
         refreshControls()
-        if stale then search() else rebuild() end
+        if (stale or madeWith ~= A.Key()) and not scanning then search() else rebuild() end
     end)
     frame:SetScript("OnHide", function(self)
         self:UnregisterAllEvents()
@@ -671,6 +843,15 @@ local function build()
     end)
     frame:Hide()
     watchScans()
+    -- Pawn calls this when a scale or its weights change.
+    local function rescore()
+        A.ForgetScores()
+        invalidate()
+    end
+    for _, name in ipairs({ "PawnSetStatValue", "PawnSetScaleNormalizationFactor", "PawnImportScale",
+        "PawnResetScalesCore" }) do
+        if type(_G[name]) == "function" and hooksecurefunc then hooksecurefunc(name, rescore) end
+    end
 end
 
 ---------------------------------------------------------------------------

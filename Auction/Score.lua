@@ -180,7 +180,8 @@ function A.WeighStats(stats, info, weights, dps, dpsRanged, kinds)
     return total
 end
 
-function GQ.scorer(scaleID)
+-- The weights GearQuest holds for a spec or custom scale at this level.
+local function gqWeights(scaleID)
     local g = _G.GearQuest
     local class = playerClass()
     local record
@@ -191,6 +192,24 @@ function GQ.scorer(scaleID)
     record = record or { base = scaleID }
     local ok, weights, dps, dpsRanged = pcall(g.Custom.Weights, g.Custom, class, record, UnitLevel("player"))
     if not ok or type(weights) ~= "table" or next(weights) == nil then return nil end
+    return weights, dps, dpsRanged, record
+end
+
+-- Changes when the player edits the weights in GearQuest.
+function GQ.stamp(scaleID)
+    local weights, dps, dpsRanged = gqWeights(scaleID)
+    if not weights then return "" end
+    local parts = { tostring(dps), tostring(dpsRanged) }
+    for key, value in pairs(weights) do parts[#parts + 1] = key .. "=" .. tostring(value) end
+    table.sort(parts)
+    return table.concat(parts, ",")
+end
+
+function GQ.scorer(scaleID)
+    local g = _G.GearQuest
+    local class = playerClass()
+    local weights, dps, dpsRanged, record = gqWeights(scaleID)
+    if not weights then return nil end
     local kinds = type(g.StatWeightsArmorClass) == "table" and g.StatWeightsArmorClass[class]
     kinds = kinds and (kinds[record.base] or kinds.default) or nil
     local getStats = (C_Item and C_Item.GetItemStats) or GetItemStats
