@@ -352,7 +352,7 @@ function ns.RegisterIntegrations(category)
         return
     end
     local page = BuildPage()
-    ns.integrationsCategory = Settings.RegisterCanvasLayoutSubcategory(category, page, L.INT_TITLE)
+    local _ = Settings.RegisterCanvasLayoutSubcategory(category, page, L.INT_TITLE)
 end
 
 ns.Integrations = { GROUPS = GROUPS, Status = Status, STATUS_TEXT = STATUS_TEXT, IconOf = IconOf, ShowLink = ShowLink }

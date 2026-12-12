@@ -11,7 +11,7 @@
 -- progress, and the party members on the same quest with theirs (PartyMap.lua draws no mark of its own there).
 -- Click: a waypoint.
 --
--- Drawn by the same map layers as the quest givers (QuestGivers.lua, ns.MapLayer).
+-- Drawn by the same map layers as the quest givers (MapLayer.lua, ns.MapLayer).
 local _, ns = ...
 local L = ns.L
 local QT = ns.QT
@@ -147,7 +147,7 @@ end
 local TURNIN = { atlas = "QuestTurnin", texture = "Interface\\GossipFrame\\ActiveQuestIcon" }
 
 -- Kept discreet: a small see-through dot with a thin dark edge in the middle of the (hoverable) mark, no sign
--- (ns.MapDot, QuestGivers.lua).
+-- (ns.MapDot, MapLayer.lua).
 local function makeMark(parent)
     local f = CreateFrame("Button", nil, parent)
     ns.MapDot.make(f)

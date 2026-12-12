@@ -13,7 +13,7 @@
 -- A mark is a small, see-through dot in the member's class colour; its tooltip names the quest, the members and
 -- their progress. Click: a waypoint.
 --
--- Drawn by the same map layers as the quest givers (QuestGivers.lua, ns.MapLayer), so OpenMap's stitched map and
+-- Drawn by the same map layers as the quest givers (MapLayer.lua, ns.MapLayer), so OpenMap's stitched map and
 -- the minimap (HereBeDragons or our own placing) work the same.
 local _, ns = ...
 local L = ns.L
@@ -103,7 +103,7 @@ local function click(self)
 end
 
 -- Kept discreet (as ObjectiveMap.lua): a small see-through dot in the class colour with a thin dark edge in the
--- middle of the (hoverable) mark, no sign (ns.MapDot, QuestGivers.lua).
+-- middle of the (hoverable) mark, no sign (ns.MapDot, MapLayer.lua).
 local function makeMark(parent)
     local f = CreateFrame("Button", nil, parent)
     ns.MapDot.make(f)

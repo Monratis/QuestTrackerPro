@@ -36,28 +36,8 @@ local function timedIn()
     if ns.QT_Refresh then ns.QT_Refresh() end
 end
 
--- The zone map of a map (cities and caves sit under a zone; Route.lua does the same).
-local zoneOf = {}
-local function zoneMap(map)
-    local z = zoneOf[map]
-    if z ~= nil then return z end
-    z = map
-    local zoneType = Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-    if C_Map and C_Map.GetMapInfo then
-        local m, guard = map, 0
-        while m and guard < 6 do
-            local info = C_Map.GetMapInfo(m)
-            if not info then break end
-            if info.mapType == zoneType then
-                z = m
-                break
-            end
-            m, guard = info.parentMapID, guard + 1
-        end
-    end
-    zoneOf[map] = z
-    return z
-end
+-- (ns.ZoneMap, Route.lua: cities and caves sit under a zone)
+local zoneMap = ns.ZoneMap
 
 local function mapName(map)
     local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(map)
@@ -263,5 +243,5 @@ function N.Forget() cache = nil end
 
 N._test = { reset = function()
     cache, hubsKey, zonesOf = nil, nil, nil
-    for k in pairs(zoneOf) do zoneOf[k] = nil end
+    ns.ZoneMapForget()
 end }

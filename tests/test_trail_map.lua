@@ -1,4 +1,4 @@
--- Unit tests for Trail.lua on the world map: the dashed way on Blizzard's zone map and on OpenMap's stitched map
+-- Unit tests for Trail.lua on the world map: the way on Blizzard's zone map and on OpenMap's stitched map
 -- (placed through OpenMapAPI.CanvasFromWorldPos, above its art, drawn again when its view moves).
 -- Run with: lua.exe tests/test_trail_map.lua
 
@@ -31,6 +31,7 @@ local function newFrame()
         local l = { shown = false }
         function l:SetTexture() end
         function l:SetThickness() end
+        function l:SetDrawLayer() end
         function l:SetVertexColor() end
         function l:SetStartPoint(_, _, x, y) self.x1, self.y1 = x, y end
         function l:SetEndPoint(_, _, x, y) self.x2, self.y2 = x, y end
@@ -39,6 +40,7 @@ local function newFrame()
         allLines[#allLines + 1] = l
         return l
     end
+    function f:CreateTexture() return setmetatable({}, { __index = function() return function() end end }) end
     return setmetatable(f, { __index = function() return function() end end })
 end
 _G.CreateFrame = function() return newFrame() end
@@ -109,7 +111,7 @@ end
 -- Blizzard's zone map: dashes from the map's middle eastward (to the right), on the canvas.
 ns.Trail.Refresh()
 local lines = shownLines()
-check(#lines > 5, "dashes on Blizzard's map: " .. #lines)
+check(#lines >= 2, "a line on Blizzard's map, with its underlay: " .. #lines)
 local inside, east = true, true
 for _, l in ipairs(lines) do
     if l.x1 < 0 or l.x1 > W or -l.y1 < 0 or -l.y1 > H then inside = false end
@@ -125,7 +127,7 @@ stitched = true
 cbs.OpenMap_StitchedChanged(true)
 lines = shownLines()
 -- (zoomed out further than the zone map: fewer, longer-spaced dashes)
-check(#lines >= 3, "dashes on OpenMap's map: " .. #lines)
+check(#lines >= 2, "a line on OpenMap's map: " .. #lines)
 local first = lines[1]
 -- the player at (3000-y)/4000 = 0.25 -> 0.45 across, (5000-x)/4000 = 0.25 -> 0.55 down
 check(first and math.abs(first.x1 - W * 0.45) < 15 and math.abs(-first.y1 - H * 0.55) < 15,

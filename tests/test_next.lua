@@ -43,6 +43,7 @@ local ns = {
 }
 local byMap, gen = {}, 1
 ns.QG_All = function() return byMap, gen end
+assert(addonfile("Route.lua"))("QuestTrackerPro", ns)
 assert(addonfile("Next.lua"))("QuestTrackerPro", ns)
 local N = ns.Next
 

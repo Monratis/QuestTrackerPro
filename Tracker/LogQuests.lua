@@ -373,7 +373,6 @@ local function partyObjectiveName(o, i, mine)
     local n = ent and o.id and field(ent, o.id, "name")
     return type(n) == "string" and n or ("#" .. i)
 end
-C.partyObjectiveName = partyObjectiveName
 
 -- The tooltip: each party member - has it or not, and their objectives when their addon shares them. Every
 -- dungeon quest; any other quest only names the members who have it.

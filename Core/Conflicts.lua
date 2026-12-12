@@ -107,6 +107,13 @@ local function leaGet(key)
     return function(p) return p[key] == "On" end
 end
 
+-- PathLab: its account-wide options (nil until it has saved one).
+local function pathlabOptions()
+    if not loaded("Pathlab") then return nil end
+    if type(_G.PathlabOptions) ~= "table" then _G.PathlabOptions = {} end
+    return _G.PathlabOptions
+end
+
 -- AutoTurnIn: one switch per character for accepting and turning in.
 local function autoTurnInDB()
     local db = _G.AutoTurnInCharacterDB
@@ -340,6 +347,13 @@ local LIST = {
         key = "arrow_tomtom", feature = "waypointArrow", addon = "TomTom", name = "TomTom", profile = present,
         label = "CF_ARROW", ours = "waypointArrow", undecided = "both",
         get = function() return true end,
+    },
+    {
+        -- PathLab: its own line on the world map and the minimap (its options are read live).
+        key = "trail_pathlab", feature = "routeTrail", addon = "Pathlab", name = "PathLab", profile = pathlabOptions,
+        label = "CF_TRAIL", ours = "routeTrail", undecided = "both",
+        get = function(p) return p.world ~= false or p.minimap ~= false end,
+        set = function(p, v) p.world, p.minimap = v and true or false, v and true or false end,
     },
     {
         -- AutoTurnIn: one switch per character for both.
