@@ -61,6 +61,10 @@ MIN_COVER = 1500          # pixels over the continent: smaller textures are deca
 CELL_ROAD = 0.2           # a grid cell this much covered by road textures is a road cell (then widened by a cell)
 MASK = 0.3                # a pixel this much of a texture is covered by it (roads are often blended thin)
 STRIP_SHARE = 0.5         # of a road texture's cover in long narrow parts (not blobs, not a net of thin lines)
+# Roads the two tests above miss (painted also in patches or cracks: the Durotar road among them), picked by eye from
+# the textures that came close. Only their long parts count (LONG cells across), which leaves the patches out.
+EXTRA = {186975, 186994, 187000, 187035, 188729, 188854, 304640}
+LONG = 20
 
 
 def _chunks(data, start=0, end=None):
@@ -196,6 +200,23 @@ def _road_area(mask):
     return int(area[roadish].sum())
 
 
+def _long(mask):
+    """The parts of a cell mask (joined also corner to corner) at least LONG cells across."""
+    wide = mask | np.roll(mask, 1, 0) | np.roll(mask, 1, 1)
+    lab = _components(wide)
+    rr, cc = np.nonzero(wide)
+    uniq, inv = np.unique(lab[rr, cc], return_inverse=True)
+    lo = [np.full(len(uniq), 1 << 30), np.full(len(uniq), 1 << 30)]
+    hi = [np.full(len(uniq), -1), np.full(len(uniq), -1)]
+    for k, v in enumerate((rr, cc)):
+        np.minimum.at(lo[k], inv, v)
+        np.maximum.at(hi[k], inv, v)
+    keep = np.hypot(hi[0] - lo[0], hi[1] - lo[1]) >= LONG
+    out = np.zeros_like(mask)
+    out[rr[keep[inv]], cc[keep[inv]]] = True
+    return out & mask
+
+
 def _down(W, size):
     f = W.shape[0] // size
     return W.reshape(size, f, size, f).mean(axis=(1, 3))
@@ -229,7 +250,7 @@ def build(name):
         cells[(t["x"], t["y"])] = mine
         if k % 100 == 0:
             print(name, "textures", k, "/", len(tiles), flush=True)
-    roads = sorted(fd for fd in cover if cover[fd] >= MIN_COVER and core[fd] <= cover[fd] * ROAD_SHARE
+    roads = sorted(fd for fd in cover if fd not in EXTRA and cover[fd] >= MIN_COVER and core[fd] <= cover[fd] * ROAD_SHARE
                    and strips.get(fd, 0) >= cover[fd] * STRIP_SHARE)
     print(name, "road textures:", len(roads), "of", len(cover))
     for fd in sorted(cover, key=lambda f: -cover[f])[:60]:
@@ -244,6 +265,12 @@ def build(name):
                 acc += w
         road[ty * N:(ty + 1) * N, tx * N:(tx + 1) * N] = acc
     mask = road >= CELL_ROAD
+    extra = np.zeros((grid.SIZE, grid.SIZE), np.float32)
+    for (tx, ty), mine in cells.items():
+        for fd, w in mine.items():
+            if fd in EXTRA:
+                extra[ty * N:(ty + 1) * N, tx * N:(tx + 1) * N] += w
+    mask |= _long(extra >= CELL_ROAD)
     # (widened by a cell: a thin road's cells join up; the walk keeps to the band along it)
     wide = mask.copy()
     for dr, dc in grid.DIRS:
