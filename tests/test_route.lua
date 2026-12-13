@@ -630,5 +630,22 @@ do
         "the hand-in beside is made at once, one not ready yet is not: " .. table.concat(out, ","))
 end
 
+-- The Hearthstone: cheaper to one stop only (the most hand-ins near the inn), from any stop - never twice.
+do
+    local function stop(x, hand)
+        local members = {}
+        for n = 1, hand do members[n] = { q = n, kind = "turnin" } end
+        return { x = x, y = 0, members = members }
+    end
+    local stops = { stop(100, 0), stop(5000, 2), stop(5100, 3) }
+    local M = { [0] = {}, {}, {}, {} }
+    local old = ns.Hearth
+    ns.Hearth = { Options = function() return { { cont = 1, wx = 5000, wy = 0, cost = 100, long = true, radius = 250 } } end }
+    R._test.addJumps(M, stops, { cont = 1, x = 0, y = 0 })
+    check(M[0][3] and M[1][3] and M[2][3] == nil, "to the stop with most hand-ins, from here and from far stops")
+    check(M[0][2] == nil and M[1][2] == nil, "no other stop by hearth")
+    ns.Hearth = old
+end
+
 print(("Route Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

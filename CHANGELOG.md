@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.163
+
+- The order of the quests counts your flight paths, and the Hearthstone can be planned later in the route, not only for the first step.
+- The arrow now flies you: where a flight path you know is clearly quicker, it leads to the flight master and says where to fly. Open the flight map once at any flight master so the addon knows your points.
+
 ## 1.0.0.162
 
 - The route follows the roads in more places, Durotar among them.

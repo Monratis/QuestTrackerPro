@@ -206,7 +206,7 @@ local function learnNodes()
         local x, y = xyOf(n.position)
         if x and y and n.state ~= unreachable then
             local cont, wx, wy = toWorld(mapID, x * 100, y * 100)
-            if cont and wx then fresh[#fresh + 1] = { cont = cont, wx = wx, wy = wy } end
+            if cont and wx then fresh[#fresh + 1] = { cont = cont, wx = wx, wy = wy, name = n.name } end
         end
     end
     -- (the other continent's flight points stay as they were)
