@@ -6,25 +6,28 @@ local A = ns.Auction
 
 local TAB_ID = "QuestTrackerProUpgrades"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local SLOT_W = 224
-local SLOT_H, SLOT_ROWS = 32, 11
+local SLOT_W = 164
+local SLOT_H, SLOT_ROWS = 32, 12
 local EQUIP_H = 42
-local ROW_H, ROWS = 39, 8
+local ROW_H, ROWS = 39, 9
 local HEAD_H = 20
+local BAR_H_CONTROLS = 22
 local RESCAN_DELAY = 2
+-- The empty paper doll art of a worn slot, by slot id.
+local SLOT_ART = { "HeadSlot", "NeckSlot", "ShoulderSlot", nil, "ChestSlot", "WaistSlot", "LegsSlot", "FeetSlot",
+    "WristSlot", "HandsSlot", "Finger0Slot", nil, "Trinket0Slot", nil, "BackSlot", "MainHandSlot", "SecondaryHandSlot",
+    "RangedSlot" }
 
 local frame, lib, T
 local found, worn, job, stale = nil, nil, nil, true
 local requested = false -- a scan was asked for because there were no prices at all
-local age, problem, unread
+local age, problem
 local scanning = false -- Auctionator is scanning: nothing of ours runs until it is done
 local scanned = 0 -- how far the running scan is, 0..1
 local slotItems, selectedSlot, slotOffset = {}, nil, 0
-local lines, offset, shown = {}, 0, 0
+local lines, offset = {}, 0
 local madeWith -- the scale and level the list was made with
-local refused = false -- Auctionator would not scan just now: said at the bottom for a while
 local bought = {} -- link -> a bid was sent for it this session (the list may still offer it until it is worn)
-local said -- the last purchase, kept at the bottom for a while
 
 -- The switch can be used: a price source and a scoring addon are there.
 function A.Available()
@@ -87,11 +90,21 @@ local function fill(row, layer, key, alpha)
     return tex
 end
 
--- A flat button. `primary` fills it with the accent colour.
+-- A flat button with a soft sheen. `primary` fills it with the accent colour.
 local function button(parent, width, onClick, primary)
     local b = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    b:SetSize(width, 22)
+    b:SetSize(width, BAR_H_CONTROLS)
     b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    local sheen = b:CreateTexture(nil, "BORDER")
+    sheen:SetTexture(WHITE)
+    sheen:SetPoint("TOPLEFT", 1, -1)
+    sheen:SetPoint("TOPRIGHT", -1, -1)
+    sheen:SetHeight(10)
+    if sheen.SetGradient and CreateColor then
+        sheen:SetGradient("VERTICAL", CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, primary and 0.14 or 0.06))
+    else
+        sheen:SetVertexColor(1, 1, 1, 0.04)
+    end
     b.label = text(b, 11, "text", "CENTER")
     -- (white on the accent, dark on a light one)
     if primary then
@@ -110,12 +123,12 @@ local function button(parent, width, onClick, primary)
     local over = false
     local function look()
         if primary then
-            setColor(function(...) b:SetBackdropColor(...) end, T.accent, over and 0.55 or 0.32)
+            setColor(function(...) b:SetBackdropColor(...) end, T.accent, over and 0.85 or 0.6)
         else
-            setColor(function(...) b:SetBackdropColor(...) end, over and T.accent or T.band, over and 0.22 or 0.95)
+            setColor(function(...) b:SetBackdropColor(...) end, over and T.accent or T.text, over and 0.18 or 0.07)
         end
-        setColor(function(...) b:SetBackdropBorderColor(...) end, (over or primary) and T.accent or T.dim,
-            over and 1 or primary and 0.8 or 0.45)
+        setColor(function(...) b:SetBackdropBorderColor(...) end, (over or primary) and T.accent or T.text,
+            over and 1 or primary and 0.9 or 0.13)
     end
     themed(look)
     b:SetScript("OnEnter", function(self)
@@ -233,10 +246,10 @@ local function openDropdown(owner, list, get, set)
     dropdownMenu:Show()
 end
 
--- A drop-down: what it chooses on the left, the choice in the accent colour, an arrow.
-local function chooser(parent, width, caption, choices, get, set)
+-- A drop-down as wide as what it says: what it chooses, the choice, an arrow. `maxWidth` cuts a long choice.
+local function chooser(parent, maxWidth, caption, choices, get, set)
     local b
-    b = button(parent, width, function(self)
+    b = button(parent, maxWidth, function(self)
         local list = choices()
         if #list == 0 then return end
         openDropdown(self, list, get, set)
@@ -247,21 +260,26 @@ local function chooser(parent, width, caption, choices, get, set)
     name:SetText(caption)
     local arrow = b:CreateTexture(nil, "OVERLAY")
     arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
-    arrow:SetSize(14, 14)
+    arrow:SetSize(12, 12)
     arrow:SetPoint("RIGHT", -4, 0)
     arrow:SetDesaturated(true)
     themed(function(t) arrow:SetVertexColor(t.dim[1], t.dim[2], t.dim[3]) end)
     if arrow.SetRotation then arrow:SetRotation(-math.pi / 2) end
     b.arrow = arrow
-    local value = text(b, 11, "title", "RIGHT")
-    value:SetPoint("LEFT", name, "RIGHT", 6, 0)
-    value:SetPoint("RIGHT", arrow, "LEFT", -3, 0)
+    local value = text(b, 11, "title")
+    value:SetPoint("LEFT", name, "RIGHT", 5, 0)
     function b.Update()
         local chosen = "-"
         for _, choice in ipairs(choices()) do
             if choice[1] == get() then chosen = choice[2] end
         end
+        value:SetWidth(0)
         value:SetText(chosen)
+        -- (left pad, gap, gap before the arrow, arrow, right pad)
+        local around = math.ceil(name:GetStringWidth()) + 8 + 5 + 6 + 12 + 4
+        local wide = math.min(math.ceil(value:GetStringWidth()) + 1, maxWidth - around)
+        value:SetWidth(wide)
+        b:SetWidth(around + wide)
     end
     return b
 end
@@ -387,19 +405,6 @@ local function itemVisual(link, itemID)
     return name or (link and link:match("%[(.-)%]")), quality or 1, icon
 end
 
-local function statusText()
-    if said then return said end
-    if refused then return L.AU_REFRESH_FAILED end
-    if scanning then return L.AU_SCAN_STATUS:format(math.floor(scanned * 100)) end
-    if job then return L.AU_SEARCHING:format(job.done, job.total) end
-    if problem then return L["AU_ERR_" .. problem:upper()] end
-    if found and #slotItems == 0 then return #found == 0 and L.AU_NONE or L.AU_NONE_FILTERED:format(#found) end
-    if not found then return "" end
-    local out = L.AU_SHOWN:format(shown, #found)
-    if unread and unread > 0 then out = out .. " " .. L.AU_UNREAD:format(unread) end
-    return out
-end
-
 -- Which filters are on, as advice: what to loosen when they hide every upgrade.
 local function filterTips()
     local s, tips = A.Settings(), {}
@@ -431,7 +436,6 @@ local function notice()
     else
         n:Hide()
     end
-    frame.status:SetShown(refused or not n:IsShown())
     frame.refresh.SetOn(not scanning)
 end
 
@@ -484,7 +488,17 @@ draw = function()
                     row.rim:SetVertexColor(r, g, b, 0.9)
                     row.icon:SetTexture(icon)
                 else
-                    row.rim:SetVertexColor(T.dim[1], T.dim[2], T.dim[3], 0.45)
+                    local slots = A.SLOTS[entry.items[1].invType]
+                    local art = slots and SLOT_ART[slots[1]]
+                    local texture = art and GetInventorySlotInfo and select(2, GetInventorySlotInfo(art))
+                    row.rim:SetVertexColor(T.text[1], T.text[2], T.text[3], 0.14)
+                    if texture then
+                        row.emptySlot:SetTexture(texture)
+                        row.emptySlot:SetVertexColor(1, 1, 1, 1)
+                    else
+                        row.emptySlot:SetTexture(WHITE)
+                        row.emptySlot:SetVertexColor(T.band[1], T.band[2], T.band[3], 0.95)
+                    end
                 end
                 row.title:SetPoint("LEFT", 32, 0)
             else
@@ -492,7 +506,6 @@ draw = function()
             end
             row.title:SetText(entry.head)
             setColor(function(...) row.title:SetTextColor(...) end, selected and T.accent or T.title, 1)
-            row.count:SetText("(" .. entry.count .. ")")
             row.gain:SetText(entry.best and gainLabel(entry.best) or "")
         end
     end
@@ -603,7 +616,6 @@ draw = function()
     end
     updateTrack(frame.track, #lines, ROWS, offset)
 
-    frame.status:SetText(statusText())
     notice()
     frame.age:SetText(not age and "" or age == 0 and L.AU_AGE_TODAY or L.AU_AGE_DAYS:format(age))
     local tone = T[age and age > 1 and "warn" or "dim"]
@@ -612,7 +624,7 @@ end
 
 rebuild = function()
     if not frame then return end
-    slotItems, shown = {}, 0
+    slotItems = {}
     if found then
         local groups = A.Rows(found, options())
         if #groups > 1 then
@@ -635,7 +647,6 @@ rebuild = function()
                 best = topItem }
         end
         for _, g in ipairs(groups) do
-            shown = shown + #g.items
             slotItems[#slotItems + 1] = {
                 key = g.group,
                 head = slotName(g.group),
@@ -655,11 +666,10 @@ local function search()
     madeWith = A.Key()
     job = A.Find(function(current)
         job = current
-        frame.status:SetText(statusText())
         notice()
     end, function(done, result)
         job = nil
-        age, unread = done.age, done.unread
+        age = done.age
         if result == "done" and done.empty then
             result = "no_source"
         end
@@ -732,7 +742,6 @@ local function makeSlotRow(parent, i)
     row.emptySlot:SetTexture(WHITE)
     row.emptySlot:SetSize(18, 18)
     row.emptySlot:SetPoint("CENTER", row.rim)
-    themed(function(t) row.emptySlot:SetVertexColor(t.band[1], t.band[2], t.band[3], 0.95) end)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(18, 18)
     row.icon:SetPoint("CENTER", row.rim)
@@ -741,11 +750,9 @@ local function makeSlotRow(parent, i)
     row.gain = text(row, 11, "done", "RIGHT")
     row.gain:SetPoint("RIGHT", -6, 0)
     row.gain:SetWidth(42)
-    row.count = text(row, 10, "dim", "RIGHT")
-    row.count:SetPoint("RIGHT", row.gain, "LEFT", -4, 0)
     row.title = text(row, 12, "title")
     row.title:SetPoint("LEFT", 32, 0)
-    row.title:SetPoint("RIGHT", row.count, "LEFT", -4, 0)
+    row.title:SetPoint("RIGHT", row.gain, "LEFT", -2, 0)
 
     row:SetScript("OnEnter", function(self)
         if self.entry and not self.selected then self.hover:Show() end
@@ -986,14 +993,6 @@ local function buildBuy(list)
         local link = item.shownLink or item.name
         local msg = L.AU_BUY_CONFIRMED:format(link, money(paid))
         ns.say(msg)
-        said = msg
-        frame.status:SetText(msg)
-        C_Timer.After(8, function()
-            if said == msg then
-                said = nil
-                draw()
-            end
-        end)
         draw()
         setColor(function(...) info:SetTextColor(...) end, T.done, 1)
         info:SetText(L.AU_BUY_DONE)
@@ -1226,21 +1225,14 @@ local function watchScans()
             job, stale = nil, true
             rebuild()
         else
-            frame.status:SetText(statusText())
             notice()
         end
     end)
 end
 
 refreshPrices = function()
-    if refused or scanning or A.Refresh() then return end
+    if scanning or A.Refresh() then return end
     ns.say(L.AU_REFRESH_FAILED)
-    refused = true
-    draw()
-    C_Timer.After(8, function()
-        refused = false
-        draw()
-    end)
 end
 
 ---------------------------------------------------------------------------
@@ -1249,6 +1241,7 @@ end
 local controls = {}
 
 local function refreshControls()
+    if controls[1] then controls[1].Place() end
     for _, control in ipairs(controls) do control.Update() end
 end
 
@@ -1302,21 +1295,18 @@ local function build()
     frame:SetFrameLevel(AuctionHouseFrame:GetFrameLevel() + 10)
     frame:EnableMouse(true)
 
-    local bar = box(frame, "band", 0.55)
-    bar:SetPoint("TOPLEFT", 10, -8)
-    bar:SetPoint("TOPRIGHT", -10, -8)
-    bar:SetHeight(58)
-
-    local refresh = button(frame, 125, function() refreshPrices() end, true)
+    -- One row: who scores and the filters on the left, the prices' refresh on the right.
+    local refresh = button(frame, 120, function() refreshPrices() end, true)
     frame.refresh = refresh
-    refresh:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -8, -6)
+    refresh:SetPoint("TOPRIGHT", -10, -9)
     refresh.label:SetText(L.AU_REFRESH)
+    refresh:SetWidth(math.ceil(refresh.label:GetStringWidth()) + 24)
     refresh.tipTitle, refresh.tip = L.AU_REFRESH, L.AU_REFRESH_TIP
     frame.age = text(frame, 11, "dim", "RIGHT")
-    frame.age:SetPoint("RIGHT", bar, "RIGHT", -10, -14)
+    frame.age:SetPoint("RIGHT", refresh, "LEFT", -10, 0)
 
     -- Who scores, and by which scale.
-    local engine = chooser(frame, 175, L.AU_ENGINE, function()
+    local engine = chooser(frame, 190, L.AU_ENGINE, function()
         local out = {}
         for _, e in ipairs(A.Engines()) do out[#out + 1] = { e.id, e.name } end
         return out
@@ -1328,8 +1318,8 @@ local function build()
         refreshControls()
         invalidate(0)
     end)
-    engine:SetPoint("TOPLEFT", 16, -14)
-    local scale = chooser(frame, 255, L.AU_SCALE, function()
+    engine:SetPoint("TOPLEFT", 10, -9)
+    local scale = chooser(frame, 220, L.AU_SCALE, function()
         local _, scales = A.Scale()
         local out = {}
         for _, entry in ipairs(scales) do out[#out + 1] = { entry.id, entry.name } end
@@ -1342,21 +1332,36 @@ local function build()
         if e then s.scale[e.id] = value end
         invalidate(0)
     end)
-    scale:SetPoint("LEFT", engine, "RIGHT", 6, 0)
 
     local function filter(key, value)
         s[key] = value
         offset = 0
         rebuild()
     end
-    local top = chooser(frame, 125, L.AU_TOP, function()
+    local top = chooser(frame, 130, L.AU_TOP, function()
         return { { 1, "1" }, { 3, "3" }, { 5, "5" }, { 10, "10" }, { 0, L.AU_ALL } }
     end, function() return s.topN end, function(v) filter("topN", v) end)
-    top:SetPoint("LEFT", scale, "RIGHT", 6, 0)
+    top:SetPoint("LEFT", scale, "RIGHT", 4, 0)
+    -- (with one scoring addon there is nothing to choose: its drop-down is left out)
+    engine.Place = function()
+        local choice = #A.Engines() > 1
+        engine:SetShown(choice)
+        scale:ClearAllPoints()
+        if choice then
+            scale:SetPoint("LEFT", engine, "RIGHT", 4, 0)
+        else
+            scale:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -9)
+        end
+    end
 
     local function coinInput(width, maxLetters, iconPath, initial, onChange)
         local wrap = box(frame, "bg", 1)
-        wrap:SetSize(width, 22)
+        wrap:SetSize(width, BAR_H_CONTROLS)
+        -- (the same soft face as the buttons beside it)
+        themed(function(t)
+            wrap:SetBackdropColor(t.text[1], t.text[2], t.text[3], 0.07)
+            wrap:SetBackdropBorderColor(t.text[1], t.text[2], t.text[3], 0.13)
+        end)
         local coin = wrap:CreateTexture(nil, "OVERLAY")
         coin:SetTexture(iconPath)
         coin:SetSize(13, 13)
@@ -1387,13 +1392,13 @@ local function build()
         return wrap, edit
     end
 
-    local maxCaption = text(frame, 11, "text")
-    maxCaption:SetPoint("TOPLEFT", 16, -46)
+    local maxCaption = text(frame, 11, "dim")
+    maxCaption:SetPoint("LEFT", top, "RIGHT", 10, 0)
     maxCaption:SetText(L.AU_MAX_PRICE)
-    local goldBox, gold = coinInput(64, 6, "Interface\\MoneyFrame\\UI-GoldIcon", s.maxGold,
+    local goldBox, gold = coinInput(52, 6, "Interface\\MoneyFrame\\UI-GoldIcon", s.maxGold,
         function(v) filter("maxGold", v) end)
-    goldBox:SetPoint("LEFT", maxCaption, "RIGHT", 8, 0)
-    local silverBox, silver = coinInput(46, 2, "Interface\\MoneyFrame\\UI-SilverIcon", s.maxSilver,
+    goldBox:SetPoint("LEFT", maxCaption, "RIGHT", 6, 0)
+    local silverBox, silver = coinInput(38, 2, "Interface\\MoneyFrame\\UI-SilverIcon", s.maxSilver,
         function(v) filter("maxSilver", math.min(99, v)) end)
     silverBox:SetPoint("LEFT", goldBox, "RIGHT", 4, 0)
     gold:SetScript("OnTabPressed", function() silver:SetFocus() end)
@@ -1411,8 +1416,8 @@ local function build()
     controls = { engine, scale, top }
 
     local content = CreateFrame("Frame", nil, frame)
-    content:SetPoint("TOPLEFT", 10, -70)
-    content:SetPoint("BOTTOMRIGHT", -10, 26)
+    content:SetPoint("TOPLEFT", 10, -40)
+    content:SetPoint("BOTTOMRIGHT", -10, 8)
 
     -- Left pane: equipment slots with best upgrade badge.
     local slotsBox = box(content, "bg", 1)
@@ -1494,10 +1499,6 @@ local function build()
     frame.buy = buildBuy(content)
     openBuy = frame.buy.Open
 
-    frame.status = text(frame, 11, "dim")
-    frame.status:SetPoint("BOTTOMLEFT", 12, 8)
-    frame.status:SetPoint("BOTTOMRIGHT", -12, 8)
-
     ns.Theme.OnChange(function()
         T = ns.Theme.Resolve()
         for _, fn in ipairs(paint) do fn(T) end
@@ -1542,7 +1543,7 @@ local function addTab()
     if not lib then return end
     if not frame then
         build()
-        lib:CreateTab(TAB_ID, frame, L.AU_TAB, L.AU_TITLE)
+        lib:CreateTab(TAB_ID, frame, L.AU_TAB, L.AU_TAB)
     end
     lib:GetButton(TAB_ID):Show()
 end

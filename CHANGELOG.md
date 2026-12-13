@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.157
+
+- **QTP Upgrades tab, cleaned up**: one compact row of controls as wide as what they say, softer buttons, and "Score by" only when there is more than one scoring addon to choose from.
+- A narrower slot list without the offer counters, and empty slots now show their slot's art instead of a blank square.
+- The bottom line ("Showing 9 of 9 upgrades") is gone, so the lists have more room.
+- The tab's window title is now "QTP Upgrades".
+
 ## 1.0.0.156
 
 - **New: upgrade window** (off by default, /qtp) - an arrow on the tracker's title bar opens the best upgrade and best value per slot from the auction house, beside the rewards of quests and dungeon quests within your reach. Also `/qtp up` and a key binding.
