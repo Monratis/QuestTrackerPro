@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.166
+
+- Upgrade window: a clearer look - item cards, bigger icons, easier to read names, two tabs with icons.
+- Dungeon rewards are now only on the Dungeons tab; the first tab shows the auction house and quests.
+
 ## 1.0.0.165
 
 - Worn gear (20% durability or less): a repairer is added to the route, where it costs the least extra walking.

@@ -116,7 +116,8 @@ end
 q = { reward(10, "INVTYPE_HEAD", 8, 1), reward(11, "INVTYPE_HEAD", 6, 2, "A"), reward(12, "INVTYPE_HAND", 4, 2, "A"),
     reward(13, "INVTYPE_FEET", 9, 3, "B"), reward(14, "INVTYPE_HAND", 5, 4, "A") }
 picks = A.Picks({}, q, { hands = "any" })
-check(picks[1].quest.itemID == 10 and picks[1].dungeon.itemID == 11, "a quest and a dungeon quest apart")
+check(#picks == 1 and picks[1].quest.itemID == 10 and not picks[1].dungeon,
+    "dungeon rewards are left to the dungeons' page")
 local dungeons = A.Dungeons(q, { hands = "any" })
 check(#dungeons == 2 and dungeons[1].name == "A" and dungeons[1].gain == 11, "the dungeon that brings the most first")
 check(#dungeons[1].items == 2 and dungeons[1].items[1].itemID == 11 and dungeons[1].items[2].itemID == 14,
