@@ -6,8 +6,7 @@ local A = {}
 ns.Auction = A
 
 local DEFAULTS = {
-    engine = "", scale = {}, maxGold = 0, affordable = true, minGain = 0, topN = 5, hideWorse = false,
-    armorOnly = false, hands = "any",
+    engine = "", scale = {}, maxGold = 0, maxSilver = 0, topN = 5, hideWorse = true,
 }
 
 -- The tab's settings, per character.
@@ -31,7 +30,7 @@ end
 ---------------------------------------------------------------------------
 -- Pawn
 ---------------------------------------------------------------------------
-local Pawn = { id = "pawn", name = "Pawn" }
+local Pawn = { id = "pawn", name = "Pawn", folder = "Pawn" }
 
 function Pawn.present()
     return type(PawnGetItemData) == "function" and type(PawnGetSingleValueFromItem) == "function"
@@ -74,17 +73,33 @@ local function addsNothing(link)
     return type(stats) == "table" and next(stats) == nil
 end
 
--- The scorer answers nil while Pawn cannot read the item yet (it is not loaded), so it is asked again.
+-- Changes with the scale's weights; nil when Pawn cannot show them (then no score is kept between sessions).
+function Pawn.stamp(scaleID)
+    if type(PawnGetAllStatValues) ~= "function" then return nil end
+    local ok, values = pcall(PawnGetAllStatValues, scaleID)
+    if not ok or type(values) ~= "table" then return nil end
+    local parts = {}
+    for key, value in pairs(values) do parts[#parts + 1] = tostring(key) .. "=" .. tostring(value) end
+    table.sort(parts)
+    local common = _G.PawnCommon
+    local scale = common and common.Scales and common.Scales[scaleID]
+    parts[#parts + 1] = "n=" .. tostring(scale and scale.NormalizationFactor)
+    return table.concat(parts, ",")
+end
+
+-- The scorer answers nil while Pawn cannot read the item yet (it is not loaded), so it is asked again; a second
+-- true beside a number says the number is a stand-in for a failure and must not be kept.
 function Pawn.scorer(scaleID)
     local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
     return function(link)
         local ok, item = pcall(PawnGetItemData, link)
         if not ok or not item then
-            if getInfo(link) and addsNothing(link) then return 0 end
+            -- (maybe only not all read yet: taken as nothing now, asked again next time)
+            if getInfo(link) and addsNothing(link) then return 0, true end
             return nil
         end
         local done, value, base = pcall(PawnGetSingleValueFromItem, item, scaleID)
-        if not done then return 0 end
+        if not done then return 0, true end
         return base or value or 0
     end
 end
@@ -92,7 +107,7 @@ end
 ---------------------------------------------------------------------------
 -- GearQuest
 ---------------------------------------------------------------------------
-local GQ = { id = "gearquest", name = "GearQuest" }
+local GQ = { id = "gearquest", name = "GearQuest", folder = "GearQuestForever" }
 
 function GQ.present()
     local g = _G.GearQuest
@@ -197,12 +212,12 @@ end
 
 -- Changes when the player edits the weights in GearQuest.
 function GQ.stamp(scaleID)
-    local weights, dps, dpsRanged = gqWeights(scaleID)
+    local weights, dps, dpsRanged, record = gqWeights(scaleID)
     if not weights then return "" end
     local parts = { tostring(dps), tostring(dpsRanged) }
     for key, value in pairs(weights) do parts[#parts + 1] = key .. "=" .. tostring(value) end
     table.sort(parts)
-    return table.concat(parts, ",")
+    return table.concat(parts, ",") .. ",base=" .. tostring(record and record.base)
 end
 
 function GQ.scorer(scaleID)
@@ -219,7 +234,7 @@ function GQ.scorer(scaleID)
         if not getInfo(link) then return nil end
         local _, _, _, invType, _, classID, subClassID = getInstant(link)
         local stats = getStats(link)
-        if type(stats) ~= "table" then return 0 end
+        if type(stats) ~= "table" then return 0, true end
         return A.WeighStats(stats, { invType = invType, classID = classID, subClassID = subClassID },
             weights, tonumber(dps), tonumber(dpsRanged), kinds)
     end
@@ -272,6 +287,38 @@ function A.Scorer()
     return engine.scorer(scale.id)
 end
 
+-- (asked by the tracker's title bar on every redraw: no list is built)
+function A.CanScore()
+    return (Pawn.present() or GQ.present()) and true or false
+end
+
+---------------------------------------------------------------------------
+-- Scores kept between sessions
+---------------------------------------------------------------------------
+local function version(folder)
+    local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    return get and get(folder, "Version") or "?"
+end
+
+-- link -> score on the scale in use, in the character's saved variables: an item's score changes only with the
+-- weights, the scoring addon, this addon or the game. One scale is kept (bounded by the items there are). nil when the
+-- engine cannot say what its weights are.
+function A.ScoreStore()
+    local scale, _, engine = A.Scale()
+    if not scale or not engine.stamp then return nil end
+    local stamp = engine.stamp(scale.id)
+    if not stamp or stamp == "" then return nil end
+    local build = GetBuildInfo and select(2, GetBuildInfo()) or "?"
+    local key = table.concat({ engine.id, scale.id, stamp, version(engine.folder), version("QuestTrackerPro"), build }, "/")
+    local q = ns.InitDB().quests
+    local store = q.upgradeScores
+    if type(store) ~= "table" or store.key ~= key or type(store.items) ~= "table" then
+        store = { key = key, items = {} }
+        q.upgradeScores = store
+    end
+    return store.items
+end
+
 ---------------------------------------------------------------------------
 -- What an item would replace
 ---------------------------------------------------------------------------
@@ -297,6 +344,23 @@ function A.Group(invType)
     return GROUP[invType] or invType
 end
 
+-- Only one of these can be worn: its tooltip says "Unique" or "Unique-Equipped". While the tooltip is not there
+-- yet it counts as not unique, so it is looked at again once loaded.
+function A.OneOnly(link)
+    local data = link and C_TooltipInfo and C_TooltipInfo.GetHyperlink(link)
+    local equipped = ITEM_UNIQUE_EQUIPPABLE or "Unique-Equipped"
+    for _, line in ipairs(data and data.lines or {}) do
+        local text = line.leftText
+        if text and (text == (ITEM_UNIQUE or "Unique") or text:sub(1, #equipped) == equipped) then return true end
+    end
+    return false
+end
+
+-- A shield or an off-hand item: a one-hand weapon is never measured against it.
+function A.HeldOnly(have)
+    return have.invType == "INVTYPE_SHIELD" or have.invType == "INVTYPE_HOLDABLE"
+end
+
 -- worn[slot] = { score, itemID, invType } for what is equipped. Returns how much `item` (same fields) adds,
 -- the score it replaces and a note ("offhand": the off hand is left empty), or nil when it cannot go anywhere.
 function A.Compare(item, worn, dualWield)
@@ -320,10 +384,15 @@ function A.Compare(item, worn, dualWield)
 
     local base
     for i, slot in ipairs(slots) do
-        if i == 1 or item.invType ~= "INVTYPE_WEAPON" or dualWield then
+        if i == 1 or item.invType ~= "INVTYPE_WEAPON"
+            or (dualWield and not (worn[slot] and A.HeldOnly(worn[slot]))) then
             local have = worn[slot]
-            -- A second copy of the same ring, trinket or weapon can only replace the first one.
-            if have and have.itemID == item.itemID then return item.score - have.score, have.score end
+            -- A second copy of the same ring, trinket or weapon can only replace the first one when it can never be
+            -- had twice: a quest pays out once, and a unique item is worn once. One bought at auction may fill the
+            -- other slot.
+            if have and have.itemID == item.itemID and (item.questID or A.OneOnly(item.link)) then
+                return item.score - have.score, have.score
+            end
             local score = have and have.score or 0
             if not base or score < base then base = score end
         end

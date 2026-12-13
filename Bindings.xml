@@ -2,4 +2,6 @@
     <!-- Quest Tracker Pro: uses the item on the big quest item button (the one to use right here, right now). -->
     <Binding name="CLICK QuestTrackerProItemNow:LeftButton" header="QUESTTRACKERPRO" category="ADDONS">
     </Binding>
+    <Binding name="CLICK QuestTrackerProUpgradeToggle:LeftButton" category="ADDONS">
+    </Binding>
 </Bindings>

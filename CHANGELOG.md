@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0.156
+
+- **New: upgrade window** (off by default, /qtp) - an arrow on the tracker's title bar opens the best upgrade and best value per slot from the auction house, beside the rewards of quests and dungeon quests within your reach. Also `/qtp up` and a key binding.
+- **Auction upgrades: a new two-pane tab** - slots on the left, offers and your equipped item on the right, with a "Max price" filter.
+- **Buy straight from the list**: a click shows the cheapest live buyout and buys it; if the game gives no answer, you are told to check your mail instead of being offered the same purchase again. Ammo and quivers open in Auctionator.
+- **No surprises when buying**: a price far above the listed one (or your limit), or a second copy of what you just bought, asks before it pays.
+- Fixed: a shield is no longer compared with one-hand weapons; hunters now see thrown weapons; the search takes less of each frame out in the world and in combat.
+- Faster search that leaves out what your class cannot use, and no more "nothing worn" beside a two-handed weapon.
+
 ## 1.0.0.155
 
 - **Auction upgrades: a cleaner window** - clearer buttons, drop-downs and tick boxes, coloured "Best upgrade" / "Best value" labels, lighter slot headings and a scroll bar you can drag.

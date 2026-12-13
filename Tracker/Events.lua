@@ -282,6 +282,7 @@ end
 -- Key binding (Bindings.xml): clicks the big quest item button.
 BINDING_HEADER_QUESTTRACKERPRO = L.TITLE
 _G["BINDING_NAME_CLICK QuestTrackerProItemNow:LeftButton"] = L.QT_BIND_USE
+_G["BINDING_NAME_CLICK QuestTrackerProUpgradeToggle:LeftButton"] = L.UP_BUTTON
 
 local function toggleTracker()
     local s = settings()
@@ -304,6 +305,8 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
     elseif word == "shared" or word == "conflicts" then
         -- "/qtp conflicts list": the list in chat; else the shared "who does what" window.
         if (msg or ""):lower():match("^%s*%S+%s+list") then ns.Conflicts.PrintList() else ns.Conflicts.Open() end
+    elseif word == "up" or word == "upgrades" then
+        if ns.UpgradeWindow then ns.UpgradeWindow.Command() end
     elseif word == "setup" or word == "welcome" then
         if ns.ShowSetup then ns.ShowSetup() end
     elseif word == "test" or word == "demo" then

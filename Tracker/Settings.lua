@@ -175,6 +175,7 @@ function C.setSize(delta)
     end
     C.queueRender(true)
     refreshPage()
+    if ns.UpgradeWindow then ns.UpgradeWindow.Restyle() end
 end
 
 -- The bags-full dungeon alert's limit (free slots), one step up or down.
@@ -194,6 +195,7 @@ function C.resetPositions()
     settings().alertPos = nil
     settings().toastPos = nil
     settings().lootReminderPos = nil
+    if ns.UpgradeWindow then ns.UpgradeWindow.ResetPosition() end
     C.applySize()
     C.placeToasts(true)
     if C.placeLootBanner then C.placeLootBanner(true) end
