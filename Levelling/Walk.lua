@@ -12,6 +12,8 @@ ns.Walk = Walk
 
 local MAX_KEPT = 4000      -- walks kept at most (all forgotten past it)
 local RUN = 7              -- yards a second on foot
+local FLY_GAIN = 20        -- seconds a flight must save to be taken
+local ROAD_REAL = 1.2      -- a walk's real length against the graph's yards, which count roads short (a flight does not)
 local MOUNT = 11           -- yards a second mounted (60%)
 local ROADS = 0.6          -- a road walk's yards in the graph against its length (tools/navgen/build.py ROAD)
 
@@ -475,8 +477,13 @@ local function preloadLater(cont, cb)
     if C_Timer and C_Timer.After then C_Timer.After(1, try) else try() end
 end
 local UNKNOWN = 1.3        -- no graph: the straight line times this
+-- (a character who has been seen riding is timed mounted: getting off to talk or loot must not flip a close call
+-- between riding and flying)
 local function speed()
-    return (IsMounted and IsMounted()) and MOUNT or RUN
+    local db = rawget(_G, "QuestTrackerProDB")
+    local mounted = IsMounted and IsMounted()
+    if mounted and type(db) == "table" then db.rider = true end
+    return (mounted or type(db) == "table" and db.rider) and MOUNT or RUN
 end
 local landings = {} -- the way's key .. place -> its dock (kept: walks from it are kept by place)
 local function jumps(useLong)
@@ -494,6 +501,22 @@ local function jumps(useLong)
         end
     end
     return out
+end
+
+Walk.Speed = speed
+
+-- The cost of a leg for ordering a route, in the walking graph's yards: the walk's (yards; nil not known yet, false
+-- no way), or the flight's where a known flight path makes it clearly quicker (straight lines, no searches).
+local FLY_FROM = 1500 -- yards: a shorter leg is never flown
+function Walk.WithFlight(a, b, yards)
+    if not (ns.Flight and a.cont == b.cont) then return yards end
+    local straight = sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+    local walk = yards or straight * (yards == false and 4 or UNKNOWN)
+    if walk < FLY_FROM then return yards end
+    local sp = speed()
+    local f = ns.Flight.Trip(a, b, sp)
+    if f and f.sec + FLY_GAIN < walk * ROAD_REAL / sp then return f.sec * sp / ROAD_REAL end
+    return yards
 end
 
 function Walk.SecondsMany(here, targets, onReady, useLong)
@@ -514,6 +537,32 @@ function Walk.SecondsMany(here, targets, onReady, useLong)
     local tab, asking = times, timesAsking
     local legs, docks, dockConts = trips()
     local ways = jumps(useLong)
+    local sp = speed()
+    -- A known flight path where it looks clearly quicker (Flight.lua, straight lines): its two flight masters join
+    -- the docks, the flight a trip between them. The walks to and from them are measured like any dock's.
+    if ns.Flight then
+        local copied = false
+        for i = 1, math.min(#targets, 8) do
+            local t = targets[i]
+            local f = ns.Flight.Trip(here, t, sp)
+            if f and f.sec < UNKNOWN * sqrt((t.x - here.x) ^ 2 + (t.y - here.y) ^ 2) / sp - FLY_GAIN then
+                if not copied then
+                    copied = true
+                    local l2, d2, c2 = {}, {}, {}
+                    for k, v in ipairs(legs) do l2[k] = v end
+                    for k, v in ipairs(docks) do d2[k] = v end
+                    for c in pairs(dockConts) do c2[c] = true end
+                    legs, docks, dockConts = l2, d2, c2
+                end
+                local have = {}
+                for _, d in ipairs(docks) do have[d] = true end
+                if not have[f.from] then docks[#docks + 1] = f.from end
+                if not have[f.to] then docks[#docks + 1] = f.to end
+                dockConts[here.cont] = true
+                legs[#legs + 1] = { from = f.from, to = f.to, sec = f.fly, fly = f.to.name }
+            end
+        end
+    end
     if ways[1] then
         local all, conts = {}, {}
         for i, d in ipairs(docks) do all[i] = d end
@@ -577,7 +626,6 @@ function Walk.SecondsMany(here, targets, onReady, useLong)
         end
         return v
     end
-    local sp = speed()
     -- The docks: the quickest time to each (Bellman-Ford over the few docks: walk there, ride, walk between docks).
     local at, pred = {}, {} -- dock -> seconds; dock -> { leg } (by ship) or { from } (a walk from another dock)
     for _, d in ipairs(docks) do
@@ -606,7 +654,14 @@ function Walk.SecondsMany(here, targets, onReady, useLong)
             if at[a] then
                 for _, b in ipairs(docks) do
                     if b ~= a and b.cont == a.cont then
-                        local y = walk(a, b)
+                        local y
+                        if a.fly or b.fly then
+                            -- (no searches between flight masters and docks: only two side by side, as in a town)
+                            local near = sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+                            if not (a.fly and b.fly) and near <= 400 then y = near * UNKNOWN end
+                        else
+                            y = walk(a, b)
+                        end
                         if y and (not at[b] or at[a] + y / sp < at[b]) then
                             at[b] = at[a] + y / sp
                             pred[b] = { from = a }
@@ -620,19 +675,32 @@ function Walk.SecondsMany(here, targets, onReady, useLong)
     end
     local via = {}
     for i, t in ipairs(targets) do
-        local best
+        local best, unknown, onFoot
         if t.cont == here.cont then
             local y = fromHere(t)
             if y then best = y / sp end
+            unknown, onFoot = y == nil, best
         end
         for _, d in ipairs(docks) do
             -- (the straight line is the shortest a walk can be - along a road the graph counts a walk at ROADS of its
             -- yards: a dock that cannot beat the best so far is not asked)
-            if at[d] and d.cont == t.cont
-                and not (best and at[d] + ROADS * sqrt((d.x - t.x) ^ 2 + (d.y - t.y) ^ 2) / sp >= best) then
+            -- (a flight master only as where a flight lands, and only when clearly quicker than walking there)
+            local landing = not d.fly or (pred[d] and pred[d].leg and pred[d].leg.fly)
+            -- (not before the walk there is known: it would be offered and taken back a moment later)
+            if d.fly and unknown then landing = false end
+            if at[d] and d.cont == t.cont and landing
+                and not (not d.fly and best and at[d] + ROADS * sqrt((d.x - t.x) ^ 2 + (d.y - t.y) ^ 2) / sp >= best)
+            then
                 local y = walk(d, t)
-                if y and (not best or at[d] + y / sp < best) then
-                    best = at[d] + y / sp
+                local total = y and at[d] + y / sp
+                -- (a flight: the walks to and from the flight masters at their real length too, against the walk's)
+                if total and d.fly then
+                    local board = pred[d].leg.from
+                    total = (total + (ROAD_REAL - 1) * ((at[board] or 0) + y / sp)) / ROAD_REAL
+                    if onFoot and best == onFoot then total = total + FLY_GAIN / ROAD_REAL end
+                end
+                if total and (not best or total < best) then
+                    best = total
                     via[i] = d
                 end
             end

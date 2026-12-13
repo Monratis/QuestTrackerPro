@@ -408,6 +408,8 @@ local jump -- { way, cont, x, y }: the way to use and where the player stood whe
 local JUMPED = 200 -- yards: moved this far from there, the way is looked at again
 local function worthLong()
     local st = target and target.step
+    -- (with a route: the stop it planned the Hearthstone for; else any step with two hand-ins)
+    if st and st.quests and ns.Route then return st.hearth == true end
     return st ~= nil and st.turnins ~= nil and (st.handIns or #st.turnins) >= 2
 end
 
@@ -581,6 +583,8 @@ local function tick()
         local there = dist(px, py, ride.to.x, ride.to.y) < 150
         local left = dist(px, py, ride.from.x, ride.from.y) > 400 and toLeg(px, py, ride.from, ride.to) > 300
             and moving
+        -- (a flight's line runs over land: walking away from the flight master is not taking it)
+        if ride.fly then left = moving and dist(px, py, ride.from.x, ride.from.y) > 120 end
         if (there or left) and GetTime() - lastPath > REPATH then
             repath()
             return
@@ -641,6 +645,11 @@ local function tick()
         -- (at the dock: wait for the ship; a portal: step in)
         atDock = true
         setMode("here", WAITC[1], WAITC[2], WAITC[3])
+        if ride and ride.fly then
+            line1:SetText(L.ARROW_FLY:format(ride.fly))
+            line2:SetText(L.ARROW_FLY_TALK)
+            return
+        end
         local to = areaName(ride and ride.to.area)
         line1:SetText((ride and ride.from.portal and L.ARROW_PORTAL or L.ARROW_WAIT):format(to))
         line2:SetText(target.title or "")
@@ -653,6 +662,8 @@ local function tick()
         line1:SetText((target.cave.open and L.ARROW_LIFT or L.ARROW_CAVE):format(target.title or L.ARROW_TITLE))
     elseif goal.flight then
         line1:SetText(L.ARROW_FLIGHT:format(goal.flight))
+    elseif ride and ride.fly then
+        line1:SetText(L.ARROW_FLY:format(ride.fly))
     elseif ride then
         line1:SetText(L.ARROW_RIDE:format(areaName(ride.from.area), areaName(ride.to.area)))
     else

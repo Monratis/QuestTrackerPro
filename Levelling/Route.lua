@@ -862,35 +862,60 @@ end
 -- Real walks (Walk.lua): asked for once a plan is made, then the plan is made again over them
 ---------------------------------------------------------------------------
 -- The plan's table of walks: what Walk.lua knows between its stops, and the row from where the player was.
--- The first leg by the Hearthstone or a teleport (Hearth.lua), where that is shorter than walking: its cost as yards
--- on foot plus the straight line on from where it lands. The Hearthstone only to a stop with several hand-ins.
+-- The Hearthstone and teleports (Hearth.lua) in the table of walks: their cost as yards on foot plus the straight line
+-- on from where they land. A teleport: the first leg, from where the player is. The Hearthstone (once an hour): at any
+-- point of the route, but to one stop only - the one with the most hand-ins near the inn (two at least) - so no order
+-- can count on it twice.
+local function turnins(st)
+    local n = 0
+    for _, m in ipairs(st.members) do
+        if m.kind == "turnin" then n = n + 1 end
+    end
+    return n
+end
 local RUN = 7
-local function jumpRow(row, stops, here)
+local function addJumps(M, stops, here)
     local ways = ns.Hearth and ns.Hearth.Options and ns.Hearth.Options()
-    if not (here and ways and ways[1]) then return row end
-    local out = {}
-    for i, v in pairs(row) do out[i] = v end
-    for i, st in ipairs(stops) do
-        local turnins = 0
-        for _, m in ipairs(st.members) do
-            if m.kind == "turnin" then turnins = turnins + 1 end
-        end
-        for _, o in ipairs(ways) do
-            if o.cont == here.cont and (not o.long or turnins >= 2) then
-                local v = o.cost * RUN + UNKNOWN * apart({ x = o.wx, y = o.wy }, st)
-                local walk = out[i] or UNKNOWN * apart(here, st)
-                if v < walk then out[i] = v end
+    if not (here and ways and ways[1]) then return end
+    local sp = ns.Walk and ns.Walk.Speed and ns.Walk.Speed() or RUN
+    local function take(i, j, from, v)
+        local cur = M[i][j]
+        if cur == false or v < (cur or UNKNOWN * apart(from, stops[j])) then M[i][j] = v end
+    end
+    for _, st in ipairs(stops) do st.hearth = nil end
+    for _, o in ipairs(ways) do
+        if o.cont == here.cont then
+            local land = { x = o.wx, y = o.wy }
+            local function cost(st) return o.cost * sp + UNKNOWN * apart(land, st) end
+            if o.long then
+                local best, most, near
+                for j, st in ipairs(stops) do
+                    local n, d = turnins(st), apart(land, st)
+                    if n >= 2 and d <= (o.radius or 1200) and (not best or n > most or n == most and d < near) then
+                        best, most, near = j, n, d
+                    end
+                end
+                if best then
+                    stops[best].hearth = true -- (the arrow offers the Hearthstone for this stop only)
+                    local v = cost(stops[best])
+                    take(0, best, here, v)
+                    for i, a in ipairs(stops) do
+                        if i ~= best then take(i, best, a, v) end
+                    end
+                end
+            else
+                for j, st in ipairs(stops) do take(0, j, here, cost(st)) end
             end
         end
     end
-    return out
 end
 
 local function matrix(stops, originRow, here)
-    local M = { [0] = originRow or {} }
+    local first = {}
+    for i, v in pairs(originRow or {}) do first[i] = v end
+    local M = { [0] = first }
     local Wk = ns.Walk
-    local walked = next(M[0]) ~= nil
-    M[0] = jumpRow(M[0], stops, here)
+    local walked = next(first) ~= nil
     for i, a in ipairs(stops) do
         local row = {}
         if Wk and a.place then
@@ -904,6 +929,18 @@ local function matrix(stops, originRow, here)
         end
         M[i] = row
     end
+    -- (flights and jumps over the walks)
+    if Wk and Wk.WithFlight and here then
+        for j, b in ipairs(stops) do
+            if b.place then
+                first[j] = Wk.WithFlight(here, b.place, first[j])
+                for i, a in ipairs(stops) do
+                    if i ~= j and a.place then M[i][j] = Wk.WithFlight(a.place, b.place, M[i][j]) end
+                end
+            end
+        end
+    end
+    addJumps(M, stops, here)
     M.walked = walked
     return M
 end
@@ -985,6 +1022,11 @@ local function listKey(list, pos, area)
     local t = {}
     for _, e in ipairs(list) do
         t[#t + 1] = e.id .. (e.complete and "c" or "") .. (e.later and "l" or "")
+    end
+    -- (the Hearthstone used or ready again: the route is priced anew)
+    local ways = ns.Hearth and ns.Hearth.Options and ns.Hearth.Options()
+    for _, o in ipairs(ways or {}) do
+        if o.long then t[#t + 1] = "h" .. tostring(o.key) end
     end
     table.sort(t) -- (the list comes sorted by the last plan's steps)
     return tostring(area) .. "/" .. tostring(pos.cont) .. "/" .. table.concat(t, ",")
@@ -1482,7 +1524,7 @@ local function stopStep(s)
     -- camp is another visit, another key)
     return { key = s.map .. ":" .. floor(s.mx * 10) .. ":" .. floor(s.my * 10) .. (s.virtual and ":f" or ""),
         map = s.map, x = s.mx, y = s.my, kind = kind, label = s.label, quests = quests, turnins = turnins,
-        handIns = handIns,
+        handIns = handIns, hearth = s.hearth,
         areas = areas, doing = seenObj, takes = takes, followUp = s.virtual, after = after }
 end
 
@@ -1642,6 +1684,6 @@ function Route.Explain()
 end
 
 -- Tests reach the internals.
-Route._test = { cluster = cluster, clusters = clusters, exact = exact, heuristic = heuristic, buildStops = buildStops,
+Route._test = { addJumps = addJumps, cluster = cluster, clusters = clusters, exact = exact, heuristic = heuristic, buildStops = buildStops,
     pathCost = pathCost, feasible = feasible, detour = detour, inArea = inArea, localSpot = localSpot,
     stopStep = stopStep, together = together, reset = function() kept, picked = nil, nil end }
