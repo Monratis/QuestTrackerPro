@@ -90,5 +90,143 @@ do
     ghost, at = false, { [10] = { 0.1, 0.1 } }
     check(T.corpseSpot() == nil, "alive: nothing")
 end
+-- Jump button arms item/spell attributes cleanly and ArrowPanel clears wrapped 2-line texts above panel.sep.
+do
+    local frames, regions = {}, {}
+    local function mkRegion(kind, parent)
+        local r = { kind = kind, parent = parent, shown = true, _points = {} }
+        regions[#regions + 1] = r
+        function r:SetAllPoints() end
+        function r:ClearAllPoints() self._points = {} end
+        function r:SetPoint(p, ...) self._points[#self._points + 1] = { p, ... } end
+        function r:SetSize(w, h) self._w, self._h = w, h end
+        function r:SetWidth(w) self._w = w end
+        function r:SetHeight(h) self._h = h end
+        function r:SetTexture() end
+        function r:SetTexCoord() end
+        function r:SetColorTexture() end
+        function r:SetVertexColor() end
+        function r:SetRotation() end
+        function r:SetAlpha(a) self._alpha = a end
+        function r:GetAlpha() return self._alpha or 1 end
+        function r:SetBlendMode() end
+        function r:SetFont() end
+        function r:SetFontObject() end
+        function r:SetShadowOffset() end
+        function r:SetShadowColor() end
+        function r:SetJustifyH() end
+        function r:SetWordWrap() end
+        function r:SetMaxLines() end
+        function r:SetText(t) self._text = t end
+        function r:SetTextColor() end
+        function r:GetText() return self._text end
+        function r:GetStringHeight() return self._sh or 14 end
+        function r:Show() self.shown = true end
+        function r:Hide() self.shown = false end
+        function r:SetShown(on) self.shown = on and true or false end
+        function r:IsShown() return self.shown end
+        function r:CreateAnimationGroup()
+            local g = {}
+            function g:CreateAnimation() return { SetFromAlpha = function() end, SetToAlpha = function() end, SetDuration = function() end, SetSmoothing = function() end } end
+            function g:SetLooping() end
+            function g:Play() self.playing = true end
+            function g:Stop() self.playing = false end
+            function g:IsPlaying() return self.playing == true end
+            return g
+        end
+        return r
+    end
+    local function mkFrame(kind, name, parent, template)
+        local f = mkRegion(kind, parent)
+        f.name, f.template, f._attrs, f._scripts = name, template, {}, {}
+        f._w, f._h = 44, 44
+        function f:GetSize() return self._w, self._h end
+        function f:GetWidth() return self._w end
+        function f:GetHeight() return self._h end
+        function f:GetLeft() return 100 end
+        function f:GetTop() return 400 end
+        function f:GetRight() return 300 end
+        function f:GetEffectiveScale() return 1 end
+        function f:GetEffectiveAlpha() return 1 end
+        function f:GetFrameStrata() return "MEDIUM" end
+        function f:SetFrameStrata() end
+        function f:GetFrameLevel() return 10 end
+        function f:SetFrameLevel() end
+        function f:SetScale() end
+        function f:SetParent(p) self.parent = p end
+        function f:SetMovable() end
+        function f:EnableMouse() end
+        function f:SetClampedToScreen() end
+        function f:RegisterForDrag() end
+        function f:RegisterForClicks() end
+        function f:RegisterEvent() end
+        function f:SetScript(k, fn) self._scripts[k] = fn end
+        function f:HookScript(k, fn)
+            local prev = self._scripts[k]
+            self._scripts[k] = function(...) if prev then prev(...) end fn(...) end
+        end
+        function f:SetAttribute(k, v) self._attrs[k] = v end
+        function f:SetHighlightTexture() end
+        function f:SetBackdropColor() end
+        function f:SetBackdropBorderColor() end
+        function f:CreateTexture(_, layer) return mkRegion("Texture:" .. tostring(layer), self) end
+        function f:CreateFontString(_, layer) return mkRegion("FontString:" .. tostring(layer), self) end
+        function f:IsVisible() return self.shown and (not self.parent or not self.parent.IsVisible or self.parent:IsVisible()) end
+        frames[#frames + 1] = f
+        if name then _G[name] = f end
+        return f
+    end
+    _G.UIParent = mkFrame("Frame", "UIParent")
+    _G.UIParent._w, _G.UIParent._h = 1024, 768
+    _G.CreateFrame = mkFrame
+    _G.InCombatLockdown = function() return false end
+    _G.UnitLevel = function() return 20 end
+    _G.hooksecurefunc = function() end
+    _G.C_Timer = { After = function(_, fn) fn() end, NewTicker = function() return { Cancel = function() end } end }
+    _G.C_Item = { GetItemIconByID = function(id) return id == 6948 and 134414 or 134400 end }
+    _G.C_Spell = { GetSpellTexture = function(id) return id == 18960 and 135758 or 134400 end }
+    _G.QuestTrackerProFrame = mkFrame("Frame", "QuestTrackerProFrame", _G.UIParent)
+    _G.QuestTrackerProFontText = { GetFont = function() return "font", 12 end }
+    _G.QuestTrackerProFontTitle = { GetFont = function() return "font", 13 end }
+    local ns2 = {
+        L = setmetatable({}, { __index = function(_, k) return k end }),
+        DockGlyph = function() return function() end end,
+        TrackerShare = { C = {} },
+        Route = {
+            Next = function() end,
+            Steps = function() return { { key = "s1", kind = "turnin", quests = { 1 }, label = "Inn" } } end,
+            StepsGen = function() return 1 end,
+        },
+        QT = {
+            settings = function() return { arrowAttached = true, enabled = true, arrowPanelOpen = true, waypointArrow = true, arrowRoute = true, routeOrder = true } end,
+            look = function() return { accent = { 1, 0.8, 0.2 }, done = { 0.3, 1, 0.3 }, text = { 1, 1, 1 }, dim = { 0.7, 0.7, 0.7 }, title = { 1, 0.9, 0.5 }, hover = { 1, 1, 1, 0.1 }, rule = { 1, 1, 1, 0.3 }, border = { 1, 1, 1, 0.2 } } end,
+            fonts = { text = "QuestTrackerProFontText", title = "QuestTrackerProFontTitle", head = "QuestTrackerProFontTitle" },
+            headerHeight = function() return 24 end,
+            skin = function() end,
+            sideFor = function() return "left" end,
+        },
+    }
+    assert(dofile("tests/files.lua")(".")("Arrow.lua"))("QuestTrackerPro", ns2)
+    assert(dofile("tests/files.lua")(".")("ArrowPanel.lua"))("QuestTrackerPro", ns2)
+    local A2, AP2 = ns2.Arrow, ns2.ArrowPanel
+    local btn = A2._test.setJump({ key = "hearth", itemID = 6948, place = "Gallows' End Tavern" })
+    check(btn and btn:IsShown() and btn._attrs.type1 == "item" and btn._attrs.item1 == "item:6948" and btn._attrs.spell1 == nil,
+        "hearthstone jump shows clickable item button")
+    btn = A2._test.setJump({ key = 18960, spellID = 18960, spellName = "Teleport: Moonglade", spell = "Teleport: Moonglade" })
+    check(btn and btn:IsShown() and btn._attrs.type1 == "spell" and btn._attrs.spell1 == "Teleport: Moonglade" and btn._attrs.item1 == nil,
+        "teleport jump switches clickable button to spell")
+    -- Wrapped 2-line title + 2-line subtitle pushes panel.sep cleanly below the text.
+    local arrowFrame = _G.QuestTrackerProArrow
+    for _, r in ipairs(regions) do
+        if r.kind and r.kind:find("^FontString:") and r.parent == arrowFrame then r._sh = 30 end
+    end
+    AP2.Refresh(true)
+    local panel = _G.QuestTrackerProArrowPanel
+    local sepY = panel and panel.sep and panel.sep._points[1] and panel.sep._points[1][3] or 0
+    local neededBottom = -(24 + 6 + A2.TextHeight())
+    check(sepY <= neededBottom - 6, ("panel separator (%d) sits cleanly below wrapped text (%d)"):format(sepY, neededBottom))
+    A2._test.setJump(nil)
+    check(not btn:IsShown() and btn._attrs.type1 == nil, "clearing jump hides and disarms button")
+end
 print(("Arrow Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

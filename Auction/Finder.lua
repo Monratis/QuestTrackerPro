@@ -402,7 +402,7 @@ local function run(job, pause)
     db = db or {}
     local scorer = A.Scorer()
     if not scorer then return "no_scale" end
-    local level = currentLevel()
+    local level = job.level or currentLevel()
     local wanted = A.Key()
     local saved = A.ScoreStore and A.ScoreStore()
     if not saved and wanted ~= scoresFor then scores, scoresFor = {}, wanted end
@@ -603,7 +603,7 @@ local function run(job, pause)
                                 misses = misses + 1
                             else
                                 local usable, training = true, nil
-                                if canUse and not item.extra then usable, training = canUse(id) end
+                                if canUse and not item.extra then usable, training = canUse(id, level) end
                                 base = (required or 0) <= level and usable and not training
                                 baseState[id] = base
                             end
@@ -643,7 +643,9 @@ local function run(job, pause)
                                 maybePause(misses >= (job.background and ASKS_BACKGROUND or ASKS_PER_FRAME))
                             else
                                 done = done + 1
-                                if delta and delta > 0.001 and wears(item.link) then
+                                -- (searched ahead: the tooltip is red for the level alone; looked at when the level is there)
+                                if delta and delta > 0.001
+                                    and ((required or 0) > currentLevel() or wears(item.link)) then
                                     item.delta, item.note = delta, note
                                     item.pct = baseScore > 0 and delta / baseScore or nil
                                     item.name, item.quality, item.icon, item.required = name, quality, icon, required
@@ -717,7 +719,7 @@ end
 -- combat; job.background = false hurries it up.
 function A.Find(onProgress, onDone, opts)
     A.Cancel()
-    local this = { found = {}, questFound = {}, quests = opts and opts.quests, reuse = opts and opts.reuse, done = 0, total = 0,
+    local this = { found = {}, questFound = {}, level = opts and opts.level, quests = opts and opts.quests, reuse = opts and opts.reuse, done = 0, total = 0,
         onProgress = onProgress, onDone = onDone, slice = 0, background = opts and opts.background or nil }
     local function pause(done, total, wait)
         this.done, this.total = done, total

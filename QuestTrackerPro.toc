@@ -3,7 +3,7 @@
 ## Notes: Quest tracker for WoW Forever: quests of your zone or dungeon, turn-in advice, party progress, quest tooltips, chat links, objective hints, upgrade tags and dungeon reminders (from QuestieDB). /qtp, /mqt
 ## Author: Monratis
 ## X-Credits: Forever dungeon maps by Santiago Reyes (Atlas de Azeroth: Forever, sreyesmaps.com), used with permission
-## Version: 1.0.0.166
+## Version: 1.0.0.167
 ## X-License: MIT
 ## X-Curse-Project-ID: 1842465
 ## X-Website: https://github.com/Monratis/QuestTrackerPro
@@ -20,9 +20,9 @@
 ## Category-zhTW: 任務
 ## IconTexture: Interface\AddOns\QuestTrackerPro\Logo.tga
 ## Dependencies: QuestieDB
-## OptionalDeps: Auctionator, Questie, EllesmereUIQuestTracker, TomTom, Pawn, GearQuestForever, ForeverDungeonJournal, WhoWonThat, MonraBagSystem, Plater, OpenMap, DungeonNav, EllesmereUI, EllesmereUIQoL, ElvUI, Tukui, NDui, GW2_UI, Mastercraft, Leatrix_Plus, AutoTurnIn, !KalielsTracker, GatherMate2
+## OptionalDeps: GnomeLevelUp, WhatsTraining, Auctionator, Questie, EllesmereUIQuestTracker, TomTom, Pawn, GearQuestForever, ForeverDungeonJournal, WhoWonThat, MonraBagSystem, Plater, OpenMap, DungeonNav, EllesmereUI, EllesmereUIQoL, ElvUI, Tukui, NDui, GW2_UI, Mastercraft, Leatrix_Plus, AutoTurnIn, !KalielsTracker, GatherMate2
 ## X-Conflict-Handling: auto
-## X-Handles-Conflicts-With: MonraBagSystem, Questie, EllesmereUIQuestTracker, EllesmereUIQoL, NDui, ElvUI, Mastercraft, Leatrix_Plus, AutoTurnIn, !KalielsTracker, GatherMate2
+## X-Handles-Conflicts-With: GnomeLevelUp, WhatsTraining, MonraBagSystem, Questie, EllesmereUIQuestTracker, EllesmereUIQoL, NDui, ElvUI, Mastercraft, Leatrix_Plus, AutoTurnIn, !KalielsTracker, GatherMate2
 ## SavedVariablesPerCharacter: QuestTrackerProDB
 ## SavedVariables: QuestTrackerProNodes
 libs\MonraConflictCenter.lua
@@ -100,8 +100,12 @@ EasyTank\EasyTankShare.lua
 Auction\Score.lua
 Auction\Finder.lua
 Auction\Shared.lua
+Data\TrainerData.lua
+Trainer\TrainerSpells.lua
+Trainer\TrainerPage.lua
 Auction\Tab.lua
 Auction\UpgradeWindow.lua
+Levelling\LevelUp.lua
 Core\Integrations.lua
 Core\Setup.lua
 Core\Panel.lua

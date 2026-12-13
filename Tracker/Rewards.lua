@@ -205,13 +205,13 @@ do
 
     -- Checks whether the player can equip itemID now (or after training a weapon/armor skill or Dual Wield).
     -- Returns: usable (boolean), trainSubClass (number|"classTrainer"|nil), trainSkill (string|nil).
-    local function checkItemUsability(itemID)
+    local function checkItemUsability(itemID, atLevel)
         if not itemInfoInstant then return true end
         local _, _, _, instSlot, _, classID, subClassID = call(itemInfoInstant, itemID)
         if not classID then return true end
         local _, _, _, _, reqLevel, _, itemSubType, _, infoSlot = call(itemInfo, itemID)
         local equipSlot = infoSlot or instSlot
-        local lvl = currentLevel()
+        local lvl = atLevel or currentLevel()
         if type(reqLevel) == "number" and reqLevel > lvl then return false end
         local cls = currentClass()
         if not cls then return true end

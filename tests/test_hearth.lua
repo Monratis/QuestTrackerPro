@@ -164,6 +164,25 @@ _G.IsUsableSpell = function() return false, false end
 check(H.Advice(town, {}, { cont = 1, wx = -5000, wy = 0 }) == nil, "no reagent: no teleport")
 _G.IsUsableSpell, _G.IsSpellKnown = nil, nil
 
+-- Options expose itemID/spellID/spellName so the arrow's button can use Hearthstone, teleports or gadgets directly.
+do
+    _G.IsSpellKnown = function(id) return id == 556 or id == 18960 end
+    _G.C_Spell = { GetSpellName = function(id) return id == 556 and "Astral Recall" or "Teleport: Moonglade" end }
+    _G.GetSpellCooldown = function() return 0, 0 end
+    g.stones = 1
+    _G.GetItemCount = function(item) return (item == 6948 or item == 18986) and 1 or 0 end
+    _G.GetItemInfo = function(id) return id == 18986 and "Ultrasafe Transporter: Gadgetzan" or "Hearthstone" end
+    H.Forget()
+    local byKey = {}
+    for _, o in ipairs(H.Options()) do byKey[o.key] = o end
+    check(byKey.hearth and byKey.hearth.itemID == 6948 and byKey.hearth.spellID == nil, "hearth option carries itemID 6948")
+    check(byKey.astral and byKey.astral.spellID == 556 and byKey.astral.spellName == "Astral Recall", "astral recall carries spellID & spellName")
+    check(byKey[18960] and byKey[18960].spellID == 18960 and byKey[18960].spellName == "Teleport: Moonglade", "moonglade teleport carries spellID & spellName")
+    check(byKey[23489] and byKey[23489].itemID == 18986, "gadget carries itemID")
+    _G.C_Spell, _G.IsSpellKnown, _G.GetItemInfo = nil, nil, nil
+    _G.GetItemCount = function(item) return item == 6948 and g.stones or 0 end
+end
+
 -- The inn not learned: the innkeeper in the place of that name.
 QuestTrackerProDB.bind = nil
 g.bind = "Razor Hill"

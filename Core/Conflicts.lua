@@ -120,6 +120,17 @@ local function autoTurnInDB()
     return type(db) == "table" and db or nil
 end
 
+-- What's Training?: its account-wide settings (announce: new spells in the chat at each level up).
+local function whatsTrainingDB()
+    local db = _G.WhatsTrainingDB
+    return type(db) == "table" and db or nil
+end
+
+local function gnomeLevelUpDB()
+    local db = _G.GnomeLevelUpDB
+    return type(db) == "table" and db or nil
+end
+
 -- An addon without a setting of its own for the feature (a whole other quest tracker): the profile is an empty
 -- table, so the entry counts while the addon is loaded.
 local function present()
@@ -420,6 +431,20 @@ local LIST = {
         end,
     },
     {
+        key = "trainer_whatstraining", feature = "trainerAnnounce", addon = "WhatsTraining", name = "What's Training?",
+        profile = whatsTrainingDB, label = "CF_TRAINER_ANNOUNCE", ours = "trainerAnnounce", needs = "trainerList",
+        undecided = "yield",
+        get = function(p) return p.announce end,
+        set = function(p, v) p.announce = v and true or false end,
+    },
+    {
+        key = "levelUp_gnomelevelup", feature = "levelUp", addon = "GnomeLevelUp", name = "GnomeLevelUp",
+        profile = gnomeLevelUpDB, label = "CF_LEVELUP", ours = "levelUpScreen", needs = "levelUpScreen",
+        undecided = "both", reload = true,
+        get = function(p) return p.enabled ~= false end,
+        set = function(p, v) p.enabled = v and true or false end,
+    },
+    {
         -- ElvUI: General > Vendor Grays and Auto Repair (who pays: kept when given back).
         key = "autoSell_elvui", feature = "autoSell", addon = "ElvUI", name = "ElvUI", profile = elvGeneral,
         label = "CF_AUTO_SELL", ours = "autoSellJunk", undecided = "both",
@@ -454,13 +479,15 @@ local FEATURE_ID = {
     autoAccept = "quest.autoAccept", autoTurnIn = "quest.autoTurnIn", givers = "map.questGivers",
     partyMap = "map.partyObjectives", objectives = "map.questObjectives", nameplates = "nameplate.questIcons",
     linkWindow = "quest.linkWindow", chatLinks = "chat.questLinks", autoSell = "vendor.autoSell",
-    autoRepair = "vendor.autoRepair", gather = "map.gatherNodes",
+    autoRepair = "vendor.autoRepair", gather = "map.gatherNodes", trainerAnnounce = "chat.trainerAnnounce",
+    levelUp = "character.levelUpScreen",
 }
 local FEATURE_LABEL = {
     tracker = "CF_TRACKER", tooltips = "CF_TOOLTIPS", announce = "CF_ANNOUNCE", autoAccept = "CF_AUTO_ACCEPT",
     autoTurnIn = "CF_AUTO_TURNIN", givers = "CF_GIVERS", partyMap = "CF_PARTY_MAP", objectives = "CF_OBJECTIVES",
     nameplates = "CF_NAMEPLATES", linkWindow = "CF_LINK_WINDOW", chatLinks = "CF_CHAT_LINKS",
     autoSell = "CF_AUTO_SELL", autoRepair = "CF_AUTO_REPAIR", gather = "CF_GATHER",
+    trainerAnnounce = "CF_TRAINER_ANNOUNCE", levelUp = "CF_LEVELUP",
 }
 C.FEATURE_ID, C.SIBLINGS = FEATURE_ID, SIBLINGS
 local byKey = {}
@@ -509,7 +536,7 @@ local function applyOne(e, p)
     local marks = type(p[MARKS]) == "table" and p[MARKS] or {}
     local ok, before = pcall(e.get, p)
     if not ok then return false end
-    if choices()[e.key] == "monra" then
+    if choices()[e.key] == "monra" and not (e.needs and not settings()[e.needs]) then
         if before then
             if marks[e.key] == nil then marks[e.key] = before end
             pcall(e.set, p, false)
@@ -654,6 +681,7 @@ local function open(undecidedOnly)
         if p and not siblingSettled(e) then
             local mine = false
             for _, k in ipairs(names(e.ours)) do mine = mine or settings()[k] end
+            if e.needs and not settings()[e.needs] then mine = false end
             local both = mine and theirsActive(e, p)
             if not undecidedOnly or (choices()[e.key] == nil and both) then list[#list + 1] = e end
         end
@@ -804,6 +832,7 @@ function C.Rows()
             if C.offAfterReload and C.offAfterReload[e.key] then choice = "monra" end
             local mine = false
             for _, k in ipairs(names(e.ours)) do mine = mine or settings()[k] end
+            if e.needs and not settings()[e.needs] then mine = false end
             local theirs = theirsActive(e, p)
             if choice or (mine and theirs) then
                 local name = e.name or e.addon

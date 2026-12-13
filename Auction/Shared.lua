@@ -24,11 +24,18 @@ local questList, questLevel, questGen = nil, nil, 0 -- what the quests within re
 
 local function windowOn()
     local w = ns.UpgradeWindow
-    return w ~= nil and w.Enabled()
+    return w ~= nil and w.GearEnabled()
+end
+
+-- The level-up screen shows upgrades too: while its panel is up it wants the same search, quest rewards included
+-- (not otherwise: nothing runs between level ups for it).
+local function wantsQuests()
+    local screen = ns.LevelUp
+    return windowOn() or (screen ~= nil and screen.Shown() and A.CanScore() and true or false)
 end
 
 function S.Enabled()
-    return windowOn() or (A.Enabled ~= nil and A.Enabled())
+    return wantsQuests() or (A.Enabled ~= nil and A.Enabled())
 end
 
 -- Is anyone looking at it?
@@ -68,12 +75,73 @@ local function cancel()
     S.job, S.stale, retried = nil, true, false
 end
 
+-- The upgrades of the next level, found beforehand for the level-up screen (so that it has them at once): one quiet
+-- search per level, in the background and not in combat. S.ahead = { level, found, questFound, worn }.
+local aheadRunning, aheadQueued = false, false
+local scans = 0       -- Auctionator scans finished this session
+local watchScans      -- (defined below)
+
+-- What a list made ahead depends on besides the level: the scale, its weights and the prices.
+local function aheadStamp()
+    local scale, _, engine = A.Scale()
+    if not scale then return "" end
+    return engine.id .. "/" .. scale.id .. "/" .. (engine.stamp and engine.stamp(scale.id) or "") .. "/" .. scans
+end
+
+local function cancelAhead()
+    if not aheadRunning then return end
+    aheadRunning = false
+    A.Cancel()
+end
+
+-- The list made ahead for `level`, while it still holds.
+function S.AheadFor(level)
+    local ahead = S.ahead
+    if ahead and ahead.level == level and ahead.stamp == aheadStamp() then return ahead end
+    return nil
+end
+
+local function aheadSoon(delay)
+    if aheadQueued then return end
+    aheadQueued = true
+    C_Timer.After(delay, function()
+        aheadQueued = false
+        S.Ahead()
+    end)
+end
+
+function S.Ahead()
+    local screen = ns.LevelUp
+    if not (screen and screen.Enabled() and A.CanScore()) then return end
+    local level = (UnitLevel("player") or 0) + 1
+    local cap = GetMaxPlayerLevel and GetMaxPlayerLevel() or 60
+    if level > cap or aheadRunning or S.AheadFor(level) then return end
+    watchScans()
+    -- (there is only ever one search: the others go first)
+    if S.job or S.scanning then return aheadSoon(30) end
+    aheadRunning = true
+    local stamp = aheadStamp()
+    A.Find(function() end, function(finished, result)
+        aheadRunning = false
+        if result ~= "done" then return end
+        S.ahead = { level = level, stamp = stamp, found = finished.found, questFound = finished.questFound, worn = finished.worn }
+        tell("done")
+    end, { level = level, quests = function(at, pause) return ns.TrackerShare.C.questGear(at, pause) end,
+        background = true })
+end
+
 local function search()
     -- (a search follows the scan's end)
     if S.scanning or not S.Enabled() then return end
     S.stale, S.problem = false, nil
-    madeWith, madeQuests = A.Key(), windowOn()
+    madeWith, madeQuests = A.Key(), wantsQuests()
+    local level = UnitLevel("player")
     -- The list of the last search stays while the next one runs.
+    -- (this search takes the place of one running ahead: that one is made again later)
+    if aheadRunning then
+        aheadRunning = false
+        aheadSoon(60)
+    end
     S.job = A.Find(function(current)
         S.job = current
         tell("progress")
@@ -89,6 +157,7 @@ local function search()
             retried = false
             S.found, S.questFound, S.worn = finished.found, finished.questFound, finished.worn
             S.age, S.empty = finished.age, finished.empty
+            S.level = level -- (the level the list is for)
         else
             S.found, S.questFound, S.worn, S.problem, S.stale = nil, nil, nil, result, true
         end
@@ -113,7 +182,7 @@ function S.Invalidate(delay)
     end)
 end
 
-local function watchScans()
+function watchScans()
     if watching or not A.HasPriceSource() then return end
     watching = true
     A.WatchScan(function(progress, completed)
@@ -122,11 +191,17 @@ local function watchScans()
         if S.scanning then
             -- (nothing of ours runs while Auctionator scans)
             cancel()
+            if aheadRunning then
+                cancelAhead()
+                aheadSoon(30) -- (it waits out the scan)
+            end
             -- (the start changes what the views show, each step after it only how far it is)
             tell(was and "progress" or "scanning")
             return
         end
         if completed then
+            scans = scans + 1
+            aheadSoon(30) -- (new prices: the list made ahead is made again)
             A.Forget()
             S.stale = true
         end
@@ -143,7 +218,7 @@ local function listen()
             if event == "PLAYER_EQUIPMENT_CHANGED" and (slot == 4 or slot == 19) then return end
             if event:match("^QUEST_") then
                 questList, questGen = nil, questGen + 1
-                if not windowOn() then return end
+                if not wantsQuests() then return end
             end
             S.Invalidate()
         end)
@@ -164,7 +239,7 @@ end
 -- A view was opened: the list is brought up to date, or the running search is hurried up.
 function S.Open()
     listen()
-    if madeWith ~= A.Key() or (S.stale and not S.job) then search() end
+    if madeWith ~= A.Key() or (S.stale and not S.job) or (wantsQuests() and not madeQuests) then search() end
     S.Pace()
 end
 
@@ -177,10 +252,13 @@ end
 
 -- At login and when a switch changes: what is searched for may have changed, or nobody wants it any more.
 function S.Update()
+    -- (the level-up screen or the scoring switched off: the search ahead stops too)
+    local screen = ns.LevelUp
+    if not (screen and screen.Enabled() and A.CanScore()) then cancelAhead() end
     if S.Enabled() then
         if not listening then return C_Timer.After(WARM_AFTER, warm) end
         -- (one of the two switched over: a new search only when the last one does not answer for both)
-        if S.stale or madeWith ~= A.Key() or (windowOn() and not madeQuests) then search() end
+        if S.stale or madeWith ~= A.Key() or (wantsQuests() and not madeQuests) then search() end
         return
     end
     listening = false

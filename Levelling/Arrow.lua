@@ -40,6 +40,8 @@ local GOOD, MID, BAD = { 0.35, 1, 0.45 }, { 1, 0.82, 0.2 }, { 1, 0.35, 0.25 }
 local WAITC = { 0.45, 0.75, 1 }
 local pulse
 local cur              -- the arrow's turn now (nil: set it at once)
+local jumpUI           -- clickable icon for Hearthstone / teleports (built below)
+local skipCurrent      -- forward declaration: right-click skips the current route step
 
 local target           -- { map, mx, my, cont, x, y, title }
 local goal             -- where the path goes now: the target, or the dock of the first ride
@@ -89,6 +91,7 @@ end
 local function showFrame(on)
     if frame:IsShown() == on then return end
     if on then frame:Show() else frame:Hide() end
+    if jumpUI then jumpUI.sync() end
     notify()
 end
 
@@ -156,26 +159,35 @@ end
 ---------------------------------------------------------------------------
 -- The frame
 ---------------------------------------------------------------------------
--- What the arrow shows: "arrow" (turning toward the way), "here" (a mark: there, or waiting at the dock).
+-- What the arrow shows: "arrow" (turning toward the way), "here" (a mark: there, or waiting at the dock),
+-- "jump" (the Hearthstone or teleport icon, clickable).
 local mode
 local function setMode(m, r, g, b)
     if m == mode then
-        if m == "here" then tex:SetVertexColor(r, g, b) end
+        if m == "here" then tex:SetVertexColor(r, g, b)
+        elseif m == "jump" and jumpUI then jumpUI.sync() end
         return
     end
     mode = m
     cur = nil
-    if m == "here" then
-        tex:SetTexture(ART_HERE)
-        tex:SetRotation(0)
-        tex:SetVertexColor(r, g, b)
-        pulse:Play()
-    else
+    if m == "jump" then
         pulse:Stop()
-        tex:SetTexture(ART_ARROW)
-        tex:SetVertexColor(MID[1], MID[2], MID[3]) -- (until it turns: then by the heading)
-        tex:SetAlpha(1)
+        tex:Hide()
+    else
+        tex:Show()
+        if m == "here" then
+            tex:SetTexture(ART_HERE)
+            tex:SetRotation(0)
+            tex:SetVertexColor(r, g, b)
+            pulse:Play()
+        else
+            pulse:Stop()
+            tex:SetTexture(ART_ARROW)
+            tex:SetVertexColor(MID[1], MID[2], MID[3]) -- (until it turns: then by the heading)
+            tex:SetAlpha(1)
+        end
     end
+    if jumpUI then jumpUI.sync() end
 end
 
 -- The mark of the two "off the tracker / back to it" buttons: a window with a smaller one stepping out of it.
@@ -250,15 +262,10 @@ local function build()
         if type(_G.QuestTrackerProDB) == "table" then _G.QuestTrackerProDB.arrowPos = { point, x, y } end
     end)
     frame:SetScript("OnMouseUp", function(_, button)
-        if button == "RightButton" then
-            if target and target.auto then
-                skips[target.key], chosen = true, nil
-                if pinned == target.key then pinned = nil end
-            end
-            A.Clear()
-            follow()
-        end
+        if button == "RightButton" then skipCurrent() end
     end)
+    frame:SetScript("OnShow", function() if jumpUI then jumpUI.sync() end end)
+    frame:SetScript("OnHide", function() if jumpUI then jumpUI.sync() end end)
     local pin = dockButton()
     frame:SetScript("OnEnter", function(f)
         pin:SetShown(not attached)
@@ -283,6 +290,7 @@ local function build()
     a:SetDuration(0.7)
     a:SetSmoothing("IN_OUT")
     pulse:SetLooping("BOUNCE")
+    if jumpUI then jumpUI.initArt() end
     local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
     line1 = frame:CreateFontString(nil, "OVERLAY")
     line1:SetFont(font, 13, "OUTLINE")
@@ -446,13 +454,16 @@ function repath(fromPlan)
         if fm then newGoal, newRide = fm, nil end
     end
     local same = (newJump and newJump.way.key) == (jump and jump.way.key)
+    local hadJump = jump ~= nil
     jump = newJump
     if jump then
         goal, ride, atDock, path, inFlight = target, nil, false, nil, false
         lastPath = GetTime()
         token = token + 1
+        if not same then notify() end
         return
     end
+    if hadJump then notify() end
     if fromPlan and same and newGoal == goal and path then return end
     local sameGoal = goal and newGoal and goal.cont == newGoal.cont and goal.x == newGoal.x and goal.y == newGoal.y
     goal, ride, atDock = newGoal, newRide, false
@@ -544,10 +555,14 @@ local function tick()
             repath()
         end
         if jump then
-            setMode("here", WAITC[1], WAITC[2], WAITC[3])
+            setMode("jump")
             local w = jump.way
             line1:SetText(w.spell and L.ARROW_JUMP:format(w.spell) or L.ARROW_HEARTH:format(w.place))
             line2:SetText(target.title or "")
+            if jumpUI then
+                jumpUI.sync()
+                jumpUI.checkLayout()
+            end
             return
         end
     end
@@ -556,6 +571,7 @@ local function tick()
         tex:SetAlpha(0.3)
         line1:SetText(target.title or L.ARROW_TITLE)
         line2:SetText(pending and "..." or L.ARROW_NO_WAY)
+        if jumpUI then jumpUI.checkLayout() end
         return
     end
     if mode == "arrow" then tex:SetAlpha(1) end
@@ -625,12 +641,14 @@ local function tick()
             who = nil
         end
         line2:SetText(who and L.ARROW_TALK:format(who) or L.ARROW_HERE)
+        if jumpUI then jumpUI.checkLayout() end
         return
     end
     if goal.flight and dist(px, py, goal.x, goal.y) < ARRIVE then
         setMode("here", GOOD[1], GOOD[2], GOOD[3])
         line1:SetText(L.ARROW_FLIGHT:format(goal.flight))
         line2:SetText(L.ARROW_TALK:format(goal.flight))
+        if jumpUI then jumpUI.checkLayout() end
         return
     end
     if atDock or (idx == n and d < ARRIVE and (not target.cave or inCave)) then
@@ -640,6 +658,7 @@ local function tick()
             line1:SetText(L.ARROW_ARRIVED)
             line2:SetText(target.title or "")
             if settings().arrowSound then PlaySound(SOUNDKIT and SOUNDKIT.UI_MAP_WAYPOINT_SUPER_TRACK_ON or 170270) end
+            if jumpUI then jumpUI.checkLayout() end
             return
         end
         -- (at the dock: wait for the ship; a portal: step in)
@@ -648,11 +667,13 @@ local function tick()
         if ride and ride.fly then
             line1:SetText(L.ARROW_FLY:format(ride.fly))
             line2:SetText(L.ARROW_FLY_TALK)
+            if jumpUI then jumpUI.checkLayout() end
             return
         end
         local to = areaName(ride and ride.to.area)
         line1:SetText((ride and ride.from.portal and L.ARROW_PORTAL or L.ARROW_WAIT):format(to))
         line2:SetText(target.title or "")
+        if jumpUI then jumpUI.checkLayout() end
         return
     end
     setMode("arrow")
@@ -671,6 +692,7 @@ local function tick()
     end
     etaLeft, etaSec = left, left / speed
     line2:SetText(("%d yd  \194\183  %s"):format(floor(left), minutes(etaSec)))
+    if jumpUI then jumpUI.checkLayout() end
 end
 
 ---------------------------------------------------------------------------
@@ -754,7 +776,11 @@ function A.Clear()
     token = token + 1
     if ticker then ticker:Cancel() end
     ticker = nil
-    if frame then frame:Hide() end
+    if frame then
+        setMode("arrow")
+        frame:Hide()
+    end
+    if jumpUI then jumpUI.sync() end
     notify()
 end
 
@@ -1061,7 +1087,22 @@ if CreateFrame then
     ev:RegisterEvent("PLAYER_DEAD")
     ev:RegisterEvent("PLAYER_ALIVE")
     ev:RegisterEvent("PLAYER_UNGHOST")
-    ev:SetScript("OnEvent", function(_, event)
+    pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_ENABLED")
+    pcall(ev.RegisterEvent, ev, "UNIT_SPELLCAST_SUCCEEDED")
+    ev:SetScript("OnEvent", function(_, event, unit)
+        if event == "PLAYER_REGEN_ENABLED" then
+            if jumpUI and jumpUI.pending then jumpUI.sync() end
+            return
+        end
+        if event == "UNIT_SPELLCAST_SUCCEEDED" then
+            if unit == "player" and jump and C_Timer and C_Timer.After then
+                C_Timer.After(0.2, function()
+                    if ns.Hearth and ns.Hearth.Forget then ns.Hearth.Forget() end
+                    if jump then repath() end
+                end)
+            end
+            return
+        end
         if event == "PLAYER_DEAD" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" or
             (event == "PLAYER_ENTERING_WORLD" and UnitIsGhost and UnitIsGhost("player")) then
             -- (the body's place is known a moment after the release or a loading screen)
@@ -1174,6 +1215,8 @@ function A.Layout(p)
         line2:SetWidth(p.textW or 130)
         line1:SetWordWrap(true)
         if line1.SetMaxLines then line1:SetMaxLines(2) end
+        line2:SetWordWrap(true)
+        if line2.SetMaxLines then line2:SetMaxLines(2) end
         line1:SetJustifyH(p.justify or "CENTER")
         line2:SetJustifyH(p.justify or "CENTER")
         if p.textBeside then
@@ -1203,14 +1246,265 @@ function A.Layout(p)
         line2:SetTextColor(0.92, 0.92, 0.92)
         line1:SetWidth(0)
         line2:SetWidth(0)
+        line1:SetWordWrap(false)
+        line2:SetWordWrap(false)
         if line1.SetMaxLines then line1:SetMaxLines(0) end
+        if line2.SetMaxLines then line2:SetMaxLines(0) end
         line1:SetJustifyH("CENTER")
         line2:SetJustifyH("CENTER")
         line1:SetPoint("TOP", frame, "BOTTOM", 0, 2)
         line2:SetPoint("TOP", line1, "BOTTOM", 0, -3)
     end
+    if jumpUI then jumpUI.sync() end
     -- (hidden until a target: an attached arrow shows with its panel)
     if not target then frame:Hide() end
+end
+
+function skipCurrent()
+    if target and target.auto then
+        skips[target.key], chosen = true, nil
+        if pinned == target.key then pinned = nil end
+    end
+    A.Clear()
+    follow()
+end
+
+function A.Jump()
+    return jump and jump.way or nil
+end
+
+function A.TextHeight()
+    if not (line1 and line2) then return 0 end
+    local h1 = line1.GetStringHeight and math.ceil(line1:GetStringHeight() or 0) or 0
+    local h2 = line2.GetStringHeight and math.ceil(line2:GetStringHeight() or 0) or 0
+    if h1 == 0 and h2 == 0 then return 0 end
+    return h1 + 3 + h2 + (attached and attached.textBeside and 2 or 0)
+end
+
+function A.SyncJumpButton()
+    if jumpUI then jumpUI.sync() end
+end
+
+-- Clickable icon for Hearthstone / teleports / gadgets (over the arrow frame, parented to UIParent so combat
+-- lockdown never blocks the non-secure panel from showing, hiding or moving).
+do
+    local btn, lastH
+    local function wayIcon(w)
+        if w.itemID then
+            local fn = (C_Item and C_Item.GetItemIconByID) or rawget(_G, "GetItemIcon")
+            local ok, texId = fn and pcall(fn, w.itemID)
+            return (ok and texId) or 134414
+        end
+        if w.spellID then
+            local fn = (C_Spell and C_Spell.GetSpellTexture) or rawget(_G, "GetSpellTexture")
+            local ok, texId = fn and pcall(fn, w.spellID)
+            return (ok and texId) or 134400
+        end
+        return 134400
+    end
+
+    local function wayCooldown(w)
+        if w.itemID then
+            local fn = (C_Container and C_Container.GetItemCooldown) or rawget(_G, "GetItemCooldown")
+            if type(fn) ~= "function" then return end
+            local ok, s, d, e = pcall(fn, w.itemID)
+            if ok then return s, d, e end
+        elseif w.spellID then
+            if rawget(_G, "GetSpellCooldown") then
+                local ok, s, d, e = pcall(GetSpellCooldown, w.spellID)
+                if ok then return s, d, e end
+            elseif C_Spell and C_Spell.GetSpellCooldown then
+                local ok, t = pcall(C_Spell.GetSpellCooldown, w.spellID)
+                if ok and type(t) == "table" then return t.startTime, t.duration, t.isEnabled end
+            end
+        end
+    end
+
+    local function initArt()
+        if not frame or frame.jumpArt then return end
+        local art = CreateFrame("Frame", nil, frame)
+        art:SetAllPoints()
+        art.bg = art:CreateTexture(nil, "BACKGROUND")
+        art.bg:SetAllPoints()
+        local look = ns.QT and ns.QT.look and ns.QT.look()
+        local c = look and look.itemBorder or { 0.08, 0.09, 0.12, 0.9 }
+        art.bg:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
+        art.icon = art:CreateTexture(nil, "ARTWORK")
+        art.icon:SetPoint("TOPLEFT", 1, -1)
+        art.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+        art.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        if CreateFrame then
+            local ok, cd = pcall(CreateFrame, "Cooldown", nil, art, "CooldownFrameTemplate")
+            if ok and cd then
+                cd:SetAllPoints(art.icon)
+                art.cd = cd
+            end
+        end
+        art.glow = art:CreateTexture(nil, "OVERLAY")
+        art.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+        art.glow:SetBlendMode("ADD")
+        art.glow:SetVertexColor(WAITC[1], WAITC[2], WAITC[3])
+        art.glow:SetPoint("CENTER")
+        art.pulse = art.glow:CreateAnimationGroup()
+        art.pulse:SetLooping("BOUNCE")
+        local fade = art.pulse:CreateAnimation("Alpha")
+        fade:SetFromAlpha(0.95)
+        fade:SetToAlpha(0.25)
+        fade:SetDuration(0.55)
+        art:Hide()
+        frame.jumpArt = art
+    end
+
+    local function ensureBtn()
+        if btn or not CreateFrame then return btn end
+        local ok, b = pcall(CreateFrame, "Button", "QuestTrackerProArrowUse", UIParent, "SecureActionButtonTemplate")
+        if not ok or not b then return nil end
+        b:RegisterForClicks("LeftButtonUp", "LeftButtonDown", "RightButtonUp")
+        b:RegisterForDrag("LeftButton")
+        b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+        b:SetClampedToScreen(true)
+        b:SetScript("OnEnter", function(self)
+            local w = self.way
+            if not (w and GameTooltip) then return end
+            local side = attached and attached.side
+            GameTooltip:SetOwner(self, side == "left" and "ANCHOR_LEFT" or side == "right" and "ANCHOR_RIGHT" or "ANCHOR_BOTTOM")
+            if w.itemID and GameTooltip.SetItemByID then
+                pcall(GameTooltip.SetItemByID, GameTooltip, w.itemID)
+            elseif w.spellID and GameTooltip.SetSpellByID then
+                pcall(GameTooltip.SetSpellByID, GameTooltip, w.spellID)
+            else
+                GameTooltip:SetText(w.spell or L.ARROW_HEARTH:format(w.place or ""))
+            end
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(L.ARROW_JUMP_CLICK, 0.4, 1, 0.4, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function()
+            if GameTooltip then GameTooltip:Hide() end
+        end)
+        b:SetScript("OnDragStart", function()
+            if not attached and not (InCombatLockdown and InCombatLockdown()) and frame then
+                frame.moving = true
+                frame:StartMoving()
+            end
+        end)
+        b:SetScript("OnDragStop", function()
+            if not (frame and frame.moving) then return end
+            frame.moving = false
+            frame:StopMovingOrSizing()
+            local point, _, _, x, y = frame:GetPoint()
+            if type(_G.QuestTrackerProDB) == "table" then _G.QuestTrackerProDB.arrowPos = { point, x, y } end
+            jumpUI.sync()
+        end)
+        b:SetScript("PostClick", function(_, button, down)
+            if button == "RightButton" and not down then
+                if GameTooltip then GameTooltip:Hide() end
+                skipCurrent()
+            end
+        end)
+        b:Hide()
+        btn = b
+        return btn
+    end
+
+    local function sync()
+        local active = jump ~= nil and frame ~= nil and frame:IsVisible() and mode == "jump"
+        if active then
+            initArt()
+            local art = frame.jumpArt
+            if art then
+                local w = jump.way
+                local fw, fh = frame:GetSize()
+                art.glow:SetSize((fw or 44) * 1.85, (fh or 44) * 1.85)
+                if art.wayKey ~= w.key then
+                    art.wayKey = w.key
+                    art.icon:SetTexture(wayIcon(w))
+                end
+                local look = ns.QT and ns.QT.look and ns.QT.look()
+                local c = look and look.itemBorder
+                if c then art.bg:SetColorTexture(c[1], c[2], c[3], c[4] or 1) end
+                if art.cd and CooldownFrame_Set then
+                    local s, d, e = wayCooldown(w)
+                    if s then CooldownFrame_Set(art.cd, s, d, e) end
+                end
+                art:Show()
+                if not art.pulse:IsPlaying() then art.pulse:Play() end
+            end
+        elseif frame and frame.jumpArt then
+            frame.jumpArt.pulse:Stop()
+            frame.jumpArt:Hide()
+        end
+
+        if InCombatLockdown and InCombatLockdown() then
+            if btn then
+                jumpUI.pending = true
+                if not active then btn:SetAlpha(0) end
+            end
+            return
+        end
+        jumpUI.pending = false
+        if not active then
+            if btn then
+                btn:Hide()
+                if btn.armedKey ~= nil then
+                    btn.armedKey, btn.way = nil, nil
+                    btn:SetAttribute("type1", nil)
+                    btn:SetAttribute("item1", nil)
+                    btn:SetAttribute("spell1", nil)
+                end
+            end
+            return
+        end
+        local b = ensureBtn()
+        if not b then return end
+        local w = jump.way
+        if b.armedKey ~= w.key or b.way ~= w then
+            if w.itemID then
+                b:SetAttribute("type1", "item")
+                b:SetAttribute("item1", "item:" .. w.itemID)
+                b:SetAttribute("spell1", nil)
+            else
+                b:SetAttribute("type1", "spell")
+                b:SetAttribute("spell1", w.spellName or w.spell or w.spellID)
+                b:SetAttribute("item1", nil)
+            end
+            b.armedKey, b.way = w.key, w
+        end
+        local fw, fh = frame:GetSize()
+        local l, top = frame:GetLeft(), frame:GetTop()
+        if l and top and fw and fh and fw > 0 and fh > 0 then
+            local ps = UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1
+            local fs = frame.GetEffectiveScale and frame:GetEffectiveScale() or ps
+            b:SetScale(fs / ps)
+            b:SetSize(fw, fh)
+            local bs = b.GetEffectiveScale and b:GetEffectiveScale() or fs
+            local s = fs / bs
+            local px, py = l * s, top * s
+            if b.px ~= px or b.py ~= py or b.pw ~= fw or b.ph ~= fh or not b:IsShown() then
+                b.px, b.py, b.pw, b.ph = px, py, fw, fh
+                b:ClearAllPoints()
+                b:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", px, py)
+                b:SetFrameStrata(frame:GetFrameStrata())
+                b:SetFrameLevel(frame:GetFrameLevel() + 5)
+                b:Show()
+            end
+            b:SetAlpha(frame.GetEffectiveAlpha and frame:GetEffectiveAlpha() or 1)
+        end
+    end
+
+    local function checkLayout()
+        if not attached then
+            lastH = nil
+            return
+        end
+        local h = A.TextHeight()
+        if lastH ~= h then
+            lastH = h
+            notify()
+        end
+    end
+
+    jumpUI = { initArt = initArt, sync = sync, checkLayout = checkLayout, btn = function() return btn end }
 end
 
 A._test = {
@@ -1222,4 +1516,13 @@ A._test = {
     capped = capped,
     corpseSpot = corpseSpot,
     pickedQuest = pickedQuest,
+    jumpUI = jumpUI,
+    setJump = function(w)
+        build()
+        target = target or { title = "Goal", auto = true, key = "test" }
+        jump = w and { way = w, cont = 0, x = 0, y = 0 } or nil
+        if jump then showFrame(true) else showFrame(false) end
+        setMode(jump and "jump" or "arrow")
+        return jumpUI.btn()
+    end,
 }

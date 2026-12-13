@@ -393,6 +393,9 @@ local function build()
     a:SetToAlpha(1)
     a:SetDuration(0.18)
     a:SetSmoothing("OUT")
+    panel:SetScript("OnHide", function()
+        if A.SyncJumpButton then A.SyncJumpButton() end
+    end)
 end
 
 -- The tracker's look on the card: its window, its header bar, its colours.
@@ -434,6 +437,7 @@ local function hookTracker(f)
     f:HookScript("OnHide", function() C_Timer.After(0, function() AP.Refresh(true) end) end)
     hooksecurefunc(f, "SetAlpha", function(_, a)
         if panel then panel:SetAlpha(a) end
+        if A.SyncJumpButton then A.SyncJumpButton() end
     end)
 end
 
@@ -460,15 +464,22 @@ function AP.Anchor()
     panel:SetFrameLevel(f:GetFrameLevel() + 2)
     panel:SetScale(f:GetEffectiveScale() / UIParent:GetEffectiveScale())
     panel:SetAlpha(f:GetAlpha())
+    if A.SyncJumpButton then A.SyncJumpButton() end
 end
 
 ---------------------------------------------------------------------------
 -- Drawing
 ---------------------------------------------------------------------------
--- The room the texts get: two lines of the title and the distance, always (the card keeps its size while the
--- texts change under way).
+-- Minimum room for two lines of the title and one line of distance (keeps a steady height while walking,
+-- growing smoothly whenever wrapped text needs more space).
 local function textHeight()
-    return math.floor(fontSize(QT.fonts.title) * 2 + 4 + fontSize(QT.fonts.text) + 2)
+    return math.floor(fontSize(QT.fonts.title) * 2.25 + 5 + fontSize(QT.fonts.text) * 1.15 + 2)
+end
+
+local function cardSig(open, target, jumpWay, textH, steps)
+    return (open and "o" or "c") .. ":" .. tostring(target.key) .. ":" .. tostring(target.title)
+        .. ":" .. tostring(jumpWay and jumpWay.key or "") .. ":" .. tostring(textH) .. ":" .. #steps
+        .. ":" .. (ns.Route and ns.Route.StepsGen and ns.Route.StepsGen() or "")
 end
 
 local function layoutArrow(open)
@@ -524,17 +535,19 @@ function AP.Refresh(force)
     local steps = open and A.RouteOn() and ns.Route and ns.Route.Steps
         and ns.Route.Steps(settings().routePickups ~= false, A.Skipped and A.Skipped(), ROWS) or {}
     -- (the same picture as last time: only the rows' progress may have moved)
-    local sig = (open and "o" or "c") .. ":" .. tostring(target.key) .. ":" .. tostring(target.title) .. ":" .. #steps
-        .. ":" .. (ns.Route and ns.Route.StepsGen and ns.Route.StepsGen() or "")
+    local jumpWay = A.Jump and A.Jump()
+    local textH = A.TextHeight and A.TextHeight() or 0
+    local sig = cardSig(open, target, jumpWay, textH, steps)
     if not force and sig == shownSig and panel:IsShown() then
         if open then AP.RefreshRows(steps, target) end
         return
     end
-    shownSig = sig
     paintCard()
     AP.Anchor()
     if force then laidOpen = "redo" end
     layoutArrow(open)
+    textH = A.TextHeight and A.TextHeight() or 0
+    shownSig = cardSig(open, target, jumpWay, textH, steps)
     local hh = QT.headerHeight()
     panel:SetWidth(open and W_OPEN or W_CLOSED)
     -- The bar: what the arrow leads to; opened, how many steps.
@@ -542,11 +555,12 @@ function AP.Refresh(force)
     head.count:SetText(open and #steps > 0 and tostring(#steps) or "")
     -- (the arrow in the bar: down while open, right while closed - as the tracker's)
     head.fold:SetRotation(open and (-math.pi / 2) or 0)
+    local th = math.max(textHeight(), textH)
     local top
     if open then
-        top = hh + 6 + math.max(ARROW_OPEN, textHeight()) + 6
+        top = hh + 6 + math.max(ARROW_OPEN, th) + 6
     else
-        top = hh + 6 + ARROW_CLOSED + 4 + textHeight() + 4
+        top = hh + 6 + ARROW_CLOSED + 4 + th + 6
     end
     if open and #steps > 0 then
         local rh = rowHeight()
@@ -570,6 +584,7 @@ function AP.Refresh(force)
         panel:SetHeight(top)
     end
     panel:Show()
+    if A.SyncJumpButton and C_Timer and C_Timer.After then C_Timer.After(0, A.SyncJumpButton) end
     if not sideTicker then
         -- (the tracker dragged to the other half: the card follows to the side with room)
         sideTicker = C_Timer.NewTicker(1, function()

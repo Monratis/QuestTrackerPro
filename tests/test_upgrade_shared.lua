@@ -30,6 +30,7 @@ end
 local searches, last = 0, nil
 local scanListener
 local tabOn, windowOn = true, false
+UnitLevel = function() return 10 end
 local A = {
     Key = function() return "key" end,
     Find = function(progress, done, opts)
@@ -44,7 +45,7 @@ local A = {
     WatchScan = function(listener) scanListener = listener end,
     Enabled = function() return tabOn end,
 }
-local ns = { Auction = A, TrackerShare = { C = {} }, UpgradeWindow = { Enabled = function() return windowOn end } }
+local ns = { Auction = A, TrackerShare = { C = {} }, UpgradeWindow = { GearEnabled = function() return windowOn end } }
 assert(addonfile("Shared.lua"))("QuestTrackerPro", ns)
 local S = A.Shared
 

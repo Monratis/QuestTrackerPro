@@ -141,6 +141,9 @@ function C.dungeonPlan(level)
             local seen = {}
             for _, q in ipairs(d.quests) do
                 local id = q.id
+                -- (a quest of it handed in: the player has been there; one for their side: it is theirs to visit)
+                if id and done(id) then g.been = true end
+                if id and journalFits(q) then g.fits = true end
                 if id and not q.hideFromMainList and journalFits(q) and not done(id) and not onQuest(id)
                     and (q.requires or 0) <= level then
                     local entry = { dungeon = key, q = q }

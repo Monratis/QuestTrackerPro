@@ -209,10 +209,11 @@ local GADGETS = {
 
 -- cost: seconds it counts as in travel times - the cast, and what using it up is worth (the Hearthstone's hour must
 -- save minutes of walking; a teleport with no cooldown only its mana and rune). long: kept for turn-ins.
-local function option(t, spell, penalty, long)
+local function option(t, spell, penalty, long, sname)
     local d = db()
     local at = d and d.landed and d.landed[t.spell] or t
-    return { key = t.spell, spell = spell, place = areaName(t.area) or spell, cont = at.cont, wx = at.wx, wy = at.wy,
+    return { key = t.spell, spell = spell, spellID = not t.item and t.spell or nil, spellName = sname,
+        itemID = t.item, place = areaName(t.area) or spell, cont = at.cont, wx = at.wx, wy = at.wy,
         sec = CAST, cost = CAST + penalty, long = long, radius = NEAR_CITY }
 end
 
@@ -222,19 +223,22 @@ local function gather()
     local bind = bindSpot()
     if not bind then findInn() end
     if bind then
-        local function inn(key, spell, penalty, long)
-            out[#out + 1] = { key = key, spell = spell, place = bind.name, cont = bind.cont, wx = bind.wx, wy = bind.wy,
+        local function inn(key, spell, penalty, long, itemID, spellID, sname)
+            out[#out + 1] = { key = key, spell = spell, itemID = itemID, spellID = spellID, spellName = sname,
+                place = bind.name, cont = bind.cont, wx = bind.wx, wy = bind.wy,
                 sec = CAST, cost = CAST + penalty, long = long, radius = NEAR_BIND }
         end
         -- (a shaman's own way first: the Hearthstone's hour is kept)
         if knows(ASTRAL_RECALL) and spellReady(ASTRAL_RECALL) then
-            inn("astral", spellName(ASTRAL_RECALL) or "Astral Recall", 45, false)
+            local sn = spellName(ASTRAL_RECALL)
+            inn("astral", sn or "Astral Recall", 45, false, nil, ASTRAL_RECALL, sn)
         end
-        if itemReady(HEARTHSTONE) then inn("hearth", nil, 150, true) end
+        if itemReady(HEARTHSTONE) then inn("hearth", nil, 150, true, HEARTHSTONE) end
     end
     for _, t in ipairs(TELEPORTS) do
         if knows(t.spell) and spellReady(t.spell) and hasReagent(t.spell) then
-            out[#out + 1] = option(t, spellName(t.spell) or "Teleport", 20, false)
+            local sn = spellName(t.spell)
+            out[#out + 1] = option(t, sn or "Teleport", 20, false, sn)
         end
     end
     for _, t in ipairs(GADGETS) do
