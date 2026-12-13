@@ -15,6 +15,7 @@ const BUILD_VOXELS: u16 = 256; // voxels per build tile side (about 0.52 yd)
 const RADIUS: f32 = 0.5;
 const SLOPE: f32 = 50.0;
 const WATER: AreaType = AreaType(2);
+const ROAD: u8 = 5; // ground on a road (export.py): polygons of its own
 
 struct Geo {
     tris: Vec<[Vec3A; 3]>,
@@ -87,6 +88,8 @@ fn build(geo: &Geo, tx: usize, tz: usize) -> Option<PolygonNavmesh> {
             *a = WATER;
         } else if kind == BURIED || kind == CLOSED {
             *a = AreaType::NOT_WALKABLE;
+        } else if kind == ROAD && *a != AreaType::NOT_WALKABLE {
+            *a = AreaType(ROAD);
         }
     }
     let span = mesh.compute_aabb().unwrap();

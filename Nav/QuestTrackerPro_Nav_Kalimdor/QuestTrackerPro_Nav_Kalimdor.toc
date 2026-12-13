@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Quest Tracker Pro - Maps (Kalimdor)
 ## Notes: The navigation mesh of Kalimdor for Quest Tracker Pro's drawn routes. Loaded when needed.
-## Version: 1.0.0.148
+## Version: 1.0.0.161
 ## Author: Monratis
 ## LoadOnDemand: 1
 ## Dependencies: QuestTrackerPro

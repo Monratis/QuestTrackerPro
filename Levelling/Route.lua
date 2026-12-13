@@ -304,15 +304,15 @@ end
 -- The stops: { x, y, label, members = { { q, kind = "obj" | "turnin" } }, pre = { stop indices before it } }
 ---------------------------------------------------------------------------
 local STAY = 0.7
-local OPT_DETOUR, OPT_ALONE, OPT_KEEP = 300, 1000, 1.3
 local FOLLOW_MAX, FOLLOW_SPOTS, FOLLOW_FAR = 2, 4, 1200
-local optIn = {} -- questID -> true: an optional hand-in taken into the last plan
 local ANCHOR_SHARE = 0.6 -- of the walk from the player a place beside another place of the route still costs
 local THIN_MAX = 1.6     -- a thin camp counts as at most this much farther than a busy one
 local chosenSpot, chosenCount = {}, 0 -- quest:objective -> the place chosen last (kept unless clearly beaten)
+local why = {} -- questID -> why the last stops made leave the quest out (/qtp route)
 local function buildStops(list, pos)
     local QT = ns.QT
     local raw = {}
+    why = {}
     local function add(spot, q, kind, g, after)
         raw[#raw + 1] = { x = spot.x, y = spot.y, label = spot.label, q = q, kind = kind, map = spot.map, mx = spot.mx,
             my = spot.my, g = g, after = after }
@@ -409,7 +409,7 @@ local function buildStops(list, pos)
                 add(en.spot, id, "obj", en.g)
                 objs = objs + 1
             end
-            if (e.complete or objs > 0) and not e.optional then
+            if e.complete or objs > 0 then
                 -- The turn-in: the nearest of its spots (one NPC as a rule).
                 local best, bestD
                 for _, g in ipairs(QT.groups(id, "turnin")) do
@@ -421,58 +421,16 @@ local function buildStops(list, pos)
                 end
                 if best then
                     add(best, id, "turnin")
+                elseif objs == 0 then
+                    why[id] = "no known turn-in place on this continent"
                 end
+            elseif not e.complete and objs == 0 then
+                why[id] = "no known place on this continent for what is left to do (or the item to use there is not had yet)"
             end
+        else
+            why[e.id] = "too hard for your level yet"
         end
     end
-    -- Hand-ins on the way: a complete quest of elsewhere (e.optional) joins when fitting its turn-in into the walk
-    -- through the places above (the player, then nearest first: a quick guess of the route) costs at most OPT_DETOUR
-    -- yards more - OPT_ALONE from the player when there is nothing else to do. Kept a little longer once in (OPT_KEEP),
-    -- so the plan does not flicker at the edge.
-    local walk, left = { player }, {}
-    for _, r in ipairs(raw) do left[#left + 1] = r end
-    while #left > 0 do
-        local at, bi, bd = walk[#walk], nil, nil
-        for k, r in ipairs(left) do
-            local d = apart(at, r)
-            if not bd or d < bd then bi, bd = k, d end
-        end
-        walk[#walk + 1] = table.remove(left, bi)
-    end
-    -- (no objective left anywhere on the route: only hand-ins are left to do, so every one is taken, however far)
-    local idle = true
-    for _, r in ipairs(raw) do
-        if r.kind ~= "turnin" then idle = false break end
-    end
-    local nowOpt = {}
-    for _, e in ipairs(list) do
-        if e.optional and e.complete then
-            local best, bestD
-            for _, g in ipairs(QT.groups(e.id, "turnin")) do
-                local spot = cluster(g, pos.cont)
-                if spot then
-                    local d = apart(spot, player)
-                    if not bestD or d < bestD then best, bestD = spot, d end
-                end
-            end
-            if best then
-                local extra = apart(walk[#walk], best)
-                for k = 1, #walk - 1 do
-                    local a, b = walk[k], walk[k + 1]
-                    local d = apart(a, best) + apart(best, b) - apart(a, b)
-                    if d < extra then extra = d end
-                end
-                local limit = #walk > 1 and OPT_DETOUR or OPT_ALONE
-                if optIn[e.id] then limit = limit * OPT_KEEP end
-                if idle then limit = math.huge end
-                if extra <= limit then
-                    nowOpt[e.id] = true
-                    add(best, e.id, "turnin")
-                end
-            end
-        end
-    end
-    optIn = nowOpt
     -- Follow-up quests: what a quest handed in on this route opens, taken from the same NPC there (QG_FollowUps), is
     -- planned too - its camp done on the same trip, not found out after walking back. Each comes after the stop where
     -- the quest before it is handed in; at most FOLLOW_MAX quests and FOLLOW_SPOTS places, near the turn-in
@@ -568,6 +526,9 @@ local function buildStops(list, pos)
         for _, r in ipairs(raw) do
             -- (a follow-up only with the turn-in that gives it)
             if keep[r.q] and not (r.after and not keep[r.after]) then left[#left + 1] = r end
+        end
+        for _, e in ipairs(quests) do
+            if not keep[e.q] then why[e.q] = "more than " .. LIMIT .. " places: a farther quest" end
         end
         raw = left
     end
@@ -1062,6 +1023,9 @@ end
 -- Sets e.routeStep on each; returns the stops in route order (or nil when no route could be made).
 local function planRoute(list, pos, area)
     for _, e in ipairs(list) do e.routeStep = nil end
+    local listed = {} -- what the route was asked about, before anything is left out (/qtp route)
+    for _, e in ipairs(list) do listed[e.id] = true end
+    Route.listed = listed
     -- Profession quests stay out of the route and the arrow (the player does them when they like).
     local isProf = ns.QG_IsProfession
     if isProf then
@@ -1666,6 +1630,15 @@ function Route.Clear()
     planId = planId + 1
     if Route.onChange then pcall(Route.onChange) end
     if ns.Arrow then ns.Arrow.Follow() end
+end
+
+-- For "/qtp route": the kept plan's stops in order, why quests were left out, and the quests it was asked about.
+function Route.Explain()
+    local out = {}
+    if kept and kept.order then
+        for _, i in ipairs(kept.order) do out[#out + 1] = kept.stops[i] end
+    end
+    return out, why, Route.listed or {}
 end
 
 -- Tests reach the internals.
