@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Quest Tracker Pro - Maps (Eastern Kingdoms)
 ## Notes: The navigation mesh of Eastern Kingdoms for Quest Tracker Pro's drawn routes. Loaded when needed.
-## Version: 1.0.0.148
+## Version: 1.0.0.161
 ## Author: Monratis
 ## LoadOnDemand: 1
 ## Dependencies: QuestTrackerPro
@@ -18,3 +18,4 @@ data_09.lua
 data_10.lua
 data_11.lua
 data_12.lua
+data_13.lua

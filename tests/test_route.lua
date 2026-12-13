@@ -564,8 +564,8 @@ do
     ns.QG_FollowUps = nil
 end
 
--- Hand-ins on the way: quest A 3000 yards east; quest C (complete, of another zone) handed in halfway there; quest D
--- (complete) handed in 1500 yards off to the side. C joins and comes before A; D stays out.
+-- Every hand-in of the log is in the route, near or far (quest A 3000 yards east, C handed in halfway there,
+-- D handed in 1500 yards off to the side), and /qtp route says why a quest is left out.
 do
     T.reset()
     local QQ = {
@@ -581,25 +581,13 @@ do
         end
         return { { label = "t" .. id, pts = pts(q.turnin) } }
     end
-    local list = { { id = 931 }, { id = 932, complete = true, optional = true }, { id = 933, complete = true, optional = true } }
-    local stops, order = R.Order(list, { cont = 1, wx = 0, wy = 0 }, 46)
-    check(list[2].routeStep == 1, "the hand-in on the way comes first: " .. tostring(list[2].routeStep))
-    check(list[1].routeStep == 2, "then quest A")
-    check(list[3].routeStep == nil, "the hand-in off to the side stays out")
-    -- Nothing else to do: every hand-in joins, near or far.
-    T.reset()
-    local alone = { { id = 932, complete = true, optional = true } }
-    R.Order(alone, { cont = 1, wx = 1000, wy = 0 }, 47)
-    check(alone[1].routeStep == 1, "alone: a hand-in 500 yards off joins")
-    T.reset()
-    alone = { { id = 933, complete = true, optional = true } }
-    R.Order(alone, { cont = 1, wx = 3000, wy = 0 }, 48)
-    check(alone[1].routeStep == 1, "alone: nothing else to do, so a hand-in 3000 yards off joins too")
-    -- Something to do still: a far hand-in waits.
-    T.reset()
-    alone = { { id = 931 }, { id = 933, complete = true, optional = true } }
-    R.Order(alone, { cont = 1, wx = 3000, wy = 0 }, 49)
-    check(alone[2].routeStep == nil, "with a quest to do, a hand-in far to the side waits")
+    local list = { { id = 931 }, { id = 932, complete = true }, { id = 933, complete = true }, { id = 999 } }
+    local stops = R.Order(list, { cont = 1, wx = 0, wy = 0 }, 46)
+    check(stops and list[1].routeStep and list[2].routeStep and list[3].routeStep, "every hand-in is planned")
+    check(list[2].routeStep < list[1].routeStep, "the one on the way before the far quest")
+    local planned, why, listed = R.Explain()
+    check(#planned == #stops, "Explain: the planned stops")
+    check(listed[999] and why[999] and why[999]:find("no known place"), "Explain: why a quest is left out")
 end
 
 -- Quests to take on the way, along the whole route: each just before the stop it is fitted in front of (not only

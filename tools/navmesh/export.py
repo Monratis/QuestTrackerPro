@@ -25,6 +25,7 @@ from extract import extract
 MARGIN = 8.0          # yards past the tile, so that neighbouring tiles line up
 GROUND, WATER = 1, 2
 CLOSED = 4             # ground of a closed zone border: in the way, never walked
+ROAD = 5               # ground on a road (tools/navgen/roads.py): its own polygons, cheaper to walk
 WADE = 0.8            # yards of water one walks through; deeper is swum, on the surface
 
 
@@ -205,13 +206,31 @@ def overlapping(tx, ty, wmos, props):
     return w, p
 
 
+ROADS = {}
+
+
+def road_cells(name):
+    """The 8 yard cells that are road (roads.npz of tools/navgen/roads.py), loaded once a process."""
+    if name not in ROADS:
+        ROADS[name] = np.load(os.path.join(grid.CACHE, name, "roads.npz"))["road"]
+    return ROADS[name]
+
+
+def cells_at(cells, tris):
+    """Per triangle: the value of the 8 yard cell its middle lies in."""
+    mid = tris.mean(axis=1)
+    row = np.clip(((32 - mid[:, 0] / terrain.TILE) * grid.N).astype(int), 0, grid.SIZE - 1)
+    col = np.clip(((32 - mid[:, 1] / terrain.TILE) * grid.N).astype(int), 0, grid.SIZE - 1)
+    return cells[row, col]
+
+
 def geometry(name, tx, ty, wmos, props, models, extras, closed=None):
     """-> the .geo bytes of tile (tx, ty) from the placements that reach it, or None (nothing there). closed: a bool
     grid of the continent's 8 yard cells (grid.py) whose ground is not walked: the game's closed zone borders."""
     ox, oy = terrain.tile_origin(tx, ty)
     x0, x1, y0, y1 = ox - terrain.TILE - MARGIN, ox + MARGIN, oy - terrain.TILE - MARGIN, oy + MARGIN
     folder = os.path.join(grid.CACHE, name)
-    ground, wet, shut = [], [], []
+    ground, wet, shut, roads = [], [], [], []
     for dx in (-1, 0, 1):
         for dy in (-1, 0, 1):
             path = os.path.join(folder, "%d_%d.adt" % (tx + dx, ty + dy))
@@ -222,13 +241,15 @@ def geometry(name, tx, ty, wmos, props, models, extras, closed=None):
                     wet.append(water_triangles(water, deep, tx + dx, ty + dy))
     # (a closed border shuts the land, not the tunnel under it or the bridge over it: those are buildings)
     terrain_parts = len(ground)
-    if closed is not None:
-        for k in range(terrain_parts):
-            mid = ground[k].mean(axis=1)
-            row = np.clip(((32 - mid[:, 0] / terrain.TILE) * grid.N).astype(int), 0, grid.SIZE - 1)
-            col = np.clip(((32 - mid[:, 1] / terrain.TILE) * grid.N).astype(int), 0, grid.SIZE - 1)
-            shut.append(ground[k][closed[row, col]])
-            ground[k] = ground[k][~closed[row, col]]
+    road = road_cells(name)
+    for k in range(terrain_parts):
+        if closed is not None:
+            off = cells_at(closed, ground[k])
+            shut.append(ground[k][off])
+            ground[k] = ground[k][~off]
+        on = cells_at(road, ground[k])
+        roads.append(ground[k][on])
+        ground[k] = ground[k][~on]
     cache = {}
     for m in wmos:
         local = objects.wmo_triangles(m["fdid"], cache)
@@ -245,7 +266,7 @@ def geometry(name, tx, ty, wmos, props, models, extras, closed=None):
         if len(local):
             ground.append(place(m, local))
     tris, area = [], []
-    for parts, kind in ((ground, GROUND), (wet, WATER), (shut, CLOSED)):
+    for parts, kind in ((ground, GROUND), (wet, WATER), (shut, CLOSED), (roads, ROAD)):
         if not parts:
             continue
         t = np.concatenate(parts)

@@ -3,7 +3,7 @@
   { vx, vz, vy, sizes, idx, near, seams }
   vx, vz   vertex deltas in units of TILE/1024 yards from the tile's south-east corner (world y, world x)
   vy       vertex height deltas in units of 0.4 yards
-  sizes    per polygon: corners (3..6), plus 8 when it is water
+  sizes    per polygon: corners (3..6), plus 8 when it is water, plus 16 when it is road
   idx      vertex indices of all polygons, one after the other, each as (vertices seen so far - index): 0 is the
            next new vertex
   near     per corner: the polygon over the edge that starts there, as (other - this), 0 for none
@@ -130,6 +130,6 @@ def pack(path):
             seams.extend((p, k, q, m))
     flat = [v for _, idx in kept for v in idx]
     out = bytearray()
-    cbor([deltas(vx), deltas(vz), deltas(vy), [len(idx) + (8 if area == 2 else 0) for area, idx in kept],
+    cbor([deltas(vx), deltas(vz), deltas(vy), [len(idx) + {2: 8, 5: 16}.get(area, 0) for area, idx in kept],
           seen(flat), [v for row in near for v in row], seams], out)
     return zlib.compress(bytes(out), 9), len(kept), len(seams) // 4

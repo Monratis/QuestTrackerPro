@@ -19,6 +19,8 @@ local KEEP = 9                  -- decoded tiles kept
 local MAX_EXPANDED = 30000      -- polygons one search looks at, at most
 local AROUND = 1                -- tiles past the rectangle of start and goal a search may go
 local WATER_COST = 2            -- a yard swum against a yard walked
+local ROAD_COST = 0.6           -- a yard on a road against a yard across country (tools/navgen/build.py ROAD)
+local AIM = 0.75                -- the search's guess of what is left: below 1, so a longer way by road is found
 local STEP = 1.2                -- yards of height two edges at a tile border may differ at one of their ends
 local SNAP, SNAP_GOAL = 8, 15   -- yards a point may lie off the mesh (the goal: an NPC behind a counter)
 local KEEP_CLEAR = 0.6          -- yards the line stays off the ends of the edges it crosses
@@ -92,10 +94,11 @@ local function unpackTile(cont, key, pause)
     end
     pause()
     local sizes, codes, near = r[4], r[5], r[6]
-    local first, count, water, cx, cy, ch, idx = {}, {}, {}, {}, {}, {}, {}
+    local first, count, water, road, cx, cy, ch, idx = {}, {}, {}, {}, {}, {}, {}, {}
     local at, high = 0, 0
     for p = 1, #sizes do
         local n = sizes[p]
+        if n >= 16 then road[p], n = true, n - 16 end
         if n >= 8 then water[p], n = true, n - 8 end
         first[p], count[p] = at, n
         local sx, sy, sh = 0, 0, 0
@@ -111,6 +114,7 @@ local function unpackTile(cont, key, pause)
         if p % 800 == 0 then pause() end
     end
     t.first, t.count, t.water, t.cx, t.cy, t.ch, t.idx, t.near = first, count, water, cx, cy, ch, idx, near
+    t.road = road
     t.polys = #sizes
     -- (edges that only partly lie on each other: links of their own, with the stretch they share)
     local seams = r[7]
@@ -436,7 +440,7 @@ local function astar(cont, x, y, tx, ty, height, pause)
     for _, p in ipairs(prefer(startTile, starts, height)) do
         local n = startTile.key * ID + p
         g[n], atX[n], atY[n] = 0, x, y
-        push(heap, keys, n, sqrt((tx - x) ^ 2 + (ty - y) ^ 2))
+        push(heap, keys, n, sqrt((tx - x) ^ 2 + (ty - y) ^ 2) * AIM)
     end
     local expanded = 0
     local k1, k2 = keyOf(x, y), keyOf(tx, ty)
@@ -454,7 +458,7 @@ local function astar(cont, x, y, tx, ty, height, pause)
         if g[m] and g[m] <= cost then return end
         g[m], atX[m], atY[m], from[m] = cost, x2, y2, n
         pa[m], pb[m], pc[m], pd[m], pn[m] = a, b, c, d, name
-        push(heap, keys, m, cost + sqrt((tx - x2) ^ 2 + (ty - y2) ^ 2))
+        push(heap, keys, m, cost + sqrt((tx - x2) ^ 2 + (ty - y2) ^ 2) * AIM)
     end
     while heap[1] do
         local n = pop(heap, keys)
@@ -477,7 +481,7 @@ local function astar(cont, x, y, tx, ty, height, pause)
             local key, p = floor(n / ID), n % ID
             local t = tiles[cont * 4096 + key] or tileAt(cont, key, pause)
             local f, count = t.first[p], t.count[p]
-            local weight = t.water[p] and WATER_COST or 1
+            local weight = t.water[p] and WATER_COST or t.road[p] and ROAD_COST or 1
             local hx, hy = atX[n], atY[n]
             for k = 0, count - 1 do
                 local m = t.near[f + k + 1]

@@ -224,14 +224,14 @@ do
         Walk.Path({ cont = 1, x = 0, y = 0 }, { cont = 1, x = tx, y = 0, noCave = true }, function(p) got = p end)
         return got
     end
-    local near = way(200)
+    local near = way(500)
     check(near and #near == 3 and near[2].y == 7 and graph == 0, "a near goal: the mesh's way, the graph not asked")
     local far = way(3000)
-    check(graph == 1 and meshAsked[#meshAsked].tx == 300, "a far goal: the graph's way, its first stretch on the mesh")
-    check(far and far.refined == 3 and far[3].x == 300 and far[#far].x == 3000 and #far == 12,
+    check(graph == 1 and meshAsked[#meshAsked].tx == 900, "a far goal: the graph's way, its first stretch on the mesh")
+    check(far and far.refined == 3 and far[3].x == 900 and far[#far].x == 3000 and #far == 10,
         "the mesh's points first, the graph's after them: " .. tostring(far and #far))
     meshAnswer = false
-    check(#way(200) == 11 and #way(3000) == 11 and not way(3000).refined, "no answer from the mesh: the graph's way")
+    check(#way(500) == 11 and #way(3000) == 11 and not way(3000).refined, "no answer from the mesh: the graph's way")
     ns.Mesh, nav.Path = nil, nil
 end
 

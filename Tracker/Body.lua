@@ -15,42 +15,19 @@ local tooHard, updateScrollBar, wants = S.tooHard, S.updateScrollBar, S.wants
 
 
 
--- The quests the route goes through: the ones here, and quests of elsewhere ready to hand in whose turn-in is on this
--- side of the continent (TURNIN_FAR yards) - "optional": Route.lua takes them in only when handing in is on the way
--- (a small detour from the route), so a hand-in passed by is never left for later. Only complete quests are looked
--- at, the nearest turn-in of each (a few table reads per quest).
--- With nothing left to do here (every quest here complete), every hand-in on the continent is taken, however far:
--- the way leads to the quests still to hand in, not nowhere.
-local TURNIN_FAR = 4000
-function C.routeQuests(all, mine, pos)
-    if not (pos and pos.cont and pos.wx) then return mine end
-    local far = TURNIN_FAR
-    local idle = true
-    for _, m in ipairs(mine) do
-        if not m.complete and not m.later then idle = false break end
-    end
-    if idle then far = math.huge end
-    local isMine, list
+-- The route goes through every quest of the log, whatever zone its log header names: hand-ins and objectives alike.
+-- The planner's order decides what comes first (what is near), and Route.lua keeps the nearest places when there are
+-- very many; a quest with no place on this continent gets no stop. Left out: quests too hard yet, and unfinished
+-- dungeon quests (not done on the way).
+function C.routeQuests(all)
+    local level = UnitLevel("player")
+    local list = {}
     for _, e in ipairs(all) do
-        if e.complete then
-            if not isMine then
-                isMine = {}
-                for _, m in ipairs(mine) do isMine[m] = true end
-            end
-            if not isMine[e] then
-                local d = C.questDistance(e.id, "turnin", pos)
-                if d and d <= far then
-                    if not list then
-                        list = {}
-                        for i, m in ipairs(mine) do list[i] = m end
-                    end
-                    e.later, e.optional = false, true
-                    list[#list + 1] = e
-                end
-            end
-        end
+        local z = not e.complete and questZone(e.id)
+        e.later = not e.complete and tooHard(e.info.level or e.info.difficultyLevel, level) or false
+        if not (z and S.zone.dungeons[z]) then list[#list + 1] = e end
     end
-    return list or mine
+    return list
 end
 
 function C.renderBody()
@@ -158,12 +135,7 @@ function C.renderBody()
         -- (the route's arrow still moves on: the plan is kept, so this is a few table reads)
         if ns.Route and ns.Arrow then
             if s.routeOrder ~= false and not here.inInstance then
-                local level = UnitLevel("player")
-                for _, e in ipairs(mine) do
-                    e.later = not e.complete and tooHard(e.info.level or e.info.difficultyLevel, level) or false
-                end
-                local rpos = playerPos()
-                ns.Route.Order(C.routeQuests(all, mine, rpos), rpos, here.area)
+                ns.Route.Order(C.routeQuests(all), playerPos(), here.area)
             else
                 ns.Route.Clear()
             end
@@ -201,7 +173,7 @@ function C.renderBody()
     -- The route through the quests here (Route.lua) feeds the arrow and its panel; the list itself stays nearest first.
     if ns.Route then
         if s.routeOrder ~= false and not here.inInstance then
-            ns.Route.Order(C.routeQuests(all, mine, pos), pos, here.area)
+            ns.Route.Order(C.routeQuests(all), pos, here.area)
         else
             for _, e in ipairs(mine) do e.routeStep = nil end
             ns.Route.Clear()

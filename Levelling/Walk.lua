@@ -172,11 +172,8 @@ local function costs(nav, cont, x, y, targets, done, live, player)
     nav.Costs(cont, fx, fy, list, finish, live)
 end
 
--- The mesh knows walls and doorways but not roads: it draws only short ways, the graph (which keeps to the roads)
--- the rest.
-local CITY_REACH = 1200  -- yards: in a city or on a mesa the mesh finds the whole drawn way
-local MESH_REACH = 250   -- yards straight up to which it does in the open country
-local MESH_AHEAD = 150   -- yards of a longer way it shapes
+local MESH_REACH = 1200  -- yards straight up to which the mesh finds the whole drawn way
+local MESH_AHEAD = 800   -- yards of a longer way it shapes
 
 local function distance(a, b)
     return sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
@@ -271,7 +268,7 @@ function Walk.Path(from, to, done, live)
     -- cave keeps its entrance (the arrow must know it goes in).
     -- (both on one mesa's top: the mesh has its bridges)
     local mesa = same(fc, tc) and fc.cave and fc.cave.open
-    if (mesa or (fc or tc) and not (fc and fc.cave) and not (tc and tc.cave)) and distance(from, to) <= CITY_REACH then
+    if (mesa or (fc or tc) and not (fc and fc.cave) and not (tc and tc.cave)) and distance(from, to) <= MESH_REACH then
         return Mesh.Path(from.cont, from.x, from.y, to.x, to.y, function(pts)
             if pts then done(pts) else known() end
         end, live)

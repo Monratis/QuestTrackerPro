@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.161
+
+- The detailed route now knows the roads and keeps to them, even when the road is a little longer. Some areas (Durotar among them) are not covered yet.
+- The route takes every quest in your log into account, not only the current zone's: a hand-in is no longer dropped from it.
+- New command: /qtp route shows the planned route step by step and why other quests are not in it.
+
 ## 1.0.0.160
 
 - **Two-step quests lead you**: when a quest needs an item first (Trial of the Lake, Trial of the Sea Lion and many more), the tracker, the map marks and the arrow go for the item first, then to where it is used.

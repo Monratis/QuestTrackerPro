@@ -317,6 +317,8 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
         if ns.ShowErrors then ns.ShowErrors() end
     elseif word == "why" then
         C.explainHere()
+    elseif word == "route" then
+        C.explainRoute()
     elseif word == "perf" then
         C.perfToggle()
     elseif word == "xp" then
@@ -365,6 +367,58 @@ function C.explainHere()
             tostring(isTracked(e)), tostring(e.header), tostring(raw), tostring(questZone(e.id)), setText(objectiveAreas(e.id)),
             setText(finisherAreas(e.id))))
     end
+end
+
+-- /qtp route: the route as planned now, step by step, and why each other quest of the log is not in it.
+function C.explainRoute()
+    if dbError or not ns.Route then
+        print("|cff66ccffQTP|r " .. tostring(dbError or "no route"))
+        return
+    end
+    readHere()
+    local pos = playerPos()
+    local stops, why, listed = ns.Route.Explain()
+    local log, byID, planned = readLog(), {}, {}
+    for _, e in ipairs(log) do
+        byID[e.id] = e
+        e.complete = C_QuestLog.IsComplete(e.id) and true or false
+    end
+    local function name(id)
+        local e = byID[id]
+        return ("%d %s"):format(id, tostring(e and e.info.title or "(follow-up, not taken yet)"))
+    end
+    local t = { ("zone=%s area=%s at=%s,%s quests=%d"):format(tostring(here.zoneText), tostring(here.area),
+        tostring(pos and pos.wx and math.floor(pos.wx)), tostring(pos and pos.wy and math.floor(pos.wy)), #log),
+        "", "PLAN" }
+    for n, s in ipairs(stops) do
+        local d = pos and pos.wx and math.sqrt((s.x - pos.wx) ^ 2 + (s.y - pos.wy) ^ 2) or 0
+        t[#t + 1] = ("%d. %s (%d yd straight, at %d,%d)"):format(n, tostring(s.label), d, s.x, s.y)
+        for _, m in ipairs(s.members) do
+            planned[m.q] = true
+            t[#t + 1] = ("     %s  %s"):format(m.kind == "turnin" and "hand in" or "do", name(m.q))
+        end
+    end
+    if #stops == 0 then t[#t + 1] = "(no route: the option is off, in a dungeon, or nothing to do here)" end
+    t[#t + 1] = ""
+    t[#t + 1] = "NOT IN THE PLAN"
+    for _, e in ipairs(log) do
+        if not planned[e.id] then
+            local reason = why[e.id]
+            if not reason then
+                if not listed[e.id] then
+                    reason = "unfinished dungeon quest, or the route has not been planned with it yet"
+                elseif ns.QG_IsProfession and ns.QG_IsProfession(e.id) then
+                    reason = "profession quest"
+                else
+                    reason = "no place found"
+                end
+            end
+            t[#t + 1] = ("%s%s  [log header: %s] - %s"):format(name(e.id), e.complete and " (ready)" or "",
+                tostring(e.header), reason)
+        end
+    end
+    local text = table.concat(t, "\n")
+    if ns.ShowText then ns.ShowText("Quest Tracker Pro - route", text) else print(text) end
 end
 
 SLASH_MONRAQUESTTRACKER1 = "/mqt"
