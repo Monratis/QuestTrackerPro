@@ -263,6 +263,20 @@ local function wwtAPI()
     return type(wwt) == "table" and type(wwt.GetItemValue) == "function" and wwt or nil
 end
 
+-- What a worn item can still bring: a vendor's price or, with Enchanting, its materials (it is bound, so no
+-- auction). The amount and "vendor" or "disenchant", or nil.
+function ns.SalvageValue(link)
+    local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if secret(link) or type(link) ~= "string" or not getInfo then return nil end
+    local ok, name, _, quality, itemLevel, _, _, _, _, _, _, vendor, classID = pcall(getInfo, link)
+    if not ok or type(name) ~= "string" then return nil end
+    local best = positive(vendor)
+    local source = best and "vendor" or nil
+    local de = disenchantValue(quality, itemLevel, classID)
+    if de and (not best or de > best) then best, source = de, "disenchant" end
+    return best, source
+end
+
 -- Value of an item (link or ID) in copper and where it comes from, or nil.
 function ns.ItemValue(item)
     local link = type(item) == "number" and ("item:" .. item) or item

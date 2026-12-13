@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0.158
+
+- **Upgrades are ready when you open them**: the search starts quietly after login (and after your gear, quests or prices change), takes very little of each frame, pauses in combat and speeds up when you open it. The list appears only when it is complete.
+- The upgrade window and the QTP Upgrades tab now share one search: same results, same scale, nothing worked out twice.
+- **Real cost**: the tab shows what an item costs after selling (or disenchanting, with Enchanting) the gear it replaces.
+- Upgrade window: fold slots and dungeons with a click, and choose the scale at the top.
+- The upgrade button moved to the left end of the tracker's bar and looks like a button.
+- **Detach the waypoint arrow** from the tracker with a button on its card; hover the floating arrow to attach it back.
+
 ## 1.0.0.157
 
 - **QTP Upgrades tab, cleaned up**: one compact row of controls as wide as what they say, softer buttons, and "Score by" only when there is more than one scoring addon to choose from.

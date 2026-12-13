@@ -10,23 +10,25 @@ local SLOT_W = 164
 local SLOT_H, SLOT_ROWS = 32, 12
 local EQUIP_H = 42
 local ROW_H, ROWS = 39, 9
+local PRICE_RIGHT, PRICE_W = -64, 104 -- the price column, from the row's right edge
 local HEAD_H = 20
 local BAR_H_CONTROLS = 22
-local RESCAN_DELAY = 2
 -- The empty paper doll art of a worn slot, by slot id.
 local SLOT_ART = { "HeadSlot", "NeckSlot", "ShoulderSlot", nil, "ChestSlot", "WaistSlot", "LegsSlot", "FeetSlot",
     "WristSlot", "HandsSlot", "Finger0Slot", nil, "Trinket0Slot", nil, "BackSlot", "MainHandSlot", "SecondaryHandSlot",
     "RangedSlot" }
 
 local frame, lib, T
-local found, worn, job, stale = nil, nil, nil, true
+-- (copies of the shared search, taken before drawing: see Shared.lua)
+local found, worn, job
 local requested = false -- a scan was asked for because there were no prices at all
 local age, problem
+local made -- the result the list was made from: a new one starts at the top
 local scanning = false -- Auctionator is scanning: nothing of ours runs until it is done
 local scanned = 0 -- how far the running scan is, 0..1
 local slotItems, selectedSlot, slotOffset = {}, nil, 0
 local lines, offset = {}, 0
-local madeWith -- the scale and level the list was made with
+local picks = {} -- item -> "both"|"best"|"value", as this list marked it (the upgrade window marks them its own way)
 local bought = {} -- link -> a bid was sent for it this session (the list may still offer it until it is worn)
 
 -- The switch can be used: a price source and a scoring addon are there.
@@ -377,22 +379,16 @@ local function gainLabel(item)
 end
 
 local function wornFor(item)
-    if not item or item.extra then return nil end
-    local slots = A.SLOTS[item.invType]
-    -- (a two-hander is what a one-hand weapon is measured against: the empty off hand is not "nothing worn")
-    local main = worn and worn[16]
-    if slots and slots[1] == 16 and main and main.invType == "INVTYPE_2HWEAPON" then return main end
-    local low
-    for i, slot in ipairs(slots or {}) do
-        if i == 1 or item.invType ~= "INVTYPE_WEAPON" or (CanDualWield and CanDualWield()) then
-            local have = worn and worn[slot]
-            if not (i > 1 and have and A.HeldOnly(have)) then
-                if not have then return nil end
-                if not low or have.score < low.score then low = have end
-            end
-        end
-    end
-    return low
+    return A.WornFor(item, worn)
+end
+
+local function sync()
+    local S = A.Shared
+    scanning, scanned = S.scanning or false, S.scanned or 0
+    job, worn, age, problem = S.job, S.worn, S.age, S.problem
+    found = S.found
+    -- (no prices at all is not "nothing better")
+    if found and S.empty then found, problem = nil, "no_source" end
 end
 
 local function itemVisual(link, itemID)
@@ -587,9 +583,10 @@ draw = function()
                 row.slotTag:Show()
                 xOff = row.slotTag:GetStringWidth() + 6
             end
-            if item.best and item.value then row.pick.Set(L.AU_BOTH, "purple")
-            elseif item.best then row.pick.Set(L.AU_BEST, "done")
-            elseif item.value then row.pick.Set(L.AU_VALUE, "shop") end
+            local mark = picks[item]
+            if mark == "both" then row.pick.Set(L.AU_BOTH, "purple")
+            elseif mark == "best" then row.pick.Set(L.AU_BEST, "done")
+            elseif mark == "value" then row.pick.Set(L.AU_VALUE, "shop") end
             if row.pick:IsShown() then
                 row.pick:ClearAllPoints()
                 row.pick:SetPoint("TOPLEFT", leftAnchor, "BOTTOMLEFT", xOff, -3)
@@ -612,6 +609,9 @@ draw = function()
             row.gain:SetText(gainLabel(item))
             row.meter:SetWidth(math.max(3, 60 * line.share))
             row.price:SetText(money(item.price))
+            local net = A.RealCost(item, wornFor(item), worn)
+            row.price:SetPoint("RIGHT", row, "RIGHT", PRICE_RIGHT, net and 7 or 0)
+            row.net:SetText(not net and "" or net <= 0 and L.AU_NET_FREE or L.AU_NET:format(money(net)))
         end
     end
     updateTrack(frame.track, #lines, ROWS, offset)
@@ -624,9 +624,16 @@ end
 
 rebuild = function()
     if not frame then return end
-    slotItems = {}
+    slotItems, picks = {}, {}
+    sync()
+    if found ~= made then made, offset, slotOffset = found, 0, 0 end
     if found then
         local groups = A.Rows(found, options())
+        for _, g in ipairs(groups) do
+            for _, item in ipairs(g.items) do
+                picks[item] = item.best and item.value and "both" or item.best and "best" or item.value and "value" or nil
+            end
+        end
         if #groups > 1 then
             local bestItems, topItem = {}, nil
             for _, g in ipairs(groups) do
@@ -660,45 +667,20 @@ rebuild = function()
     draw()
 end
 
-local function search()
-    if not frame or not frame:IsVisible() or scanning then return end
-    stale, problem = false, nil
-    madeWith = A.Key()
-    job = A.Find(function(current)
-        job = current
+-- The shared search moved on.
+local function changed(what)
+    if not frame or not frame:IsVisible() then return end
+    sync()
+    if what == "progress" then
         notice()
-    end, function(done, result)
-        job = nil
-        age = done.age
-        if result == "done" and done.empty then
-            result = "no_source"
-        end
-        if result == "done" then
-            found, worn, offset, slotOffset = done.found, done.worn, 0, 0
-        else
-            found, worn, problem = nil, nil, result
-            stale = true
-        end
-        rebuild()
-        -- With no prices at all there is nothing to show: ask for a scan, once. Any later scan is the player's click.
-        if not requested and not scanning and result == "no_source" then
-            requested = true
-            A.Refresh()
-        end
-    end)
+        return
+    end
     rebuild()
-end
-
-local queued = false
--- The prices, the gear or the choice of scale changed: search again, now or when the tab is next opened.
-local function invalidate(delay)
-    stale = true
-    if scanning or queued or not frame or not frame:IsVisible() then return end
-    queued = true
-    C_Timer.After(delay or RESCAN_DELAY, function()
-        queued = false
-        if stale then search() end
-    end)
+    -- With no prices at all there is nothing to show: ask for a scan, once. Any later scan is the player's click.
+    if what == "done" and not requested and not scanning and problem == "no_source" then
+        requested = true
+        A.Refresh()
+    end
 end
 
 local function clickItem(item)
@@ -800,11 +782,14 @@ local function makeDetailRow(parent, i)
     row.buy = buyPill
 
     row.price = text(row, 12, "text", "RIGHT")
-    row.price:SetPoint("RIGHT", buyPill, "LEFT", -10, 0)
-    row.price:SetWidth(104)
+    row.price:SetPoint("RIGHT", row, "RIGHT", PRICE_RIGHT, 0)
+    row.price:SetWidth(PRICE_W)
+    -- (under it: the price less what the replaced gear brings back)
+    row.net = text(row, 10, "dim", "RIGHT")
+    row.net:SetPoint("RIGHT", row, "RIGHT", PRICE_RIGHT, -8)
 
     row.gain = text(row, 13, "done", "RIGHT")
-    row.gain:SetPoint("RIGHT", row.price, "LEFT", -12, 4)
+    row.gain:SetPoint("RIGHT", row, "RIGHT", PRICE_RIGHT - PRICE_W - 12, 4)
     row.gain:SetWidth(64)
     row.meter = fill(row, "ARTWORK", "done", 0.85)
     row.meter:SetHeight(3)
@@ -827,6 +812,8 @@ local function makeDetailRow(parent, i)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetHyperlink(self.item.shownLink)
         if GameTooltip_ShowCompareItem then GameTooltip_ShowCompareItem(GameTooltip) end
+        local real = A.RealCostText(self.item, wornFor(self.item), worn)
+        if real then GameTooltip:AddLine(real, 1, 0.82, 0, true) end
         GameTooltip:AddLine(L.AU_ROW_HINT, 0.6, 0.8, 1, true)
         GameTooltip:Show()
     end)
@@ -1204,32 +1191,6 @@ local function buildBuy(list)
     return overlay
 end
 
--- Follows Auctionator's scans for as long as the tab exists.
-local function watchScans()
-    A.WatchScan(function(progress, completed)
-        local was = scanning
-        scanning, scanned = progress ~= nil, progress or 0
-        if not scanning then
-            -- New prices: what was kept is dropped, and the upgrade search follows immediately without flashing empty UI.
-            if completed then
-                A.Forget()
-                stale = true
-            end
-            if (completed or (was and stale)) and frame and frame:IsVisible() then
-                search()
-            else
-                rebuild()
-            end
-        elseif job then
-            A.Cancel()
-            job, stale = nil, true
-            rebuild()
-        else
-            notice()
-        end
-    end)
-end
-
 refreshPrices = function()
     if scanning or A.Refresh() then return end
     ns.say(L.AU_REFRESH_FAILED)
@@ -1316,7 +1277,7 @@ local function build()
     end, function(value)
         s.engine = value
         refreshControls()
-        invalidate(0)
+        A.Shared.Invalidate(0)
     end)
     engine:SetPoint("TOPLEFT", 10, -9)
     local scale = chooser(frame, 220, L.AU_SCALE, function()
@@ -1330,7 +1291,7 @@ local function build()
     end, function(value)
         local e = A.Engine()
         if e then s.scale[e.id] = value end
-        invalidate(0)
+        A.Shared.Invalidate(0)
     end)
 
     local function filter(key, value)
@@ -1505,32 +1466,23 @@ local function build()
         refreshControls()
         draw()
     end)
-    -- What is worn changes what counts as an upgrade, also while the tab is closed.
-    local gear = CreateFrame("Frame")
-    gear:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
-    gear:RegisterEvent("PLAYER_LEVEL_UP")
-    gear:SetScript("OnEvent", function() invalidate() end)
-
     frame:SetScript("OnShow", function(self)
         self:RegisterEvent("PLAYER_MONEY")
         refreshControls()
-        if (stale or madeWith ~= A.Key()) and not scanning then search() else rebuild() end
+        A.Shared.Open()
+        rebuild()
     end)
     frame:SetScript("OnHide", function(self)
         self:UnregisterAllEvents()
         closeDropdown()
         if frame.buy then frame.buy.Close() end
-        if job then
-            A.Cancel()
-            job, stale = nil, true
-        end
+        A.Shared.Pace()
     end)
     frame:SetScript("OnEvent", function(_, event)
         if event == "PLAYER_MONEY" then rebuild() end
     end)
     frame:Hide()
-    watchScans()
-    A.OnWeights(function() invalidate() end)
+    A.Shared.Watch({ shown = function() return frame:IsVisible() end, changed = changed })
 end
 
 ---------------------------------------------------------------------------
@@ -1564,8 +1516,6 @@ function A.Update()
         if AuctionHouseFrame and AuctionHouseFrame:IsShown() then addTab() end
     else
         if watcher then watcher:UnregisterAllEvents() end
-        A.Cancel()
-        job, found, stale = nil, nil, true
         if frame then
             if frame:IsShown() and AuctionHouseFrameDisplayMode then
                 AuctionHouseFrame:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
@@ -1574,6 +1524,18 @@ function A.Update()
             lib:GetButton(TAB_ID):Hide()
         end
     end
+    A.Shared.Update()
+end
+
+-- The same drop-down for the upgrade window's choice of scale.
+function A.Dropdown(owner, list, get, set)
+    T = ns.Theme.Resolve()
+    for _, fn in ipairs(paint) do fn(T) end
+    openDropdown(owner, list, get, set)
+end
+
+function A.CloseDropdown()
+    closeDropdown()
 end
 
 -- At login every addon is loaded: the price source and the scoring addons can be looked for.

@@ -502,5 +502,19 @@ _G.C_Item.RequestLoadItemDataByID = origReqLoad
 _G.PawnGetItemData = origPawnData
 _G.C_Item.GetItemInfo = origGetInfo
 
+-- The real cost: the price less what the replaced gear brings back.
+ns.SalvageValue = function(link)
+    if link == "main" then return 300, "vendor" end
+    if link == "off" then return 500, "disenchant" end
+end
+local gear = { [16] = { link = "main" }, [17] = { link = "off" } }
+local net, back, how = A.RealCost({ price = 1000, invType = "INVTYPE_WEAPON" }, gear[16], gear)
+check(net == 700 and back == 300 and how == "vendor", "real cost: the price less the replaced item")
+net, back = A.RealCost({ price = 1000, invType = "INVTYPE_2HWEAPON" }, gear[16], gear)
+check(net == 200 and back == 800, "a two-hander also gets back what the off hand brings")
+check(A.RealCost({ price = 1000, invType = "INVTYPE_HEAD" }, nil, gear) == nil, "an empty slot: nothing comes back")
+check(A.RealCost({ price = 1000, invType = "INVTYPE_HEAD" }, { link = "none" }, gear) == nil,
+    "gear with no value: no real cost line")
+
 print(string.format("Auction Tests finished: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

@@ -2,9 +2,8 @@
 -- reward of the quests and of the dungeon quests within reach; a second page lists the dungeon quests by dungeon. Opened by the arrow in the tracker's title bar; off unless switched on in the
 -- options. It wears the tracker's look (as the arrow's card does) and stands beside it until dragged away.
 --
--- Cost: closed, only a flag is set when a quest is taken or handed in. Opened, one search in small slices
--- (Finder.lua). The auction's candidates are kept until a new scan and the quests' rewards until the quest log or the
--- level changes, so a change of gear only compares again.
+-- The search and what it keeps are shared with the auction window's tab (Shared.lua); this only shows them, and only
+-- a finished list.
 local _, ns = ...
 local L = ns.L
 local A = ns.Auction
@@ -19,17 +18,16 @@ local BARS = 110 -- kept free under the window: the action and XP bars (screen u
 local width = MIN_WIDTH -- follows the font size
 local MAX_BODY = 360
 local GAP = 4
-local RESCAN_DELAY = 1.5
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local ARROW = "Interface\\AddOns\\QuestTrackerPro\\Media\\UpArrow"
 
 local frame, head, body, content, rows = nil, nil, nil, nil, {}
+-- (copies of the shared search, taken before drawing: see Shared.lua)
 local found, questFound, worn, age, noPrices, problem, job
-local stale, madeWith, queued, watching = true, nil, false, false
 local scanning, moneyQueued = false, false
-local PARTIAL_EVERY = 0.5 -- seconds between two pictures of a first search
-local unread, retried = 0, false -- items the client could not give in time, and whether they were asked for again
-local questList, questLevel, questGen = nil, nil, 0 -- what the quests within reach reward
+local PROGRESS_EVERY = 0.25 -- seconds between two pictures of how far the search is
+local painted = 0
+local unread = 0
 local offset = 0
 local skinned = false
 
@@ -84,21 +82,14 @@ end
 
 -- What is worn where `item` would go: the weaker of two rings or trinkets.
 local function wornFor(item)
-    local slots = not item.extra and A.SLOTS[item.invType]
-    -- (a two-hander is what a one-hand weapon is measured against: the empty off hand is not "nothing worn")
-    local main = worn and worn[16]
-    if slots and slots[1] == 16 and main and main.invType == "INVTYPE_2HWEAPON" then return main end
-    local low
-    for i, slot in ipairs(slots or {}) do
-        if i == 1 or item.invType ~= "INVTYPE_WEAPON" or (CanDualWield and CanDualWield()) then
-            local have = worn and worn[slot]
-            if not (i > 1 and have and A.HeldOnly(have)) then
-                if not have then return nil end
-                if not low or have.score < low.score then low = have end
-            end
-        end
-    end
-    return low
+    return A.WornFor(item, worn)
+end
+
+local function sync()
+    local S = A.Shared
+    found, questFound, worn, age, problem = S.found, S.questFound, S.worn, S.age, S.problem
+    job, scanning, unread = S.job, S.scanning or false, S.unread or 0
+    noPrices = found ~= nil and (not A.HasPriceSource() or S.empty)
 end
 
 local function questName(id)
@@ -120,6 +111,12 @@ local function filters()
     return { hands = "any" }
 end
 
+local function folded()
+    local q = quests()
+    q.upgradeFolded = q.upgradeFolded or {}
+    return q.upgradeFolded
+end
+
 -- A heading per slot, then its picks.
 local function slotLines()
     local out = {}
@@ -127,11 +124,13 @@ local function slotLines()
         local first = slot.best or slot.quest or slot.dungeon
         local have = wornFor(first)
         local name = have and have.link and have.link:match("%[(.-)%]")
-        out[#out + 1] = { head = slotName(slot.group),
+        local shut = folded()[slot.group]
+        out[#out + 1] = { head = slotName(slot.group), key = slot.group, folded = shut,
             note = first.extra and "" or name and L.UP_WORN:format(name) or L.UP_WORN_NOTHING }
         local share, auction = 0, slot.best and slot.best.delta or 0
         for _, item in pairs({ slot.best, slot.quest, slot.dungeon }) do share = math.max(share, item.delta) end
         local function add(item, kind)
+            if shut then return end
             out[#out + 1] = { item = item, kind = kind }
         end
         -- (a reward that is at least as good as anything else there says so; when nothing on sale beats it, it also
@@ -154,8 +153,10 @@ end
 local function dungeonLines()
     local out = {}
     for _, dungeon in ipairs(A.Dungeons(questFound or {}, filters())) do
-        out[#out + 1] = { head = dungeon.name, note = L.UP_QUESTS:format(#dungeon.items) }
-        for _, item in ipairs(dungeon.items) do
+        local shut = folded()[dungeon.name]
+        out[#out + 1] = { head = dungeon.name, key = dungeon.name, folded = shut,
+            note = L.UP_QUESTS:format(#dungeon.items) }
+        for _, item in ipairs(shut and {} or dungeon.items) do
             out[#out + 1] = { item = item, kind = "slot" }
         end
     end
@@ -184,7 +185,10 @@ end
 
 local function rowEnter(self)
     local item = self.item
-    if not item then return end
+    if not item then
+        if self.fold then self.hl:Show() end
+        return
+    end
     self.hl:Show()
     GameTooltip:SetOwner(self, tipAnchor())
     GameTooltip:SetHyperlink(item.shownLink)
@@ -193,6 +197,8 @@ local function rowEnter(self)
         local note = questNote(item)
         if note then GameTooltip:AddLine(note, 1, 1, 1, true) end
     end
+    local real = A.RealCostText(item, wornFor(item), worn)
+    if real then GameTooltip:AddLine(real, 1, 0.82, 0, true) end
     GameTooltip:AddLine(item.questID and L.UP_HINT_QUEST or L.UP_HINT_AH, 0.6, 0.8, 1, true)
     GameTooltip:Show()
     -- (beside it, what is worn there now)
@@ -204,7 +210,13 @@ local function rowLeave(self)
     GameTooltip:Hide()
 end
 
+local paint
+
 local function rowClick(self)
+    if self.fold then
+        folded()[self.fold] = not folded()[self.fold] or nil
+        return paint()
+    end
     local item = self.item
     if not item then return end
     local _, link = ((C_Item and C_Item.GetItemInfo) or GetItemInfo)(item.shownLink)
@@ -243,7 +255,12 @@ local function makeRow(i)
     r.tag:SetPoint("TOPRIGHT", r.gain, "BOTTOMRIGHT", 0, -2)
     -- the heading's parts
     r.title = label(r, QT.fonts.title)
-    r.title:SetPoint("BOTTOMLEFT", PAD, 5)
+    r.arrow = r:CreateTexture(nil, "ARTWORK")
+    r.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
+    r.arrow:SetDesaturated(true)
+    r.arrow:SetSize(12, 12)
+    r.arrow:SetPoint("BOTTOMLEFT", PAD - 2, 5)
+    r.title:SetPoint("BOTTOMLEFT", PAD + 12, 5)
     r.worn = label(r, QT.fonts.text, "RIGHT")
     r.worn:SetPoint("BOTTOMRIGHT", -PAD, 5)
     r.worn:SetPoint("LEFT", r.title, "RIGHT", 10, 0)
@@ -251,7 +268,7 @@ local function makeRow(i)
     r.rule:SetPoint("BOTTOMLEFT", PAD, 1)
     r.rule:SetPoint("BOTTOMRIGHT", -PAD, 1)
     r.rule:SetHeight(1)
-    r.headParts = { r.title, r.worn, r.rule }
+    r.headParts = { r.title, r.worn, r.rule, r.arrow }
     r.parts = { r.stripe, r.rim, r.icon, r.name, r.sub, r.gain, r.tag }
     r:SetScript("OnEnter", rowEnter)
     r:SetScript("OnLeave", rowLeave)
@@ -307,6 +324,10 @@ local function paintHead(r, line)
     r.worn:SetText(line.note)
     color(r.worn, C.dim)
     fill(r.rule, C.rule or C.border, 0.5)
+    fill(r.hl, C.hover, math.max(0.10, C.hover[4] or 0.06))
+    r.arrow:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
+    -- (pointing right when folded, down when open)
+    if r.arrow.SetRotation then r.arrow:SetRotation(line.folded and 0 or -math.pi / 2) end
 end
 
 ---------------------------------------------------------------------------
@@ -341,6 +362,8 @@ end
 -- Why there is nothing to list, or how far the search is.
 local function message()
     if scanning then return L.AU_SCANNING end
+    -- (waiting for its turn)
+    if not job and not found and not problem then return L.AU_SEARCH_TITLE end
     if job then
         -- (before the scoring, done and total count other things)
         if job.scoring and job.total > 0 then
@@ -372,7 +395,8 @@ local function footer()
     color(frame.age, (unread > 0 or noPrices or not A.HasPriceSource() or (age and age > 1)) and C.warn or C.dim)
 end
 
-local function paint()
+paint = function()
+    sync()
     local C = look()
     local hh = QT.headerHeight()
     local hi = (C.backdrop and C.backdrop.headerInset) or 1
@@ -393,8 +417,12 @@ local function paint()
     fill(frame.thumb, C.accent, 0.6)
     fill(frame.track, C.dim, 0.18)
     local scale, _, engine = A.Scale()
-    frame.scale:SetText(scale and L.UP_SCALE:format(scale.name, engine.name) or "")
-    color(frame.scale, C.dim)
+    frame.scale.text:SetText(scale and L.UP_SCALE:format(scale.name, engine.name) or "")
+    color(frame.scale.text, C.dim)
+    frame.scale.arrow:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
+    frame.scale:SetShown(scale ~= nil)
+    frame.scale:SetSize(math.min(width - 2 * PAD, math.ceil(frame.scale.text:GetStringWidth()) + 18),
+        textHeight(frame.probe) + 4)
     fill(frame.sep, C.rule or C.border, 0.5)
 
     width = math.max(MIN_WIDTH, 150 + fontSize() * 14)
@@ -426,18 +454,18 @@ local function paint()
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
         r:SetPoint("TOPRIGHT", content, "TOPRIGHT", -6, -y)
-        r.item = line.item
+        r.item, r.fold = line.item, line.key
         for _, part in ipairs(r.headParts) do part:SetShown(line.head ~= nil) end
         for _, part in ipairs(r.parts) do part:SetShown(line.item ~= nil) end
         r.hl:Hide()
         if line.item then paintItem(r, line) else paintHead(r, line) end
-        r:EnableMouse(line.item ~= nil)
+        r:EnableMouse(true)
         r:Show()
         y = y + h
     end
     for i = #list + 1, #rows do
         rows[i]:Hide()
-        rows[i].item = nil
+        rows[i].item, rows[i].fold = nil, nil
     end
 
     local empty = #list == 0
@@ -478,98 +506,27 @@ local function paint()
 end
 
 ---------------------------------------------------------------------------
--- The search
+-- The shared search
 ---------------------------------------------------------------------------
--- What the quests within reach reward: worked out again only after the quest log or the level changed.
-local function questGear(level, pause)
-    if questList and questLevel == level then return questList end
-    local gen = questGen
-    local list = ns.TrackerShare.C.questGear(level, pause)
-    -- (not kept when the quest log moved meanwhile, or while the index was not there yet)
-    if gen == questGen and ns.TrackerShare.C.indexState == "ready" then questList, questLevel = list, level end
-    return list
+local function show()
+    if W.IsShown() then paint() end
 end
 
-local invalidate
-
--- Drops the running search. A first search's picture so far goes with it: it must not pass for a finished list.
-local function cancel()
-    if not job then return end
-    A.Cancel("panel")
-    if found == job.found then found, questFound = nil, nil end
-    job, stale = nil, true
-end
-
-local function search()
+local function changed(what)
     if not W.IsShown() then return end
-    -- (it follows the scan's end; meanwhile the window says what is going on)
-    if scanning then return paint() end
-    stale, problem = false, nil
-    madeWith = A.Key()
-    -- The list of the last search stays up while the next one runs. A first search has none: it shows what it has
-    -- found so far, now and then.
-    local first, painted = found == nil, 0
-    job = A.Find(function(current)
-        job = current
-        if first and GetTime() - painted >= PARTIAL_EVERY then
-            painted = GetTime()
-            if current.scoring then
-                found, questFound, worn = current.found, current.questFound, current.worn
-            end
-            paint()
-        end
-    end, function(finished, result)
-        job = nil
-        if result == "done" then
-            found, questFound, worn = finished.found, finished.questFound, finished.worn
-            age = finished.age
-            noPrices = not A.HasPriceSource() or finished.empty
-            unread = finished.unread or 0
-            -- (the server may just be slow: once more, a moment later)
-            if unread == 0 then
-                retried = false
-            elseif not retried then
-                retried = true
-                invalidate()
-            end
-        else
-            found, questFound, problem, stale = nil, nil, result, true
-        end
+    if what ~= "progress" then return paint() end
+    if GetTime() - painted < PROGRESS_EVERY then return end
+    painted = GetTime()
+    -- (with a list on the screen only the line under it moves)
+    if found then
+        sync()
+        footer()
+    else
         paint()
-    end, { owner = "panel", reuse = true, quests = questGear })
-    paint()
+    end
 end
 
-invalidate = function()
-    stale = true
-    if queued or not W.IsShown() then return end
-    queued = true
-    C_Timer.After(RESCAN_DELAY, function()
-        queued = false
-        if stale then search() end
-    end)
-end
-
-local function watchScans()
-    if watching or not A.HasPriceSource() then return end
-    watching = true
-    A.WatchScan(function(progress, completed)
-        local was = scanning
-        scanning = progress ~= nil
-        if scanning then
-            -- (nothing of ours runs while Auctionator scans)
-            cancel()
-            if not was and W.IsShown() then paint() end
-        else
-            if completed then
-                A.Forget()
-                stale = true
-            end
-            if stale then invalidate() end
-            if W.IsShown() then paint() end
-        end
-    end)
-end
+A.Shared.Watch({ shown = W.IsShown, changed = changed })
 
 ---------------------------------------------------------------------------
 -- The frame
@@ -649,9 +606,31 @@ local function build()
         place()
     end)
 
-    frame.scale = label(frame)
-    frame.scale:SetPoint("TOPLEFT", head, "BOTTOMLEFT", PAD - 1, -5)
-    frame.scale:SetPoint("RIGHT", frame, "RIGHT", -PAD, 0)
+    -- The scale, chosen here as on the auction tab.
+    frame.scale = CreateFrame("Button", nil, frame)
+    frame.scale:SetPoint("TOPLEFT", head, "BOTTOMLEFT", PAD - 1, -3)
+    frame.scale.text = label(frame.scale)
+    frame.scale.text:SetPoint("LEFT")
+    frame.scale.arrow = frame.scale:CreateTexture(nil, "ARTWORK")
+    frame.scale.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
+    frame.scale.arrow:SetDesaturated(true)
+    frame.scale.arrow:SetSize(12, 12)
+    frame.scale.arrow:SetPoint("LEFT", frame.scale.text, "RIGHT", 3, 0)
+    if frame.scale.arrow.SetRotation then frame.scale.arrow:SetRotation(-math.pi / 2) end
+    frame.scale.Update = function() end
+    frame.scale:SetScript("OnEnter", function(self) color(self.text, look().title or look().text) end)
+    frame.scale:SetScript("OnLeave", function(self) color(self.text, look().dim) end)
+    frame.scale:SetScript("OnClick", function(self)
+        local current, scales, engine = A.Scale()
+        if not current then return end
+        local list = {}
+        for _, entry in ipairs(scales) do list[#list + 1] = { entry.id, entry.name } end
+        A.Dropdown(self, list, function() return current.id end, function(value)
+            A.Settings().scale[engine.id] = value
+            A.Shared.Invalidate(0)
+            paint()
+        end)
+    end)
     frame.sep = frame:CreateTexture(nil, "BORDER")
     frame.sep:SetHeight(1)
 
@@ -703,32 +682,26 @@ local function build()
     frame.age:SetPoint("BOTTOMRIGHT", -PAD, 9)
 
     frame:SetScript("OnShow", function(self)
-        for _, event in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "PLAYER_MONEY" }) do
-            self:RegisterEvent(event)
-        end
-        if stale or madeWith ~= A.Key() then search() else paint() end
+        self:RegisterEvent("PLAYER_MONEY")
+        A.Shared.Open()
+        paint()
     end)
     frame:SetScript("OnHide", function(self)
         self:UnregisterAllEvents()
         for _, r in ipairs(rows) do
             if GameTooltip:IsOwned(r) then GameTooltip:Hide() end
         end
-        cancel()
-        -- (nothing is listened to while closed: the gear or the quests may change, so the next opening looks again)
-        stale = true
+        A.CloseDropdown()
+        A.Shared.Pace()
     end)
-    frame:SetScript("OnEvent", function(_, event)
-        if event == "PLAYER_MONEY" then
-            -- (selling junk changes the money once per item: one repaint a moment later)
-            if moneyQueued then return end
-            moneyQueued = true
-            C_Timer.After(0.2, function()
-                moneyQueued = false
-                if W.IsShown() then paint() end
-            end)
-        else
-            invalidate()
-        end
+    frame:SetScript("OnEvent", function()
+        -- (selling junk changes the money once per item: one repaint a moment later)
+        if moneyQueued then return end
+        moneyQueued = true
+        C_Timer.After(0.2, function()
+            moneyQueued = false
+            show()
+        end)
     end)
     local tracker = _G.QuestTrackerProFrame
     if tracker and tracker.HookScript then tracker:HookScript("OnHide", function() frame:Hide() end) end
@@ -741,14 +714,6 @@ local function build()
         hooksecurefunc(tracker, "StopMovingOrSizing", follow)
     end
     ns.Theme.OnChange(function() W.Restyle() end)
-    A.OnWeights(function() invalidate() end)
-    local log = CreateFrame("Frame")
-    for _, event in ipairs({ "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED" }) do log:RegisterEvent(event) end
-    log:SetScript("OnEvent", function()
-        questList, questGen = nil, questGen + 1
-        if W.IsShown() then invalidate() end
-    end)
-    watchScans()
 end
 
 local cardHooked = false
@@ -782,10 +747,8 @@ key:SetScript("OnClick", W.Command)
 
 -- Follows the switch.
 function W.Update()
-    if frame and not W.Enabled() then
-        frame:Hide()
-        found, questFound, stale = nil, nil, true
-    end
+    if frame and not W.Enabled() then frame:Hide() end
+    A.Shared.Update()
     ns.QT_Refresh()
 end
 
