@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.164
+
+- Left click on a step in the route list opens the quest's window with its description; Shift-click makes it the next step.
+
 ## 1.0.0.163
 
 - The order of the quests counts your flight paths, and the Hearthstone can be planned later in the route, not only for the first step.

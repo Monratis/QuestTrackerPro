@@ -177,7 +177,19 @@ local function makeRow(i)
             if self.step then AP.Menu(self, self.step) end
             return
         end
-        if self.step and not self.current then A.Pin(self.step.key) end
+        local step = self.step
+        if not step then return end
+        if IsShiftKeyDown() then
+            if not self.current then A.Pin(step.key) end
+            return
+        end
+        -- (the quest's window, with its description; a stop of several: the one handed in first)
+        local id = step.turnins and step.turnins[1] or step.quests and step.quests[1]
+        local show = ns.TrackerShare and ns.TrackerShare.showDetails
+        if id and show then
+            GameTooltip:Hide()
+            show(id)
+        end
     end)
     r:SetScript("OnEnter", function(self)
         local step = self.step
@@ -198,7 +210,7 @@ local function makeRow(i)
             end
         end
         if step.skipped then GameTooltip:AddLine(L.PANEL_SKIPPED, 0.6, 0.6, 0.6) end
-        if not self.current then GameTooltip:AddLine(L.PANEL_ROW_HINT, 0.6, 0.8, 1, true) end
+        GameTooltip:AddLine(L.PANEL_ROW_HINT, 0.6, 0.8, 1, true)
         GameTooltip:Show()
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
