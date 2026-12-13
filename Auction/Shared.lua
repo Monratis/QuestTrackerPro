@@ -17,7 +17,7 @@ local S = { stale = true }
 A.Shared = S
 
 local views = {} -- { shown = function() -> bool, changed = function("progress"|"done"|"scanning") }
-local madeWith -- the scale and level the list was made with
+local madeWith, madeQuests -- the scale and level the list was made with, and whether it looked at quest rewards
 local listening, watching, weighing, retried = false, false, false, false
 local ears
 local questList, questLevel, questGen = nil, nil, 0 -- what the quests within reach reward
@@ -65,14 +65,14 @@ end
 local function cancel()
     if not S.job then return end
     A.Cancel()
-    S.job, S.stale = nil, true
+    S.job, S.stale, retried = nil, true, false
 end
 
 local function search()
     -- (a search follows the scan's end)
     if S.scanning or not S.Enabled() then return end
     S.stale, S.problem = false, nil
-    madeWith = A.Key()
+    madeWith, madeQuests = A.Key(), windowOn()
     -- The list of the last search stays while the next one runs.
     S.job = A.Find(function(current)
         S.job = current
@@ -82,7 +82,7 @@ local function search()
         if result == "done" then
             S.unread = finished.unread or 0
             -- (the server may just be slow: once more before anything is shown)
-            if S.unread > 0 and not retried then
+            if (finished.late or 0) > 0 and not retried then
                 retried = true
                 return search()
             end
@@ -93,17 +93,22 @@ local function search()
             S.found, S.questFound, S.worn, S.problem, S.stale = nil, nil, nil, result, true
         end
         tell("done")
-    end, { reuse = true, quests = windowOn() and questGear or nil, background = not watched() })
+    end, { reuse = true, quests = madeQuests and questGear or nil, background = not watched() })
     tell("progress")
 end
 
 -- The prices, the gear, the quests or the choice of scale changed.
 function S.Invalidate(delay)
     S.stale = true
-    if S.queued or S.scanning or not listening then return end
-    S.queued = true
-    C_Timer.After(delay or (watched() and RESCAN_DELAY or BACKGROUND_DELAY), function()
-        S.queued = false
+    if S.scanning or not listening then return end
+    delay = delay or (watched() and RESCAN_DELAY or BACKGROUND_DELAY)
+    -- (one search is queued at a time; only one asked for sooner takes its place)
+    local due = GetTime() + delay
+    if S.queued and S.queued <= due then return end
+    S.queued = due
+    C_Timer.After(delay, function()
+        if S.queued ~= due then return end
+        S.queued = nil
         if S.stale and listening then search() end
     end)
 end
@@ -117,7 +122,8 @@ local function watchScans()
         if S.scanning then
             -- (nothing of ours runs while Auctionator scans)
             cancel()
-            tell("scanning")
+            -- (the start changes what the views show, each step after it only how far it is)
+            tell(was and "progress" or "scanning")
             return
         end
         if completed then
@@ -132,7 +138,9 @@ end
 local function listen()
     if not ears then
         ears = CreateFrame("Frame")
-        ears:SetScript("OnEvent", function(_, event)
+        ears:SetScript("OnEvent", function(_, event, slot)
+            -- (a shirt or a tabard changes no score)
+            if event == "PLAYER_EQUIPMENT_CHANGED" and (slot == 4 or slot == 19) then return end
             if event:match("^QUEST_") then
                 questList, questGen = nil, questGen + 1
                 if not windowOn() then return end
@@ -171,9 +179,9 @@ end
 function S.Update()
     if S.Enabled() then
         if not listening then return C_Timer.After(WARM_AFTER, warm) end
-        cancel()
-        S.stale = true
-        return search()
+        -- (one of the two switched over: a new search only when the last one does not answer for both)
+        if S.stale or madeWith ~= A.Key() or (windowOn() and not madeQuests) then search() end
+        return
     end
     listening = false
     if ears then ears:UnregisterAllEvents() end
