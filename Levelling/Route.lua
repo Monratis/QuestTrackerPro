@@ -1547,7 +1547,25 @@ local function takeStep(r)
 end
 
 local function walkSteps(withPickups, fn)
-    if not (kept and kept.order) then return end
+    -- The stops shown, and worn or broken gear (Repair.lua) among them, with a route or without one.
+    local stops = {}
+    for _, i in ipairs(kept and kept.order or {}) do
+        local s = kept.stops[i]
+        if s.map and s.mx then stops[#stops + 1] = s end
+    end
+    local repair = ns.Repair and ns.Repair.Step(stops, planId)
+    local function mend()
+        local r = repair
+        repair = nil
+        -- (a copy: the panel marks the step it is given as skipped)
+        return fn({ key = r.key, map = r.map, x = r.x, y = r.y, kind = r.kind, label = r.label, npc = r.npc,
+            urgent = r.urgent, quests = {} })
+    end
+    if repair and repair.urgent and mend() then return end
+    if not (kept and kept.order) then
+        if repair then mend() end
+        return
+    end
     -- (only the pickups worked out over this very plan)
     local takes = withPickups and picked and picked.plan == planId and stillOpen(picked.list) or nil
     local given = {}
@@ -1561,15 +1579,14 @@ local function walkSteps(withPickups, fn)
         end
         return false
     end
-    for _, i in ipairs(kept.order) do
-        local s = kept.stops[i]
-        if s.map and s.mx then
-            if takesBefore(s.step or -1) then return end
-            if fn(stopStep(s)) then return end
-        end
+    for _, s in ipairs(stops) do
+        if takesBefore(s.step or -1) then return end
+        if repair and repair.before == s and mend() then return end
+        if fn(stopStep(s)) then return end
     end
     -- (after the last stop, or no stop at all)
-    takesBefore(nil)
+    if takesBefore(nil) then return end
+    if repair then mend() end
 end
 
 -- skip: a step's key, or a set of them ({ [key] = true }).
@@ -1637,6 +1654,7 @@ end
 -- Changes whenever the steps may have: a new plan, new pickups.
 function Route.StepsGen()
     return planId .. ":" .. tostring(kept and kept.stepSig) .. ":" .. tostring(picked)
+        .. ":" .. (ns.Repair and ns.Repair.Gen() or "")
 end
 
 -- The first stop of the plan where quest q has something to do (the quest the player picked in the game), as

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.165
+
+- Worn gear (20% durability or less): a repairer is added to the route, where it costs the least extra walking.
+- Broken gear: the arrow leads to the nearest repairer first, as it leads a ghost to the body. Right-click skips it.
+
 ## 1.0.0.164
 
 - Left click on a step in the route list opens the quest's window with its description; Shift-click makes it the next step.

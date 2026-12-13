@@ -67,12 +67,14 @@ local function kindColor(kind)
     local C = look()
     if kind == "take" then return C.shop or { 1, 0.76, 0.3 } end
     if kind == "turnin" then return C.done end
+    if kind == "repair" then return { 1, 0.45, 0.4 } end
     return C.accent
 end
 
 local function kindWord(kind)
     if kind == "take" then return L.PANEL_TAKE end
     if kind == "turnin" then return L.PANEL_TURNIN end
+    if kind == "repair" then return L.PANEL_REPAIR end
     return L.PANEL_DO
 end
 
@@ -108,7 +110,7 @@ local function paintRow(r, step, current)
     local c = kindColor(step.kind)
     r.step = step
     r.num:SetTextColor(c[1], c[2], c[3])
-    local name = questName(step.quests[1])
+    local name = step.kind == "repair" and (step.urgent and L.PANEL_REPAIR_NAME or L.PANEL_WORN_NAME) or questName(step.quests[1])
     if #step.quests > 1 then name = L.ARROW_MORE:format(name, #step.quests - 1) end
     r.name:SetText(name)
     local d = detail(step)
@@ -283,7 +285,8 @@ function AP.Menu(owner, step)
         end
     end
     local t = C.title or C.text
-    menu.title:SetText(questName(step.quests and step.quests[1]))
+    menu.title:SetText(step.kind == "repair" and (step.urgent and L.PANEL_REPAIR_NAME or L.PANEL_WORN_NAME)
+        or questName(step.quests and step.quests[1]))
     menu.title:SetTextColor(t[1], t[2], t[3])
     local top = 6 + math.ceil(menu.title:GetStringHeight()) + 4
     for i, it in ipairs(list) do
