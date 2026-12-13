@@ -18,7 +18,7 @@ local function check(cond, msg)
 end
 
 -- Frames: scripts and hooks kept, dots and dashes remembered with their points.
-local allDots = {}
+local allDots, allLines = {}, {}
 local function newFrame()
     local f = { scripts = {}, hooks = {}, level = 2, shown = true }
     function f:SetScript(k, fn) self.scripts[k] = fn end
@@ -32,7 +32,7 @@ local function newFrame()
         function l:SetTexture() end
         function l:SetThickness() end
         function l:SetDrawLayer() end
-        function l:SetVertexColor() end
+        function l:SetVertexColor(_, _, _, a) self.alpha = a end
         function l:SetStartPoint(_, _, x, y) self.x1, self.y1 = x, y end
         function l:SetEndPoint(_, _, x, y) self.x2, self.y2 = x, y end
         function l:Show() self.shown = true end
@@ -131,6 +131,10 @@ end
 check(inside, "all on the canvas")
 check(near(dots[1], W * 0.5, H * 0.5), "starting at the player")
 check(near(dots[#dots], W * 0.7, H * 0.5), "ending at the goal, to the east")
+local line
+for _, l in ipairs(allLines) do if l.shown then line = l break end end
+check(line and line.alpha == 0.5 and math.abs(line.x1 - W * 0.5) < 15 and math.abs(line.x2 - W * 0.7) < 15,
+    "a half-see-through line under the dots, from the player to the goal")
 
 -- A way only guessed (a straight line): the goal's ring, no dots.
 path.straight = true

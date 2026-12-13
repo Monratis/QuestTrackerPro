@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.162
+
+- The route follows the roads in more places, Durotar among them.
+- A half-see-through line joins the dots of the way again, on the minimap and the world map.
+
 ## 1.0.0.161
 
 - The detailed route now knows the roads and keeps to them, even when the road is a little longer. Some areas (Durotar among them) are not covered yet.

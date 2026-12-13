@@ -1,5 +1,5 @@
 -- Quest Tracker Pro: the way the arrow leads (Arrow.lua) drawn on the maps - on the minimap, the walk ahead of the
--- player as a trail of dots; on the world map, the walk to the step (dots), a ride (its own colour, dashed) and on
+-- player as a half-see-through line with a trail of dots; on the world map, the walk to the step (the same), a ride (its own colour, dashed) and on
 -- through the next numbered steps (RouteMap.lua, fainter dashes), with the goal's name, distance and time at the top.
 -- Alt + click on the world map: a waypoint there; Alt + right click: gone, the route leads again.
 --
@@ -16,6 +16,7 @@ local sqrt, floor, min, max, sin, cos = math.sqrt, math.floor, math.min, math.ma
 local MEDIA = "Interface\\AddOns\\QuestTrackerPro\\Media\\"
 local SOLID = "Interface\\Buttons\\WHITE8X8"
 local SHADE = 0.75                      -- the dark underlay's alpha
+local LINE_ALPHA = 0.5                  -- the walk's line under its dots
 local RIDE_COLOR = { 0.4, 0.8, 1 }      -- a ship, zeppelin or lift leg
 
 local function settings() return QT.settings() end
@@ -101,6 +102,7 @@ local OUTDOOR = { [0] = 466 + 2 / 3, 400, 333 + 1 / 3, 266 + 2 / 3, 200, 133 + 1
 local INDOOR = { [0] = 300, 240, 180, 120, 80, 50 }
 local MINI_DOT, MINI_RIM = 3, 5     -- pixels: a dot and its dark rim
 local MINI_STEP = 9                 -- pixels from dot to dot
+local MINI_LINE = 3                 -- pixels: the line's width
 local MINI_GAP = 9                  -- pixels round the player's own arrow left free
 local MINI_RING = 13                -- pixels: the mark at the way's end
 local MINI_MAX = 70                 -- dots
@@ -109,6 +111,7 @@ local mini = {}
 do
     local holder, ring
     local dots, usedDots = {}, 0
+    local lines, used = {}, 0
     local lastPath, lastIdx, lastX, lastY, lastFacing, lastZoom, lastIndoors, lastColor
     local elapsed = 0
     local posBuf = {}
@@ -117,7 +120,8 @@ do
 
     local function clear()
         for i = 1, usedDots do dots[i]:Hide() end
-        usedDots = 0
+        for i = 1, used do lines[i]:Hide() end
+        used, usedDots = 0, 0
         if ring then ring:Hide() end
     end
 
@@ -137,7 +141,7 @@ do
         d:Show()
     end
 
-    local r, g, b
+    local r, g, b_
 
     -- (world positions: x grows to the north, y to the west)
     local function screen(wx, wy)
@@ -153,6 +157,41 @@ do
         return inCircle(ax, ay, bx, by, half - 3) ~= nil
     end
 
+    -- The walk's line: each leg cut to the minimap, the first one starting clear of the player's arrow.
+    local function walk(path, idx, px, py)
+        local ax, ay = px, py
+        for i = idx, #path do
+            local b = path[i]
+            if not (i > idx and path[i - 1].link) and used < MINI_MAX then
+                local x1, y1 = screen(ax, ay)
+                local x2, y2 = screen(b.x, b.y)
+                local t0, t1
+                if square then t0, t1 = inSquare(x1, y1, x2, y2, half - 3)
+                else t0, t1 = inCircle(x1, y1, x2, y2, half - 3) end
+                if t0 and i == idx then
+                    local len = sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+                    t0 = max(t0, MINI_GAP / len)
+                end
+                if t0 and t0 < t1 then
+                    used = used + 1
+                    local l = lines[used]
+                    if not l then
+                        l = holder:CreateLine(nil, "OVERLAY")
+                        l:SetTexture(SOLID)
+                        lines[used] = l
+                    end
+                    l:SetDrawLayer("OVERLAY", -6)
+                    l:SetThickness(MINI_LINE)
+                    l:SetVertexColor(r, g, b_, LINE_ALPHA)
+                    l:SetStartPoint("CENTER", Minimap, x1 + (x2 - x1) * t0, y1 + (y2 - y1) * t0)
+                    l:SetEndPoint("CENTER", Minimap, x1 + (x2 - x1) * t1, y1 + (y2 - y1) * t1)
+                    l:Show()
+                end
+            end
+            ax, ay = b.x, b.y
+        end
+    end
+
     local function bead(wx, wy)
         local x, y = screen(wx, wy)
         local edge = half - 3
@@ -163,7 +202,7 @@ do
         end
         if x * x + y * y < MINI_GAP * MINI_GAP or usedDots >= MINI_MAX * 2 then return end
         dot(x, y, MINI_RIM, -4, 0, 0, 0, SHADE)
-        dot(x, y, MINI_DOT, -2, r, g, b, 0.95)
+        dot(x, y, MINI_DOT, -2, r, g, b_, 0.95)
     end
 
     function mini.update(force)
@@ -206,9 +245,12 @@ do
         if rotate then sn, cs = sin(-facing), cos(-facing) end
         square = GetMinimapShape and GetMinimapShape() == "SQUARE"
         ppx, ppy = p.wx, p.wy
-        r, g, b = c[1], c[2], c[3]
+        r, g, b_ = c[1], c[2], c[3]
         clear()
-        if not path.straight then beads(path, idx, p.wx, p.wy, MINI_STEP / k, bead, onMap) end
+        if not path.straight then
+            walk(path, idx, p.wx, p.wy)
+            beads(path, idx, p.wx, p.wy, MINI_STEP / k, bead, onMap)
+        end
         -- The way's end, once it is on the minimap.
         local goal = path[#path]
         local gx, gy = screen(goal.x, goal.y)
@@ -224,7 +266,7 @@ do
                 ring:SetTexture(MEDIA .. "Ring")
                 ring:SetSize(MINI_RING, MINI_RING)
             end
-            ring:SetVertexColor(r, g, b, 1)
+            ring:SetVertexColor(r, g, b_, 1)
             ring:ClearAllPoints()
             ring:SetPoint("CENTER", Minimap, "CENTER", gx, gy)
             ring:Show()
@@ -245,6 +287,7 @@ end
 ---------------------------------------------------------------------------
 local DOT, RIM = 3.5, 5.5       -- UI units: the walk's dots and their dark rim
 local STEP = 10                 -- UI units from dot to dot
+local LINE_WIDTH = 3            -- UI units: the walk's line
 local THICK_NEXT = 1.8
 local EDGE = 2.2                -- UI units the underlay is wider than its line
 local RING = 18
@@ -430,6 +473,24 @@ do
         local col = accent()
         -- The walk ahead: dots (their spacing in yards, from how the map scales them here).
         if not path.straight then
+            -- (the line under the dots, cut to the box: scaled to a square of half side 1 to clip it)
+            local mx, my, hx, hy = (cw0 + cw1) / 2, (ch0 + ch1) / 2, (cw1 - cw0) / 2, (ch1 - ch0) / 2
+            local ax, ay = here0x, here0y
+            for i = idx, #path do
+                local bx, by = proj(path[i].x, path[i].y)
+                if ax and bx and not (i > idx and path[i - 1].link) and used < MAP_MAX then
+                    local t0, t1 = inSquare((ax - mx) / hx, (ay - my) / hy, (bx - mx) / hx, (by - my) / hy, 1)
+                    if t0 then
+                        local l = line(-6)
+                        l:SetStartPoint("TOPLEFT", canvas, ax + (bx - ax) * t0, -(ay + (by - ay) * t0))
+                        l:SetEndPoint("TOPLEFT", canvas, ax + (bx - ax) * t1, -(ay + (by - ay) * t1))
+                        l:SetThickness(LINE_WIDTH * ui)
+                        l:SetVertexColor(col[1], col[2], col[3], LINE_ALPHA)
+                        l:Show()
+                    end
+                end
+                ax, ay = bx, by
+            end
             local x1, y1 = proj(p.wx + 100, p.wy)
             local perYard = x1 and sqrt((x1 - here0x) ^ 2 + (y1 - here0y) ^ 2) / 100 or 0
             if perYard > 0 then
