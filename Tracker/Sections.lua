@@ -13,6 +13,7 @@ local pointTo, settings, toast, zone = S.pointTo, S.settings, S.toast, S.zone
 -- nil for none. Battlegrounds are in the database's dungeons too: not counted.
 do
 local BATTLEGROUNDS = { [2597] = true, [3277] = true, [3358] = true, [3820] = true, [4384] = true, [4710] = true }
+C.BATTLEGROUNDS = BATTLEGROUNDS -- (QuestGear.lua)
 local CHAIN_DEPTH = 15
 local questDungeonCache = {}
 function C.questDungeon(id)

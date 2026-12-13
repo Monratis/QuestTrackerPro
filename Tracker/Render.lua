@@ -408,6 +408,48 @@ local function createFrame()
     C.head.text:SetJustifyH("CENTER")
     C.head.text:SetWordWrap(false)
 
+    -- The upgrade window's button (Auction/UpgradeWindow.lua), left of the fold arrow while the feature is on.
+    local up = CreateFrame("Button", nil, C.head)
+    up:SetSize(16, 16)
+    up:SetPoint("RIGHT", C.head.arrow, "LEFT", -5, 0)
+    up.bg = up:CreateTexture(nil, "BACKGROUND")
+    up.bg:SetAllPoints()
+    up.icon = up:CreateTexture(nil, "ARTWORK")
+    up.icon:SetTexture("Interface\\AddOns\\QuestTrackerPro\\Media\\UpArrow")
+    up.icon:SetSize(11, 11)
+    up.icon:SetPoint("CENTER")
+    local function paintUp(hot)
+        up.bg:SetColorTexture(C.done[1], C.done[2], C.done[3], hot and 0.32 or 0.14)
+        up.icon:SetVertexColor(C.done[1], C.done[2], C.done[3], hot and 1 or 0.9)
+    end
+    up.paint = paintUp
+    up:SetScript("OnEnter", function(self)
+        C.hideCard()
+        paintUp(true)
+        GameTooltip:SetOwner(self, C.tipSideFor(C.head) == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
+        GameTooltip:SetText(L.UP_BUTTON)
+        GameTooltip:AddLine(L.UP_BUTTON_TIP, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    up:SetScript("OnLeave", function()
+        paintUp(false)
+        ns.HideTooltip()
+    end)
+    up:SetScript("OnClick", function()
+        ns.HideTooltip()
+        if ns.UpgradeWindow then ns.UpgradeWindow.Toggle() end
+    end)
+    up:Hide()
+    C.head.up = up
+    -- Shown while the feature is on. Returns what the title has to keep clear on the right: its anchor and width.
+    local function placeUp()
+        local on = ns.UpgradeWindow ~= nil and ns.UpgradeWindow.Enabled()
+        up:SetShown(on)
+        if not on then return C.head.arrow, 0 end
+        paintUp(up:IsMouseOver())
+        return up, 21
+    end
+
     -- The fold arrow at the right of the bar points down when open and right when folded (the fold animation
     -- turns it); dim, accent while the mouse is over the bar.
     function C.updateHeaderFold(hot)
@@ -424,6 +466,7 @@ local function createFrame()
             if C.head.updateCountColor then C.head.updateCountColor(questCount) end
         end
         local hs = C.header
+        local rightOf, upW = placeUp()
         C.head.text:SetWidth(0) -- only the centred header sets a width of its own
         if hs and hs.align == "left" then
             -- The theme's own header: its icon, the title flush left, the count in brackets right after it.
@@ -445,7 +488,7 @@ local function createFrame()
             C.head.text:SetPoint("LEFT", C.PAD + isz + 5, 0)
             C.head.count:ClearAllPoints()
             C.head.count:SetPoint("LEFT", C.head.text, "LEFT", math.ceil(C.head.text:GetStringWidth() or 0) + 6, 0)
-            C.head.text:SetPoint("RIGHT", C.head.arrow, "LEFT", -6, 0)
+            C.head.text:SetPoint("RIGHT", rightOf, "LEFT", -6, 0)
             return
         end
         if hs and hs.align == "center" then
@@ -454,7 +497,7 @@ local function createFrame()
             if questCount ~= nil then C.head.count:SetText(("(%d/40)"):format(questCount)) end
             local barW = C.frame:GetWidth() or C.WIDTH
             local countW = math.ceil(C.head.count:GetStringWidth() or 0)
-            local side = C.PAD + 12 + 6 -- room for the fold arrow, kept on both sides so the group stays centred
+            local side = C.PAD + 12 + 6 + upW -- room for the buttons, kept on both sides so the group stays centred
             local maxW = math.max(20, barW - 2 * side - countW - 5)
             local titleW = math.ceil((C.head.text.GetUnboundedStringWidth and C.head.text:GetUnboundedStringWidth())
                 or C.head.text:GetStringWidth() or 0)
@@ -474,7 +517,7 @@ local function createFrame()
         C.head.count:SetPoint("LEFT", C.PAD, 0)
         local countW = math.ceil(C.head.count:GetStringWidth() or 0)
         local leftInset = C.PAD + countW + 6
-        local rightInset = C.PAD + 12 + 6
+        local rightInset = C.PAD + 12 + 6 + upW
         local symInset = math.max(leftInset, rightInset)
         local barW = C.frame:GetWidth() or C.WIDTH
         local titleW = math.ceil((C.head.text.GetUnboundedStringWidth and C.head.text:GetUnboundedStringWidth())
@@ -827,9 +870,11 @@ local function createFrame()
     end)
 
     function C.skinTracker()
+        if C.head.up and C.head.up.paint then C.head.up.paint(false) end
         if not C.frame then return end
         -- (the arrow's panel beside it wears the same look)
         if ns.ArrowPanel and ns.ArrowPanel.Restyle then C_Timer.After(0, ns.ArrowPanel.Restyle) end
+        if ns.UpgradeWindow then C_Timer.After(0, ns.UpgradeWindow.Restyle) end
         if not C.frame:IsMouseOver() then C.frame:SetAlpha(C.windowAlpha or 1) end
         local hi = (C.backdrop and C.backdrop.headerInset) or 1
         C.applySize()

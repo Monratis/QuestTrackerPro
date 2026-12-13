@@ -582,8 +582,9 @@ local function readyAt(questLevel)
 end
 
 -- allowSkill: profession quests too (the caller checks the skill itself). assume: a quest of the log counted as
--- handed in already (what its turn-in opens: Route.lua's follow-up quests).
-local function canTake(id, level, hidden, allowSkill, assume)
+-- handed in already (what its turn-in opens: Route.lua's follow-up quests). anyPre: the quests before it are not
+-- asked about (QuestGear.lua follows the chain itself).
+local function canTake(id, level, hidden, allowSkill, assume, anyPre)
     if onQuest(id) or done(id) then return false end
     local done = assume and function(q) return q == assume or done(q) end or done
     if hidden and hidden[id] then return false end
@@ -594,13 +595,13 @@ local function canTake(id, level, hidden, allowSkill, assume)
     local maxLevel = field(Q, id, "requiredMaxLevel")
     if maxLevel and maxLevel > 0 and level > maxLevel then return false end
     if not allowSkill and field(Q, id, "requiredSkill") then return false end -- profession quests: not worth guessing
-    local group = field(Q, id, "preQuestGroup")
+    local group = not anyPre and field(Q, id, "preQuestGroup")
     if type(group) == "table" then
         for _, q in ipairs(group) do
             if not done(q) then return false end
         end
     end
-    local single = field(Q, id, "preQuestSingle")
+    local single = not anyPre and field(Q, id, "preQuestSingle")
     if type(single) == "table" and #single > 0 then
         local any = false
         for _, q in ipairs(single) do

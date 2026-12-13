@@ -56,7 +56,7 @@ do
     local CLASS_WEAPONS = {
         WARRIOR = { [0]=1, [1]=1, [2]=1, [3]=1, [4]=1, [5]=1, [6]=20, [7]=1, [8]=1, [10]=1, [13]=1, [15]=1, [16]=1, [18]=1 },
         PALADIN = { [0]=1, [1]=1, [4]=1, [5]=1, [6]=20, [7]=1, [8]=1 },
-        HUNTER  = { [0]=1, [1]=1, [2]=1, [3]=1, [6]=20, [7]=1, [8]=1, [10]=1, [13]=1, [15]=1, [18]=1 },
+        HUNTER  = { [0]=1, [1]=1, [2]=1, [3]=1, [6]=20, [7]=1, [8]=1, [10]=1, [13]=1, [15]=1, [16]=1, [18]=1 },
         ROGUE   = { [0]=1, [2]=1, [3]=1, [4]=1, [7]=1, [13]=1, [15]=1, [16]=1, [18]=1 },
         PRIEST  = { [4]=1, [10]=1, [15]=1, [19]=1 },
         SHAMAN  = { [0]=1, [1]=20, [4]=1, [5]=20, [10]=1, [13]=1, [15]=1 },
@@ -262,6 +262,15 @@ do
         return true
     end
     C.canUse = checkItemUsability -- (also asked by the auction upgrades)
+
+    -- Whether this class can ever hold a weapon of this kind at this level: known without the item, so the upgrade
+    -- searches drop the others before asking the server about them.
+    function C.classWields(subClassID, level)
+        local allowed = CLASS_WEAPONS[currentClass() or ""]
+        if not allowed then return true end
+        local needed = allowed[subClassID]
+        return needed ~= nil and level >= needed
+    end
 
     -- Nearest Weapon Master(s) or class trainer for an untrained upgrade: text, nearestNpcID.
     function C.trainInfo(u)

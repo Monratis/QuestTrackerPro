@@ -177,7 +177,14 @@ local w = { [11] = { score = 5, itemID = 20 }, [12] = { score = 8, itemID = 21 }
 local delta = A.Compare({ invType = "INVTYPE_FINGER", score = 9, itemID = 22 }, w, false)
 check(delta == 4, "a ring replaces the weaker one")
 delta = A.Compare({ invType = "INVTYPE_FINGER", score = 9, itemID = 21 }, w, false)
-check(delta == 1, "a second copy of a ring can only replace the first")
+check(delta == 4, "a second copy bought at auction fills the weaker slot")
+delta = A.Compare({ invType = "INVTYPE_FINGER", score = 9, itemID = 21, questID = 5 }, w, false)
+check(delta == 1, "a quest pays out once: its copy only replaces the first")
+local tooltips = _G.C_TooltipInfo
+_G.C_TooltipInfo = { GetHyperlink = function() return { lines = { { leftText = "Ring" }, { leftText = "Unique-Equipped" } } } end }
+delta = A.Compare({ invType = "INVTYPE_FINGER", score = 9, itemID = 21, link = "item:21" }, w, false)
+check(delta == 1, "a unique ring is not worn twice")
+_G.C_TooltipInfo = tooltips
 w = { [16] = { score = 30, itemID = 30, invType = "INVTYPE_2HWEAPON" } }
 check(A.Compare({ invType = "INVTYPE_SHIELD", score = 40, itemID = 31 }, w, false) == nil,
     "no off hand beside a two-hander")
@@ -192,6 +199,81 @@ check(sum == 10, "stats times weights, a percent of crit, and the armor share")
 sum = A.WeighStats({ ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 10 },
     { classID = 2, invType = "INVTYPE_WEAPON" }, weights, 3, 1)
 check(sum == 30, "a weapon by its damage per second")
+
+-- The upgrade window: quest rewards work without Auctionator, and what was on sale is kept between its searches
+local function window()
+    result = nil
+    A.Find(function() end, function(done, how) result = { how = how, job = done } end,
+        { owner = "panel", reuse = true, quests = function() return { { itemID = 2, questID = 5, steps = 0 } } end })
+    local guard = 0
+    while driver.shown and guard < 10000 do
+        guard = guard + 1
+        clock = clock + 0.01
+        driver.update()
+    end
+end
+local auctionator = _G.Auctionator
+_G.Auctionator = nil
+A.Forget()
+window()
+check(result.how == "done" and #result.job.found == 0 and result.job.empty and #result.job.questFound == 1,
+    "without Auctionator the quest rewards are still compared")
+_G.Auctionator = auctionator
+window()
+local before = #result.job.found
+check(before > 0 and #result.job.questFound == 1, "nothing empty was kept: the auctions show once Auctionator is there")
+local function foundByID()
+    local out = {}
+    for _, item in ipairs(result.job.found) do out[item.itemID] = item end
+    return out
+end
+local shown = foundByID()[2]
+auctionator.Database.db["2"].m = 7
+auctionator.Database.db["3"] = nil
+window()
+check(foundByID()[2].price == 7 and not foundByID()[3], "kept candidates take today's prices, sold out ones go")
+check(shown.price ~= 7 and foundByID()[2] ~= shown, "a new search does not write into the list on the screen")
+before = #result.job.found
+worn[1] = "item:2"
+window()
+check(#result.job.found < before and #result.job.questFound == 0, "a change of gear compares again")
+A.Forget()
+window()
+for _, item in ipairs(result.job.found) do check(item.itemID ~= 2, "a new scan drops what was kept") end
+worn[1] = "item:1"
+
+-- Scores kept between sessions: what is known to be no upgrade is not even asked about
+local weightsNow = { Agility = 1 }
+_G.PawnGetAllStatValues = function() return weightsNow end
+local asked = {}
+local getInfo = _G.C_Item.GetItemInfo
+_G.C_Item.GetItemInfo = function(link)
+    asked[idOf(link)] = true
+    return getInfo(link)
+end
+for _, key in ipairs({ "2", "4", "6" }) do _G.Auctionator.Database.db[key] = { m = 10, h = { ["101"] = 1 } } end
+A.ForgetScores()
+A.Forget()
+find()
+local first, stored = #result.job.found, settings.upgradeScores
+check(stored and stored.items["item:4"] and not stored.items["item:6"],
+    "scores are kept for wearable items, unwearable items are skipped without scoring")
+asked = {}
+A.ForgetScores() -- (as after a relog: nothing but the saved variables)
+A.Forget()
+find()
+check(#result.job.found == first and not asked[4] and asked[2],
+    "a known item that is no upgrade is not asked about again, an upgrade is")
+weightsNow = { Agility = 2 }
+find()
+check(settings.upgradeScores ~= stored and asked[4], "changed weights drop what was kept")
+_G.C_Item.GetItemInfo, _G.PawnGetAllStatValues = getInfo, nil
+
+-- A shield is not what a one-hand weapon replaces
+w = { [16] = { score = 30, itemID = 30, invType = "INVTYPE_WEAPON" },
+    [17] = { score = 5, itemID = 31, invType = "INVTYPE_SHIELD" } }
+check(A.Compare({ invType = "INVTYPE_WEAPON", score = 20, itemID = 32 }, w, true) == -10,
+    "a one-hander is measured against the weapon, not the shield")
 
 -- Nothing to score with
 _G.PawnGetAllScalesEx = function() return {} end
@@ -252,15 +334,16 @@ check(not A.Wearable("item:2"), "a kind the character cannot wear")
 tip = { { leftText = "Helm", leftColor = white }, { leftText = "Classes: Priest", leftColor = red } }
 check(not A.Wearable("item:2"), "another class only")
 
--- Bags for everyone, ammo only for a hunter's ranged weapon
+-- Ordinary bags are ignored; quivers and ammo only for a hunter's ranged weapon
 items[500] = { "Big Bag", "INVTYPE_BAG", 1, 0, 1, 0 }
 items[501] = { "Sharp Arrow", "INVTYPE_NON_EQUIP_IGNORE", 6, 2, 1, 0 }
 items[502] = { "Heavy Shot", "INVTYPE_NON_EQUIP_IGNORE", 6, 3, 1, 0 }
 items[503] = { "Bow", "INVTYPE_RANGED", 2, 2, 1, 1 }
 items[504] = { "Old Arrow", "INVTYPE_NON_EQUIP_IGNORE", 6, 2, 1, 0 }
-for i = 500, 502 do db[tostring(i)] = { m = 5, h = { ["101"] = 5 } } end
+items[506] = { "Quick Quiver", "INVTYPE_QUIVER", 11, 2, 1, 0 }
+for _, id in ipairs({ 500, 501, 502, 506 }) do db[tostring(id)] = { m = 5, h = { ["101"] = 5 } } end
 local tips = { [500] = "10 Slot Bag", [501] = "Adds 7.5 damage per second", [502] = "Adds 9 damage per second",
-    [504] = "Adds 5 damage per second" }
+    [504] = "Adds 5 damage per second", [506] = "12 Slot Quiver" }
 _G.C_TooltipInfo = { GetHyperlink = function(link)
     return { lines = { { leftText = "x", leftColor = white }, { leftText = tips[idOf(link)] or "", leftColor = white } } }
 end }
@@ -276,15 +359,148 @@ local function extras()
     return out
 end
 local mine = extras()
-check(mine[500] and mine[500].delta == 10, "a bag for an empty bag slot")
-check(not mine[501] and not mine[502], "no ammo for a rogue")
+check(not mine[500], "ordinary bags are not listed for a rogue")
+check(not mine[501] and not mine[502] and not mine[506], "no ammo or quiver for a rogue")
 _G.UnitClass = function() return "Hunter", "HUNTER" end
 mine = extras()
+check(not mine[500], "ordinary bags are not listed for a hunter either")
 check(mine[501] and mine[501].delta == 2.5, "better arrows for a hunter with a bow")
+check(mine[506] and mine[506].delta == 12, "quiver for a hunter with a bow")
 check(not mine[502], "no bullets for a bow")
 _G.UnitClass = function() return "Rogue", "ROGUE" end
 worn[18], worn[0], worn[31] = nil, nil, nil
 _G.C_TooltipInfo, _G.C_Container = nil, nil
+
+-- Input filtering & deduplication: shields/relics/offhands, unwearable items not scored, suffixes grouped per itemID
+items[600] = { "Tower Shield", "INVTYPE_SHIELD", 4, 6, 10, 50 }
+items[601] = { "Libram of Hope", "INVTYPE_RELIC", 4, 7, 10, 50 }
+items[602] = { "Offhand Shiv", "INVTYPE_WEAPONOFFHAND", 2, 15, 10, 50 }
+items[603] = { "High Suffixed", "INVTYPE_HEAD", 4, 2, 60, 99 }
+local origDB = _G.Auctionator.Database.db
+local origBonuses = _G.Auctionator.Utilities.SuffixBonusIDs
+local origReqLoad = _G.C_Item.RequestLoadItemDataByID
+local origPawnData = _G.PawnGetItemData
+local origGetInfo = _G.C_Item.GetItemInfo
+
+_G.Auctionator.Utilities.SuffixBonusIDs = { [1234] = 7, [1235] = 8, [1236] = 9, [1237] = 10, [1238] = 11 }
+local scoredIDs, infoCalls, loadCalls = {}, {}, {}
+_G.PawnGetItemData = function(link)
+    local id = idOf(link)
+    if id then scoredIDs[id] = (scoredIDs[id] or 0) + 1 end
+    return origPawnData(link)
+end
+_G.C_Item.GetItemInfo = function(link)
+    local id = idOf(link)
+    if id then infoCalls[id] = (infoCalls[id] or 0) + 1 end
+    return origGetInfo(link)
+end
+_G.C_Item.RequestLoadItemDataByID = function(id)
+    loadCalls[id] = (loadCalls[id] or 0) + 1
+end
+
+_G.Auctionator.Database.db = {
+    ["2"] = { m = 10, h = { ["101"] = 1 } },
+    ["600"] = { m = 10, h = { ["101"] = 1 } },
+    ["601"] = { m = 10, h = { ["101"] = 1 } },
+    ["602"] = { m = 10, h = { ["101"] = 1 } },
+    ["gr:603:7"] = { m = 10, h = { ["101"] = 1 } },
+    ["gr:603:8"] = { m = 10, h = { ["101"] = 1 } },
+    ["gr:603:9"] = { m = 10, h = { ["101"] = 1 } },
+    ["gr:603:10"] = { m = 10, h = { ["101"] = 1 } },
+    ["gr:603:11"] = { m = 10, h = { ["101"] = 1 } },
+}
+A.ForgetScores()
+A.Forget()
+find()
+check(not scoredIDs[600] and not scoredIDs[601] and not scoredIDs[603],
+    "shield, relic and unwearable level-60 suffixes are never scored for a level-20 rogue")
+check((infoCalls[600] or 0) == 0 and (infoCalls[601] or 0) == 0,
+    "shield and relic are dropped before GetItemInfo")
+check((infoCalls[603] or 0) == 1, "level-60 suffixed item checks base GetItemInfo once across all suffixes")
+local byFound = {}
+for _, item in ipairs(result.job.found) do byFound[item.itemID] = item end
+check(byFound[602] ~= nil, "offhand weapon is considered for a level-20 dual-wielding rogue")
+
+-- Wearing a two-hander skips offhand/shield/holdable before GetItemInfo or scoring
+worn[16] = "item:8"
+scoredIDs, infoCalls = {}, {}
+A.ForgetScores()
+A.Forget()
+find()
+check((infoCalls[602] or 0) == 0 and not scoredIDs[602],
+    "offhand weapon skipped before GetItemInfo when wearing a two-hander")
+worn[16] = "item:10"
+
+-- Mage drops offhand weapons, shields and relics at input; Warrior keeps shields; Paladin keeps libram
+_G.UnitClass = function() return "Mage", "MAGE" end
+scoredIDs, infoCalls = {}, {}
+A.ForgetScores()
+A.Forget()
+find()
+check((infoCalls[600] or 0) == 0 and (infoCalls[601] or 0) == 0 and (infoCalls[602] or 0) == 0,
+    "mage filters shields, relics and offhand weapons before GetItemInfo")
+
+_G.UnitClass = function() return "Warrior", "WARRIOR" end
+A.ForgetScores()
+A.Forget()
+find()
+byFound = {}
+for _, item in ipairs(result.job.found) do byFound[item.itemID] = item end
+check(byFound[600] ~= nil and byFound[601] == nil, "warrior keeps shield and drops paladin libram")
+
+_G.UnitClass = function() return "Paladin", "PALADIN" end
+A.ForgetScores()
+A.Forget()
+find()
+byFound = {}
+for _, item in ipairs(result.job.found) do byFound[item.itemID] = item end
+check(byFound[601] ~= nil and byFound[600] ~= nil, "paladin keeps libram and shield")
+
+-- Uncached base item with many suffixes only asks RequestLoadItemDataByID once per itemID
+_G.UnitClass = function() return "Rogue", "ROGUE" end
+items[700] = { "Uncached Helm", "INVTYPE_HEAD", 4, 2, 10, 20 }
+_G.Auctionator.Database.db = {
+    ["gr:700:7"] = { m = 10, h = { ["101"] = 1 } },
+    ["gr:700:8"] = { m = 10, h = { ["101"] = 1 } },
+    ["gr:700:9"] = { m = 10, h = { ["101"] = 1 } },
+    ["gr:700:10"] = { m = 10, h = { ["101"] = 1 } },
+    ["gr:700:11"] = { m = 10, h = { ["101"] = 1 } },
+}
+loadCalls, infoCalls = {}, {}
+_G.C_Item.GetItemInfo = function(link)
+    local id = idOf(link)
+    if id then infoCalls[id] = (infoCalls[id] or 0) + 1 end
+    if id == 700 then return nil end
+    return origGetInfo(link)
+end
+A.ForgetScores()
+A.Forget()
+find()
+check((loadCalls[700] or 0) == 1 and result.job.unread == 5,
+    "uncached item with 5 suffixes sends RequestLoadItemDataByID once, got " .. tostring(loadCalls[700]))
+
+-- Once an uncached item arrives on the next sweep, all 5 suffixes resolve cleanly
+local pass700 = 0
+loadCalls = {}
+_G.C_Item.GetItemInfo = function(link)
+    local id = idOf(link)
+    if id == 700 then
+        pass700 = pass700 + 1
+        if pass700 == 1 then return nil end
+    end
+    return origGetInfo(link)
+end
+A.ForgetScores()
+A.Forget()
+find()
+check((loadCalls[700] or 0) == 1 and result.job.unread == 0 and #result.job.found == 5,
+    "delayed item with 5 suffixes asks once and resolves all 5 suffixes once loaded")
+
+_G.Auctionator.Database.db = origDB
+_G.Auctionator.Utilities.SuffixBonusIDs = origBonuses
+_G.C_Item.RequestLoadItemDataByID = origReqLoad
+_G.PawnGetItemData = origPawnData
+_G.C_Item.GetItemInfo = origGetInfo
 
 print(string.format("Auction Tests finished: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end
