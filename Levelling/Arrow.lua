@@ -772,7 +772,10 @@ function A.Wanted()
     if wantedFor == st then return wanted, wantedKind, wantedName end
     wantedFor, wanted, wantedKind, wantedName = st, nil, nil, nil
     local QT = ns.QT
-    if st.kind == "take" and st.giverKind == 1 and st.giverId then
+    if st.kind == "repair" then
+        -- (only the name, for "Talk to": the mark over heads is for quests)
+        wantedName = st.label
+    elseif st.kind == "take" and st.giverKind == 1 and st.giverId then
         wanted, wantedKind, wantedName = { [st.giverId] = true }, "take", st.label
     elseif (st.kind == "turnin" or st.turnins) and QT and QT.field and QT.db then
         -- (a stop of turn-ins, or objectives with quests handed in at the same place: whom to hand them in to)
@@ -849,6 +852,7 @@ local function namesOf(list)
 end
 
 local function stepTitle(nx)
+    if nx.kind == "repair" then return L.ARROW_REPAIR:format(nx.label or "?") end
     if nx.kind == "take" then return L.ARROW_TAKE:format(namesOf(nx.quests), nx.label or "?") end
     if nx.kind == "turnin" then
         -- (several waiting here or right beside: all of them, before going on)
@@ -948,6 +952,18 @@ function follow()
     if target and not target.auto then
         -- (a waypoint for a quest that has moved on since: gone, the route again)
         if not (target.forQuest and served(target)) then return end
+        A.Clear()
+    end
+    -- Broken gear: the repairer, as the body for a ghost - before a waypoint, a pick or the route. (A right-click
+    -- skips it.)
+    local fix = ns.Repair and ns.Repair.Level() == 2 and Route and Route.Next and Route.Next(false)
+    if fix and fix.urgent and not skips[fix.key] then
+        if not (target and target.key == fix.key) then
+            if target then A.Clear() end
+            set(fix.map, fix.x, fix.y, stepTitle(fix), fix.key, fix)
+        end
+        return
+    elseif target and target.step and target.step.urgent then
         A.Clear()
     end
     local QT = ns.QT
