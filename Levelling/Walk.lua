@@ -172,8 +172,11 @@ local function costs(nav, cont, x, y, targets, done, live, player)
     nav.Costs(cont, fx, fy, list, finish, live)
 end
 
-local MESH_REACH = 1200  -- yards straight up to which the mesh finds the whole drawn way
-local MESH_AHEAD = 800   -- yards of a longer way it shapes
+-- The mesh knows walls and doorways but not roads: it draws only short ways, the graph (which keeps to the roads)
+-- the rest.
+local CITY_REACH = 1200  -- yards: in a city or on a mesa the mesh finds the whole drawn way
+local MESH_REACH = 250   -- yards straight up to which it does in the open country
+local MESH_AHEAD = 150   -- yards of a longer way it shapes
 
 local function distance(a, b)
     return sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
@@ -190,8 +193,16 @@ local function ahead(pts, yards)
     return #pts
 end
 
+-- A walk on a mesa's top (Thunder Bluff: over its bridges), on the mesh: fn(points), nil when it has none.
+local function onTop(from, x, y, tx, ty, fn, live)
+    local Mesh = ns.Mesh
+    if not (Mesh and Mesh.Has(from.cont)) then return fn(nil) end
+    Mesh.Path(from.cont, x, y, tx, ty, fn, live)
+end
+
 -- The walk from `from` to `to` (same continent) as world points, for the arrow: done(points, yards), nil when
--- given up. Through a city's entrance when either end is inside one; the straight line with no graph.
+-- given up. Through a city's entrance when either end is inside one; the straight line with no graph - such a guess
+-- is marked points.straight (no way to draw on the maps, Trail.lua).
 function Walk.Path(from, to, done, live)
     local nav = Walk.Api(from.cont)
     local fc, tc = enclosureOf(from, to, true), enclosureOf(to, from)
@@ -214,14 +225,43 @@ function Walk.Path(from, to, done, live)
         if tc then out[#out + 1] = { x = to.x, y = to.y, cave = tc.cave and true or nil } end
         -- (how far into the points the mesh shaped the way; the rest is the graph's)
         if refined then out.refined = refined + (fc and 1 or 0) + (fTop and 1 or 0) end
-        done(out, yards)
+        out.straight = pts.straight
+        -- (the stretches on a mesa's top, between a lift and the player or the place: the mesh's way there)
+        local function down()
+            if not tTop then return done(out, yards) end
+            onTop(from, tTop.x, tTop.y, to.x, to.y, function(m)
+                if m then
+                    local last = out[#out]
+                    out[#out] = nil -- (the place and the lift's top: the mesh's now)
+                    out[#out] = nil
+                    for _, p in ipairs(m) do out[#out + 1] = p end
+                    out[#out].cave = last.cave
+                end
+                done(out, yards)
+            end, live)
+        end
+        if not fTop then return down() end
+        onTop(from, from.x, from.y, fTop.x, fTop.y, function(m)
+            if m then
+                local shaped = {}
+                for i, p in ipairs(m) do shaped[i] = p end
+                local last = shaped[#shaped]
+                shaped[#shaped] = { x = last.x, y = last.y, z = last.z, link = fc.cave.lift }
+                for i = 3, #out do shaped[#shaped + 1] = out[i] end
+                shaped.straight = out.straight
+                if out.refined then shaped.refined = out.refined + #m - 2 end
+                out = shaped
+            end
+            down()
+        end, live)
     end
     local function known()
         if same(fc, tc) then
-            return done({ { x = from.x, y = from.y }, { x = to.x, y = to.y, cave = tc.cave and true or nil } })
+            return done({ { x = from.x, y = from.y }, { x = to.x, y = to.y, cave = tc.cave and true or nil },
+                straight = true })
         end
         if not (nav and nav.Path) then
-            return finish({ { x = a.x, y = a.y }, { x = b.x, y = b.y } })
+            return finish({ { x = a.x, y = a.y }, { x = b.x, y = b.y }, straight = true })
         end
         nav.Path(from.cont, a.x, a.y, b.x, b.y, finish, live)
     end
@@ -229,7 +269,9 @@ function Walk.Path(from, to, done, live)
     if not (nav and nav.Path and Mesh and Mesh.Has(from.cont)) then return known() end
     -- A city inside a mountain is all in the mesh (its gate, its streets): the whole way on it when it is near. A
     -- cave keeps its entrance (the arrow must know it goes in).
-    if (fc or tc) and not (fc and fc.cave) and not (tc and tc.cave) and distance(from, to) <= MESH_REACH then
+    -- (both on one mesa's top: the mesh has its bridges)
+    local mesa = same(fc, tc) and fc.cave and fc.cave.open
+    if (mesa or (fc or tc) and not (fc and fc.cave) and not (tc and tc.cave)) and distance(from, to) <= CITY_REACH then
         return Mesh.Path(from.cont, from.x, from.y, to.x, to.y, function(pts)
             if pts then done(pts) else known() end
         end, live)

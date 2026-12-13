@@ -26,6 +26,11 @@ ns.QT = {
     groups = function(...) return C.questGroups(...) end,
     -- Is the quest's objective of this name (a mob, an item) finished in the quest log?
     objectiveDone = objectiveDone, owned = function(id) return owned(id) end,
+    -- "id,id" of the items still to get before the quest's objective, "" when none.
+    -- An unlearned flight master on the way (FlightMasters.lua).
+    flightDetour = function(...) return C.flightDetour and C.flightDetour(...) end,
+    flightLearned = function(npc) return C.flightLearned and C.flightLearned(npc) end,
+    missingSteps = function(id) return C.missingSteps and (C.missingSteps(id)) or "" end,
     weeklyResetSeconds = function(...) return C.weeklyResetSeconds(...) end,
     weeklyShortTime = function(...) return C.weeklyShortTime(...) end,
     parseWeeklyRoutes = function(...) return C.parseWeeklyRoutes(...) end,

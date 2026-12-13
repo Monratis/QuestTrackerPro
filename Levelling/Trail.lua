@@ -1,10 +1,12 @@
 -- Quest Tracker Pro: the way the arrow leads (Arrow.lua) drawn on the maps - on the minimap, the walk ahead of the
--- player as a line; on the world map, the walk to the step (a line), a ride (its own colour, dashed) and on through
--- the next numbered steps (RouteMap.lua, fainter dashes), with the goal's name, distance and time at the top.
+-- player as a trail of dots; on the world map, the walk to the step (dots), a ride (its own colour, dashed) and on
+-- through the next numbered steps (RouteMap.lua, fainter dashes), with the goal's name, distance and time at the top.
 -- Alt + click on the world map: a waypoint there; Alt + right click: gone, the route leads again.
 --
--- Cost: nothing without a way. With one: the minimap's line is placed again only when the player moved or turned or
--- the minimap zoomed (a few dozen pieces, no new tables); the world map only while it shows, at most twice a
+-- A way only guessed (path.straight: no real walk known) is not drawn, only its goal's ring.
+--
+-- Cost: nothing without a way. With one: the minimap's dots are placed again only when the player moved or turned or
+-- the minimap zoomed (a few dozen dots, no new tables); the world map only while it shows, at most twice a
 -- second and only when something changed.
 local _, ns = ...
 local QT = ns.QT
@@ -32,17 +34,29 @@ local function on()
     return ns.Arrow and ns.Arrow.Path and true or false
 end
 
--- Calls fn(ax, ay, bx, by, link) for each leg of the way still ahead of the player (px, py): from the player to
--- path[idx], then on to the end (link: a lift or a tram, not walked). Stops after `limit` yards or when fn says so.
-local function legs(path, idx, px, py, limit, fn)
-    local ax, ay, gone = px, py, 0
-    for i = idx, #path do
-        local b = path[i]
-        local link = i > idx and path[i - 1].link and true or false
-        if fn(ax, ay, b.x, b.y, link) then return end
-        if not link then gone = gone + sqrt((b.x - ax) ^ 2 + (b.y - ay) ^ 2) end
-        if gone > limit then return end
-        ax, ay = b.x, b.y
+-- The walk still ahead as dots: calls fn(x, y) every `step` yards, counted back from the way's end to the player
+-- (px, py), so they stay where they are on the ground as the player walks. Lift and tram legs are left out.
+-- wanted(ax, ay, bx, by): false skips a leg's dots (off the map).
+local function beads(path, idx, px, py, step, fn, wanted)
+    local carry = 0
+    for i = #path, idx, -1 do
+        local a = path[i]
+        local bx, by, link = px, py, false
+        if i > idx then
+            local b = path[i - 1]
+            bx, by, link = b.x, b.y, b.link
+        end
+        if not link then
+            local len = sqrt((bx - a.x) ^ 2 + (by - a.y) ^ 2)
+            if len > 0 then
+                if not wanted or wanted(a.x, a.y, bx, by) then
+                    for t = carry, len - 0.001, step do
+                        fn(a.x + (bx - a.x) * t / len, a.y + (by - a.y) * t / len)
+                    end
+                end
+                carry = (carry - len) % step
+            end
+        end
     end
 end
 
@@ -85,15 +99,16 @@ end
 ---------------------------------------------------------------------------
 local OUTDOOR = { [0] = 466 + 2 / 3, 400, 333 + 1 / 3, 266 + 2 / 3, 200, 133 + 1 / 3 }
 local INDOOR = { [0] = 300, 240, 180, 120, 80, 50 }
-local MINI_WIDTH, MINI_EDGE = 3, 5  -- pixels: the line and its dark underlay
+local MINI_DOT, MINI_RIM = 3, 5     -- pixels: a dot and its dark rim
+local MINI_STEP = 9                 -- pixels from dot to dot
 local MINI_GAP = 9                  -- pixels round the player's own arrow left free
 local MINI_RING = 13                -- pixels: the mark at the way's end
-local MINI_MAX = 70                 -- pieces
+local MINI_MAX = 70                 -- dots
 
 local mini = {}
 do
     local holder, ring
-    local lines, dots, used, usedDots = {}, {}, 0, 0
+    local dots, usedDots = {}, 0
     local lastPath, lastIdx, lastX, lastY, lastFacing, lastZoom, lastIndoors, lastColor
     local elapsed = 0
     local posBuf = {}
@@ -101,26 +116,9 @@ do
     local k, half, sn, cs, rotate, square, ppx, ppy
 
     local function clear()
-        for i = 1, used do lines[i]:Hide() end
         for i = 1, usedDots do dots[i]:Hide() end
-        used, usedDots = 0, 0
+        usedDots = 0
         if ring then ring:Hide() end
-    end
-
-    local function stroke(x1, y1, x2, y2, width, level, r, g, b, a)
-        used = used + 1
-        local l = lines[used]
-        if not l then
-            l = holder:CreateLine(nil, "OVERLAY")
-            l:SetTexture(SOLID)
-            lines[used] = l
-        end
-        l:SetDrawLayer("OVERLAY", level)
-        l:SetThickness(width)
-        l:SetVertexColor(r, g, b, a)
-        l:SetStartPoint("CENTER", Minimap, x1, y1)
-        l:SetEndPoint("CENTER", Minimap, x2, y2)
-        l:Show()
     end
 
     local function dot(x, y, size, level, r, g, b, a)
@@ -140,22 +138,6 @@ do
     end
 
     local r, g, b
-    -- One piece with round ends, over its underlay (all underlays below all lines).
-    local function piece(x1, y1, x2, y2)
-        if used >= MINI_MAX * 2 then return end
-        stroke(x1, y1, x2, y2, MINI_EDGE, -4, 0, 0, 0, SHADE)
-        dot(x1, y1, MINI_EDGE, -4, 0, 0, 0, SHADE)
-        dot(x2, y2, MINI_EDGE, -4, 0, 0, 0, SHADE)
-        stroke(x1, y1, x2, y2, MINI_WIDTH, -2, r, g, b, 1)
-        dot(x1, y1, MINI_WIDTH, -2, r, g, b, 1)
-        dot(x2, y2, MINI_WIDTH, -2, r, g, b, 1)
-    end
-
-    local function part(ax, ay, bx, by, t0, t1)
-        if t1 - t0 > 0.001 then
-            piece(ax + (bx - ax) * t0, ay + (by - ay) * t0, ax + (bx - ax) * t1, ay + (by - ay) * t1)
-        end
-    end
 
     -- (world positions: x grows to the north, y to the west)
     local function screen(wx, wy)
@@ -164,24 +146,24 @@ do
         return dx, dy
     end
 
-    local function leg(wx1, wy1, wx2, wy2, link)
-        if link then return end
+    local function onMap(wx1, wy1, wx2, wy2)
         local ax, ay = screen(wx1, wy1)
         local bx, by = screen(wx2, wy2)
-        local t0, t1
+        if square then return inSquare(ax, ay, bx, by, half - 3) ~= nil end
+        return inCircle(ax, ay, bx, by, half - 3) ~= nil
+    end
+
+    local function bead(wx, wy)
+        local x, y = screen(wx, wy)
+        local edge = half - 3
         if square then
-            t0, t1 = inSquare(ax, ay, bx, by, half - 3)
-        else
-            t0, t1 = inCircle(ax, ay, bx, by, half - 3)
+            if x < -edge or x > edge or y < -edge or y > edge then return end
+        elseif x * x + y * y > edge * edge then
+            return
         end
-        if not t0 then return end
-        local g0, g1 = inCircle(ax, ay, bx, by, MINI_GAP)
-        if g0 then
-            part(ax, ay, bx, by, t0, min(t1, g0))
-            part(ax, ay, bx, by, max(t0, g1), t1)
-        else
-            part(ax, ay, bx, by, t0, t1)
-        end
+        if x * x + y * y < MINI_GAP * MINI_GAP or usedDots >= MINI_MAX * 2 then return end
+        dot(x, y, MINI_RIM, -4, 0, 0, 0, SHADE)
+        dot(x, y, MINI_DOT, -2, r, g, b, 0.95)
     end
 
     function mini.update(force)
@@ -190,13 +172,13 @@ do
             path, idx = ns.Arrow.Path()
         end
         if not (path and idx and #path >= 2) then
-            if used > 0 then clear() end
+            if usedDots > 0 or ring then clear() end
             lastPath = nil
             return
         end
         local p = QT.playerPos(posBuf)
         if not (p and p.cont and p.wx) then
-            if used > 0 then clear() end
+            clear()
             return
         end
         local zoom = Minimap:GetZoom() or 0
@@ -226,7 +208,7 @@ do
         ppx, ppy = p.wx, p.wy
         r, g, b = c[1], c[2], c[3]
         clear()
-        legs(path, idx, p.wx, p.wy, reach * 3, leg)
+        if not path.straight then beads(path, idx, p.wx, p.wy, MINI_STEP / k, bead, onMap) end
         -- The way's end, once it is on the minimap.
         local goal = path[#path]
         local gx, gy = screen(goal.x, goal.y)
@@ -261,11 +243,12 @@ end
 ---------------------------------------------------------------------------
 -- The world map: a line to the step, then dashes on through the next steps
 ---------------------------------------------------------------------------
-local DASH, GAP = 7, 5          -- UI units
-local THICK, THICK_NEXT = 3, 1.8
+local DOT, RIM = 3.5, 5.5       -- UI units: the walk's dots and their dark rim
+local STEP = 10                 -- UI units from dot to dot
+local THICK_NEXT = 1.8
 local EDGE = 2.2                -- UI units the underlay is wider than its line
 local RING = 18
-local MAP_MAX = 400             -- pieces (each with its underlay)
+local MAP_MAX = 400             -- pieces or dots (each with its underlay)
 
 local world = {}
 do
@@ -326,8 +309,8 @@ do
         if ring then ring:Hide() end
     end
 
-    -- Dashes from (ax, ay) to (bx, by), canvas pixels; dash and gap in pixels (dash longer than the leg: a solid
-    -- piece with round ends). edge: how much wider the dark underlay is.
+    -- Dashes from (ax, ay) to (bx, by), canvas pixels; dash and gap in pixels. edge: how much wider the dark
+    -- underlay is.
     -- (ox, oy: where the clip box starts on the canvas; the points come relative to it)
     local function dashes(ax, ay, bx, by, dash, gap, thick, edge, r, g, b, a, w, h, ox, oy)
         ox, oy = ox or 0, oy or 0
@@ -353,11 +336,6 @@ do
                     l:SetThickness(width)
                     l:SetVertexColor(cr, cg, cb, ca)
                     l:Show()
-                    -- (a solid leg: round ends, so the turns have no notches)
-                    if dash >= len then
-                        dot(x1 + ox, y1 + oy, width, level, cr, cg, cb, ca)
-                        dot(x2 + ox, y2 + oy, width, level, cr, cg, cb, ca)
-                    end
                 end
             end
             t = t + dash + gap
@@ -431,7 +409,7 @@ do
         local here0x, here0y
         if proj then here0x, here0y = proj(p.wx, p.wy) end
         if not (proj and idx and here0x) then
-            if used > 0 then clear() end
+            clear()
             drawnKey = nil
             return
         end
@@ -450,32 +428,27 @@ do
             end
         end
         local col = accent()
-        local dashPx, gapPx = DASH * ui, GAP * ui
-        -- The walk ahead: a line through the way's points (points a few pixels apart skipped).
-        local lastPX, lastPY = here0x, here0y
-        local n, i = #path, idx - 1
-        legs(path, idx, p.wx, p.wy, 1e9, function(_, _, wx, wy, link)
-            i = i + 1
-            local x, y = proj(wx, wy)
-            if not x then
-                lastPX, lastPY = nil, nil
-                return
+        -- The walk ahead: dots (their spacing in yards, from how the map scales them here).
+        if not path.straight then
+            local x1, y1 = proj(p.wx + 100, p.wy)
+            local perYard = x1 and sqrt((x1 - here0x) ^ 2 + (y1 - here0y) ^ 2) / 100 or 0
+            if perYard > 0 then
+                beads(path, idx, p.wx, p.wy, STEP * ui / perYard, function(wx, wy)
+                    local x, y = proj(wx, wy)
+                    if not x or x < cw0 or y < ch0 or x > cw1 or y > ch1 or usedDots >= MAP_MAX * 2 then return end
+                    dot(x, y, RIM * ui, -4, 0, 0, 0, SHADE)
+                    dot(x, y, DOT * ui, -2, col[1], col[2], col[3], 0.95)
+                end)
             end
-            if not lastPX then
-                lastPX, lastPY = x, y
-                return
+        end
+        -- (a lift or a tram: not walked)
+        for i = idx, #path - 1 do
+            if path[i].link then
+                local ax, ay = proj(path[i].x, path[i].y)
+                local bx, by = proj(path[i + 1].x, path[i + 1].y)
+                dash(ax, ay, bx, by, 2 * ui, 4 * ui, THICK_NEXT * ui, RIDE_COLOR[1], RIDE_COLOR[2], RIDE_COLOR[3], 0.9)
             end
-            if link then
-                -- (a lift or a tram: not walked)
-                dash(lastPX, lastPY, x, y, 2 * ui, 4 * ui, THICK_NEXT * ui, RIDE_COLOR[1], RIDE_COLOR[2],
-                    RIDE_COLOR[3], 0.9)
-            elseif i < n and not path[i].link and (x - lastPX) ^ 2 + (y - lastPY) ^ 2 < (3 * ui) ^ 2 then
-                return
-            else
-                dash(lastPX, lastPY, x, y, 1e6, 0, THICK * ui, col[1], col[2], col[3], 1)
-            end
-            lastPX, lastPY = x, y
-        end)
+        end
         -- The first ride: a fainter dotted leg from the dock to where it lands (same continent).
         local from = path[#path]
         local aX, aY = proj(from.x, from.y)
@@ -598,5 +571,5 @@ ns.Trail = {
         mini.update(true)
         world.draw(true)
     end,
-    _legs = legs, _inCircle = inCircle, _inSquare = inSquare, -- (tests)
+    _beads = beads, _inCircle = inCircle, _inSquare = inSquare, -- (tests)
 }

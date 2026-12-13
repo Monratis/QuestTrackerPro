@@ -73,6 +73,15 @@ check(ns.FixItemField(16689, "npcDrops", own) == own, "QuestieDB data, when ther
 check(ns.FixItemField(16689, "name", "Magister's Mantle") == "Magister's Mantle", "other item fields untouched")
 check(ns.FixItemField(1, "npcDrops", nil) == nil, "other items untouched")
 
+-- Trial of the Sea Lion: each faction only its own lockbox (the database lists both factions' on the item).
+local realFaction = _G.UnitFactionGroup
+_G.UnitFactionGroup = function() return "Alliance" end
+check(ns.FixItemField(15882, "objectDrops", { 177790, 177844 })[1] == 177790, "Alliance: the Westfall lockbox")
+check(#ns.FixItemField(15883, "objectDrops", { 177792, 177794 }) == 1, "Alliance: one lockbox, not both")
+_G.UnitFactionGroup = function() return "Horde" end
+check(ns.FixItemField(15883, "objectDrops", { 177792, 177794 })[1] == 177794, "Horde: the Barrens lockbox")
+_G.UnitFactionGroup = realFaction
+
 -- Dungeon Map (EasyTank) is off by default for a new character.
 _G.QuestTrackerProDB = nil
 ns.db = nil

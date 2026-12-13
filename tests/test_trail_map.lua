@@ -17,8 +17,8 @@ local function check(cond, msg)
     end
 end
 
--- Frames: scripts and hooks kept, lines remembered with their points.
-local allLines = {}
+-- Frames: scripts and hooks kept, dots and dashes remembered with their points.
+local allDots = {}
 local function newFrame()
     local f = { scripts = {}, hooks = {}, level = 2, shown = true }
     function f:SetScript(k, fn) self.scripts[k] = fn end
@@ -40,7 +40,14 @@ local function newFrame()
         allLines[#allLines + 1] = l
         return l
     end
-    function f:CreateTexture() return setmetatable({}, { __index = function() return function() end end }) end
+    function f:CreateTexture()
+        local d = { shown = false }
+        function d:SetPoint(_, _, _, x, y) self.x1, self.y1 = x, y end
+        function d:Show() self.shown = true end
+        function d:Hide() self.shown = false end
+        allDots[#allDots + 1] = d
+        return setmetatable(d, { __index = function() return function() end end })
+    end
     return setmetatable(f, { __index = function() return function() end end })
 end
 _G.CreateFrame = function() return newFrame() end
@@ -102,51 +109,51 @@ end
 assert(addonfile("Trail.lua"))("QuestTrackerPro", ns)
 lastMade.scripts.OnEvent(lastMade, "PLAYER_LOGIN")
 
-local function shownLines()
+-- The walk's dots as placed (the ring is at the goal, among them), west first.
+local function shown()
     local out = {}
-    for _, l in ipairs(allLines) do if l.shown then out[#out + 1] = l end end
+    for _, d in ipairs(allDots) do if d.shown and d.x1 then out[#out + 1] = d end end
+    table.sort(out, function(p, q) return p.x1 < q.x1 end)
     return out
 end
+local function near(d, x, y)
+    return d ~= nil and math.abs(d.x1 - x) < 15 and math.abs(-d.y1 - y) < 15
+end
 
--- Blizzard's zone map: dashes from the map's middle eastward (to the right), on the canvas.
+-- Blizzard's zone map: dots from the map's middle eastward (to the right), on the canvas.
 ns.Trail.Refresh()
-local lines = shownLines()
-check(#lines >= 2, "a line on Blizzard's map, with its underlay: " .. #lines)
-local inside, east = true, true
-for _, l in ipairs(lines) do
-    if l.x1 < 0 or l.x1 > W or -l.y1 < 0 or -l.y1 > H then inside = false end
-    if l.x2 < l.x1 - 0.01 then east = false end
+local dots = shown()
+check(#dots > 6, "dots on Blizzard's map: " .. #dots)
+local inside = true
+for _, d in ipairs(dots) do
+    if d.x1 < 0 or d.x1 > W or -d.y1 < 0 or -d.y1 > H then inside = false end
 end
 check(inside, "all on the canvas")
-check(east, "heading east (to the right)")
-check(lines[1] and math.abs(lines[1].x1 - W * 0.5) < 15 and math.abs(-lines[1].y1 - H * 0.5) < 15,
-    "starting at the player")
+check(near(dots[1], W * 0.5, H * 0.5), "starting at the player")
+check(near(dots[#dots], W * 0.7, H * 0.5), "ending at the goal, to the east")
+
+-- A way only guessed (a straight line): the goal's ring, no dots.
+path.straight = true
+ns.Trail.Refresh()
+check(#shown() == 1, "a guessed way is not drawn: " .. #shown())
+path.straight = nil
 
 -- OpenMap's stitched map: placed by its projection, above its art.
 stitched = true
 cbs.OpenMap_StitchedChanged(true)
-lines = shownLines()
--- (zoomed out further than the zone map: fewer, longer-spaced dashes)
-check(#lines >= 2, "a line on OpenMap's map: " .. #lines)
-local first = lines[1]
 -- the player at (3000-y)/4000 = 0.25 -> 0.45 across, (5000-x)/4000 = 0.25 -> 0.55 down
-check(first and math.abs(first.x1 - W * 0.45) < 15 and math.abs(-first.y1 - H * 0.55) < 15,
-    "OpenMap: starting at the player by its projection")
-check(lastMade and canvas and true, "loaded")
+check(near(shown()[1], W * 0.45, H * 0.55), "OpenMap: starting at the player by its projection")
 
 -- Its view zooms: drawn again in the new place.
 _G.OpenMapAPI.view = 2
 cbs.OpenMap_ViewChanged(0.5, 0.5, 2)
-lines = shownLines()
-first = lines[1]
-check(first and math.abs(first.x1 - W * 0.7) < 15, "OpenMap: drawn again when its view moves: " .. tostring(first and first.x1))
+check(near(shown()[1], W * 0.7, H * 0.8), "OpenMap: drawn again when its view moves: " .. tostring(shown()[1].x1))
 
 -- Back to Blizzard's map: as before.
 stitched = false
 _G.OpenMapAPI.view = 1
 cbs.OpenMap_StitchedChanged(false)
-lines = shownLines()
-check(lines[1] and math.abs(lines[1].x1 - W * 0.5) < 15, "back on Blizzard's map")
+check(near(shown()[1], W * 0.5, H * 0.5), "back on Blizzard's map")
 
 print(("Trail Map Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

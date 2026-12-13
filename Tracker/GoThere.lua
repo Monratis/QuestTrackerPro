@@ -202,7 +202,11 @@ do
     -- Where a quest is done, in groups: { key = the objective's name (to skip it once finished), label, pts,
     -- paths (where its NPCs walk) }.
     local function groups(questID, mode)
-        local ck = questID .. ":" .. mode
+        -- An item to get before the objective can be done (C.sourceSteps): its places are part of the answer, so
+        -- the answers with and without it are kept apart.
+        local missingKey, missing = "", nil
+        if mode == "objective" and C.missingSteps then missingKey, missing = C.missingSteps(questID) end
+        local ck = questID .. ":" .. mode .. ":" .. missingKey
         local list = cache[ck]
         if list then return list end
         local b = blizzCache[ck]
@@ -300,6 +304,44 @@ do
                             end
                         end
                     end
+                end
+            end
+        end
+        -- The item still to get: where it comes from, and not yet the object it is used on.
+        local fetched
+        for _, id in ipairs(missing or C.none) do
+            local g = group(field(QDB.Item, id, "name"), nil, "i:" .. tostring(id))
+            local from = C.stepSource(id) or id
+            local objects = field(QDB.Item, from, "objectDrops") or {}
+            for i = 1, math.min(#objects, 10) do
+                entity(g, QDB.Object, objects[i])
+                fetched = fetched or {}
+                fetched["o:" .. tostring(objects[i])] = true
+            end
+            local npcs = field(QDB.Item, from, "npcDrops") or {}
+            for i = 1, math.min(#npcs, 15) do entity(g, QDB.Npc, npcs[i]) end
+            if #g.pts == 0 then
+                local n = 0
+                local vendors = field(QDB.Item, from, "vendors") or C.none
+                for i = 1, math.min(#vendors, 60) do
+                    if n < 10 and C.friendlyNpc(vendors[i]) then
+                        n = n + 1
+                        entity(g, QDB.Npc, vendors[i], true)
+                    end
+                end
+            end
+            if #g.pts > 0 then g.step = true end
+        end
+        local stepPlaced = false
+        for _, g in ipairs(list) do stepPlaced = stepPlaced or g.step end
+        if stepPlaced then
+            for i = #list, 1, -1 do
+                local m = list[i].match
+                -- (an objective item made at an object - the joined pendant at the shrine - waits the same way)
+                local madeAt = m and m:sub(1, 2) == "i:"
+                    and not next(field(QDB.Item, tonumber(m:sub(3)), "npcDrops") or C.none)
+                if not list[i].step and m and (m:sub(1, 2) == "o:" or madeAt) and not (fetched and fetched[m]) then
+                    table.remove(list, i)
                 end
             end
         end

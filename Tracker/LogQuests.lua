@@ -7,6 +7,7 @@ local S = ns.TrackerShare
 local C = S.C
 local FONT_TEXT, FONT_TITLE, ITEM_SIZE, QDB, addLine, bankNeeds = S.FONT_TEXT, S.FONT_TITLE, S.ITEM_SIZE, S.QDB, S.addLine, S.bankNeeds
 local bankText, buyText, difficultyRGB, field, getCount, here = S.bankText, S.buyText, S.difficultyRGB, S.field, S.getCount, S.here
+local areaName, itemLabel = S.areaName, S.itemLabel
 local hintFor, itemButtons, journalQuest, journalText, lines, names = S.hintFor, S.itemButtons, S.journalQuest, S.journalText, S.lines, S.names
 local nowState, objectiveRates, objectiveSources, questItem, readyAt, settings = S.nowState, S.objectiveRates, S.objectiveSources, S.questItem, S.readyAt, S.settings
 local syncItems, updateScrollBar, wants = S.syncItems, S.updateScrollBar, S.wants
@@ -96,7 +97,9 @@ function C.logQuestBody(y, e)
         bl.kind, bl.buy = "buy", b
     end
     -- Item objectives no mob drops: the vendor to buy them from (any zone) or the spot to pick them up.
-    if not e.complete and not here.inInstance then
+    -- (not while something is still to get first: the objective is then made from it, not picked up or bought)
+    local steps = not e.complete and C.sourceSteps(id)
+    if not e.complete and not here.inInstance and not steps then
         local fetched = C.fetchSpots(id, e.buys)
         for _, b in ipairs(fetched or {}) do
             local bl = b.pick and sub(buyText(b), C.info, { icon = C.dot, iconSize = 5, iconColor = C.info })
@@ -152,6 +155,56 @@ function C.logQuestBody(y, e)
         end
     end
     local routeOf = C.weeklyAssign(id, texts)
+    -- Two steps: first the item (with where it comes from), then the objective, dimmed until the item is there.
+    local waiting = false
+    -- (many parts - a manual's pages: one count and the next one to find, not a line each)
+    local shown = steps
+    if steps and #steps > 4 then
+        local have, nextOne = 0, nil
+        for _, s in ipairs(steps) do
+            if s.have then have = have + 1 else nextOne = nextOne or s end
+        end
+        if nextOne then
+            sub(L.QT_STEP_COUNT:format(have, #steps), C.objective, C.objectiveOpts(have > 0 and have / #steps or nil))
+        end
+        shown = { nextOne }
+    end
+    for _, s in ipairs(shown or C.none) do
+        local name = itemLabel(s.itemID)
+        if s.have then
+            sub(name .. ": 1/1", C.dim, { icon = C.check, iconAtlas = C.checkAtlas, strike = C.doneStrike })
+        else
+            waiting = true
+            sub(name .. ": 0/1", C.objective, C.objectiveOpts())
+            local from = C.stepSource(s.itemID) or s.itemID
+            local text = C.stepText(from)
+            -- (sold right here: the buy line above says it already)
+            for _, b in ipairs(e.buys or C.none) do
+                if b.itemID == from then text = nil end
+            end
+            -- (it comes out of another item: name that one too)
+            if from ~= s.itemID then
+                local box = L.QT_FROM_OBJECT:format(itemLabel(from))
+                text = text and (box .. " - " .. text) or box
+            end
+            if text then
+                local hl = sub(text, C.info, { icon = C.arrow, iconSize = 9, iconColor = C.info })
+                hl.kind, hl.dropItem = "drop", from
+            end
+        end
+    end
+    -- What is made at an object from those (the joined pendant at the shrine): where.
+    if steps and not waiting then
+        local o = field(QDB.Quest, id, "objectives")
+        for _, o3 in ipairs(type(o) == "table" and o[3] or C.none) do
+            local src = not (field(QDB.Item, o3[1], "npcDrops") or C.none)[1] and C.itemSources(o3[1])
+            if src and src.objects[1] then
+                local hl = sub(L.QT_STEP_MAKE:format(src.objects[1].name), C.info,
+                    { icon = C.arrow, iconSize = 9, iconColor = C.info })
+                hl.kind, hl.dropItem = "drop", o3[1]
+            end
+        end
+    end
     for i, obj in ipairs(objectives) do
         if obj.text and obj.text ~= "" then
             if obj.finished then
@@ -172,7 +225,7 @@ function C.logQuestBody(y, e)
                 -- The hint names each mob with its chance; without one, the chance follows the objective.
                 local rate = not hint and rates and hintFor(rates, obj.text)
                 local text = rate and (obj.text .. "  |cff8f949e" .. rate .. "|r") or obj.text
-                sub(text, C.objective, C.objectiveOpts(bar))
+                sub(text, waiting and C.dim or C.objective, C.objectiveOpts(bar))
                 if hint then
                     local hl = sub(hint, src and src.boss and C.warn or C.info,
                         { icon = C.arrow, iconSize = 9, iconColor = C.info })

@@ -106,7 +106,7 @@ check(got and #got == 3 and got[2].x == 990, "from the hill above: down to the e
 indoors = true
 got = nil
 Walk.Path({ cont = 1, x = 1040, y = 20 }, { cont = 1, x = 1150, y = 130 }, function(pts) got = pts end)
-check(got and #got == 2, "inside to inside: the straight line")
+check(got and #got == 2 and got.straight, "inside to inside: the straight line, marked as a guess")
 -- Inside, to a place outside: out through the nearest entrance first.
 got = nil
 Walk.Path({ cont = 1, x = 1040, y = 20 }, { cont = 1, x = 400, y = 20 }, function(pts) got = pts end)
@@ -149,6 +149,27 @@ row = nil
 Walk.From({ cont = 1, x = 2800, y = 100 }, { { cont = 1, x = 3050, y = 100 } }, function(r) row = r end)
 check(row and math.abs(row[1] - (180 + 150 + 40 * 1.25)) < 0.01, "the time up: the walk to the lift, the ride, the walk on top "
     .. tostring(row and row[1]))
+
+-- On the mesa the mesh shapes the way (the bridges): between two places on top, and to and from a lift's top.
+ns.Mesh = {
+    Has = function() return true end,
+    Path = function(_, x, y, tx, ty, done)
+        done({ { x = x, y = y }, { x = (x + tx) / 2, y = y + 7 }, { x = tx, y = ty } })
+    end,
+}
+got = nil
+Walk.Path({ cont = 1, x = 3050, y = 50 }, { cont = 1, x = 3150, y = 150 }, function(pts) got = pts end)
+check(got and #got == 3 and got[2].y == 57 and not got.straight, "across the mesa: the mesh's way, not a straight line")
+got = nil
+Walk.Path({ cont = 1, x = 2800, y = 100 }, { cont = 1, x = 3050, y = 100 }, function(pts) got = pts end)
+-- (the walk to the lift's bottom is the mesh's too)
+check(got and #got == 6 and got[3].link == "The lift" and got[4].x == 3010 and got[5].y == 107 and got[6].x == 3050
+    and got[6].cave, "up the lift, then the mesh's way on top: " .. tostring(got and #got))
+got = nil
+Walk.Path({ cont = 1, x = 3050, y = 100 }, { cont = 1, x = 2800, y = 100 }, function(pts) got = pts end)
+check(got and #got == 6 and got[2].y == 107 and got[3].x == 3010 and got[3].link == "The lift" and got[4].x == 2980,
+    "the mesh's way to the lift's top, the ride, then on: " .. tostring(got and #got))
+ns.Mesh = nil
 
 print(("Cave Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
