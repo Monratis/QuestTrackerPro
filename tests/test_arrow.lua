@@ -102,7 +102,7 @@ do
         function r:SetSize(w, h) self._w, self._h = w, h end
         function r:SetWidth(w) self._w = w end
         function r:SetHeight(h) self._h = h end
-        function r:SetTexture() end
+        function r:SetTexture(tex) self._tex = tex end
         function r:SetTexCoord() end
         function r:SetColorTexture() end
         function r:SetVertexColor() end
@@ -215,6 +215,7 @@ do
     btn = A2._test.setJump({ key = 18960, spellID = 18960, spellName = "Teleport: Moonglade", spell = "Teleport: Moonglade" })
     check(btn and btn:IsShown() and btn._attrs.type1 == "spell" and btn._attrs.spell1 == "Teleport: Moonglade" and btn._attrs.item1 == nil,
         "teleport jump switches clickable button to spell")
+    check(_G.QuestTrackerProArrow.jumpArt.icon._tex == 135758, "teleport jump shows the spell's own icon")
     -- Wrapped 2-line title + 2-line subtitle pushes panel.sep cleanly below the text.
     local arrowFrame = _G.QuestTrackerProArrow
     for _, r in ipairs(regions) do
@@ -225,6 +226,13 @@ do
     local sepY = panel and panel.sep and panel.sep._points[1] and panel.sep._points[1][3] or 0
     local neededBottom = -(24 + 6 + A2.TextHeight())
     check(sepY <= neededBottom - 6, ("panel separator (%d) sits cleanly below wrapped text (%d)"):format(sepY, neededBottom))
+    -- A fight starts: the button must not stay clickable while it can no longer follow the arrow.
+    for _, f in ipairs(frames) do
+        if f._scripts.OnEvent then f._scripts.OnEvent(f, "PLAYER_REGEN_DISABLED") end
+    end
+    check(not btn:IsShown(), "the jump button is off during a fight")
+    A2._test.jumpUI.sync()
+    check(btn:IsShown(), "and back after it")
     A2._test.setJump(nil)
     check(not btn:IsShown() and btn._attrs.type1 == nil, "clearing jump hides and disarms button")
 end

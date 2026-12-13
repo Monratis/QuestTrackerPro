@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.168
+
+- Teleport buttons on the arrow now show the spell's own icon (mages and druids saw a question mark).
+- The clickable Hearthstone / teleport button is switched off during combat, so it cannot be left behind where the arrow no longer is.
+
 ## 1.0.0.167
 
 - New Spells page behind the arrow in the title bar (also `/qtp spells`): every spell of your class, what you can learn now, what comes next and what it costs. The arrow is now shown even without the gear upgrades.

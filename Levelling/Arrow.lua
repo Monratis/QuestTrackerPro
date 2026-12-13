@@ -1087,9 +1087,14 @@ if CreateFrame then
     ev:RegisterEvent("PLAYER_DEAD")
     ev:RegisterEvent("PLAYER_ALIVE")
     ev:RegisterEvent("PLAYER_UNGHOST")
+    pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_DISABLED")
     pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_ENABLED")
     pcall(ev.RegisterEvent, ev, "UNIT_SPELLCAST_SUCCEEDED")
     ev:SetScript("OnEvent", function(_, event, unit)
+        if event == "PLAYER_REGEN_DISABLED" then
+            if jumpUI then jumpUI.combat() end
+            return
+        end
         if event == "PLAYER_REGEN_ENABLED" then
             if jumpUI and jumpUI.pending then jumpUI.sync() end
             return
@@ -1292,12 +1297,14 @@ do
     local function wayIcon(w)
         if w.itemID then
             local fn = (C_Item and C_Item.GetItemIconByID) or rawget(_G, "GetItemIcon")
-            local ok, texId = fn and pcall(fn, w.itemID)
+            local ok, texId
+            if fn then ok, texId = pcall(fn, w.itemID) end
             return (ok and texId) or 134414
         end
         if w.spellID then
             local fn = (C_Spell and C_Spell.GetSpellTexture) or rawget(_G, "GetSpellTexture")
-            local ok, texId = fn and pcall(fn, w.spellID)
+            local ok, texId
+            if fn then ok, texId = pcall(fn, w.spellID) end
             return (ok and texId) or 134400
         end
         return 134400
@@ -1504,7 +1511,15 @@ do
         end
     end
 
-    jumpUI = { initArt = initArt, sync = sync, checkLayout = checkLayout, btn = function() return btn end }
+    -- A fight starts (the lockdown is not on yet): the secure button cannot follow or hide during it, so it goes
+    -- now rather than stay clickable where the icon no longer is.
+    local function combat()
+        if not btn then return end
+        btn:Hide()
+        jumpUI.pending = true
+    end
+
+    jumpUI = { initArt = initArt, sync = sync, combat = combat, checkLayout = checkLayout, btn = function() return btn end }
 end
 
 A._test = {
