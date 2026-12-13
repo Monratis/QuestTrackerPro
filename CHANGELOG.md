@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0.167
+
+- New Spells page behind the arrow in the title bar (also `/qtp spells`): every spell of your class, what you can learn now, what comes next and what it costs. The arrow is now shown even without the gear upgrades.
+- Search, fold groups, right-click to hide a spell, Shift-click to link it in chat.
+- Open your class trainer once and the prices are exact, with your reputation discount.
+- At level up the new spells are listed in chat (can be switched off).
+- New level-up screen (/qtp, Level-up screen; /qtp levelup previews it): your character's face in a round ring, the spells to train with their prices (or upcoming spells), the best gear upgrades now within reach (auction, quest and dungeon rewards) and the dungeons of your level you have not been to. With GnomeLevelUp installed you pick which one shows (Who does what).
+- Next step panel & arrow: when the route suggests using your Hearthstone, Astral Recall, a teleport (e.g. Teleport: Moonglade) or an engineering transporter, the blue circle is replaced by its clickable icon; wrapped two-line step descriptions no longer collide with the separator line.
+
 ## 1.0.0.166
 
 - Upgrade window: a clearer look - item cards, bigger icons, easier to read names, two tabs with icons.

@@ -174,6 +174,13 @@ function ns.InitDB()
     if q.shopAutoBuy == nil then q.shopAutoBuy = false end
     if q.ahUpgrades == nil then q.ahUpgrades = false end
     if q.upgradeWindow == nil then q.upgradeWindow = false end
+    if q.trainerList == nil then q.trainerList = true end
+    if q.levelUpScreen == nil then q.levelUpScreen = true end
+    if not q.levelUpDefaultOn then
+        q.levelUpDefaultOn = true
+        if not (db.conflicts and db.conflicts.levelUp_gnomelevelup == "other") then q.levelUpScreen = true end
+    end
+    if q.trainerAnnounce == nil then q.trainerAnnounce = true end
     if q.autoRepair == nil then q.autoRepair = true end
     if q.autoSellJunk == nil then q.autoSellJunk = true end
     if q.autoAccept == nil then q.autoAccept = true end

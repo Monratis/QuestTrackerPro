@@ -440,8 +440,10 @@ local function createFrame()
         C.hideCard()
         paintUp(true)
         GameTooltip:SetOwner(self, C.tipSideFor(C.head) == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
-        GameTooltip:SetText(L.UP_BUTTON)
-        GameTooltip:AddLine(L.UP_BUTTON_TIP, 1, 1, 1, true)
+        local gear = ns.UpgradeWindow ~= nil and ns.UpgradeWindow.GearEnabled()
+        GameTooltip:SetText(gear and L.UP_BUTTON or L.TR_BUTTON)
+        if gear then GameTooltip:AddLine(L.UP_BUTTON_TIP, 1, 1, 1, true) end
+        if ns.Trainer and ns.Trainer.Enabled() then GameTooltip:AddLine(L.TR_BUTTON_TIP, 1, 1, 1, true) end
         GameTooltip:Show()
     end)
     up:SetScript("OnLeave", function()

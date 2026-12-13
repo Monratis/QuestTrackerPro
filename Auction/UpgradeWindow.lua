@@ -1,6 +1,7 @@
 -- Quest Tracker Pro, the upgrade window: per slot the auction house's biggest upgrade and best value, beside the best
--- reward of the quests within reach; a second page lists the dungeon quests' rewards by dungeon. Opened by the arrow in the tracker's title bar; off unless switched on in the
--- options. It wears the tracker's look (as the arrow's card does) and stands beside it until dragged away.
+-- reward of the quests within reach; a second page lists the dungeon quests' rewards by dungeon; a third lists the
+-- class trainer's spells (Trainer/). Opened by the arrow in the tracker's title bar; the gear pages are off unless
+-- switched on in the options, the trainer's page is on. It wears the tracker's look (as the arrow's card does) and stands beside it until dragged away.
 --
 -- The search and what it keeps are shared with the auction window's tab (Shared.lua); this only shows them, and only
 -- a finished list.
@@ -15,7 +16,9 @@ ns.UpgradeWindow = W
 
 local MIN_WIDTH, PAD, ICON = 390, 8, 32
 local TEXT_X = PAD + 6 + ICON + 8 -- where a row's two lines of text start
-local TAB_ICONS = { slots = "Interface\\Icons\\INV_Misc_Coin_01", dungeons = "Interface\\Icons\\INV_Misc_Key_03" }
+local TAB_ICONS = { slots = "Interface\\Icons\\INV_Misc_Coin_01", dungeons = "Interface\\Icons\\INV_Misc_Key_03",
+    trainer = "Interface\\Icons\\INV_Misc_Book_09" }
+local PAGES = { "slots", "dungeons", "trainer" }
 local BARS = 110 -- kept free under the window: the action and XP bars (screen units)
 local width = MIN_WIDTH -- follows the font size
 local MAX_BODY = 440
@@ -32,12 +35,24 @@ local painted = 0
 local unread = 0
 local offset = 0
 local skinned = false
+local search = "" -- the trainer page's search, lower case
+local lines = {} -- what the page lists, each with its place (y, h); only the ones in view have a row
+local trainerQueued = false
 
 local function quests() return ns.InitDB().quests end
 
--- The switch is on and something can score items.
-function W.Enabled()
+-- The gear pages: the switch is on and something can score items.
+function W.GearEnabled()
     return quests().upgradeWindow == true and A.CanScore()
+end
+
+local function trainerOn()
+    return ns.Trainer ~= nil and ns.TrainerPage ~= nil and ns.Trainer.Enabled()
+end
+
+-- Is there any page to show?
+function W.Enabled()
+    return W.GearEnabled() or trainerOn()
 end
 
 function W.IsShown()
@@ -106,7 +121,16 @@ local function questNote(item)
     return nil
 end
 
-local function page() return quests().upgradePage == "dungeons" and "dungeons" or "slots" end
+local function has(key)
+    if key == "trainer" then return trainerOn() end
+    return W.GearEnabled()
+end
+
+local function page()
+    local saved = quests().upgradePage or "slots"
+    if has(saved) then return saved end
+    return has("slots") and "slots" or "trainer"
+end
 
 -- Only its own box: the auction tab's filters are not seen from here, so they must not hide anything.
 local function filters()
@@ -177,7 +201,12 @@ end
 
 local function rowEnter(self)
     local item = self.item
+    if self.spell then
+        self.hl:Show()
+        return ns.TrainerPage.Tooltip(self, self.spell, tipAnchor())
+    end
     if not item then
+        if self.group then ns.TrainerPage.HeadTooltip(self, self.group, tipAnchor()) end
         if self.fold then self.hl:Show() end
         return
     end
@@ -204,13 +233,22 @@ end
 
 local paint
 
-local function rowClick(self)
+local function rowClick(self, button)
     if self.fold then
-        folded()[self.fold] = not folded()[self.fold] or nil
+        -- (a search opens every group: a click then must not fold what will be seen after it)
+        if page() == "trainer" and search ~= "" then return end
+        folded()[self.fold] = not self.shut
         return paint()
     end
+    if self.spell then
+        if ns.TrainerPage.Click(self.spell, button) then
+            GameTooltip:Hide()
+            paint()
+        end
+        return
+    end
     local item = self.item
-    if not item then return end
+    if not item or button == "RightButton" then return end
     local _, link = ((C_Item and C_Item.GetItemInfo) or GetItemInfo)(item.shownLink)
     if link and IsModifiedClick and IsModifiedClick() and HandleModifiedItemClick then
         HandleModifiedItemClick(link)
@@ -272,6 +310,7 @@ local function makeRow(i)
     r:SetScript("OnEnter", rowEnter)
     r:SetScript("OnLeave", rowLeave)
     r:SetScript("OnClick", rowClick)
+    r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     rows[i] = r
     return r
 end
@@ -350,6 +389,8 @@ local function maxScroll()
     return math.max(0, content:GetHeight() - body:GetHeight())
 end
 
+local fillRows
+
 local function scrollTo(y)
     offset = math.max(0, math.min(maxScroll(), y))
     body:SetVerticalScroll(offset)
@@ -363,10 +404,59 @@ local function scrollTo(y)
         frame.thumb:ClearAllPoints()
         frame.thumb:SetPoint("TOPRIGHT", body, "TOPRIGHT", -1, -(h - size) * offset / range)
     end
+    fillRows()
+end
+
+-- Rows are made for what is in view only and used again while scrolling (a class has some 200 spells).
+fillRows = function()
+    local C = look()
+    local first, last = offset, offset + body:GetHeight()
+    local used = 0
+    for _, line in ipairs(lines) do
+        if line.y > last then break end
+        if line.y + line.h >= first then
+            used = used + 1
+            local r = rows[used] or makeRow(used)
+            local what = line.item or line.spell or line.key
+            local moved = r.what ~= what
+            r.what = what
+            r:SetHeight(line.h)
+            r:ClearAllPoints()
+            r:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -line.y)
+            r:SetPoint("TOPRIGHT", content, "TOPRIGHT", -6, -line.y)
+            r.item, r.fold, r.shut = line.item, line.key, line.folded and true or false
+            r.spell, r.group = line.spell, line.group and line or nil
+            if line.spell then ns.TrainerPage.Parts(r, QT.fonts.text, PAD) end
+            for _, part in ipairs(r.headParts) do part:SetShown(line.head ~= nil) end
+            for _, part in ipairs(r.parts) do part:SetShown(line.item ~= nil) end
+            for _, part in ipairs(r.spellParts or {}) do part:SetShown(line.spell ~= nil) end
+            if moved then
+                r.hl:Hide()
+                -- (its tooltip spoke of what stood here before)
+                if GameTooltip:IsOwned(r) then GameTooltip:Hide() end
+            end
+            if line.item then
+                paintItem(r, line)
+            elseif line.spell then
+                fill(r.hl, C.hover, math.max(0.10, C.hover[4] or 0.06))
+                ns.TrainerPage.Paint(r, line, C, math.ceil(fontSize() * 1.8), math.ceil(fontSize() * 7.5), width)
+            else
+                paintHead(r, line)
+            end
+            r:EnableMouse(true)
+            r:Show()
+        end
+    end
+    for i = used + 1, #rows do
+        local r = rows[i]
+        r:Hide()
+        r.what, r.item, r.fold, r.spell, r.group = nil, nil, nil, nil, nil
+    end
 end
 
 -- Why there is nothing to list, or how far the search is.
 local function message()
+    if page() == "trainer" then return search ~= "" and L.TR_NO_MATCH or L.TR_NONE end
     if scanning then return L.AU_SCANNING end
     -- (waiting for its turn)
     if not job and not found and not problem then return L.AU_SEARCH_TITLE end
@@ -387,6 +477,10 @@ end
 local function footer()
     local C = look()
     local text = ""
+    if page() == "trainer" then
+        frame.age:SetText(ns.Trainer.Scanned() and L.TR_FOOT_TRAINER or L.TR_FOOT_BASE)
+        return color(frame.age, C.dim)
+    end
     if job and job.scoring and job.total > 0 then
         text = L.UP_SEARCHING:format(math.floor(job.done / job.total * 100))
     elseif unread > 0 then
@@ -423,29 +517,59 @@ paint = function()
     frame.close:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
     fill(frame.thumb, C.accent, 0.6)
     fill(frame.track, C.dim, 0.18)
-    local scale, _, engine = A.Scale()
+    local shown = page()
+    local trainer = shown == "trainer"
+    local byDungeon = not trainer and found and A.Dungeons(questFound or {}, filters()) or {}
+    local dungeons = #byDungeon
+    frame.tabs.slots.text:SetText(L.UP_PAGE_SLOTS)
+    -- (on the spells page the dungeons' tab keeps the number it had)
+    if not trainer or (frame.tabs.dungeons.text:GetText() or "") == "" then
+        frame.tabs.dungeons.text:SetText(dungeons > 0 and L.UP_PAGE_DUNGEONS_N:format(dungeons) or L.UP_PAGE_DUNGEONS)
+    end
+    frame.tabs.trainer.text:SetText(L.TR_TAB)
+    -- (wider with the font, and never so narrow that the tabs' icons and names do not fit side by side)
+    local open, names = {}, 0
+    for _, key in ipairs(PAGES) do
+        local on = has(key)
+        frame.tabs[key]:SetShown(on)
+        if on then
+            open[#open + 1] = key
+            names = names + frame.tabs[key].text:GetStringWidth()
+        end
+    end
+    local gaps = 2 * PAD + 4 * (#open - 1)
+    width = math.ceil(math.max(MIN_WIDTH, 150 + fontSize() * 14, names + 44 * #open + gaps))
+    frame:SetWidth(width)
+    body:SetWidth(width - 2)
+    content:SetWidth(width - 2)
+    head.text:SetText(trainer and L.TR_TITLE:format(ns.Trainer.Level()) or L.UP_TITLE)
+
+    local scale, engine
+    if not trainer then
+        local _
+        scale, _, engine = A.Scale()
+    end
     frame.scale.text:SetText(scale and L.UP_SCALE:format(scale.name, engine.name) or "")
     color(frame.scale.text, C.dim)
     frame.scale.arrow:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
     frame.scale:SetShown(scale ~= nil)
     frame.scale:SetSize(math.min(width - 2 * PAD, math.ceil(frame.scale.text:GetStringWidth()) + 18),
         textHeight(frame.probe) + 4)
+    local box = frame.search
+    box:SetShown(trainer)
+    box:SetHeight(textHeight(frame.probe) + 6)
+    box:SetTextColor(C.text[1], C.text[2], C.text[3])
+    box.hint:SetShown(search == "")
+    color(box.hint, C.dim)
+    fill(box.bg, C.dim, 0.14)
 
-    local shown = page()
-    local byDungeon = found and A.Dungeons(questFound or {}, filters()) or {}
-    local dungeons = #byDungeon
-    frame.tabs.slots.text:SetText(L.UP_PAGE_SLOTS)
-    frame.tabs.dungeons.text:SetText(dungeons > 0 and L.UP_PAGE_DUNGEONS_N:format(dungeons) or L.UP_PAGE_DUNGEONS)
-    -- (wider with the font, and never so narrow that a tab's icon and name do not fit in its half)
-    local longest = math.max(frame.tabs.slots.text:GetStringWidth(), frame.tabs.dungeons.text:GetStringWidth())
-    width = math.ceil(math.max(MIN_WIDTH, 150 + fontSize() * 14, 2 * (longest + 44) + 2 * PAD + 4))
-    frame:SetWidth(width)
-    body:SetWidth(width - 2)
-    content:SetWidth(width - 2)
-    -- (two halves of the window's width; the open page is filled, framed and underlined in the accent)
-    for key, tab in pairs(frame.tabs) do
+    -- (the window's width shared out: each tab its name's width and an equal part of what is left; the open page is
+    -- filled, framed and underlined in the accent)
+    local spare = math.max(0, width - gaps - names - 44 * #open) / math.max(1, #open)
+    for _, key in ipairs(PAGES) do
+        local tab = frame.tabs[key]
         local on = key == shown
-        tab:SetWidth(math.floor((width - 2 * PAD - 4) / 2))
+        tab:SetWidth(math.floor(tab.text:GetStringWidth() + 44 + spare))
         if on then
             tab.text:SetTextColor(1, 1, 1)
             fill(tab.bg, C.accent, 0.28)
@@ -460,32 +584,23 @@ paint = function()
         tab.under:SetShown(on)
     end
 
-    local list = (not found) and {} or (shown == "dungeons" and dungeonLines(byDungeon) or slotLines())
+    local list
+    if trainer then
+        list = ns.TrainerPage.Lines(search, folded())
+    else
+        list = (not found) and {} or (shown == "dungeons" and dungeonLines(byDungeon) or slotLines())
+    end
     local line1 = textHeight(frame.probe)
+    local spellH = math.max(24, line1 + 9)
     local rowH = math.max(ICON + 12, 2 * line1 + 14)
     local headH = textHeight(frame.probeTitle) + 18
     rowH = rowH + 4
     local y = 0
-    for i, line in ipairs(list) do
-        local r = rows[i] or makeRow(i)
-        local h = line.head and headH or rowH
-        r:SetHeight(h)
-        r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
-        r:SetPoint("TOPRIGHT", content, "TOPRIGHT", -6, -y)
-        r.item, r.fold = line.item, line.key
-        for _, part in ipairs(r.headParts) do part:SetShown(line.head ~= nil) end
-        for _, part in ipairs(r.parts) do part:SetShown(line.item ~= nil) end
-        r.hl:Hide()
-        if line.item then paintItem(r, line) else paintHead(r, line) end
-        r:EnableMouse(true)
-        r:Show()
-        y = y + h
+    for _, line in ipairs(list) do
+        line.y, line.h = y, line.head and headH or (line.spell and spellH or rowH)
+        y = y + line.h
     end
-    for i = #list + 1, #rows do
-        rows[i]:Hide()
-        rows[i].item, rows[i].fold = nil, nil
-    end
+    lines = list
 
     local empty = #list == 0
     frame.message:SetShown(empty)
@@ -497,8 +612,18 @@ paint = function()
     local scaleNow = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
     content:SetHeight(math.max(1, y))
     local tabH = math.max(30, line1 + 16)
-    local tabsAt = hh + 8 + textHeight(frame.probe) + 4
-    local top = tabsAt + tabH + 4
+    local tabsAt = hh + 8
+    -- (with one page only there is nothing to switch between)
+    local single = #open < 2
+    for _, key in ipairs(open) do frame.tabs[key]:SetShown(not single) end
+    -- (under the tabs, what belongs to the open page: the scale, or the trainer's search)
+    local under = single and tabsAt or tabsAt + tabH + 4
+    frame.scale:ClearAllPoints()
+    frame.scale:SetPoint("TOPLEFT", PAD - 1, -under)
+    frame.search:ClearAllPoints()
+    frame.search:SetPoint("TOPLEFT", PAD, -under)
+    frame.search:SetPoint("TOPRIGHT", -PAD, -under)
+    local top = under + line1 + 10
     local foot = math.max(30, line1 + 18)
     -- As tall as fits between its top and the bars under it; a few rows at least (the clamp then lifts it).
     local room = math.min(MAX_BODY, math.floor(UIParent:GetHeight() * 0.62 / scaleNow))
@@ -506,9 +631,18 @@ paint = function()
     if topEdge then room = math.min(room, math.floor(topEdge - BARS / scaleNow - top - foot)) end
     local h = math.min(y, math.max(room, 3 * rowH))
     body:SetHeight(h)
-    for _, tab in pairs(frame.tabs) do tab:SetHeight(tabH) end
-    frame.tabs.slots:ClearAllPoints()
-    frame.tabs.slots:SetPoint("TOPLEFT", PAD, -tabsAt)
+    local previous
+    for _, key in ipairs(open) do
+        local tab = frame.tabs[key]
+        tab:SetHeight(tabH)
+        tab:ClearAllPoints()
+        if previous then
+            tab:SetPoint("LEFT", previous, "RIGHT", 4, 0)
+        else
+            tab:SetPoint("TOPLEFT", PAD, -tabsAt)
+        end
+        previous = tab
+    end
     body:ClearAllPoints()
     -- (a thick border, such as Blizzard's, is not to be run over by the rows)
     local edge = math.max(1, (C.backdrop and C.backdrop.headerInset) or 1)
@@ -529,7 +663,7 @@ local function show()
 end
 
 local function changed(what)
-    if not W.IsShown() then return end
+    if not W.IsShown() or page() == "trainer" then return end
     if what ~= "progress" then return paint() end
     if GetTime() - painted < PROGRESS_EVERY then return end
     painted = GetTime()
@@ -542,7 +676,7 @@ local function changed(what)
     end
 end
 
-A.Shared.Watch({ shown = W.IsShown, changed = changed })
+A.Shared.Watch({ shown = function() return W.IsShown() and page() ~= "trainer" end, changed = changed })
 
 ---------------------------------------------------------------------------
 -- The frame
@@ -624,7 +758,6 @@ local function build()
 
     -- The scale, chosen here as on the auction tab.
     frame.scale = CreateFrame("Button", nil, frame)
-    frame.scale:SetPoint("TOPLEFT", head, "BOTTOMLEFT", PAD - 1, -3)
     frame.scale.text = label(frame.scale)
     frame.scale.text:SetPoint("LEFT")
     frame.scale.arrow = frame.scale:CreateTexture(nil, "ARTWORK")
@@ -648,9 +781,32 @@ local function build()
             paint()
         end)
     end)
-    -- The two pages: per slot, and the dungeon quests by dungeon.
+    -- The trainer page's search, where the other pages have the scale.
+    local box = CreateFrame("EditBox", nil, frame)
+    box:SetAutoFocus(false)
+    box:SetFontObject(QT.fonts.text)
+    box:SetTextInsets(6, 6, 0, 0)
+    box.bg = box:CreateTexture(nil, "BACKGROUND")
+    box.bg:SetAllPoints()
+    box.hint = label(box)
+    box.hint:SetPoint("LEFT", 6, 0)
+    box.hint:SetText(L.TR_SEARCH)
+    box:SetScript("OnTextChanged", function(self)
+        local text = self:GetText():lower()
+        if text == search then return end
+        search, offset = text, 0
+        paint()
+    end)
+    box:SetScript("OnEscapePressed", function(self)
+        self:SetText("")
+        self:ClearFocus()
+    end)
+    box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    box:Hide()
+    frame.search = box
+    -- The pages: per slot, the dungeon quests by dungeon, the class trainer.
     frame.tabs = {}
-    for _, key in ipairs({ "slots", "dungeons" }) do
+    for _, key in ipairs(PAGES) do
         local tab = CreateFrame("Button", nil, frame)
         tab.bg = tab:CreateTexture(nil, "BACKGROUND")
         tab.bg:SetAllPoints()
@@ -677,11 +833,12 @@ local function build()
         tab:SetScript("OnClick", function()
             quests().upgradePage = key
             offset = 0
+            box:ClearFocus()
+            if key ~= "trainer" then A.Shared.Open() else A.Shared.Pace() end
             paint()
         end)
         frame.tabs[key] = tab
     end
-    frame.tabs.dungeons:SetPoint("LEFT", frame.tabs.slots, "RIGHT", 4, 0)
 
     body = CreateFrame("ScrollFrame", nil, frame)
     body:SetWidth(width - 2)
@@ -710,10 +867,11 @@ local function build()
 
     frame.age = label(frame, QT.fonts.text, "RIGHT")
     frame.age:SetPoint("BOTTOMRIGHT", -PAD, 9)
+    frame.age:SetPoint("BOTTOMLEFT", PAD, 9)
 
     frame:SetScript("OnShow", function(self)
         self:RegisterEvent("PLAYER_MONEY")
-        A.Shared.Open()
+        if W.GearEnabled() and page() ~= "trainer" then A.Shared.Open() end
         paint()
     end)
     frame:SetScript("OnHide", function(self)
@@ -772,6 +930,29 @@ function W.Command()
     if W.IsShown() or W.Enabled() then W.Toggle() else ns.say(L.UP_OFF) end
 end
 
+-- "/qtp trainer": straight to the trainer's page.
+function W.ShowTrainer()
+    if not trainerOn() then return ns.say(L.TR_OFF) end
+    quests().upgradePage = "trainer"
+    offset = 0
+    if W.IsShown() then
+        A.Shared.Pace() -- (a gear search under way drops to the background)
+        paint()
+    else
+        W.Toggle()
+    end
+end
+
+-- What the trainer's page shows changed: repainted once, a moment later (spell events come in bursts).
+function W.TrainerChanged()
+    if trainerQueued or not W.IsShown() or page() ~= "trainer" then return end
+    trainerQueued = true
+    C_Timer.After(0.2, function()
+        trainerQueued = false
+        show()
+    end)
+end
+
 local key = CreateFrame("Button", "QuestTrackerProUpgradeToggle")
 key:SetScript("OnClick", W.Command)
 
@@ -779,6 +960,7 @@ key:SetScript("OnClick", W.Command)
 function W.Update()
     if frame and not W.Enabled() then frame:Hide() end
     A.Shared.Update()
+    show()
     ns.QT_Refresh()
 end
 

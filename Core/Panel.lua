@@ -24,7 +24,7 @@ local DEFAULTS = {
     autoAccept = true, autoTurnIn = true, autoShareDungeon = true,
     partyProgress = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
     linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true, questMarker = "square", lootReminder = true,
-    lootReminderParty = true, weeklyHideDone = true, ahUpgrades = false, upgradeWindow = false, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
+    lootReminderParty = true, weeklyHideDone = true, ahUpgrades = false, upgradeWindow = false, trainerList = true, trainerAnnounce = true, levelUpScreen = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
 }
 
 -- A toggle changed in the panel: what depends on it follows (conflicts with Questie, the tracker, the maps). The
@@ -296,6 +296,21 @@ function ns.RegisterPanel()
                 window:AddModifyPredicate(function() return ns.Auction ~= nil and ns.Auction.CanScore() end)
             end
         end
+        do
+            local trainer = AddBool(main, "trainerList", L.OPT_TRAINER, L.QT_TRAINER, function()
+                if ns.Conflicts then ns.Conflicts.Apply() end
+                if ns.UpgradeWindow then ns.UpgradeWindow.Update() end
+            end)
+            AddSub(main, trainer, "trainerList", "trainerAnnounce", L.OPT_TRAINER_ANNOUNCE, L.QT_TRAINER_ANNOUNCE)
+        end
+        AddBool(main, "levelUpScreen", L.OPT_LEVELUP, L.QT_LEVELUP, function()
+            if not ns.Conflicts then return end
+            -- (ticked: ours again if it was left to the other addon)
+            if ns.InitDB().quests.levelUpScreen then ns.Conflicts.OurSettingOn("levelUpScreen") end
+            ns.Conflicts.Apply()
+            if ns.Auction and ns.Auction.Shared then ns.Auction.Shared.Update() end
+            if ns.LevelUp then ns.LevelUp.LookAhead(2) end
+        end)
         if hasSlider then
             local size = register(main, "fontSize", Settings.VarType.Number, L.OPT_FONT_SIZE)
             size:SetValueChangedCallback(function()

@@ -307,6 +307,10 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
         if (msg or ""):lower():match("^%s*%S+%s+list") then ns.Conflicts.PrintList() else ns.Conflicts.Open() end
     elseif word == "up" or word == "upgrades" then
         if ns.UpgradeWindow then ns.UpgradeWindow.Command() end
+    elseif word == "levelup" then
+        if ns.LevelUp then ns.LevelUp.Preview() end
+    elseif word == "spells" or word == "trainer" then
+        if ns.UpgradeWindow then ns.UpgradeWindow.ShowTrainer() end
     elseif word == "setup" or word == "welcome" then
         if ns.ShowSetup then ns.ShowSetup() end
     elseif word == "test" or word == "demo" then
