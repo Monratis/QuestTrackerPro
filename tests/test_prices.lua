@@ -41,6 +41,11 @@ enchanter = true
 v, src = ns.ItemValue(3)
 check(v == 1800 and src == "disenchant", "disenchant value from the material prices")
 
+local back, how = ns.SalvageValue("item:3")
+check(back == 1800 and how == "disenchant", "worn gear: disenchanting beats the vendor")
+back, how = ns.SalvageValue("item:1")
+check(back == 100 and how == "vendor", "worn gear: never its auction price")
+
 _G.Auctionator = nil
 _G.TSM_API = { GetCustomPriceValue = function(_, s) return s == "i:4" and 777 or nil end }
 now = 100

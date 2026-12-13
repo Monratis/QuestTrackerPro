@@ -177,6 +177,55 @@ local function setMode(m, r, g, b)
     end
 end
 
+-- The mark of the two "off the tracker / back to it" buttons: a window with a smaller one stepping out of it.
+function ns.DockGlyph(button)
+    local parts = {}
+    local function bar(point, x, y, w, h)
+        local t = button:CreateTexture(nil, "ARTWORK")
+        t:SetPoint(point, button, "CENTER", x, y)
+        t:SetSize(w, h)
+        parts[#parts + 1] = t
+    end
+    bar("BOTTOMLEFT", -5, -5, 8, 1)
+    bar("BOTTOMLEFT", -5, -5, 1, 8)
+    bar("BOTTOMLEFT", 2, -5, 1, 4)
+    bar("BOTTOMLEFT", -5, 2, 4, 1)
+    bar("BOTTOMLEFT", 0, 0, 5, 5)
+    return function(c, alpha)
+        for _, t in ipairs(parts) do t:SetColorTexture(c[1], c[2], c[3], alpha or 1) end
+    end
+end
+
+-- On the floating arrow, under the mouse: puts it back beside the tracker.
+local function dockButton()
+    local pin = CreateFrame("Button", nil, frame)
+    pin:SetSize(16, 16)
+    pin:SetPoint("TOPRIGHT", 4, 2)
+    local bg = pin:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0, 0, 0, 0.7)
+    local paint = ns.DockGlyph(pin)
+    paint({ 0.92, 0.92, 0.92 })
+    pin:SetScript("OnEnter", function(self)
+        paint({ 1, 0.86, 0.35 })
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L.ARROW_ATTACH)
+        GameTooltip:Show()
+    end)
+    pin:SetScript("OnLeave", function(self)
+        paint({ 0.92, 0.92, 0.92 })
+        GameTooltip:Hide()
+        if not frame:IsMouseOver() then self:Hide() end
+    end)
+    pin:SetScript("OnClick", function(self)
+        self:Hide()
+        GameTooltip:Hide()
+        if ns.TrackerShare.C.settingChanged then ns.TrackerShare.C.settingChanged("arrowAttached", true) end
+    end)
+    pin:Hide()
+    return pin
+end
+
 local function build()
     if frame then return end
     frame = CreateFrame("Frame", "QuestTrackerProArrow", UIParent)
@@ -209,14 +258,19 @@ local function build()
             follow()
         end
     end)
+    local pin = dockButton()
     frame:SetScript("OnEnter", function(f)
+        pin:SetShown(not attached)
         local side = attached and attached.side
         GameTooltip:SetOwner(f, side == "left" and "ANCHOR_LEFT" or side == "right" and "ANCHOR_RIGHT" or "ANCHOR_BOTTOM")
         GameTooltip:AddLine(target and target.title or L.ARROW_TITLE)
         GameTooltip:AddLine(L.ARROW_HINT, 1, 1, 1, true)
         GameTooltip:Show()
     end)
-    frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    frame:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+        if not pin:IsMouseOver() then pin:Hide() end
+    end)
     tex = frame:CreateTexture(nil, "ARTWORK")
     tex:SetAllPoints()
     tex:SetTexture(ART_ARROW)

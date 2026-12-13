@@ -408,20 +408,33 @@ local function createFrame()
     C.head.text:SetJustifyH("CENTER")
     C.head.text:SetWordWrap(false)
 
-    -- The upgrade window's button (Auction/UpgradeWindow.lua), left of the fold arrow while the feature is on.
-    local up = CreateFrame("Button", nil, C.head)
-    up:SetSize(16, 16)
-    up:SetPoint("RIGHT", C.head.arrow, "LEFT", -5, 0)
-    up.bg = up:CreateTexture(nil, "BACKGROUND")
-    up.bg:SetAllPoints()
+    -- The upgrade window's button (Auction/UpgradeWindow.lua), at the left end of the bar while the feature is on:
+    -- a raised key with a rim, pushed in while held.
+    local up = CreateFrame("Button", nil, C.head, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    up:SetSize(18, 18)
+    up:SetPoint("LEFT", C.head, "LEFT", C.PAD - 3, 0)
+    up:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    local sheen = up:CreateTexture(nil, "BORDER")
+    sheen:SetTexture("Interface\\Buttons\\WHITE8X8")
+    sheen:SetPoint("TOPLEFT", 1, -1)
+    sheen:SetPoint("TOPRIGHT", -1, -1)
+    sheen:SetHeight(8)
+    if sheen.SetGradient and CreateColor then
+        sheen:SetGradient("VERTICAL", CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, 0.2))
+    else
+        sheen:SetVertexColor(1, 1, 1, 0.08)
+    end
     up.icon = up:CreateTexture(nil, "ARTWORK")
     up.icon:SetTexture("Interface\\AddOns\\QuestTrackerPro\\Media\\UpArrow")
-    up.icon:SetSize(11, 11)
+    up.icon:SetSize(12, 12)
     up.icon:SetPoint("CENTER")
     local function paintUp(hot)
-        up.bg:SetColorTexture(C.done[1], C.done[2], C.done[3], hot and 0.32 or 0.14)
-        up.icon:SetVertexColor(C.done[1], C.done[2], C.done[3], hot and 1 or 0.9)
+        up:SetBackdropColor(C.done[1], C.done[2], C.done[3], hot and 0.45 or 0.24)
+        up:SetBackdropBorderColor(C.done[1], C.done[2], C.done[3], hot and 1 or 0.75)
+        up.icon:SetVertexColor(1, 1, 1, hot and 1 or 0.92)
     end
+    up:SetScript("OnMouseDown", function(self) self.icon:SetPoint("CENTER", 1, -1) end)
+    up:SetScript("OnMouseUp", function(self) self.icon:SetPoint("CENTER", 0, 0) end)
     up.paint = paintUp
     up:SetScript("OnEnter", function(self)
         C.hideCard()
@@ -441,13 +454,15 @@ local function createFrame()
     end)
     up:Hide()
     C.head.up = up
-    -- Shown while the feature is on. Returns what the title has to keep clear on the right: its anchor and width.
+    -- Shown while the feature is on. Returns how much of the bar's left end it takes.
     local function placeUp()
         local on = ns.UpgradeWindow ~= nil and ns.UpgradeWindow.Enabled()
         up:SetShown(on)
-        if not on then return C.head.arrow, 0 end
+        if not on then return 0 end
+        up:ClearAllPoints()
+        up:SetPoint("LEFT", C.head, "LEFT", C.PAD - 3, 0)
         paintUp(up:IsMouseOver())
-        return up, 21
+        return 20
     end
 
     -- The fold arrow at the right of the bar points down when open and right when folded (the fold animation
@@ -466,7 +481,7 @@ local function createFrame()
             if C.head.updateCountColor then C.head.updateCountColor(questCount) end
         end
         local hs = C.header
-        local rightOf, upW = placeUp()
+        local upW = placeUp()
         C.head.text:SetWidth(0) -- only the centred header sets a width of its own
         if hs and hs.align == "left" then
             -- The theme's own header: its icon, the title flush left, the count in brackets right after it.
@@ -477,7 +492,7 @@ local function createFrame()
                 C.head.icon:SetSize(isz, isz)
                 C.head.icon:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
                 C.head.icon:ClearAllPoints()
-                C.head.icon:SetPoint("LEFT", C.PAD, 0)
+                C.head.icon:SetPoint("LEFT", C.PAD + upW, 0)
                 C.head.icon:Show()
             else
                 C.head.icon:Hide()
@@ -485,10 +500,10 @@ local function createFrame()
             if questCount ~= nil then C.head.count:SetText(("(%d/40)"):format(questCount)) end
             C.head.text:SetJustifyH("LEFT")
             C.head.text:ClearAllPoints()
-            C.head.text:SetPoint("LEFT", C.PAD + isz + 5, 0)
+            C.head.text:SetPoint("LEFT", C.PAD + upW + isz + 5, 0)
             C.head.count:ClearAllPoints()
             C.head.count:SetPoint("LEFT", C.head.text, "LEFT", math.ceil(C.head.text:GetStringWidth() or 0) + 6, 0)
-            C.head.text:SetPoint("RIGHT", rightOf, "LEFT", -6, 0)
+            C.head.text:SetPoint("RIGHT", C.head.arrow, "LEFT", -6, 0)
             return
         end
         if hs and hs.align == "center" then
@@ -514,10 +529,10 @@ local function createFrame()
         if C.head.icon then C.head.icon:Hide() end
         C.head.text:SetJustifyH("CENTER")
         C.head.count:ClearAllPoints()
-        C.head.count:SetPoint("LEFT", C.PAD, 0)
+        C.head.count:SetPoint("LEFT", C.PAD + upW, 0)
         local countW = math.ceil(C.head.count:GetStringWidth() or 0)
-        local leftInset = C.PAD + countW + 6
-        local rightInset = C.PAD + 12 + 6 + upW
+        local leftInset = C.PAD + upW + countW + 6
+        local rightInset = C.PAD + 12 + 6
         local symInset = math.max(leftInset, rightInset)
         local barW = C.frame:GetWidth() or C.WIDTH
         local titleW = math.ceil((C.head.text.GetUnboundedStringWidth and C.head.text:GetUnboundedStringWidth())
@@ -906,7 +921,7 @@ local function createFrame()
         if C.updateHeaderFold then C.updateHeaderFold() end
         if C.head.count then
             C.head.count:ClearAllPoints()
-            C.head.count:SetPoint("LEFT", C.PAD, 0)
+            C.head.count:SetPoint("LEFT", C.PAD + (C.head.up and C.head.up:IsShown() and 20 or 0), 0)
             if C.head.updateCountColor then C.head.updateCountColor(C.head.countVal or 0) end
         end
         local htc = (C.header and C.header.color == "accent") and C.accent or C.title

@@ -4,11 +4,13 @@ local _, ns = ...
 local A = ns.Auction
 
 local CALLER_ID = "QuestTrackerPro"
--- Work per frame: more in the auction window, where the player waits for it; less out in the world, least in combat.
-local BUDGET_MS = { tab = 6, panel = 2, combat = 1 }
+-- Work per frame: full while the player waits for it (the auction tab, the open upgrade window), little for a search
+-- nobody is looking at (opts.background), least in combat - where a background search does not run at all.
+local BUDGET_MS = { tab = 6, panel = 6, background = 1, combat = 1 }
 -- Items the client does not have yet, looked up per frame: each look-up asks the server, and thousands at once
 -- stall the game (every addon also hears about every answer).
 local ASKS_PER_FRAME = 10
+local ASKS_BACKGROUND = 3
 local WAIT_FOR_ITEM = 8 -- seconds an item is waited for before it is left out
 local RETRY_WAIT = 0.2 -- seconds between sweeps over items still waiting for the server
 
@@ -506,6 +508,7 @@ local function run(job, pause)
     local started = GetTime()
     while not worn do
         pause(0, #candidates, true)
+        if job.held then job.held, started = nil, GetTime() end
         worn = scoreWorn(scorer, GetTime() - started > WAIT_FOR_ITEM)
     end
     job.worn = worn
@@ -528,6 +531,8 @@ local function run(job, pause)
         local slice = job.slice
         pause(done, total, forceWait)
         if job.slice ~= slice then misses = 0 end
+        -- (held through a fight: that was no time the server had to answer in)
+        if job.held then job.held, deadline = nil, deadline and GetTime() + WAIT_FOR_ITEM end
     end
     while #todo > 0 do
         if nextRetry > 0 then
@@ -589,7 +594,7 @@ local function run(job, pause)
                             if steps % 32 == 0 then maybePause() end
                         elseif base == nil then
                             waiting[#waiting + 1] = item
-                            maybePause(misses >= ASKS_PER_FRAME)
+                            maybePause(misses >= (job.background and ASKS_BACKGROUND or ASKS_PER_FRAME))
                         else
                             if item.suffix or not name then
                                 local _, _, _, _, req
@@ -615,7 +620,7 @@ local function run(job, pause)
                             end
                             if not read then
                                 waiting[#waiting + 1] = item
-                                maybePause(misses >= ASKS_PER_FRAME)
+                                maybePause(misses >= (job.background and ASKS_BACKGROUND or ASKS_PER_FRAME))
                             else
                                 done = done + 1
                                 if delta and delta > 0.001 and A.Wearable(item.link) then
@@ -653,13 +658,19 @@ local OWNERS, turn = { "tab", "panel" }, 0
 local function step()
     -- (one search per frame, so that the frame's budget stays; they take turns)
     local owner, job
+    local combat = InCombatLockdown and InCombatLockdown()
     for _ = 1, #OWNERS do
         turn = turn % #OWNERS + 1
-        owner, job = OWNERS[turn], jobs[OWNERS[turn]]
-        if job then break end
+        local waiting = jobs[OWNERS[turn]]
+        if waiting and waiting.background and combat then
+            waiting.held = true
+        elseif waiting then
+            owner, job = OWNERS[turn], waiting
+            break
+        end
     end
     if not job then
-        driver:Hide()
+        if not next(jobs) then driver:Hide() end
         return
     end
     job.slice = debugprofilestop()
@@ -692,14 +703,16 @@ end
 -- job.found = the upgrades, job.age = days since Auctionator's scan. opts = { owner, reuse, quests }: with `reuse` the
 -- auction's candidates of the last such search are taken while no new scan came; quests(level, pause)
 -- lists quest rewards ({ itemID, questID, steps }) to score too; the upgrades among them are job.questFound.
+-- With `background` it takes little of each frame; job.background = false hurries it up.
 function A.Find(onProgress, onDone, opts)
     local owner = opts and opts.owner or "tab"
     A.Cancel(owner)
     local this = { found = {}, questFound = {}, quests = opts and opts.quests, reuse = opts and opts.reuse, done = 0, total = 0,
-        onProgress = onProgress, onDone = onDone, slice = 0 }
+        onProgress = onProgress, onDone = onDone, slice = 0, background = opts and opts.background or nil }
     local function pause(done, total, wait)
         this.done, this.total = done, total
-        local budget = BUDGET_MS[InCombatLockdown and InCombatLockdown() and "combat" or owner]
+        local budget = BUDGET_MS[InCombatLockdown and InCombatLockdown() and "combat"
+            or this.background and "background" or owner]
         if wait or debugprofilestop() - this.slice >= budget then coroutine.yield() end
     end
     this.thread = coroutine.create(function() return run(this, pause) end)
@@ -806,6 +819,48 @@ function A.Rows(found, opts)
         end
     end
     return groups
+end
+
+-- What is worn where `item` would go: the weaker of two rings or trinkets. Nil for an empty slot and for ammo.
+function A.WornFor(item, worn)
+    if not item or item.extra then return nil end
+    local slots = A.SLOTS[item.invType]
+    -- (a two-hander is what a one-hand weapon is measured against: the empty off hand is not "nothing worn")
+    local main = worn and worn[16]
+    if slots and slots[1] == 16 and main and main.invType == "INVTYPE_2HWEAPON" then return main end
+    local low
+    for i, slot in ipairs(slots or {}) do
+        if i == 1 or item.invType ~= "INVTYPE_WEAPON" or (CanDualWield and CanDualWield()) then
+            local have = worn and worn[slot]
+            if not (i > 1 and have and A.HeldOnly(have)) then
+                if not have then return nil end
+                if not low or have.score < low.score then low = have end
+            end
+        end
+    end
+    return low
+end
+
+-- What an auction item really costs once the gear it replaces (`have`, and the off hand a two-hander takes off) is
+-- sold or disenchanted: that price, what comes back and how ("vendor" or "disenchant"). Nil when nothing comes back.
+function A.RealCost(item, have, worn)
+    if item.questID or item.extra or not item.price or not have then return nil end
+    local back, source = ns.SalvageValue(have.link)
+    local off = item.invType == "INVTYPE_2HWEAPON" and worn and worn[17]
+    if off and off ~= have then
+        local more, how = ns.SalvageValue(off.link)
+        if more then back, source = (back or 0) + more, source or how end
+    end
+    if not back then return nil end
+    return item.price - back, back, source
+end
+
+-- The line a tooltip says it with.
+function A.RealCostText(item, have, worn)
+    local net, back, source = A.RealCost(item, have, worn)
+    if not net then return nil end
+    local text = source == "disenchant" and ns.L.AU_NET_TIP_DE or ns.L.AU_NET_TIP_VENDOR
+    return text:format(ns.FormatMoney(math.floor(back)), ns.FormatMoney(math.floor(math.max(0, net) + 0.5)))
 end
 
 -- The upgrade window's picture: per slot the auction's biggest upgrade, its best value (nil when the same item), the
