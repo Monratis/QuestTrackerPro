@@ -166,6 +166,14 @@ check(#head(A.Rows(result.job.found, options({ maxPrice = 500 }))) == 1, "the pr
 check(#head(A.Rows(result.job.found, options({ minGain = 50 }))) == 1, "the least upgrade")
 check(#head(A.Rows(result.job.found, options({ armorOnly = 2 }))) == 1, "cloth is left out for leather wearers")
 check(#head(A.Rows(result.job.found, options({ topN = 1 }))) == 1, "top 1")
+local marked = head(A.Rows(result.job.found, options({ only = "value", topN = 1 })))
+check(#marked == 1 and marked[1].value, "only the best value, whatever the count per slot says")
+marked = head(A.Rows(result.job.found, options({ only = "best" })))
+check(#marked == 1 and marked[1].itemID == 2, "only the best upgrade")
+for _, g in ipairs(A.Rows(result.job.found, options({ only = "both" }))) do
+    check(#g.items == 1 and g.items[1].best and g.items[1].value, "only what is both, in " .. g.group)
+end
+check(#head(A.Rows(result.job.found, options({ only = "both" }))) == 0, "a slot with nothing so marked is left out")
 for _, g in ipairs(A.Rows(result.job.found, options({ hands = "two" }))) do
     if g.group == "INVTYPE_WEAPON" then check(#g.items == 1 and g.items[1].itemID == 8, "two-hand only") end
 end
@@ -204,7 +212,7 @@ check(sum == 30, "a weapon by its damage per second")
 local function window()
     result = nil
     A.Find(function() end, function(done, how) result = { how = how, job = done } end,
-        { owner = "panel", reuse = true, quests = function() return { { itemID = 2, questID = 5, steps = 0 } } end })
+        { reuse = true, quests = function() return { { itemID = 2, questID = 5, steps = 0 } } end })
     local guard = 0
     while driver.shown and guard < 10000 do
         guard = guard + 1
@@ -306,6 +314,28 @@ end
 check(result and result.job.unread == 101 and worst > 0 and worst <= 10,
     "unknown items are asked for at most ten a frame, got " .. worst)
 _G.C_Item.GetItemInfo = known
+
+-- An item the server never answers for is waited for twice, then left out at once
+_G.C_Item.GetItemInfo = function(link)
+    if idOf(link) == 701 then return nil end
+    return known(link)
+end
+items[701] = { "Silent Helm", "INVTYPE_HEAD", 4, 2, 10, 20 }
+_G.C_Item.IsItemDataCachedByID = function(id) return id ~= 701 end
+do
+    local saved = _G.Auctionator.Database.db
+    _G.Auctionator.Database.db = { ["701"] = { m = 5, h = { ["101"] = 5 } }, ["2"] = { m = 5, h = { ["101"] = 5 } } }
+    A.Forget()
+    for turn = 1, 3 do
+        local began = clock
+        find()
+        check(result.job.unread == 1, "the silent item counts as unread, search " .. turn)
+        check(result.job.late == (turn < 3 and 1 or 0), "and is waited for only twice, search " .. turn)
+        if turn == 3 then check(clock - began < 2, "the third search does not wait for it") end
+    end
+    _G.Auctionator.Database.db = saved
+end
+_G.C_Item.GetItemInfo, _G.C_Item.IsItemDataCachedByID = known, nil
 
 -- Auctionator's scan, as the tab follows it
 local listener, names

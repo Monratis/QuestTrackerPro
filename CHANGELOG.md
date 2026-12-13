@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0.159
+
+- **QTP Upgrades: a "Show" filter**: list only the items marked "Best + value", "Best upgrade" or "Best value", across all slots.
+- **Buying says what went wrong**: not enough money, no buyout auction, refused or blocked purchase and the like are written in the chat with the item's name; a greyed button says why when clicked.
+- Fixed a case where buying could claim there is no auction while the item was still loading.
+- Less work behind the scenes: items the server never answers for are no longer waited for again and again, switching the tab or window on and off no longer restarts the search, and the list is not redrawn when nothing on it changed.
+- A new choice of scale no longer waits behind a search that was already queued.
+
 ## 1.0.0.158
 
 - **Upgrades are ready when you open them**: the search starts quietly after login (and after your gear, quests or prices change), takes very little of each frame, pauses in combat and speeds up when you open it. The list appears only when it is complete.

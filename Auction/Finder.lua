@@ -6,13 +6,14 @@ local A = ns.Auction
 local CALLER_ID = "QuestTrackerPro"
 -- Work per frame: full while the player waits for it (the auction tab, the open upgrade window), little for a search
 -- nobody is looking at (opts.background), least in combat - where a background search does not run at all.
-local BUDGET_MS = { tab = 6, panel = 6, background = 1, combat = 1 }
+local BUDGET_MS = { full = 6, background = 1, combat = 1 }
 -- Items the client does not have yet, looked up per frame: each look-up asks the server, and thousands at once
 -- stall the game (every addon also hears about every answer).
 local ASKS_PER_FRAME = 10
 local ASKS_BACKGROUND = 3
 local WAIT_FOR_ITEM = 8 -- seconds an item is waited for before it is left out
 local RETRY_WAIT = 0.2 -- seconds between sweeps over items still waiting for the server
+local SILENT_AFTER = 2 -- searches an item may be waited for in vain before later ones leave it out at once
 
 ---------------------------------------------------------------------------
 -- Auctionator
@@ -185,6 +186,9 @@ local kinds, scanDay, scores, scoresFor = {}, nil, {}, nil
 -- What was on sale that a character of `level` could wear, for searches that ask to reuse it (the upgrade window:
 -- a change of gear or quests then only compares again). forgotten counts the scans since login.
 local pool, forgotten = nil, 0
+-- Both hold for the whole session: the tooltips already found wearable (by link; a skill is only ever gained), and
+-- the items the server has not answered for (itemID -> searches that gave up on it).
+local wearable, silent = {}, {}
 
 function A.Forget()
     pool, forgotten = nil, forgotten + 1
@@ -267,7 +271,15 @@ function A.Wearable(link)
             return false
         end
     end
-    return true
+    return true, true
+end
+
+-- The same for the search, which asks again for every upgrade it lists: a yes that was read off a tooltip is kept.
+local function wears(link)
+    if wearable[link] then return true end
+    local yes, read = A.Wearable(link)
+    if yes and read then wearable[link] = true end
+    return yes
 end
 
 -- The number a tooltip line of the game's `template` carries ("%d Slot %s"), or nil.
@@ -524,7 +536,8 @@ local function run(job, pause)
     local todo, total, done = candidates, #candidates, 0
     local deadline -- counted from the last time an item arrived
     local misses = 0
-    local baseState = {} -- itemID -> true (wearable at level) | false (unwearable)
+    local baseState = {} -- itemID -> true (wearable at level) | false (unwearable) | "silent"
+    local lost = 0 -- candidates left out because their item never answers
     local askedID = {} -- itemID -> true once RequestLoadItemDataByID has been sent
     local nextRetry = 0
     local function maybePause(forceWait)
@@ -559,7 +572,14 @@ local function run(job, pause)
                 else
                     local id = item.itemID
                     local base = baseState[id]
-                    if base == false then
+                    if base == nil and (silent[id] or 0) >= SILENT_AFTER and isCached and not isCached(id) then
+                        base = "silent"
+                        baseState[id] = base
+                    end
+                    if base == "silent" then
+                        done, lost = done + 1, lost + 1
+                        if steps % 32 == 0 then maybePause() end
+                    elseif base == false then
                         done = done + 1
                         if steps % 32 == 0 then maybePause() end
                     elseif unready[id] then
@@ -623,7 +643,7 @@ local function run(job, pause)
                                 maybePause(misses >= (job.background and ASKS_BACKGROUND or ASKS_PER_FRAME))
                             else
                                 done = done + 1
-                                if delta and delta > 0.001 and A.Wearable(item.link) then
+                                if delta and delta > 0.001 and wears(item.link) then
                                     item.delta, item.note = delta, note
                                     item.pct = baseScore > 0 and delta / baseScore or nil
                                     item.name, item.quality, item.icon, item.required = name, quality, icon, required
@@ -646,77 +666,67 @@ local function run(job, pause)
             maybePause(true)
         end
     end
-    job.unread = #todo
+    local missed = {}
+    for _, item in ipairs(todo) do missed[item.itemID] = true end
+    for id in pairs(missed) do silent[id] = (silent[id] or 0) + 1 end
+    -- (late: still worth waiting for; unread: everything that could not be looked at)
+    job.late, job.unread = #todo, #todo + lost
     return "done"
 end
 
 local driver
-local jobs = {} -- owner ("tab", "panel") -> its search
-
-local OWNERS, turn = { "tab", "panel" }, 0
+local running -- the search: there is only ever one
 
 local function step()
-    -- (one search per frame, so that the frame's budget stays; they take turns)
-    local owner, job
-    local combat = InCombatLockdown and InCombatLockdown()
-    for _ = 1, #OWNERS do
-        turn = turn % #OWNERS + 1
-        local waiting = jobs[OWNERS[turn]]
-        if waiting and waiting.background and combat then
-            waiting.held = true
-        elseif waiting then
-            owner, job = OWNERS[turn], waiting
-            break
-        end
-    end
+    local job = running
     if not job then
-        if not next(jobs) then driver:Hide() end
+        driver:Hide()
+        return
+    end
+    if job.background and InCombatLockdown and InCombatLockdown() then
+        job.held = true
         return
     end
     job.slice = debugprofilestop()
     local ok, result = coroutine.resume(job.thread)
-    if jobs[owner] ~= job then return end -- cancelled or replaced from inside
+    if running ~= job then return end -- cancelled or replaced from inside
     if not ok then
-        jobs[owner] = nil
+        running = nil
         -- (with where it broke inside the job)
         geterrorhandler()(tostring(result) .. (debugstack and "\n" .. debugstack(job.thread) or ""))
         job.onDone(job, "error")
     elseif coroutine.status(job.thread) == "dead" then
-        jobs[owner] = nil
+        running = nil
         job.onDone(job, result)
     else
         job.onProgress(job)
     end
-    if not next(jobs) then driver:Hide() end
+    if not running then driver:Hide() end
 end
 
-function A.Cancel(owner)
-    jobs[owner or "tab"] = nil
-    if driver and not next(jobs) then driver:Hide() end
+function A.Cancel()
+    running = nil
+    if driver then driver:Hide() end
 end
 
-function A.Busy(owner)
-    return jobs[owner or "tab"] ~= nil
-end
-
--- Looks for upgrades. onProgress(job) after each slice; onDone(job, "done"|"no_source"|"no_scale"|"no_gear"|"error").
--- job.found = the upgrades, job.age = days since Auctionator's scan. opts = { owner, reuse, quests }: with `reuse` the
--- auction's candidates of the last such search are taken while no new scan came; quests(level, pause)
--- lists quest rewards ({ itemID, questID, steps }) to score too; the upgrades among them are job.questFound.
--- With `background` it takes little of each frame; job.background = false hurries it up.
+-- Looks for upgrades, instead of any search still running. onProgress(job) after each slice;
+-- onDone(job, "done"|"no_source"|"no_scale"|"no_gear"|"error"). job.found = the upgrades, job.age = days since
+-- Auctionator's scan. opts = { reuse, quests, background }: with `reuse` the auction's candidates of the last such
+-- search are taken while no new scan came; quests(level, pause) lists quest rewards ({ itemID, questID, steps }) to
+-- score too; the upgrades among them are job.questFound. With `background` it takes little of each frame and nothing in
+-- combat; job.background = false hurries it up.
 function A.Find(onProgress, onDone, opts)
-    local owner = opts and opts.owner or "tab"
-    A.Cancel(owner)
+    A.Cancel()
     local this = { found = {}, questFound = {}, quests = opts and opts.quests, reuse = opts and opts.reuse, done = 0, total = 0,
         onProgress = onProgress, onDone = onDone, slice = 0, background = opts and opts.background or nil }
     local function pause(done, total, wait)
         this.done, this.total = done, total
         local budget = BUDGET_MS[InCombatLockdown and InCombatLockdown() and "combat"
-            or this.background and "background" or owner]
+            or this.background and "background" or "full"]
         if wait or debugprofilestop() - this.slice >= budget then coroutine.yield() end
     end
     this.thread = coroutine.create(function() return run(this, pause) end)
-    jobs[owner] = this
+    running = this
     if not driver then
         driver = CreateFrame("Frame")
         driver:SetScript("OnUpdate", step)
@@ -764,7 +774,7 @@ end
 
 -- The found upgrades as groups by slot: { { group, items = { ... } }, ... } in the order of the slots, each
 -- group's biggest upgrade first; items are marked .best and .value. opts = { maxPrice, minGain, armorOnly (lowest
--- armor kind), hands, topN (0: all), hideWorse }.
+-- armor kind), hands, topN (0: all), hideWorse, only ("both"|"best"|"value": just the items so marked) }.
 function A.Rows(found, opts)
     local bySlot, groups = {}, {}
     for _, item in ipairs(found) do
@@ -807,8 +817,19 @@ function A.Rows(found, opts)
             end
         end
         value.value = true
-        local n = opts.topN
-        if n and n > 0 and #g.items > n then
+        -- (a list of the marked items has no use for the count per slot, which could cut the best value off)
+        local n = not opts.only and opts.topN
+        if opts.only then
+            local marked = {}
+            for _, item in ipairs(g.items) do
+                local best, value = item.best, item.value
+                if (opts.only == "both" and best and value) or (opts.only == "best" and best)
+                    or (opts.only == "value" and value) then
+                    marked[#marked + 1] = item
+                end
+            end
+            g.items = marked
+        elseif n and n > 0 and #g.items > n then
             local top, hasValue = {}, false
             for i = 1, n do
                 top[i] = g.items[i]
@@ -817,6 +838,9 @@ function A.Rows(found, opts)
             if not hasValue and n > 1 then top[n] = value end
             g.items = top
         end
+    end
+    for i = #groups, 1, -1 do
+        if #groups[i].items == 0 then table.remove(groups, i) end
     end
     return groups
 end

@@ -150,10 +150,13 @@ local function button(parent, width, onClick, primary)
     end)
     b:SetScript("OnMouseDown", function(self) self.label:SetPoint("LEFT", 7, -1) end)
     b:SetScript("OnMouseUp", function(self) self.label:SetPoint("LEFT", 6, 0) end)
-    b:SetScript("OnClick", onClick)
-    -- Greyed and not clickable while its work cannot be done.
-    function b.SetOn(on)
-        b:SetEnabled(on)
+    b:SetScript("OnClick", function(self, ...)
+        if not self.off then return onClick(self, ...) end
+        if self.why then ns.say(self.why) end
+    end)
+    -- Greyed while its work cannot be done. It still takes the click, to say in the chat why: `why`.
+    function b.SetOn(on, why)
+        b.off, b.why = not on, why
         b:SetAlpha(on and 1 or 0.45)
     end
     return b
@@ -362,7 +365,7 @@ local function options()
     local limit = s.maxGold * 10000 + s.maxSilver * 100
     local maxPrice = limit > 0 and limit or nil
     return {
-        maxPrice = maxPrice, minGain = 0, topN = s.topN, hideWorse = true, hands = "any",
+        maxPrice = maxPrice, minGain = 0, topN = s.topN, hideWorse = true, hands = "any", only = s.show,
     }
 end
 
@@ -405,6 +408,7 @@ end
 local function filterTips()
     local s, tips = A.Settings(), {}
     if s.maxGold > 0 or s.maxSilver > 0 then tips[#tips + 1] = L.AU_TIP_GOLD end
+    if s.show then tips[#tips + 1] = L.AU_TIP_SHOW end
     return table.concat(tips, "\n")
 end
 
@@ -432,7 +436,7 @@ local function notice()
     else
         n:Hide()
     end
-    frame.refresh.SetOn(not scanning)
+    frame.refresh.SetOn(not scanning, L.AU_SCANNING)
 end
 
 local function activeSlot()
@@ -516,7 +520,7 @@ draw = function()
             eb.prefix:Hide()
             eb.name:ClearAllPoints()
             eb.name:SetPoint("TOPLEFT", 10, -6)
-            eb.name:SetPoint("RIGHT", eb.offers, "LEFT", -8, 0)
+            eb.name:SetPoint("RIGHT", eb.age, "LEFT", -8, 0)
             eb.name:SetText(L.AU_ALL_SLOTS)
             setColor(function(...) eb.name:SetTextColor(...) end, T.title, 1)
             eb.sub:SetText(L.AU_OVERVIEW_TIP)
@@ -529,7 +533,7 @@ draw = function()
             eb.prefix:Show()
             eb.name:ClearAllPoints()
             eb.name:SetPoint("LEFT", eb.prefix, "RIGHT", 6, 0)
-            eb.name:SetPoint("RIGHT", eb.offers, "LEFT", -8, 0)
+            eb.name:SetPoint("RIGHT", eb.age, "LEFT", -8, 0)
             if active.worn then
                 local wName, wQual, wIcon = itemVisual(active.worn.link, active.worn.itemID)
                 local r, g, b = qualityRGB(wQual)
@@ -934,9 +938,23 @@ local function buildBuy(list)
     local state = {}
     local buyBtn, openBtn, closeBtn
 
-    local function setBuyState(canBuy, label)
+    -- `why`: what a click on the greyed button says.
+    local function setBuyState(canBuy, label, why)
         buyBtn.label:SetText(label or L.AU_BUY)
-        buyBtn.SetOn(canBuy)
+        buyBtn.SetOn(canBuy, why and state.item and L.AU_BUY_SAY:format(state.item.shownLink, why) or why)
+    end
+
+    -- What stands in the way of a purchase, in the chat too: once for each reason while this item is open.
+    local function tell(reason)
+        if not state.item or state.said[reason] then return end
+        state.said[reason] = true
+        ns.say(L.AU_BUY_SAY:format(state.item.shownLink, reason))
+    end
+
+    local function warn(reason)
+        setColor(function(...) info:SetTextColor(...) end, T.warn, 1)
+        info:SetText(reason)
+        tell(reason)
     end
 
     local function close()
@@ -964,8 +982,8 @@ local function buildBuy(list)
             if tries < 8 then
                 queryLive(ready and tries + 1 or tries)
             else
-                setColor(function(...) info:SetTextColor(...) end, T.warn, 1)
-                info:SetText(L.AU_BUY_NO_ANSWER)
+                warn(L.AU_BUY_NO_ANSWER)
+                setBuyState(false, L.AU_BUY, L.AU_BUY_NO_ANSWER)
             end
         end)
     end
@@ -999,9 +1017,10 @@ local function buildBuy(list)
         closeBtn.SetOn(true)
         openBtn.SetOn(true)
         draw()
-        setColor(function(...) info:SetTextColor(...) end, T.warn, 1)
-        info:SetText(errMsg or L.AU_BUY_FAILED)
-        setBuyState(false, L.AU_BUY)
+        -- (a second try may fail for the same reason: it is said again)
+        state.said = {}
+        warn(errMsg or L.AU_BUY_FAILED)
+        setBuyState(false, L.AU_BUY, errMsg or L.AU_BUY_FAILED)
         C_Timer.After(0.5, function()
             if overlay:IsShown() and not state.confirmed and not state.buying then queryLive() end
         end)
@@ -1013,22 +1032,23 @@ local function buildBuy(list)
         state.boughtPrice = state.price
         setColor(function(...) info:SetTextColor(...) end, T.text, 1)
         info:SetText(L.AU_BUY_WAIT)
-        setBuyState(false, L.AU_BUYING)
+        setBuyState(false, L.AU_BUYING, L.AU_BUY_WAIT)
         local tag = state
         bought[state.item.link] = true
         -- (closing now would lose the answer)
-        closeBtn.SetOn(false)
-        openBtn.SetOn(false)
+        closeBtn.SetOn(false, L.AU_BUY_WAIT)
+        openBtn.SetOn(false, L.AU_BUY_WAIT)
         draw()
-        action()
+        local ok, err = pcall(action)
+        if not ok then return confirmError(L.AU_BUY_FAILED .. " " .. tostring(err)) end
         -- (no answer is not a failure: the buy button stays off, so the same item is never paid for twice)
         C_Timer.After(8, function()
             if state == tag and state.buying and overlay:IsShown() then
                 if GetMoney() <= state.moneyBefore - (state.boughtPrice or 1) then
                     confirmSuccess()
                 else
-                    setColor(function(...) info:SetTextColor(...) end, T.warn, 1)
-                    info:SetText(L.AU_BUY_UNSURE)
+                    warn(L.AU_BUY_UNSURE)
+                    setBuyState(false, L.AU_BUYING, L.AU_BUY_UNSURE)
                     closeBtn.SetOn(true)
                     openBtn.SetOn(true)
                 end
@@ -1091,7 +1111,10 @@ local function buildBuy(list)
             return
         elseif state.buying then
             if event == "AUCTION_HOUSE_SHOW_ERROR" then
-                confirmError(L.AU_BUY_FAILED)
+                confirmError(arg1 and L.AU_BUY_FAILED_CODE:format(tostring(arg1)) or L.AU_BUY_FAILED)
+            elseif (event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN")
+                and arg1 == "QuestTrackerPro" then
+                confirmError(L.AU_BUY_BLOCKED)
             elseif event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
                 if arg1 == state.auctionID then confirmSuccess() end
             elseif event == "PLAYER_MONEY" then
@@ -1112,14 +1135,18 @@ local function buildBuy(list)
             if not key or key.itemID ~= state.itemKey.itemID then return end
             state.answered = true
             local count = C_AuctionHouse.GetNumItemSearchResults(key) or 0
-            local bestID, bestPrice, matches, ownOnly = nil, nil, 0, false
+            local bestID, bestPrice, matches, ownOnly, bidOnly = nil, nil, 0, false, false
             for i = 1, count do
                 local r = C_AuctionHouse.GetItemSearchResultInfo(key, i)
-                if r and (r.buyoutAmount or 0) > 0 then
+                if r then
                     -- (the search finds every suffix of the item: only the one that was scored will do)
                     local rName = r.itemLink and r.itemLink:match("%[(.-)%]")
-                    if rName == state.item.name then
-                        if r.containsOwnerItem then
+                    -- (a link the client has not loaded yet carries no name; an item without a suffix has only the one
+                    -- kind, so that is no reason to leave its auctions out)
+                    if rName == state.item.name or (not state.item.suffix and (rName or "") == "") then
+                        if (r.buyoutAmount or 0) <= 0 then
+                            bidOnly = true
+                        elseif r.containsOwnerItem then
                             ownOnly = true
                         else
                             matches = matches + 1
@@ -1153,11 +1180,18 @@ local function buildBuy(list)
                     info:SetText(doubt)
                     setColor(function(...) price:SetTextColor(...) end, T.warn, 1)
                 end
-                if not afford then info:SetText(L.AU_BUY_NO_MONEY) end
+                if not afford then
+                    info:SetText(L.AU_BUY_NO_MONEY)
+                    setBuyState(false, L.AU_BUY, L.AU_BUY_NO_MONEY)
+                    tell(L.AU_BUY_NO_MONEY)
+                end
             else
-                info:SetText(ownOnly and L.AU_BUY_OWN or L.AU_BUY_NONE)
+                local reason = ownOnly and L.AU_BUY_OWN or bidOnly and L.AU_BUY_BIDONLY
+                    or count > 0 and L.AU_BUY_OTHER:format(count) or L.AU_BUY_NONE
+                info:SetText(reason)
                 price:SetText("")
-                setBuyState(false, L.AU_BUY)
+                setBuyState(false, L.AU_BUY, reason)
+                tell(reason)
             end
         end
     end)
@@ -1165,8 +1199,12 @@ local function buildBuy(list)
     function overlay.Open(item)
         close()
         resetButtons()
-        local itemKey = C_AuctionHouse.MakeItemKey(item.itemID)
-        state = { item = item, itemKey = itemKey }
+        local ok, itemKey = pcall(C_AuctionHouse.MakeItemKey, item.itemID)
+        if not ok or not itemKey then
+            ns.say(L.AU_BUY_SAY:format(item.shownLink, L.AU_BUY_FAILED .. " " .. tostring(itemKey)))
+            return
+        end
+        state = { item = item, itemKey = itemKey, said = {} }
         local r, g, b = qualityRGB(item.quality)
         rim:SetVertexColor(r, g, b)
         icon:SetTexture(item.icon)
@@ -1177,10 +1215,10 @@ local function buildBuy(list)
         setColor(function(...) info:SetTextColor(...) end, T.text, 1)
         info:SetText(L.AU_BUY_CHECKING)
         price:SetText("")
-        setBuyState(false, L.AU_BUY)
+        setBuyState(false, L.AU_BUY, L.AU_BUY_CHECKING)
         for _, ev in ipairs({ "ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED", "PLAYER_MONEY",
             "UI_ERROR_MESSAGE", "CHAT_MSG_SYSTEM", "AUCTION_HOUSE_CLOSED", "AUCTION_HOUSE_SHOW_ERROR",
-            "AUCTION_HOUSE_PURCHASE_COMPLETED" }) do
+            "AUCTION_HOUSE_PURCHASE_COMPLETED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
             overlay:RegisterEvent(ev)
         end
         overlay:Show()
@@ -1229,13 +1267,16 @@ local function buildEquipBar(parent)
 
     eb.offers = text(eb, 11, "dim", "RIGHT")
     eb.offers:SetPoint("RIGHT", -10, 0)
+    -- (how old the prices are: here, where the row of controls above can never run into it)
+    eb.age = text(eb, 11, "dim", "RIGHT")
+    eb.age:SetPoint("RIGHT", eb.offers, "LEFT", -14, 0)
     eb.prefix = text(eb, 11, "dim")
     eb.prefix:SetPoint("LEFT", eb.rim, "RIGHT", 8, 0)
     eb.prefix:SetText(L.AU_EQUIPPED)
     eb.name = text(eb, 13, "title")
     eb.sub = text(eb, 11, "dim")
     eb.sub:SetPoint("BOTTOMLEFT", 10, 6)
-    eb.sub:SetPoint("RIGHT", eb.offers, "LEFT", -8, 0)
+    eb.sub:SetPoint("RIGHT", eb.age, "LEFT", -8, 0)
 
     eb:SetScript("OnEnter", function(self)
         if not self.link then return end
@@ -1263,8 +1304,6 @@ local function build()
     refresh.label:SetText(L.AU_REFRESH)
     refresh:SetWidth(math.ceil(refresh.label:GetStringWidth()) + 24)
     refresh.tipTitle, refresh.tip = L.AU_REFRESH, L.AU_REFRESH_TIP
-    frame.age = text(frame, 11, "dim", "RIGHT")
-    frame.age:SetPoint("RIGHT", refresh, "LEFT", -10, 0)
 
     -- Who scores, and by which scale.
     local engine = chooser(frame, 190, L.AU_ENGINE, function()
@@ -1275,6 +1314,8 @@ local function build()
         local e = A.Engine()
         return e and e.id
     end, function(value)
+        local current = A.Engine()
+        if current and current.id == value then return end
         s.engine = value
         refreshControls()
         A.Shared.Invalidate(0)
@@ -1289,7 +1330,8 @@ local function build()
         local current = A.Scale()
         return current and current.id
     end, function(value)
-        local e = A.Engine()
+        local current, _, e = A.Scale()
+        if current and current.id == value then return end
         if e then s.scale[e.id] = value end
         A.Shared.Invalidate(0)
     end)
@@ -1303,6 +1345,20 @@ local function build()
         return { { 1, "1" }, { 3, "3" }, { 5, "5" }, { 10, "10" }, { 0, L.AU_ALL } }
     end, function() return s.topN end, function(v) filter("topN", v) end)
     top:SetPoint("LEFT", scale, "RIGHT", 4, 0)
+    -- Only the marked items, such as every slot's "Best + value" in one list.
+    local show = chooser(frame, 160, L.AU_SHOW, function()
+        return { { "all", L.AU_ALL }, { "both", L.AU_BOTH }, { "best", L.AU_BEST }, { "value", L.AU_VALUE } }
+    end, function() return s.show or "all" end, function(v)
+        filter("show", v ~= "all" and v or nil)
+        refreshControls()
+    end)
+    show:SetPoint("LEFT", top, "RIGHT", 4, 0)
+    -- (the count per slot says nothing about a list of marked items)
+    local showText = top.Update
+    function top.Update()
+        showText()
+        top.SetOn(s.show == nil, L.AU_TOP_OFF)
+    end
     -- (with one scoring addon there is nothing to choose: its drop-down is left out)
     engine.Place = function()
         local choice = #A.Engines() > 1
@@ -1354,7 +1410,7 @@ local function build()
     end
 
     local maxCaption = text(frame, 11, "dim")
-    maxCaption:SetPoint("LEFT", top, "RIGHT", 10, 0)
+    maxCaption:SetPoint("LEFT", show, "RIGHT", 10, 0)
     maxCaption:SetText(L.AU_MAX_PRICE)
     local goldBox, gold = coinInput(52, 6, "Interface\\MoneyFrame\\UI-GoldIcon", s.maxGold,
         function(v) filter("maxGold", v) end)
@@ -1366,7 +1422,7 @@ local function build()
     silver:SetScript("OnTabPressed", function(self) self:ClearFocus() end)
 
     showEverything = function()
-        s.maxGold, s.maxSilver = 0, 0
+        s.maxGold, s.maxSilver, s.show = 0, 0, nil
         gold:SetText("")
         silver:SetText("")
         refreshControls()
@@ -1374,7 +1430,7 @@ local function build()
         rebuild()
     end
 
-    controls = { engine, scale, top }
+    controls = { engine, scale, top, show }
 
     local content = CreateFrame("Frame", nil, frame)
     content:SetPoint("TOPLEFT", 10, -40)
@@ -1421,6 +1477,7 @@ local function build()
     detailBox:SetPoint("TOPLEFT", slotsBox, "TOPRIGHT", 8, 0)
     detailBox:SetPoint("BOTTOMRIGHT")
     frame.equipBar = buildEquipBar(detailBox)
+    frame.age = frame.equipBar.age
 
     local titles = CreateFrame("Frame", nil, detailBox)
     titles:SetPoint("TOPLEFT", 2, -EQUIP_H - 2)
@@ -1467,19 +1524,14 @@ local function build()
         draw()
     end)
     frame:SetScript("OnShow", function(self)
-        self:RegisterEvent("PLAYER_MONEY")
         refreshControls()
         A.Shared.Open()
         rebuild()
     end)
-    frame:SetScript("OnHide", function(self)
-        self:UnregisterAllEvents()
+    frame:SetScript("OnHide", function()
         closeDropdown()
         if frame.buy then frame.buy.Close() end
         A.Shared.Pace()
-    end)
-    frame:SetScript("OnEvent", function(_, event)
-        if event == "PLAYER_MONEY" then rebuild() end
     end)
     frame:Hide()
     A.Shared.Watch({ shown = function() return frame:IsVisible() end, changed = changed })

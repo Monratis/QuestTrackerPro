@@ -150,9 +150,9 @@ local function slotLines()
 end
 
 -- A heading per dungeon, then one reward per quest.
-local function dungeonLines()
+local function dungeonLines(dungeons)
     local out = {}
-    for _, dungeon in ipairs(A.Dungeons(questFound or {}, filters())) do
+    for _, dungeon in ipairs(dungeons) do
         local shut = folded()[dungeon.name]
         out[#out + 1] = { head = dungeon.name, key = dungeon.name, folded = shut,
             note = L.UP_QUESTS:format(#dungeon.items) }
@@ -431,7 +431,8 @@ paint = function()
     content:SetWidth(width - 2)
 
     local shown = page()
-    local dungeons = found and #A.Dungeons(questFound or {}, filters()) or 0
+    local byDungeon = found and A.Dungeons(questFound or {}, filters()) or {}
+    local dungeons = #byDungeon
     frame.tabs.slots.text:SetText(L.UP_PAGE_SLOTS)
     frame.tabs.dungeons.text:SetText(dungeons > 0 and L.UP_PAGE_DUNGEONS_N:format(dungeons) or L.UP_PAGE_DUNGEONS)
     for key, tab in pairs(frame.tabs) do
@@ -442,7 +443,7 @@ paint = function()
         tab.under:SetShown(on)
     end
 
-    local list = (not found) and {} or (shown == "dungeons" and dungeonLines() or slotLines())
+    local list = (not found) and {} or (shown == "dungeons" and dungeonLines(byDungeon) or slotLines())
     local line1 = textHeight(frame.probe)
     local rowH = math.max(ICON + 12, 2 * line1 + 14)
     local headH = textHeight(frame.probeTitle) + 12
@@ -626,6 +627,7 @@ local function build()
         local list = {}
         for _, entry in ipairs(scales) do list[#list + 1] = { entry.id, entry.name } end
         A.Dropdown(self, list, function() return current.id end, function(value)
+            if value == current.id then return end
             A.Settings().scale[engine.id] = value
             A.Shared.Invalidate(0)
             paint()
