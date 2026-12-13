@@ -9,6 +9,110 @@ local QDB, areaName, buysHere, canon, done = S.QDB, S.areaName, S.buysHere, S.ca
 local field, getCount, here, itemInfo, itemLabel, loadZones = S.field, S.getCount, S.here, S.itemInfo, S.itemLabel, S.loadZones
 local objectiveDone, onQuest, settings, zone = S.objectiveDone, S.onQuest, S.settings, S.zone
 
+-- Two-step quests: items the quest needs that the player has to get first (requiredSourceItems - the log never
+-- counts them), then use: the Shrine Bauble of a lake container, a key a mob carries, a part a vendor sells. Only
+-- items the database has a source for (an object, a mob, a vendor, or another item with one of those), and not the
+-- one the quest itself hands over or an objective.
+do
+    local cache = {} -- questID -> { itemID, ... }
+    local function some(id, key)
+        local v = field(QDB.Item, id, key)
+        return type(v) == "table" and #v > 0 and v or nil
+    end
+    local function direct(id)
+        return some(id, "objectDrops") or some(id, "npcDrops") or some(id, "vendors")
+    end
+
+    -- Where a step's item is found: the item itself, or the one it comes out of (a bag, a bundle, a chest item).
+    function C.stepSource(id)
+        if direct(id) then return id end
+        for _, box in ipairs(some(id, "itemDrops") or C.none) do
+            if direct(box) then return box end
+        end
+        return nil
+    end
+    local function candidates(questID)
+        local list = cache[questID]
+        if list then return list end
+        list = {}
+        local skip = {}
+        skip[field(QDB.Quest, questID, "sourceItemId") or 0] = true
+        local o = field(QDB.Quest, questID, "objectives")
+        for _, e in ipairs(type(o) == "table" and o[3] or {}) do skip[e[1]] = true end
+        for _, id in ipairs(field(QDB.Quest, questID, "requiredSourceItems") or {}) do
+            if not skip[id] and C.stepSource(id) then
+                list[#list + 1] = id
+            end
+        end
+        cache[questID] = list
+        return list
+    end
+
+    -- Parts bound into an objective item: a finished chapter's pages are done, the other chapters' still wanted.
+    local PART_OF = {}
+    for i, chapter in ipairs({ 16642, 16643, 16644 }) do -- Shredder Operating Manual: four pages each
+        for page = 16645 + (i - 1) * 4, 16648 + (i - 1) * 4 do PART_OF[page] = chapter end
+    end
+    local function bound(questID, id)
+        local chapter = PART_OF[id]
+        if not chapter then return false end
+        local name = field(QDB.Item, chapter, "name")
+        return name and objectiveDone(questID, name) and true or false
+    end
+
+    -- { { itemID, have } } for the quest in the log, or nil: no such step, the quest is complete, or it has moved
+    -- on (an objective done: the item was used).
+    function C.sourceSteps(questID)
+        local ids = candidates(questID)
+        if #ids == 0 then return nil end
+        if C_QuestLog.IsComplete and C_QuestLog.IsComplete(questID) then return nil end
+        if not PART_OF[ids[1]] and C.anyObjectiveDone(questID) then return nil end
+        local out = {}
+        local bank = C.bankCounts and C.bankCounts()
+        for i, id in ipairs(ids) do
+            out[i] = { itemID = id, have = (S.owned(id) or bound(questID, id)) and true or false,
+                banked = type(bank) == "table" and (bank[id] or 0) > 0 or nil }
+        end
+        return out
+    end
+
+    -- The items still to get, as "id,id" ("" when none): what the map marks and routes depend on besides the log.
+    function C.missingSteps(questID)
+        local out
+        for _, s in ipairs(C.sourceSteps(questID) or C.none) do
+            if not (s.have or s.banked) then
+                out = out or {}
+                out[#out + 1] = s.itemID
+            end
+        end
+        return out and table.concat(out, ",") or "", out
+    end
+end
+
+-- The hint under a step's item: the objects (with their zone), else the mobs, else the vendors it comes from.
+function C.stepText(itemID)
+    local src = C.itemSources(itemID)
+    local from = {}
+    local function add(label)
+        if label and #from < 3 and from[#from] ~= label then from[#from + 1] = label end
+    end
+    for _, o in ipairs(src and src.objects or C.none) do
+        local spawns = field(QDB.Object, o.id, "spawns")
+        local area = type(spawns) == "table" and next(spawns)
+        local zoneName = area and next(spawns, area) == nil and areaName(area)
+        add(zoneName and (o.name .. " (" .. zoneName .. ")") or o.name)
+    end
+    if #from > 0 then return L.QT_FROM_OBJECT:format(table.concat(from, ", ")) end
+    for _, n in ipairs(src and src.npcs or C.none) do add(n.name) end
+    if #from > 0 then return L.QT_DROP:format(table.concat(from, ", ")) end
+    local vendors = field(QDB.Item, itemID, "vendors")
+    for _, npc in ipairs(type(vendors) == "table" and vendors or C.none) do
+        if C.friendlyNpc(npc) then add(field(QDB.Npc, npc, "name")) end
+    end
+    if #from > 0 then return L.QT_STEP_BUY:format(table.concat(from, ", ")) end
+    return nil
+end
+
 -- An NPC the player can deal with: not one friendly only to the other faction.
 function C.friendlyNpc(npc)
     local f = field(QDB.Npc, npc, "friendlyToFaction")

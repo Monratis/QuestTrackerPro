@@ -143,6 +143,56 @@ local function knows(fm, nodes)
     return false
 end
 
+-- Surely not learned yet, enough to send the player there: the game marks its flight point undiscovered, or the
+-- flight map has been seen and nothing known is at this place. (With neither, only the reminder speaks.)
+local function surelyNew(fm, nodes)
+    if knows(fm, nodes) then return false end
+    local seen = knownNodes()
+    if seen and seen[1] then return true end
+    for _, n in ipairs(fm.map and nodes[fm.map] or {}) do
+        if n.isUndiscovered then return true end
+    end
+    return false
+end
+
+local DETOUR = 350    -- yards: a flight path this cheap to pass is on the way
+local NEAR_GOAL = 900 -- yards from the goal: worth fetching though off the way (the next zone too) - fly back later
+local ALREADY = 150   -- yards from the goal: there already, not sent away again
+
+-- An unlearned flight master worth visiting on the walk from (x, y) to (tx, ty) - on the way, or near where it ends:
+-- { cont, x, y, npc, flight = name } (the one that adds the least), or nil.
+function C.flightDetour(cont, x, y, tx, ty)
+    if dbError or not settings().flightReminder then return nil end
+    if not byArea then
+        if loadZones then loadZones() end
+        scan()
+        if not byArea then return nil end
+    end
+    local direct = math.sqrt((tx - x) ^ 2 + (ty - y) ^ 2)
+    if direct < ALREADY then return nil end
+    local nodes, best, bestExtra = {}, nil, math.huge
+    for _, list in pairs(byArea) do
+        for _, fm in ipairs(list) do
+            if placeOf(fm) and fm.cont == cont then
+                local toGoal = math.sqrt((tx - fm.wx) ^ 2 + (ty - fm.wy) ^ 2)
+                local extra = math.sqrt((fm.wx - x) ^ 2 + (fm.wy - y) ^ 2) + toGoal - direct
+                if (extra <= DETOUR or toGoal <= NEAR_GOAL) and extra < bestExtra and surelyNew(fm, nodes) then
+                    best, bestExtra = fm, extra
+                end
+            end
+        end
+    end
+    if not best then return nil end
+    best.point = best.point or { cont = best.cont, x = best.wx, y = best.wy, npc = best.npc, flight = best.name }
+    return best.point
+end
+
+-- Learned since the way was made (the flight map opened there).
+function C.flightLearned(npc)
+    local k = known()
+    return k and k[npc] and true or false
+end
+
 -- At the flight map: every flight point the character knows, with its place (the map lists the known ones).
 local function learnNodes()
     local list = knownNodes()

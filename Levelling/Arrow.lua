@@ -12,7 +12,7 @@
 --
 -- Cost: nothing while no waypoint is set. With one: a 0.2 s tick (the player's place, the next point of the path)
 -- and, while the arrow shows, one turn of its texture a frame. A new path only when the player leaves the old one
--- (over OFF_PATH yards from it, at most once every REPATH seconds) or changes continent; worked out over frames
+-- (over OFF_PATH yards from it, at most once every STRAYED seconds) or changes continent; worked out over frames
 -- by Nav.
 local _, ns = ...
 
@@ -25,10 +25,11 @@ local TICK = 0.2
 local NEAR = 18        -- yards: a path point this close is passed
 local TURN = 8         -- yards: a turn not yet gone past is passed this close (nearer corners are not cut)
 local ARRIVE = 10      -- yards from the goal: there
-local OFF_PATH = 35    -- yards from the path's leg: a new path
-local PROBE = 8        -- seconds between looks for a shorter way from where the player is (while walking)
+local OFF_PATH = 20    -- yards from the path's leg: a new path
+local PROBE = 3        -- seconds between looks for a shorter way from where the player is (while walking)
 local BETTER = 0.85    -- a way from here this much shorter than what is left of the path followed: taken
-local REPATH = 4       -- seconds between new paths at most
+local REPATH = 4       -- seconds between new paths at most (the next stretch, a ride)
+local STRAYED = 1.5    -- seconds: the same once the player is off the path, so the arrow follows soon
 local LOOK = 120       -- yards of path looked ahead for a shortcut the player took (the points of a road lie close)
 local RUN, MOUNT = 7, 11
 
@@ -393,7 +394,8 @@ local function probe()
         probing = false
         if my ~= token or not (pts and #pts >= 2 and path) then return end
         local left = dist(px, py, path[idx].x, path[idx].y) + (rest[idx] or 0)
-        if lengthOf(pts) < BETTER * left then
+        -- (a straight guess is always the shortest: never over a real way)
+        if (path.straight or not pts.straight) and lengthOf(pts) < BETTER * left then
             usePath(pts)
             lastPath = GetTime()
         end
@@ -435,6 +437,12 @@ function repath(fromPlan)
             pending = true -- (plan() comes back when it is known)
         end
     end
+    -- A flight path still to learn close to the way: there first, then on.
+    local QT = ns.QT
+    if not newJump and newGoal.cont == here.cont and QT and QT.flightDetour then
+        local fm = QT.flightDetour(here.cont, px, py, newGoal.x, newGoal.y)
+        if fm then newGoal, newRide = fm, nil end
+    end
     local same = (newJump and newJump.way.key) == (jump and jump.way.key)
     jump = newJump
     if jump then
@@ -456,7 +464,7 @@ function repath(fromPlan)
     end
     -- (meanwhile the straight line, so the arrow points somewhere at once - for a new goal only: a way to the same
     -- goal is kept until the new one comes, so the arrow and the trail do not jump)
-    if not (path and sameGoal) then usePath({ { x = px, y = py }, { x = goal.x, y = goal.y } }) end
+    if not (path and sameGoal) then usePath({ { x = px, y = py }, { x = goal.x, y = goal.y }, straight = true }) end
     if Walk and Walk.Path then
         inFlight = true
         Walk.Path(here, wayTo(), function(pts)
@@ -527,6 +535,7 @@ local function tick()
         inCave = playerCave == target.cave
         if not inCave then inside = false end
     end
+    if goal and goal.flight and QT.flightLearned and QT.flightLearned(goal.npc) then repath() end
     if jump then
         if p.cont ~= jump.cont or dist(px, py, jump.x, jump.y) > JUMPED or GetTime() - lastPath > 5 then
             -- (there, walked off, or on cooldown now: asked again)
@@ -581,7 +590,7 @@ local function tick()
         -- (near the end of the stretch the mesh shaped: the next one)
         repath()
         return
-    elseif not inside and not playerCave and not inFlight and not (UnitOnTaxi and UnitOnTaxi("player")) and back and not back.link and offPath(px, py) > OFF_PATH and GetTime() - lastPath > REPATH then
+    elseif not inside and not playerCave and not inFlight and not (UnitOnTaxi and UnitOnTaxi("player")) and back and not back.link and offPath(px, py) > OFF_PATH and GetTime() - lastPath > STRAYED then
         -- Off the path: a new one (not too often).
         repath()
         return
@@ -614,6 +623,12 @@ local function tick()
         line2:SetText(who and L.ARROW_TALK:format(who) or L.ARROW_HERE)
         return
     end
+    if goal.flight and dist(px, py, goal.x, goal.y) < ARRIVE then
+        setMode("here", GOOD[1], GOOD[2], GOOD[3])
+        line1:SetText(L.ARROW_FLIGHT:format(goal.flight))
+        line2:SetText(L.ARROW_TALK:format(goal.flight))
+        return
+    end
     if atDock or (idx == n and d < ARRIVE and (not target.cave or inCave)) then
         if goal == target then
             done = GetTime()
@@ -636,6 +651,8 @@ local function tick()
         line1:SetText(L.ARROW_VIA:format(back.link))
     elseif target.cave and not inCave and goal == target then
         line1:SetText((target.cave.open and L.ARROW_LIFT or L.ARROW_CAVE):format(target.title or L.ARROW_TITLE))
+    elseif goal.flight then
+        line1:SetText(L.ARROW_FLIGHT:format(goal.flight))
     elseif ride then
         line1:SetText(L.ARROW_RIDE:format(areaName(ride.from.area), areaName(ride.to.area)))
     else

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0.160
+
+- **Two-step quests lead you**: when a quest needs an item first (Trial of the Lake, Trial of the Sea Lion and many more), the tracker, the map marks and the arrow go for the item first, then to where it is used.
+- **The Lost Pages** (Shredder Operating Manual) and Salve via Skinning now show which mobs have the items.
+- **Flight paths on the way**: the arrow takes you past a flight master you have not learned yet when it is on the way or close to where you are going.
+- The arrow follows you sooner when you leave its way, and keeps to the roads better.
+- The way on the maps is drawn as a trail of dots; a way that is only guessed is no longer drawn.
+- Thunder Bluff: the way goes over the bridges.
+
 ## 1.0.0.159
 
 - **QTP Upgrades: a "Show" filter**: list only the items marked "Best + value", "Best upgrade" or "Best value", across all slots.

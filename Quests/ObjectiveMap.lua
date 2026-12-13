@@ -190,7 +190,7 @@ local function signature()
         local info = C_QuestLog.GetInfo(i)
         if info and not info.isHeader and info.questID and info.questID > 0 then
             local id = info.questID
-            local s = { id, C_QuestLog.IsComplete(id) and "c" or "" }
+            local s = { id, C_QuestLog.IsComplete(id) and "c" or "", QT.missingSteps and QT.missingSteps(id) or "" }
             for _, obj in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
                 s[#s + 1] = obj.finished and "1" or "0"
             end
@@ -303,7 +303,8 @@ events:SetScript("OnEvent", function(self, event)
         if not api then return end
         drawMap = api.world(layer)
         drawMini = api.mini(layer)
-        for _, name in ipairs({ "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN" }) do
+        for _, name in ipairs({ "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
+            "BAG_UPDATE_DELAYED" }) do
             pcall(self.RegisterEvent, self, name)
         end
         -- After the tracker's own start and the login rush.

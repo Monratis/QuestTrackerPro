@@ -305,7 +305,11 @@ end
 
 local lookCache = {}
 function C.lookTargets(questID)
-    local cached = lookCache[questID]
+    -- (an item still to get before the objective: looked for too, until the player has it)
+    local missingKey, missing = "", nil
+    if C.missingSteps then missingKey, missing = C.missingSteps(questID) end
+    local ck = questID .. ":" .. missingKey
+    local cached = lookCache[ck]
     if cached then return cached end
     local list, byKey = {}, {}
     local function add(kind, ent, id, key, isItem, drop, itemID)
@@ -356,7 +360,10 @@ function C.lookTargets(questID)
     if type(o) == "table" then
         for _, e in ipairs(o[1] or {}) do add("npc", QDB.Npc, e[1], field(QDB.Npc, e[1], "name")) end
         for _, e in ipairs(o[2] or {}) do add("obj", QDB.Object, e[1], field(QDB.Object, e[1], "name")) end
-        for _, e in ipairs(o[3] or {}) do
+        local items = {}
+        for _, e in ipairs(o[3] or {}) do items[#items + 1] = e end
+        for _, id in ipairs(missing or C.none) do items[#items + 1] = { C.stepSource(id) or id } end
+        for _, e in ipairs(items) do
             local iname = field(QDB.Item, e[1], "name")
             local npcs = field(QDB.Item, e[1], "npcDrops")
             if iname and type(npcs) == "table" and #npcs > 0 and #npcs <= 3 then
@@ -394,7 +401,7 @@ function C.lookTargets(questID)
     for _, e in ipairs(field(QDB.Quest, questID, "extraObjectives") or {}) do
         if type(e) == "table" then spot(e[3], e[1]) end
     end
-    lookCache[questID] = list
+    lookCache[ck] = list
     return list
 end
 

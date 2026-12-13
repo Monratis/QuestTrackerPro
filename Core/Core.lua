@@ -92,7 +92,25 @@ local ITEM_FILL = {
     [16689] = { npcDrops = { 10508 } },
 }
 
+-- Items both factions have their own world sources for, all listed on the one item: only the player's own. Trial of
+-- the Sea Lion's pendant halves - Alliance: Westfall and Darkshore, Horde: Silverpine and the Barrens.
+local FACTION_OBJECTS = {
+    [15882] = { Alliance = { 177790 }, Horde = { 177844 } },
+    [15883] = { Alliance = { 177792 }, Horde = { 177794 } },
+}
+
 function ns.FixItemField(itemID, key, value)
+    local own = key == "objectDrops" and FACTION_OBJECTS[itemID]
+    if own then return own[UnitFactionGroup("player")] or value end
+    -- No source in QuestieDB at all: the mobs Wowhead Forever lists (Data/ForeverDrops.lua), best chance first.
+    if key == "npcDrops" and ns.ForeverOnly and ns.ForeverOnly[itemID] and not (value and next(value)) then
+        local rows, ranked = ns.ForeverDrops[itemID], {}
+        for i = 1, #rows, 3 do ranked[#ranked + 1] = { rows[i], rows[i + 1] } end
+        table.sort(ranked, function(a, b) return a[2] > b[2] end)
+        local out = {}
+        for i, r in ipairs(ranked) do out[i] = r[1] end
+        return out
+    end
     local fill = ITEM_FILL[itemID]
     local v = fill and fill[key]
     if v == nil then return value end
