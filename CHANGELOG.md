@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.169
+
+- Shorter list of optional addons shown for Quest Tracker Pro. Support for the other addons is unchanged.
+
 ## 1.0.0.168
 
 - Teleport buttons on the arrow now show the spell's own icon (mages and druids saw a question mark).

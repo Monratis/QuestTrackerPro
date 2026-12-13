@@ -935,7 +935,7 @@ events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" then
-        -- Questie (an optional dependency) is loaded and initialised before us.
+        -- Questie is loaded and initialised before us (the game loads addons by name).
         if arg1 == ns.ADDON then C.Apply() end
     else
         -- Another addon's settings (EllesmereUI profile) may be ready only now, or swapped with a profile change.
