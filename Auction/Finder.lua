@@ -901,13 +901,12 @@ function A.Picks(found, questFound, opts)
         return s
     end
     local base = { minGain = 0, topN = 0, hands = opts.hands, armorOnly = opts.armorOnly }
-    local world, dungeon = {}, {}
+    -- (dungeon rewards have their own page: A.Dungeons)
+    local world = {}
     for _, item in ipairs(questFound) do
-        local into = item.dungeon and dungeon or world
-        into[#into + 1] = item
+        if not item.dungeon then world[#world + 1] = item end
     end
     for _, g in ipairs(A.Rows(world, base)) do slot(g).quest = g.items[1] end
-    for _, g in ipairs(A.Rows(dungeon, base)) do slot(g).dungeon = g.items[1] end
     base.maxPrice = opts.maxPrice
     for _, g in ipairs(A.Rows(found, base)) do
         local s = slot(g)

@@ -1,5 +1,5 @@
 -- Quest Tracker Pro, the upgrade window: per slot the auction house's biggest upgrade and best value, beside the best
--- reward of the quests and of the dungeon quests within reach; a second page lists the dungeon quests by dungeon. Opened by the arrow in the tracker's title bar; off unless switched on in the
+-- reward of the quests within reach; a second page lists the dungeon quests' rewards by dungeon. Opened by the arrow in the tracker's title bar; off unless switched on in the
 -- options. It wears the tracker's look (as the arrow's card does) and stands beside it until dragged away.
 --
 -- The search and what it keeps are shared with the auction window's tab (Shared.lua); this only shows them, and only
@@ -13,10 +13,12 @@ if type(QT) ~= "table" or QT.dbError or not QT.look then return end
 local W = {}
 ns.UpgradeWindow = W
 
-local MIN_WIDTH, PAD, ICON = 360, 8, 28
+local MIN_WIDTH, PAD, ICON = 390, 8, 32
+local TEXT_X = PAD + 6 + ICON + 8 -- where a row's two lines of text start
+local TAB_ICONS = { slots = "Interface\\Icons\\INV_Misc_Coin_01", dungeons = "Interface\\Icons\\INV_Misc_Key_03" }
 local BARS = 110 -- kept free under the window: the action and XP bars (screen units)
 local width = MIN_WIDTH -- follows the font size
-local MAX_BODY = 360
+local MAX_BODY = 440
 local GAP = 4
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local ARROW = "Interface\\AddOns\\QuestTrackerPro\\Media\\UpArrow"
@@ -121,30 +123,22 @@ end
 local function slotLines()
     local out = {}
     for _, slot in ipairs(A.Picks(found or {}, questFound or {}, filters())) do
-        local first = slot.best or slot.quest or slot.dungeon
+        local first = slot.best or slot.quest
         local have = wornFor(first)
         local name = have and have.link and have.link:match("%[(.-)%]")
         local shut = folded()[slot.group]
         out[#out + 1] = { head = slotName(slot.group), key = slot.group, folded = shut,
             note = first.extra and "" or name and L.UP_WORN:format(name) or L.UP_WORN_NOTHING }
-        local share, auction = 0, slot.best and slot.best.delta or 0
-        for _, item in pairs({ slot.best, slot.quest, slot.dungeon }) do share = math.max(share, item.delta) end
         local function add(item, kind)
             if shut then return end
             out[#out + 1] = { item = item, kind = kind }
         end
-        -- (a reward that is at least as good as anything else there says so; when nothing on sale beats it, it also
-        -- comes first: it costs nothing)
-        local top = slot.quest
-            and slot.quest.delta >= math.max(auction, slot.dungeon and slot.dungeon.delta or 0)
+        -- (a reward that is at least as good as anything on sale says so and comes first: it costs nothing)
+        local top = slot.quest and slot.quest.delta >= (slot.best and slot.best.delta or 0)
         if top then add(slot.quest, "questTop") end
         if slot.best then add(slot.best, slot.value and "best" or "both") end
         if slot.value then add(slot.value, "value") end
         if slot.quest and not top then add(slot.quest, "quest") end
-        if slot.dungeon then
-            add(slot.dungeon, slot.dungeon.delta >= share and not (slot.quest and slot.quest.delta >= share)
-                and "dungeonTop" or "dungeon")
-        end
     end
     return out
 end
@@ -169,8 +163,6 @@ local TAGS = {
     both = { "UP_TAG_BOTH", "done" },
     quest = { "UP_TAG_QUEST", "info" },
     questTop = { "UP_TAG_QUEST_TOP", "info" },
-    dungeon = { "UP_TAG_DUNGEON", "purple" },
-    dungeonTop = { "UP_TAG_DUNGEON_TOP", "purple" },
     slot = { nil, "purple" }, -- (on the dungeons' page: the slot it goes to)
 }
 
@@ -231,45 +223,52 @@ end
 
 local function makeRow(i)
     local r = CreateFrame("Button", nil, content)
-    r.hl = r:CreateTexture(nil, "BACKGROUND")
-    r.hl:SetAllPoints()
+    -- an item's card, and what lights up under the mouse
+    r.card = r:CreateTexture(nil, "BACKGROUND", nil, -2)
+    r.card:SetPoint("TOPLEFT", PAD - 2, -2)
+    r.card:SetPoint("BOTTOMRIGHT", 0, 2)
+    r.hl = r:CreateTexture(nil, "BACKGROUND", nil, 1)
+    r.hl:SetPoint("TOPLEFT", r.card)
+    r.hl:SetPoint("BOTTOMRIGHT", r.card)
     r.hl:Hide()
     r.stripe = r:CreateTexture(nil, "BORDER")
-    r.stripe:SetPoint("TOPLEFT", 0, -2)
-    r.stripe:SetPoint("BOTTOMLEFT", 0, 2)
-    r.stripe:SetWidth(2)
+    r.stripe:SetPoint("TOPLEFT", r.card)
+    r.stripe:SetPoint("BOTTOMLEFT", r.card)
+    r.stripe:SetWidth(3)
     r.rim = r:CreateTexture(nil, "BORDER")
     r.rim:SetSize(ICON, ICON)
-    r.rim:SetPoint("LEFT", PAD, 0)
+    r.rim:SetPoint("LEFT", PAD + 6, 0)
     r.icon = r:CreateTexture(nil, "ARTWORK")
-    r.icon:SetSize(ICON - 2, ICON - 2)
+    r.icon:SetSize(ICON - 4, ICON - 4)
     r.icon:SetPoint("CENTER", r.rim)
     r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     r.name = label(r)
-    r.name:SetPoint("TOPLEFT", r, "TOPLEFT", PAD + ICON + 6, -5)
+    r.name:SetPoint("TOPLEFT", r, "TOPLEFT", TEXT_X, -8)
     r.sub = label(r)
-    r.sub:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -2)
+    r.sub:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -4)
     r.gain = label(r, QT.fonts.title, "RIGHT")
-    r.gain:SetPoint("TOPRIGHT", r, "TOPRIGHT", -PAD, -4)
+    r.gain:SetPoint("TOPRIGHT", r, "TOPRIGHT", -PAD, -7)
     r.tag = label(r, QT.fonts.text, "RIGHT")
-    r.tag:SetPoint("TOPRIGHT", r.gain, "BOTTOMRIGHT", 0, -2)
+    r.tag:SetPoint("TOPRIGHT", r.gain, "BOTTOMRIGHT", 0, -4)
+    r.chip = r:CreateTexture(nil, "BORDER")
+    r.chip:SetPoint("TOPLEFT", r.tag, -5, 2)
+    r.chip:SetPoint("BOTTOMRIGHT", r.tag, 5, -2)
     -- the heading's parts
     r.title = label(r, QT.fonts.title)
     r.arrow = r:CreateTexture(nil, "ARTWORK")
     r.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
     r.arrow:SetDesaturated(true)
     r.arrow:SetSize(12, 12)
-    r.arrow:SetPoint("BOTTOMLEFT", PAD - 2, 5)
-    r.title:SetPoint("BOTTOMLEFT", PAD + 12, 5)
+    r.arrow:SetPoint("BOTTOMLEFT", PAD + 2, 7)
+    r.title:SetPoint("BOTTOMLEFT", PAD + 18, 7)
     r.worn = label(r, QT.fonts.text, "RIGHT")
-    r.worn:SetPoint("BOTTOMRIGHT", -PAD, 5)
+    r.worn:SetPoint("BOTTOMRIGHT", -PAD, 7)
     r.worn:SetPoint("LEFT", r.title, "RIGHT", 10, 0)
-    r.rule = r:CreateTexture(nil, "BORDER")
-    r.rule:SetPoint("BOTTOMLEFT", PAD, 1)
-    r.rule:SetPoint("BOTTOMRIGHT", -PAD, 1)
-    r.rule:SetHeight(1)
-    r.headParts = { r.title, r.worn, r.rule, r.arrow }
-    r.parts = { r.stripe, r.rim, r.icon, r.name, r.sub, r.gain, r.tag }
+    r.band = r:CreateTexture(nil, "BACKGROUND", nil, -1)
+    r.band:SetPoint("TOPLEFT", PAD - 2, -6)
+    r.band:SetPoint("BOTTOMRIGHT", 0, 2)
+    r.headParts = { r.title, r.worn, r.band, r.arrow }
+    r.parts = { r.card, r.stripe, r.rim, r.icon, r.name, r.sub, r.gain, r.tag, r.chip }
     r:SetScript("OnEnter", rowEnter)
     r:SetScript("OnLeave", rowLeave)
     r:SetScript("OnClick", rowClick)
@@ -282,6 +281,11 @@ local function quality(q)
     return c and c.r or 1, c and c.g or 1, c and c.b or 1
 end
 
+-- The same colour lifted toward white: the game's rare blue and epic purple are hard to read on a dark panel.
+local function lifted(red, green, blue)
+    return red + (1 - red) * 0.35, green + (1 - green) * 0.35, blue + (1 - blue) * 0.35
+end
+
 local function paintItem(r, line)
     local C = look()
     local item, tag = line.item, TAGS[line.kind]
@@ -290,7 +294,7 @@ local function paintItem(r, line)
     r.icon:SetTexture(item.icon)
     r.rim:SetColorTexture(red, green, blue, 0.9)
     r.name:SetText(item.name)
-    r.name:SetTextColor(red, green, blue)
+    r.name:SetTextColor(lifted(red, green, blue))
     if item.questID then
         local text = L.UP_QUEST:format(questName(item.questID))
         if item.dungeon and line.kind ~= "slot" then
@@ -300,20 +304,22 @@ local function paintItem(r, line)
             text = questNote(item) .. "  " .. text
         end
         r.sub:SetText(text)
-        color(r.sub, C.dim)
+        color(r.sub, C.text, 0.85)
     else
         r.sub:SetText(ns.FormatMoney(math.floor(item.price + 0.5)) .. "  " .. L.UP_AH)
-        color(r.sub, item.price > GetMoney() and C.warn or C.dim)
+        color(r.sub, item.price > GetMoney() and C.warn or C.text, 0.85)
     end
     r.gain:SetText(gainText(item))
     color(r.gain, C.done)
     -- (the name ends before the gain)
-    r.name:SetWidth(width - ICON - 3 * PAD - 16 - r.gain:GetStringWidth())
+    r.name:SetWidth(width - TEXT_X - 2 * PAD - 16 - r.gain:GetStringWidth())
     r.tag:SetText(tag[1] and L[tag[1]] or slotName(A.Group(item.invType)))
     color(r.tag, c)
     -- (the second line ends before the tag, however long that is)
-    r.sub:SetWidth(width - ICON - 3 * PAD - 14 - r.tag:GetStringWidth())
+    r.sub:SetWidth(width - TEXT_X - 2 * PAD - 22 - r.tag:GetStringWidth())
     fill(r.stripe, c, 0.95)
+    fill(r.chip, c, 0.18)
+    r.card:SetColorTexture(1, 1, 1, 0.035)
     fill(r.hl, C.hover, math.max(0.10, C.hover[4] or 0.06))
 end
 
@@ -322,10 +328,10 @@ local function paintHead(r, line)
     r.title:SetText(line.head)
     color(r.title, C.title)
     r.worn:SetText(line.note)
-    color(r.worn, C.dim)
-    fill(r.rule, C.rule or C.border, 0.5)
+    color(r.worn, C.text, 0.8)
+    fill(r.band, C.accent, 0.12)
     fill(r.hl, C.hover, math.max(0.10, C.hover[4] or 0.06))
-    r.arrow:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
+    r.arrow:SetVertexColor(C.text[1], C.text[2], C.text[3])
     -- (pointing right when folded, down when open)
     if r.arrow.SetRotation then r.arrow:SetRotation(line.folded and 0 or -math.pi / 2) end
 end
@@ -374,7 +380,8 @@ local function message()
     if problem then return L["AU_ERR_" .. problem:upper()] end
     -- (not "nothing better" while some items could not be looked at)
     if unread > 0 then return L.AU_UNREAD:format(unread) end
-    return page() == "dungeons" and L.UP_NONE_DUNGEON or L.UP_NONE
+    if page() == "dungeons" then return L.UP_NONE_DUNGEON end
+    return #A.Dungeons(questFound or {}, filters()) > 0 and L.UP_NONE_SLOTS or L.UP_NONE
 end
 
 local function footer()
@@ -409,7 +416,7 @@ paint = function()
         skinned = true
         QT.skin(frame, head)
         -- (the theme's see-through, but never so much that a list over the world cannot be read)
-        frame:SetBackdropColor(C.bg[1], C.bg[2], C.bg[3], math.max(0.80, C.bg[4] or 1))
+        frame:SetBackdropColor(C.bg[1], C.bg[2], C.bg[3], math.max(0.95, C.bg[4] or 1))
     end
     head.icon:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
     color(head.text, C.title or C.text)
@@ -423,30 +430,41 @@ paint = function()
     frame.scale:SetShown(scale ~= nil)
     frame.scale:SetSize(math.min(width - 2 * PAD, math.ceil(frame.scale.text:GetStringWidth()) + 18),
         textHeight(frame.probe) + 4)
-    fill(frame.sep, C.rule or C.border, 0.5)
-
-    width = math.max(MIN_WIDTH, 150 + fontSize() * 14)
-    frame:SetWidth(width)
-    body:SetWidth(width - 2)
-    content:SetWidth(width - 2)
 
     local shown = page()
     local byDungeon = found and A.Dungeons(questFound or {}, filters()) or {}
     local dungeons = #byDungeon
     frame.tabs.slots.text:SetText(L.UP_PAGE_SLOTS)
     frame.tabs.dungeons.text:SetText(dungeons > 0 and L.UP_PAGE_DUNGEONS_N:format(dungeons) or L.UP_PAGE_DUNGEONS)
+    -- (wider with the font, and never so narrow that a tab's icon and name do not fit in its half)
+    local longest = math.max(frame.tabs.slots.text:GetStringWidth(), frame.tabs.dungeons.text:GetStringWidth())
+    width = math.ceil(math.max(MIN_WIDTH, 150 + fontSize() * 14, 2 * (longest + 44) + 2 * PAD + 4))
+    frame:SetWidth(width)
+    body:SetWidth(width - 2)
+    content:SetWidth(width - 2)
+    -- (two halves of the window's width; the open page is filled, framed and underlined in the accent)
     for key, tab in pairs(frame.tabs) do
         local on = key == shown
-        tab:SetWidth(tab.text:GetStringWidth() + 16)
-        color(tab.text, on and (C.title or C.text) or C.dim)
-        fill(tab.under, C.accent, 0.9)
+        tab:SetWidth(math.floor((width - 2 * PAD - 4) / 2))
+        if on then
+            tab.text:SetTextColor(1, 1, 1)
+            fill(tab.bg, C.accent, 0.28)
+        else
+            color(tab.text, C.text, 0.8)
+            tab.bg:SetColorTexture(1, 1, 1, 0.06)
+        end
+        for _, edge in ipairs(tab.edges) do fill(edge, on and C.accent or C.text, on and 0.85 or 0.22) end
+        tab.icon:SetDesaturated(not on)
+        tab.icon:SetAlpha(on and 1 or 0.75)
+        fill(tab.under, C.accent, 1)
         tab.under:SetShown(on)
     end
 
     local list = (not found) and {} or (shown == "dungeons" and dungeonLines(byDungeon) or slotLines())
     local line1 = textHeight(frame.probe)
     local rowH = math.max(ICON + 12, 2 * line1 + 14)
-    local headH = textHeight(frame.probeTitle) + 12
+    local headH = textHeight(frame.probeTitle) + 18
+    rowH = rowH + 4
     local y = 0
     for i, line in ipairs(list) do
         local r = rows[i] or makeRow(i)
@@ -478,7 +496,7 @@ paint = function()
     end
     local scaleNow = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
     content:SetHeight(math.max(1, y))
-    local tabH = line1 + 8
+    local tabH = math.max(30, line1 + 16)
     local tabsAt = hh + 8 + textHeight(frame.probe) + 4
     local top = tabsAt + tabH + 4
     local foot = math.max(30, line1 + 18)
@@ -490,10 +508,7 @@ paint = function()
     body:SetHeight(h)
     for _, tab in pairs(frame.tabs) do tab:SetHeight(tabH) end
     frame.tabs.slots:ClearAllPoints()
-    frame.tabs.slots:SetPoint("TOPLEFT", PAD - 2, -tabsAt)
-    frame.sep:ClearAllPoints()
-    frame.sep:SetPoint("TOPLEFT", PAD, -(top - 3))
-    frame.sep:SetPoint("TOPRIGHT", -PAD, -(top - 3))
+    frame.tabs.slots:SetPoint("TOPLEFT", PAD, -tabsAt)
     body:ClearAllPoints()
     -- (a thick border, such as Blizzard's, is not to be run over by the rows)
     local edge = math.max(1, (C.backdrop and C.backdrop.headerInset) or 1)
@@ -633,19 +648,32 @@ local function build()
             paint()
         end)
     end)
-    frame.sep = frame:CreateTexture(nil, "BORDER")
-    frame.sep:SetHeight(1)
-
     -- The two pages: per slot, and the dungeon quests by dungeon.
     frame.tabs = {}
     for _, key in ipairs({ "slots", "dungeons" }) do
         local tab = CreateFrame("Button", nil, frame)
-        tab.text = label(tab, QT.fonts.text, "CENTER")
-        tab.text:SetPoint("CENTER")
-        tab.under = tab:CreateTexture(nil, "ARTWORK")
-        tab.under:SetPoint("BOTTOMLEFT", 4, 0)
-        tab.under:SetPoint("BOTTOMRIGHT", -4, 0)
-        tab.under:SetHeight(2)
+        tab.bg = tab:CreateTexture(nil, "BACKGROUND")
+        tab.bg:SetAllPoints()
+        tab.edges = {}
+        for i, side in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" },
+            { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
+            local edge = tab:CreateTexture(nil, "BORDER")
+            edge:SetPoint(side[1])
+            edge:SetPoint(side[2])
+            if i <= 2 then edge:SetHeight(1) else edge:SetWidth(1) end
+            tab.edges[i] = edge
+        end
+        tab.text = label(tab, QT.fonts.title, "CENTER")
+        tab.text:SetPoint("CENTER", 10, 0)
+        tab.icon = tab:CreateTexture(nil, "ARTWORK")
+        tab.icon:SetTexture(TAB_ICONS[key])
+        tab.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        tab.icon:SetSize(16, 16)
+        tab.icon:SetPoint("RIGHT", tab.text, "LEFT", -6, 0)
+        tab.under = tab:CreateTexture(nil, "OVERLAY")
+        tab.under:SetPoint("BOTTOMLEFT")
+        tab.under:SetPoint("BOTTOMRIGHT")
+        tab.under:SetHeight(3)
         tab:SetScript("OnClick", function()
             quests().upgradePage = key
             offset = 0
