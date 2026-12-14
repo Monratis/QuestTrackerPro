@@ -50,9 +50,9 @@ local function trainerOn()
     return ns.Trainer ~= nil and ns.TrainerPage ~= nil and ns.Trainer.Enabled()
 end
 
--- Is there any page to show?
+-- Is there any page to show? (Without Pawn or GearQuest the gear page says which addon it misses.)
 function W.Enabled()
-    return W.GearEnabled() or trainerOn()
+    return quests().upgradeWindow == true or trainerOn()
 end
 
 function W.IsShown()
@@ -123,6 +123,7 @@ end
 
 local function has(key)
     if key == "trainer" then return trainerOn() end
+    if key == "slots" then return quests().upgradeWindow == true end
     return W.GearEnabled()
 end
 
@@ -477,6 +478,7 @@ end
 local function footer()
     local C = look()
     local text = ""
+    if page() ~= "trainer" and not A.CanScore() then return frame.age:SetText("") end
     if page() == "trainer" then
         frame.age:SetText(ns.Trainer.Scanned() and L.TR_FOOT_TRAINER or L.TR_FOOT_BASE)
         return color(frame.age, C.dim)
@@ -603,8 +605,12 @@ paint = function()
     lines = list
 
     local empty = #list == 0
-    frame.message:SetShown(empty)
-    if empty then
+    local lacking = not trainer and not A.CanScore()
+    frame.message:SetShown(empty and not lacking)
+    frame.notice:SetShown(lacking)
+    if lacking then
+        y = frame.notice.Fill(width - 4 * PAD, C.accent, C.text) + 24
+    elseif empty then
         frame.message:SetText(message())
         color(frame.message, C.text)
         y = 90
@@ -834,7 +840,7 @@ local function build()
             quests().upgradePage = key
             offset = 0
             box:ClearFocus()
-            if key ~= "trainer" then A.Shared.Open() else A.Shared.Pace() end
+            if key ~= "trainer" and W.GearEnabled() then A.Shared.Open() else A.Shared.Pace() end
             paint()
         end)
         frame.tabs[key] = tab
@@ -864,6 +870,9 @@ local function build()
     frame.message:SetPoint("RIGHT", -PAD * 2, 0)
     frame.message:SetWordWrap(true)
     frame.message:SetSpacing(4)
+    frame.notice = ns.AddonNotice(body)
+    frame.notice:SetPoint("TOP", 0, -12)
+    frame.notice:Hide()
 
     frame.age = label(frame, QT.fonts.text, "RIGHT")
     frame.age:SetPoint("BOTTOMRIGHT", -PAD, 9)

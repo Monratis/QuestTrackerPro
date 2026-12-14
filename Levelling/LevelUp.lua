@@ -1,6 +1,6 @@
--- Quest Tracker Pro: the level-up screen. A soft dark panel with the character's face in a glowing ring; the class
--- spells to train now with their prices, beside them the biggest gear upgrades now within reach (auction, quest and
--- dungeon quest rewards: the upgrade window's own search), and what opens with the level. Coloured by the theme's accent.
+-- Quest Tracker Pro: the level-up screen. A small soft dark panel with the character's face in a glowing ring: the biggest gear upgrades now
+-- within reach (auction, quest and dungeon quest rewards: the upgrade window's own search, run ahead of the level),
+-- the class spells to train as a row of icons, and what opens with the level. Coloured by the theme's accent.
 -- /qtp levelup shows it again, or a sample. Textures: tools/gen_levelup_art.py.
 --
 -- Cost: nothing until a level up; the panel is built the first time it shows, and moves by the game's own
@@ -13,19 +13,21 @@ if type(QT) ~= "table" or QT.dbError or not QT.look then return end
 local U = {}
 ns.LevelUp = U
 
-local FACE, ONE, TWO = 104, 360, 640 -- the face; the panel with one column and with two
-local SPELL_ROW, GEAR_ROW = 30, 38
-local SPELLS_SHOWN, GEAR_SHOWN, DUNGEONS_SHOWN = 9, 5, 3
-local STAYS = 20  -- seconds on screen; the mouse on it holds it
-local AFTER = 6   -- seconds it stays once the mouse has left
-local FADE = 1.5  -- the last seconds it fades
+local FACE, WIDTH, PAD = 64, 300, 14
+local SPELL_ICON, GEAR_ROW = 25, 32
+local SPELLS_SHOWN, GEAR_SHOWN, DUNGEONS_SHOWN = 9, 3, 2
+local STAYS = 20    -- seconds on screen; the mouse on it holds it
+local AFTER = 6     -- seconds it stays once the mouse has left
+local FADE = 1.5    -- the last seconds it fades
+local LONGEST = 45  -- and never longer than this, whatever rests on it
+local AHEAD_EVERY = 60 -- seconds between two looks whether the next level's upgrades are still at hand
 local MEDIA = "Interface\\AddOns\\QuestTrackerPro\\Media\\"
 
 local frame
 local pool, used = { text = {}, line = {}, row = {} }, { text = 0, line = 0, row = 0 }
 local gains  -- the level ups not shown yet: { level, from, talents }
 local last   -- the panel shown last, for /qtp levelup
-local queued, closeAt, shownAt, watching, searchFS = false, 0, 0, false, nil
+local queued, closeAt, shownAt, watching = false, 0, 0, false
 
 local function quests() return ns.InitDB().quests end
 
@@ -77,7 +79,8 @@ local function searched(level)
     local ahead = S.AheadFor and S.AheadFor(level)
     if ahead then return ahead end
     if S.found and (S.level or 0) >= level then return S end
-    return nil
+    -- (made ahead, but the weights or the prices moved since: shown until the new search is in)
+    return S.AheadStale and S.AheadStale(level) or nil
 end
 
 -- The quick look at the level up: the gear worn now (only a changed slot is scored again).
@@ -102,15 +105,17 @@ local function wornNow(before)
 end
 
 -- The biggest upgrades within reach at this level, one per slot: rewards of quests and dungeon quests, and auctions
--- the player can pay for. Nil without a way to score gear; `searching` while there is no result for this level yet.
+-- the player can pay for. `missing` without an addon that scores gear; `pending` while there is no result for this
+-- level yet.
 local function upgrades(data)
     local A = ns.Auction
     local S = A and A.Shared
-    if not (S and A.CanScore and A.CanScore()) then return nil end
+    if not (S and A.CanScore) then return nil end
+    if not A.CanScore() then return { missing = true } end
     local result = searched(data.level)
     if not result then
         if S.problem then return nil end
-        return { searching = true }
+        return { pending = true }
     end
     local worn, money = wornNow(result.worn), GetMoney()
     local dual = CanDualWield and CanDualWield()
@@ -196,8 +201,8 @@ local function setFont(fs, extra)
     return size
 end
 
--- A line of text `extra` points larger than the tracker's, centred in the column at x.
-local function text(value, extra, c, y, x, width)
+-- A line of text `extra` points larger than the tracker's, in the space from x.
+local function text(value, extra, c, y, x, width, justify)
     used.text = used.text + 1
     local fs = pool.text[used.text]
     if not fs then
@@ -205,18 +210,18 @@ local function text(value, extra, c, y, x, width)
         pool.text[used.text] = fs
     end
     local size = setFont(fs, extra)
-    fs:SetJustifyH("CENTER")
+    fs:SetJustifyH(justify or "CENTER")
     fs:SetWordWrap(false)
     fs:ClearAllPoints()
-    fs:SetPoint("TOPLEFT", x + 6, -y)
-    fs:SetWidth(width - 12)
+    fs:SetPoint("TOPLEFT", x, -y)
+    fs:SetWidth(width)
     fs:SetText(value)
     fs:SetTextColor(c[1], c[2], c[3], 1)
     fs:Show()
     return size
 end
 
-local function rule(c, centre, y, width, alpha)
+local function rule(c, y, width, alpha)
     used.line = used.line + 1
     local t = pool.line[used.line]
     if not t then
@@ -226,17 +231,17 @@ local function rule(c, centre, y, width, alpha)
         pool.line[used.line] = t
     end
     t:ClearAllPoints()
-    t:SetPoint("CENTER", frame, "TOPLEFT", centre, -y)
+    t:SetPoint("CENTER", frame, "TOPLEFT", WIDTH / 2, -y)
     t:SetSize(width, 9)
     t:SetVertexColor(c[1], c[2], c[3], alpha or 1)
     t:Show()
 end
 
 -- A section's name over a glowing rule.
-local function heading(value, accent, y, x, width)
-    local size = text(value, 3, accent, y, x, width)
-    rule(accent, x + width / 2, y + size + 7, width * 0.85)
-    return y + size + 16
+local function heading(value, accent, y)
+    local size = text(value, 2, accent, y, PAD, WIDTH - PAD * 2)
+    rule(accent, y + size + 6, WIDTH * 0.92)
+    return y + size + 14
 end
 
 local paint
@@ -273,16 +278,16 @@ local function clicked(row, button)
     end
 end
 
--- A row: icon, name, a second line or a figure on the right. A spell or an item.
-local function itemRow(x, y, width, height)
+local function button(height)
     used.row = used.row + 1
     local b = pool.row[used.row]
     if not b then
         b = CreateFrame("Button", nil, frame)
+        b.back = b:CreateTexture(nil, "BACKGROUND")
+        b.back:SetAllPoints()
         b.edge = b:CreateTexture(nil, "BORDER")
         b.art = b:CreateTexture(nil, "ARTWORK")
         b.art:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-        b.art:SetPoint("LEFT", 3, 0)
         b.edge:SetPoint("TOPLEFT", b.art, -1, 1)
         b.edge:SetPoint("BOTTOMRIGHT", b.art, 1, -1)
         b.over = b:CreateTexture(nil, "HIGHLIGHT")
@@ -302,58 +307,53 @@ local function itemRow(x, y, width, height)
         pool.row[used.row] = b
     end
     b.entry, b.item = nil, nil
-    b:SetSize(width, height)
-    b:ClearAllPoints()
-    b:SetPoint("TOPLEFT", x, -y)
-    local icon = height - 6
-    b.art:SetSize(icon, icon)
-    b.right:ClearAllPoints()
-    b.right:SetPoint("RIGHT", -4, 0)
+    b.back:SetColorTexture(0, 0, 0, 0)
+    b.art:ClearAllPoints()
+    b.art:SetPoint("LEFT", 3, 0)
+    b.art:SetSize(height, height)
     b.name:ClearAllPoints()
     b.note:ClearAllPoints()
-    setFont(b.name, 1)
-    setFont(b.note, -1)
-    setFont(b.right, 0)
+    b.right:ClearAllPoints()
+    b.name:SetText("")
+    b.note:SetText("")
+    b.right:SetText("")
+    b:ClearAllPoints()
     b:Show()
     return b
 end
 
-local function spellRow(entry, fresh, soon, accent, C, x, y, width)
-    local b = itemRow(x, y, width, SPELL_ROW)
+-- A spell: its icon alone (name, price and clicks as on the Spells page).
+local function spellIcon(entry, fresh, soon, accent, x, y)
+    local b = button(SPELL_ICON)
     b.entry = entry
+    b:SetSize(SPELL_ICON + 2, SPELL_ICON + 2)
+    b:SetPoint("TOPLEFT", x, -y)
     b.art:SetTexture(entry.icon)
     b.edge:SetColorTexture(accent[1], accent[2], accent[3], fresh and 1 or (soon and 0.45 or 0.25))
-    local name = ns.Trainer.Name(entry)
-    local tag = {}
-    if entry.rank and entry.rank ~= "" then tag[#tag + 1] = entry.rank end
-    if soon and entry.level then tag[#tag + 1] = L.LU_SOON_LEVEL:format(entry.level) end
-    if #tag > 0 then name = name .. "  |cff808080" .. table.concat(tag, " · ") .. "|r" end
-    b.name:SetPoint("LEFT", b.art, "RIGHT", 8, 0)
-    b.name:SetPoint("RIGHT", b, "RIGHT", -90, 0)
-    b.name:SetText(name)
-    local colour = fresh and { 1, 1, 1 } or (soon and C.dim or C.text)
-    b.name:SetTextColor(colour[1], colour[2], colour[3])
-    b.note:SetText("")
-    b.right:SetText(ns.TrainerPage.PriceText(entry))
-    local price = (entry.price and entry.price > GetMoney()) and C.warn or (soon and C.dim or C.text)
-    b.right:SetTextColor(price[1], price[2], price[3])
 end
 
-local function gearRow(item, C, x, y, width)
-    local b = itemRow(x, y, width, GEAR_ROW)
+local function gearRow(item, C, y)
+    local b = button(GEAR_ROW - 6)
     b.item = item
+    b:SetSize(WIDTH - PAD * 2, GEAR_ROW)
+    b:SetPoint("TOPLEFT", PAD, -y)
     b.art:SetTexture(item.icon)
+    setFont(b.name, 0)
+    setFont(b.note, -2)
+    setFont(b.right, 0)
     local r, g, bl = 1, 1, 1
     if GetItemQualityColor and item.quality then r, g, bl = GetItemQualityColor(item.quality) end
     b.edge:SetColorTexture(r, g, bl, 0.9)
-    b.name:SetPoint("BOTTOMLEFT", b.art, "RIGHT", 8, 0)
-    b.name:SetPoint("RIGHT", b, "RIGHT", -62, 0)
+    b.back:SetColorTexture(r, g, bl, 0.09)
+    b.right:SetPoint("RIGHT", -6, 0)
+    b.name:SetPoint("BOTTOMLEFT", b.art, "RIGHT", 7, 0)
+    b.name:SetPoint("RIGHT", b, "RIGHT", -48, 0)
     b.name:SetText(item.name or "")
     b.name:SetTextColor(r, g, bl)
     local source, key = sourceText(item)
     local c = C[key] or C.text
-    b.note:SetPoint("TOPLEFT", b.art, "RIGHT", 8, -1)
-    b.note:SetPoint("RIGHT", b, "RIGHT", -62, 0)
+    b.note:SetPoint("TOPLEFT", b.art, "RIGHT", 7, -1)
+    b.note:SetPoint("RIGHT", b, "RIGHT", -48, 0)
     b.note:SetText(source)
     b.note:SetTextColor(c[1], c[2], c[3])
     -- (as the upgrade window says it: a quiver by its extra speed, else percent, else an empty slot)
@@ -367,42 +367,125 @@ local function gearRow(item, C, x, y, width)
     b.right:SetTextColor(C.done[1], C.done[2], C.done[3])
 end
 
-local function spellColumn(list, accent, light, C, y, x, width)
+local function spellSection(list, accent, light, C, y)
     local items = #list.now > 0 and list.now or list.soon
     local soon = #list.now == 0
     local cost = soon and list.soonCost or list.cost
-    y = heading((soon and L.LU_SOON or L.LU_ABILITIES):format(#items), light, y, x, width)
-    for i = 1, math.min(#items, SPELLS_SHOWN) do
-        spellRow(items[i], not soon and i <= list.fresh, soon, accent, C, x + 8, y, width - 16)
-        y = y + SPELL_ROW + 1
+    y = heading((soon and L.LU_SOON or L.LU_ABILITIES):format(#items), light, y)
+    -- (more than fit: the last place says how many are left)
+    local shown = #items > SPELLS_SHOWN and SPELLS_SHOWN - 1 or #items
+    local step = SPELL_ICON + 6
+    local places = shown + (#items > shown and 1 or 0)
+    local left = math.floor((WIDTH - places * step + 6) / 2)
+    for i = 1, shown do
+        spellIcon(items[i], not soon and i <= list.fresh, soon, accent, left + (i - 1) * step, y)
     end
-    local total = L.LU_TOTAL:format(ns.FormatMoney(cost))
-    if #items > SPELLS_SHOWN then total = L.LU_MORE:format(#items - SPELLS_SHOWN) .. "   " .. total end
-    return y + text(total, 0, soon and C.dim or C.text, y + 4, x, width) + 8
+    if #items > shown then
+        text("+" .. (#items - shown), 1, C.dim, y + 6, left + shown * step, SPELL_ICON)
+    end
+    y = y + SPELL_ICON + 8
+    return y + text(L.LU_TOTAL:format(ns.FormatMoney(cost)), -1, soon and C.dim or C.text, y, PAD, WIDTH - PAD * 2) + 10
 end
 
-local function searchMessage()
-    local S = ns.Auction and ns.Auction.Shared
-    local job = S and S.job
-    if job and job.scoring and (job.total or 0) > 0 then
-        local pct = math.min(99, math.floor(job.done / job.total * 100 + 0.5))
-        return L.LU_SEARCHING_PCT:format(pct)
+-- The arrow of the title bar, for a list that was not ready: opens the upgrade window (switching it on if it is off).
+local function openLater()
+    local W = ns.UpgradeWindow
+    if not W then return end
+    GameTooltip:Hide()
+    if quests().upgradeWindow ~= true then
+        quests().upgradeWindow = true
+        W.Update()
     end
-    return L.LU_SEARCHING
+    frame:Hide()
+    quests().upgradePage = "slots"
+    if not W.IsShown() then W.Toggle() end
 end
 
-local function gearColumn(found, light, C, y, x, width)
-    y = heading(L.LU_UPGRADES, light, y, x, width)
-    if found.searching or #found == 0 then
-        local h = text(found.searching and searchMessage() or L.LU_NO_UPGRADES, 0, C.dim, y + 4, x, width)
-        if found.searching then searchFS = pool.text[used.text] end
-        return y + h + 10
+local function buildLater()
+    local b = ns.ArrowBadge(frame, 26)
+    b:SetScript("OnClick", openLater)
+    b:SetScript("OnEnter", function(self)
+        self.paint(true, QT.look().done)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L.UP_BUTTON)
+        GameTooltip:AddLine(L.LU_OPEN_LATER, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function(self)
+        self.paint(false, QT.look().done)
+        GameTooltip:Hide()
+    end)
+    b:Hide()
+    frame.later = b
+end
+
+-- Without Pawn or GearQuest nothing can score gear: a button for each, which gives its page's address to copy
+-- (the game opens no web pages).
+local SCORERS = {
+    { "Pawn", "https://www.curseforge.com/wow/addons/pawn" },
+    { "GearQuest", "https://www.curseforge.com/wow/addons/gearquest-forever" },
+}
+
+local function buildLinks()
+    frame.links = {}
+    local width = (WIDTH - PAD * 2 - 8) / 2
+    for i, addon in ipairs(SCORERS) do
+        local b = CreateFrame("Button", nil, frame)
+        b:SetSize(width, 22)
+        b.back = b:CreateTexture(nil, "BORDER")
+        b.back:SetAllPoints()
+        b.over = b:CreateTexture(nil, "HIGHLIGHT")
+        b.over:SetAllPoints()
+        b.over:SetColorTexture(1, 1, 1, 0.1)
+        b.label = b:CreateFontString(nil, "OVERLAY", QT.fonts.text)
+        b.label:SetPoint("CENTER")
+        b.left = PAD + (i - 1) * (width + 8)
+        b:SetScript("OnClick", function()
+            GameTooltip:Hide()
+            frame:Hide() -- (the box with the address opens where the card stands)
+            if ns.ShowLink then ns.ShowLink(addon[1], addon[2]) end
+        end)
+        b.label:SetText(addon[1])
+        b:Hide()
+        frame.links[i] = b
+    end
+end
+
+local function gearSection(found, light, C, y)
+    y = heading(L.LU_UPGRADES, light, y)
+    if found.missing then
+        local wide = WIDTH - PAD * 2
+        y = y + text(L.LU_NEED_SCORER, -1, C.text, y, PAD, wide) + 3
+        y = y + text(L.LU_GET_HERE, -2, C.dim, y, PAD, wide) + 6
+        local accent = C.accent
+        for _, b in ipairs(frame.links) do
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", b.left, -y)
+            setFont(b.label, 0)
+            b.back:SetColorTexture(accent[1], accent[2], accent[3], 0.28)
+            b:Show()
+        end
+        return y + 22 + 8
+    end
+    if found.pending then
+        local b = frame.later
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", PAD + 4, -(y + 2))
+        b.paint(false, C.done)
+        b:Show()
+        local x, wide = PAD + 42, WIDTH - PAD * 2 - 42
+        local h = text(L.LU_NOT_READY, -1, C.text, y + 1, x, wide, "LEFT")
+        h = h + text(L.LU_OPEN_LATER, -2, C.dim, y + h + 3, x, wide, "LEFT") + 3
+        return y + math.max(h, 30) + 8
+    end
+    if #found == 0 then
+        return y + text(L.LU_NO_UPGRADES, -1, C.dim, y, PAD, WIDTH - PAD * 2) + 8
     end
     for i = 1, math.min(#found, GEAR_SHOWN) do
-        gearRow(found[i], C, x + 8, y, width - 16)
-        y = y + GEAR_ROW + 1
+        gearRow(found[i], C, y)
+        y = y + GEAR_ROW + 2
     end
-    return y
+    return y + 4
 end
 
 function paint(data)
@@ -410,32 +493,28 @@ function paint(data)
     local accent = C.accent
     local light = { accent[1] * 0.6 + 0.4, accent[2] * 0.6 + 0.4, accent[3] * 0.6 + 0.4 }
     used.text, used.line, used.row = 0, 0, 0
-    searchFS = nil
 
-    frame.ground:SetVertexColor(0.02 + accent[1] * 0.05, 0.02 + accent[2] * 0.05, 0.03 + accent[3] * 0.05, 0.95)
-    frame.rays:SetVertexColor(accent[1], accent[2], accent[3], 0.65)
+    frame.ground:SetVertexColor(0.02 + accent[1] * 0.05, 0.02 + accent[2] * 0.05, 0.03 + accent[3] * 0.05, 0.96)
+    frame.rays:SetVertexColor(accent[1], accent[2], accent[3], 0.6)
     frame.halo:SetVertexColor(light[1], light[2], light[3], 1)
     for _, spark in ipairs(frame.sparks) do spark:SetVertexColor(light[1], light[2], light[3], 1) end
 
     local list = spells(data)
     local found = upgrades(data)
-    local column = list ~= nil and (#list.now > 0 or #list.soon > 0)
-    local width = (column and found) and TWO or ONE
 
     -- the face sits on the panel's top edge; the level under it
-    local y = FACE + 20
-    y = y + text(L.LU_LEVEL:format(data.level), 10, light, y, 0, width) + 4
+    local wide = WIDTH - PAD * 2
+    local y = FACE + 16
+    y = y + text(L.LU_LEVEL:format(data.level), 10, light, y, PAD, wide) + 3
     local took = lastLevel(data)
-    if took then y = y + text(took, -1, C.dim, y, 0, width) + 3 end
-    if (data.talents or 0) > 0 then y = y + text(L.LU_TALENT:format(data.talents), 1, C.done, y, 0, width) + 3 end
-    y = y + 10
+    if took then y = y + text(took, -1, C.dim, y, PAD, wide) + 2 end
+    if (data.talents or 0) > 0 then y = y + text(L.LU_TALENT:format(data.talents), 1, C.done, y, PAD, wide) + 2 end
+    y = y + 8
 
-    -- the spells to train, and beside them the gear
-    local top, bottom = y, y
-    local half = width == TWO and TWO / 2 or ONE
-    if column then bottom = spellColumn(list, accent, light, C, top, 0, half) end
-    if found then bottom = math.max(bottom, gearColumn(found, light, C, top, width == TWO and half or 0, half)) end
-    y = bottom + 4
+    frame.later:Hide()
+    for _, b in ipairs(frame.links) do b:Hide() end
+    if found then y = gearSection(found, light, C, y) end
+    if list and (#list.now > 0 or #list.soon > 0) then y = spellSection(list, accent, light, C, y) end
 
     -- (not for an earlier level shown again: it would replace the tracker's own lists for this level)
     local open, zone = {}, nil
@@ -443,25 +522,25 @@ function paint(data)
         open, zone = dungeons(data), zoneHint(data)
     end
     if #open > 0 then
-        rule(accent, width / 2, y + 6, width * 0.7, 0.7)
-        y = heading(L.LU_DUNGEONS, light, y + 14, 0, width)
+        y = heading(L.LU_DUNGEONS, light, y)
         for i = 1, math.min(#open, DUNGEONS_SHOWN) do
             local g = open[i]
             local line = (g.new and L.LU_DUNGEON_NEW or L.LU_DUNGEON):format(g.label, g.lo, g.hi)
-            y = y + text(line, 1, g.new and C.done or C.purple, y, 0, width) + 4
+            y = y + text(line, -1, g.new and C.done or C.purple, y, PAD, WIDTH - PAD * 2) + 3
         end
+        y = y + 4
     end
-    if zone then y = y + text(zone, 0, C.info, y + 4, 0, width) + 8 end
+    if zone then y = y + text(zone, -1, C.info, y, PAD, WIDTH - PAD * 2) + 6 end
 
-    rule(accent, width / 2, y + 8, width * 0.85)
-    y = y + 24
+    rule(accent, y + 4, WIDTH * 0.92)
+    y = y + 12
 
     for i = used.text + 1, #pool.text do pool.text[i]:Hide() end
     for i = used.line + 1, #pool.line do pool.line[i]:Hide() end
     for i = used.row + 1, #pool.row do pool.row[i]:Hide() end
-    frame:SetSize(width, y)
+    frame:SetSize(WIDTH, y)
     -- (a low screen or a large UI scale: the whole panel shrinks to fit)
-    local room = (UIParent:GetHeight() or 768) - 70
+    local room = (UIParent:GetHeight() or 768) - 90
     frame:SetScale(y > room and room / y or 1)
 end
 
@@ -480,7 +559,6 @@ local function loop(region, what, duration, setup, looping)
     setup(a)
     group:SetLooping(looping)
     frame.loops[#frame.loops + 1] = group
-    return group
 end
 
 local function art(parent, layer, file, size, x, y)
@@ -494,7 +572,7 @@ end
 
 -- The face: the character's circular portrait in a black disc (clipped to the glowing ring).
 local function buildFace()
-    local centre = -(FACE / 2 + 10)
+    local centre = -(FACE / 2 + 6)
     frame.rays = art(frame, "BORDER", "LuRays", FACE * 2.7, 0, centre)
     loop(frame.rays, "Rotation", 90, function(a) a:SetDegrees(360) end, "REPEAT")
 
@@ -522,8 +600,8 @@ local function buildFace()
     frame.halo = art(over, "ARTWORK", "LuHalo", FACE * 2, 0, centre)
 
     -- a few twinkles round the face
-    local places = { { -88, -24, 12 }, { 80, -16, 9 }, { -70, -102, 8 }, { 96, -84, 13 }, { -126, -60, 7 },
-        { 132, -46, 8 }, { 62, -114, 6 }, { -106, -10, 6 } }
+    local places = { { -56, -16, 11 }, { 50, -10, 8 }, { -44, -64, 7 }, { 60, -52, 11 }, { -82, -38, 6 },
+        { 86, -28, 7 }, { 40, -74, 5 }, { -68, -6, 5 } }
     frame.sparks = {}
     for i, at in ipairs(places) do
         local spark = art(over, "OVERLAY", "Star", at[3], at[1], at[2])
@@ -544,25 +622,28 @@ end
 local function build()
     if frame then return end
     frame = CreateFrame("Frame", "QuestTrackerProLevelUp", UIParent)
-    frame:SetFrameStrata("DIALOG")
-    frame:SetPoint("TOP", UIParent, "TOP", 0, -50)
-    frame:SetSize(ONE, 400)
+    frame:SetFrameStrata("FULLSCREEN_DIALOG") -- (above the toasts, which share the top of the screen)
+    frame:SetPoint("TOP", UIParent, "TOP", 0, -90)
+    frame:SetSize(WIDTH, 200)
     frame:SetClampedToScreen(true)
     frame:EnableMouse(true)
     frame:Hide()
     if UISpecialFrames then table.insert(UISpecialFrames, "QuestTrackerProLevelUp") end
 
+    -- (soft to every side: it reaches past the panel, so that the texts stand on its solid middle)
     frame.ground = frame:CreateTexture(nil, "BACKGROUND")
     frame.ground:SetTexture(MEDIA .. "LuSoft")
-    frame.ground:SetPoint("TOPLEFT", -90, -(FACE / 2 - 30))
-    frame.ground:SetPoint("BOTTOMRIGHT", 90, -30)
+    frame.ground:SetPoint("TOPLEFT", -40, -(FACE / 2 - 18))
+    frame.ground:SetPoint("BOTTOMRIGHT", 40, -22)
 
     frame.loops = {}
     buildFace()
+    buildLater()
+    buildLinks()
 
     local x = CreateFrame("Button", nil, frame)
-    x:SetSize(22, 22)
-    x:SetPoint("TOPRIGHT", -4, -(FACE / 2 + 6))
+    x:SetSize(20, 20)
+    x:SetPoint("TOPRIGHT", -2, -(FACE / 2 + 4))
     x.text = x:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
     x.text:SetPoint("CENTER")
     x.text:SetText("x")
@@ -580,20 +661,16 @@ local function build()
     alpha:SetToAlpha(1)
     alpha:SetDuration(0.5)
     frame.fade = fade
-    -- stays while the mouse is on it (the player is reading) or while an upgrade search is still running
+    -- closes by itself; held a little while the mouse is on it, never past LONGEST
     frame:SetScript("OnUpdate", function(self)
         local now = GetTime()
         local S = ns.Auction and ns.Auction.Shared
-        if searchFS and S and S.job and now - shownAt < STAYS * 2.5 then
-            closeAt = math.max(closeAt, now + AFTER)
-        end
-        if self:IsMouseOver() then
-            closeAt = math.max(closeAt, now + AFTER)
-            self:SetAlpha(1)
-        elseif now >= closeAt then
+        if self:IsMouseOver() then closeAt = math.max(closeAt, now + AFTER) end
+        local ends = math.min(closeAt, shownAt + LONGEST)
+        if now >= ends then
             self:Hide()
         else
-            self:SetAlpha(math.min(1, (closeAt - now) / FADE))
+            self:SetAlpha(math.min(1, (ends - now) / FADE))
         end
     end)
     frame:SetScript("OnHide", function(self)
@@ -623,21 +700,12 @@ local function watch()
     local S = ns.Auction and ns.Auction.Shared
     if watching or not S then return end
     watching = true
-    local lastProg = 0
     S.Watch({
         shown = function() return frame and frame:IsShown() or false end,
         changed = function(what)
             if not (frame and frame:IsShown()) or not last then return end
-            if what == "progress" then
-                local now = GetTime()
-                if searchFS and searchFS:IsShown() and now - lastProg >= 0.3 then
-                    lastProg = now
-                    searchFS:SetText(searchMessage())
-                end
-                return
-            end
             if what ~= "done" then return end
-            closeAt = math.max(closeAt, GetTime() + STAYS)
+            closeAt = math.max(closeAt, GetTime() + STAYS / 2)
             paint(last)
         end,
     })
@@ -716,13 +784,20 @@ end
 events:RegisterEvent("PLAYER_LEVEL_UP")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 local loggedIn = false
+-- The next level's list is kept at hand: a talent, new weights, a late scoring addon or a cancelled search would
+-- else leave it missing at the level up. A look that finds it there costs next to nothing.
+local function keepAhead()
+    local S = ns.Auction and ns.Auction.Shared
+    if S and S.Ahead then S.Ahead() end
+end
 events:SetScript("OnEvent", function(_, event, level, _, _, talents)
     if event == "PLAYER_ENTERING_WORLD" then
         -- (the tracker learns where the player is a moment later)
         C_Timer.After(5, visit)
         if not loggedIn then
             loggedIn = true
-            lookAhead(20)
+            lookAhead(10)
+            if C_Timer.NewTicker then C_Timer.NewTicker(AHEAD_EVERY, keepAhead) end
         end
         return
     end

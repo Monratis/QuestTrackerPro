@@ -24,7 +24,7 @@ local DEFAULTS = {
     autoAccept = true, autoTurnIn = true, autoShareDungeon = true,
     partyProgress = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
     linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true, questMarker = "square", lootReminder = true,
-    lootReminderParty = true, weeklyHideDone = true, ahUpgrades = false, upgradeWindow = false, trainerList = true, trainerAnnounce = true, levelUpScreen = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
+    lootReminderParty = true, weeklyHideDone = true, ahUpgrades = true, upgradeWindow = true, trainerList = true, trainerAnnounce = true, levelUpScreen = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
 }
 
 -- A toggle changed in the panel: what depends on it follows (conflicts with Questie, the tracker, the maps). The
@@ -279,22 +279,14 @@ function ns.RegisterPanel()
         AddBool(main, "enabled", L.OPT_ENABLE, L.QT_ENABLE)
         AddBool(main, "locked", L.OPT_LOCK, L.QT_LOCK)
         do
-            local auction = AddBool(main, "ahUpgrades", L.OPT_AH_UPGRADES, L.QT_AH_UPGRADES, function()
+            AddBool(main, "ahUpgrades", L.OPT_AH_UPGRADES, L.QT_AH_UPGRADES, function()
                 if ns.Auction then ns.Auction.Update() end
             end)
-            -- Greyed out without Auctionator and Pawn or GearQuest: there would be nothing to show.
-            if auction and auction.AddModifyPredicate then
-                auction:AddModifyPredicate(function() return ns.Auction ~= nil and ns.Auction.Available() end)
-            end
         end
         do
-            local window = AddBool(main, "upgradeWindow", L.OPT_UPGRADE_WINDOW, L.QT_UPGRADE_WINDOW, function()
+            AddBool(main, "upgradeWindow", L.OPT_UPGRADE_WINDOW, L.QT_UPGRADE_WINDOW, function()
                 if ns.UpgradeWindow then ns.UpgradeWindow.Update() end
             end)
-            -- Greyed out without Pawn or GearQuest: nothing could score an item.
-            if window and window.AddModifyPredicate then
-                window:AddModifyPredicate(function() return ns.Auction ~= nil and ns.Auction.CanScore() end)
-            end
         end
         do
             local trainer = AddBool(main, "trainerList", L.OPT_TRAINER, L.QT_TRAINER, function()

@@ -408,34 +408,10 @@ local function createFrame()
     C.head.text:SetJustifyH("CENTER")
     C.head.text:SetWordWrap(false)
 
-    -- The upgrade window's button (Auction/UpgradeWindow.lua), at the left end of the bar while the feature is on:
-    -- a raised key with a rim, pushed in while held.
-    local up = CreateFrame("Button", nil, C.head, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    up:SetSize(18, 18)
+    -- The upgrade window's button (Auction/UpgradeWindow.lua), at the left end of the bar while the feature is on.
+    local up = ns.ArrowBadge(C.head, 18)
     up:SetPoint("LEFT", C.head, "LEFT", C.PAD - 3, 0)
-    up:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    local sheen = up:CreateTexture(nil, "BORDER")
-    sheen:SetTexture("Interface\\Buttons\\WHITE8X8")
-    sheen:SetPoint("TOPLEFT", 1, -1)
-    sheen:SetPoint("TOPRIGHT", -1, -1)
-    sheen:SetHeight(8)
-    if sheen.SetGradient and CreateColor then
-        sheen:SetGradient("VERTICAL", CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, 0.2))
-    else
-        sheen:SetVertexColor(1, 1, 1, 0.08)
-    end
-    up.icon = up:CreateTexture(nil, "ARTWORK")
-    up.icon:SetTexture("Interface\\AddOns\\QuestTrackerPro\\Media\\UpArrow")
-    up.icon:SetSize(12, 12)
-    up.icon:SetPoint("CENTER")
-    local function paintUp(hot)
-        up:SetBackdropColor(C.done[1], C.done[2], C.done[3], hot and 0.45 or 0.24)
-        up:SetBackdropBorderColor(C.done[1], C.done[2], C.done[3], hot and 1 or 0.75)
-        up.icon:SetVertexColor(1, 1, 1, hot and 1 or 0.92)
-    end
-    up:SetScript("OnMouseDown", function(self) self.icon:SetPoint("CENTER", 1, -1) end)
-    up:SetScript("OnMouseUp", function(self) self.icon:SetPoint("CENTER", 0, 0) end)
-    up.paint = paintUp
+    local function paintUp(hot) up.paint(hot, C.done) end
     up:SetScript("OnEnter", function(self)
         C.hideCard()
         paintUp(true)
@@ -887,7 +863,7 @@ local function createFrame()
     end)
 
     function C.skinTracker()
-        if C.head.up and C.head.up.paint then C.head.up.paint(false) end
+        if C.head.up and C.head.up.paint then C.head.up.paint(false, C.done) end
         if not C.frame then return end
         -- (the arrow's panel beside it wears the same look)
         if ns.ArrowPanel and ns.ArrowPanel.Restyle then C_Timer.After(0, ns.ArrowPanel.Restyle) end

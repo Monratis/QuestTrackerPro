@@ -18,6 +18,7 @@ _G.SetPortraitTexture = function(tex, unit)
     if tex and unit == "player" then portraitCalls = portraitCalls + 1 end
 end
 _G.UISpecialFrames = {}
+_G.GameTooltip = { Hide = function() end }
 _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
 _G.QuestTrackerProFontText = { GetFont = function() return "font", 12, "" end }
 _G.C_Timer = { After = function() end }
@@ -66,7 +67,7 @@ _G.CreateFrame = function(kind, name)
     function f:EnableMouse() end
     function f:SetScale() end
     function f:SetAlpha(a) self._alpha = a end
-    function f:IsMouseOver() return false end
+    function f:IsMouseOver() return self._over == true end
     function f:RegisterForClicks() end
     function f:RegisterEvent(e) self._events[e] = true end
     function f:UnregisterAllEvents() self._events = {} end
@@ -82,7 +83,7 @@ _G.UIParent = { GetHeight = function() return 900 end }
 local groups = {
     { key = "soon", entries = { { id = 1062, level = 18, price = 1500, icon = 1, rank = "Rank 2" } } },
 }
-local watchView, openCalls, sharedJob = nil, 0, { scoring = true, done = 25, total = 100 }
+local watchView, openCalls, canScore, linked = nil, 0, true, nil
 local ns = {
     L = setmetatable({}, { __index = function(_, k)
         if k == "LU_SOON" then return "Coming next (%d)" end
@@ -100,6 +101,12 @@ local ns = {
         look = function() return { accent = { 1, 0.8, 0.2 }, done = { 0.3, 1, 0.3 }, text = { 1, 1, 1 }, dim = { 0.7, 0.7, 0.7 }, info = { 0.4, 0.8, 1 }, purple = { 0.7, 0.5, 1 } } end,
         fonts = { text = "QuestTrackerProFontText" },
     },
+    ShowLink = function(_, url) linked = url end,
+    ArrowBadge = function(parent)
+        local b = _G.CreateFrame("Button", nil, parent)
+        b.paint = function() end
+        return b
+    end,
     Trainer = {
         Enabled = function() return true end,
         Groups = function() return groups end,
@@ -107,12 +114,11 @@ local ns = {
     },
     TrainerPage = { PriceText = function(e) return (e.price or 0) .. "c" end },
     Auction = {
-        CanScore = function() return true end,
+        CanScore = function() return canScore end,
         Scorer = function() return function() return 10 end end,
         Compare = function() return 5, 10 end,
         Rows = function() return {} end,
         Shared = {
-            job = sharedJob,
             Watch = function(v) watchView = v end,
             Open = function() openCalls = openCalls + 1 end,
             Update = function() end,
@@ -132,23 +138,49 @@ end
 check(hasSoon, "shows upcoming trainer spells when nothing is trainable at odd level")
 check(openCalls == 1, "starts upgrade search on preview")
 
--- Progress updates text in place and keeps the window open while the search is still running.
-watchView.changed("progress")
-local pctShown = false
+-- Without a list for the level the card says so and shows the arrow; it does not wait for the search.
+local said = false
 for _, t in ipairs(lastTexts) do
-    if t == "Looking for upgrades... (25%)" then pctShown = true end
+    if t == "LU_NOT_READY" then said = true end
 end
-check(pctShown, "updates search progress percent while running")
-
-clock = clock + 25
+check(said, "says the upgrades were not ready")
+clock = clock + 21
 luFrame._scripts.OnUpdate(luFrame)
-check(luFrame:IsShown(), "stays open past STAYS while upgrade search is running")
+check(not luFrame:IsShown(), "a list not ready does not keep it open")
 
-sharedJob = nil
-ns.Auction.Shared.job = nil
-clock = clock + 10
+-- Without Pawn or GearQuest: says so, with a button for each that gives the address.
+canScore, lastTexts = false, {}
+ns.LevelUp.Preview()
+local need = false
+for _, t in ipairs(lastTexts) do
+    if t == "LU_NEED_SCORER" then need = true end
+end
+check(need, "says Pawn or GearQuest is needed")
+check(#luFrame.links == 2, "a button for each")
+luFrame.links[2]._scripts.OnClick()
+check(linked and linked:find("gearquest", 1, true), "the button gives the address")
+check(not luFrame:IsShown(), "the card makes way for the address box")
+canScore = true
+
+-- A mouse resting on it does not keep it open for ever.
+ns.LevelUp.Preview()
+luFrame._over = true
+clock = clock + 30
 luFrame._scripts.OnUpdate(luFrame)
-check(not luFrame:IsShown(), "closes normally once search is no longer running")
+check(luFrame:IsShown(), "the mouse holds it")
+clock = clock + 16
+luFrame._scripts.OnUpdate(luFrame)
+check(not luFrame:IsShown(), "closes by itself even under the mouse")
+luFrame._over = false
+
+-- Left alone it stays a while, then goes.
+ns.LevelUp.Preview()
+clock = clock + 18
+luFrame._scripts.OnUpdate(luFrame)
+check(luFrame:IsShown(), "stays long enough to read")
+clock = clock + 3
+luFrame._scripts.OnUpdate(luFrame)
+check(not luFrame:IsShown(), "closes by itself")
 
 print(("LevelUp Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
