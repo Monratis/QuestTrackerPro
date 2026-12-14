@@ -172,8 +172,17 @@ function ns.InitDB()
     if q.lootToast == nil then q.lootToast = true end
     if q.shopHighlight == nil then q.shopHighlight = true end
     if q.shopAutoBuy == nil then q.shopAutoBuy = false end
-    if q.ahUpgrades == nil then q.ahUpgrades = false end
-    if q.upgradeWindow == nil then q.upgradeWindow = false end
+    if q.ahUpgrades == nil then q.ahUpgrades = true end
+    if not q.ahDefaultOn then
+        q.ahDefaultOn = true
+        q.ahUpgrades = true
+    end
+    if q.upgradeWindow == nil then q.upgradeWindow = true end
+    -- (switched on once for everyone who had it off from the time it was not on by default)
+    if not q.upgradeDefaultOn then
+        q.upgradeDefaultOn = true
+        q.upgradeWindow = true
+    end
     if q.trainerList == nil then q.trainerList = true end
     if q.levelUpScreen == nil then q.levelUpScreen = true end
     if not q.levelUpDefaultOn then

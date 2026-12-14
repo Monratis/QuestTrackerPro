@@ -1541,22 +1541,70 @@ end
 -- On and off
 ---------------------------------------------------------------------------
 -- The auction window exists only after it was opened once; Auctionator brings the tab library.
-local function addTab()
-    if not A.Enabled() or not AuctionHouseFrame then return end
-    lib = lib or (LibStub and LibStub("LibAHTab-1-0", true))
-    if not lib then return end
-    if not frame then
-        build()
-        lib:CreateTab(TAB_ID, frame, L.AU_TAB, L.AU_TAB)
+-- Without an addon the tab needs, it says which and where to get it. Auctionator brings the library that makes
+-- tabs: without it the notice has a button of its own under the auction window.
+local function buildMissing()
+    local t = ns.Theme.Resolve()
+    local page = CreateFrame("Frame", nil, AuctionHouseFrame)
+    page:SetPoint("TOPLEFT", 6, -28)
+    page:SetPoint("BOTTOMRIGHT", -6, 30)
+    page:SetFrameLevel(AuctionHouseFrame:GetFrameLevel() + 10)
+    page:EnableMouse(true)
+    local bg = page:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(t.bg[1], t.bg[2], t.bg[3], 0.98)
+    local notice = ns.AddonNotice(page)
+    notice:SetPoint("CENTER")
+    page:SetScript("OnShow", function() notice.Fill(420, t.accent, t.text) end)
+    page:Hide()
+    return page
+end
+
+local function ownButton(page)
+    local b = CreateFrame("Button", nil, AuctionHouseFrame, "UIPanelButtonTemplate")
+    b:SetSize(130, 24)
+    b:SetPoint("TOPRIGHT", AuctionHouseFrame, "BOTTOMRIGHT", -8, -2)
+    b:SetText(L.AU_TAB)
+    b:SetScript("OnClick", function() page:SetShown(not page:IsShown()) end)
+    -- (another page of the auction window: out of its way)
+    if hooksecurefunc and AuctionHouseFrame.SetDisplayMode then
+        hooksecurefunc(AuctionHouseFrame, "SetDisplayMode", function() page:Hide() end)
     end
-    lib:GetButton(TAB_ID):Show()
+    AuctionHouseFrame:HookScript("OnHide", function() page:Hide() end)
+    return b
+end
+
+local missing, own -- the notice, and its button where there is no tab library
+
+local function addTab()
+    if not A.TabOn() or not AuctionHouseFrame then return end
+    lib = lib or (LibStub and LibStub("LibAHTab-1-0", true))
+    if not frame and not missing then
+        if A.Available() and lib then
+            build()
+            lib:CreateTab(TAB_ID, frame, L.AU_TAB, L.AU_TAB)
+        else
+            missing = buildMissing()
+            if lib then
+                lib:CreateTab(TAB_ID, missing, L.AU_TAB, L.AU_TAB)
+            else
+                own = ownButton(missing)
+            end
+        end
+    end
+    if own then own:Show() else lib:GetButton(TAB_ID):Show() end
+end
+
+-- The switch is on: the tab stands there, with the list or with what the list misses.
+function A.TabOn()
+    return ns.InitDB().quests.ahUpgrades == true
 end
 
 local watcher
 
 -- Follows the switch: listens for the auction window only while the feature is on.
 function A.Update()
-    if A.Enabled() then
+    if A.TabOn() then
         if not watcher then
             watcher = CreateFrame("Frame")
             watcher:SetScript("OnEvent", function()
@@ -1568,12 +1616,13 @@ function A.Update()
         if AuctionHouseFrame and AuctionHouseFrame:IsShown() then addTab() end
     else
         if watcher then watcher:UnregisterAllEvents() end
-        if frame then
-            if frame:IsShown() and AuctionHouseFrameDisplayMode then
+        local page = frame or missing
+        if page then
+            if page:IsShown() and AuctionHouseFrameDisplayMode then
                 AuctionHouseFrame:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
             end
-            frame:Hide()
-            lib:GetButton(TAB_ID):Hide()
+            page:Hide()
+            if own then own:Hide() else lib:GetButton(TAB_ID):Hide() end
         end
     end
     A.Shared.Update()

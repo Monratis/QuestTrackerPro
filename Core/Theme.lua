@@ -188,6 +188,36 @@ end
 
 local menu, dismiss, activeAnchor, menuSkinnedBy
 
+-- The upgrade arrow: a round badge (tinted disc and ring, a glow under the mouse), in the title bar and on the
+-- level-up card. badge.paint(hot, colour).
+function ns.ArrowBadge(parent, size)
+    local media = "Interface\\AddOns\\QuestTrackerPro\\Media\\"
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(size, size)
+    local function layer(level, file, edge)
+        local t = b:CreateTexture(nil, level)
+        t:SetTexture(media .. file)
+        t:SetSize(edge, edge)
+        t:SetPoint("CENTER")
+        return t
+    end
+    b.glow = layer("BACKGROUND", "Glow", size * 2)
+    b.glow:SetBlendMode("ADD")
+    b.disc = layer("BORDER", "Dot", size * 1.2) -- (the disc fills about 80% of its box)
+    b.ring = layer("ARTWORK", "Ring", size)
+    b.icon = layer("OVERLAY", "UpArrow", size * 0.58)
+    function b.paint(hot, c)
+        local k = hot and 0.6 or 0.34
+        b.glow:SetVertexColor(c[1], c[2], c[3], hot and 0.75 or 0.3)
+        b.disc:SetVertexColor(c[1] * k, c[2] * k, c[3] * k, 1)
+        b.ring:SetVertexColor(c[1], c[2], c[3], 1)
+        b.icon:SetVertexColor(1, 1, 1, 1)
+    end
+    b:SetScript("OnMouseDown", function(self) self.icon:SetPoint("CENTER", 1, -1) end)
+    b:SetScript("OnMouseUp", function(self) self.icon:SetPoint("CENTER", 0, 0) end)
+    return b
+end
+
 function T.NotifyChange()
     if notifying then return end
     notifying = true

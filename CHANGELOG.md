@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.170
+
+- Level-up screen: much smaller, closes by itself, and the upgrades for the next level are prepared ahead of time. When they are not ready it says so and shows the arrow to open them later.
+- Upgrades are refreshed when Auctionator gets new prices.
+- The upgrade arrow and the "QTP Upgrades" auction house tab are now on by default (switched on once for existing users; you can turn them off again). The arrow has a new look.
+- Missing Pawn, GearQuest or Auctionator: the auction tab, the upgrade window and the level-up screen say which addon is needed, with a button that gives its page address.
+
 ## 1.0.0.169
 
 - Shorter list of optional addons shown for Quest Tracker Pro. Support for the other addons is unchanged.

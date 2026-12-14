@@ -10,6 +10,7 @@ local A = ns.Auction
 local RESCAN_DELAY = 1.5
 local BACKGROUND_DELAY = 5 -- the same while nothing shows the list
 local WARM_AFTER = 10 -- seconds after login before the first search
+local PRICES_AFTER = 5 -- seconds new prices are gathered before the lists are made again
 
 -- found, questFound, worn: the last finished search; job: the running one; problem: why there is no list; unread:
 -- items the client could not give; empty: Auctionator had no prices; scanning, scanned: Auctionator's own scan.
@@ -80,6 +81,7 @@ end
 local aheadRunning, aheadQueued = false, false
 local scans = 0       -- Auctionator scans finished this session
 local watchScans      -- (defined below)
+local failed = {}     -- level -> searches ahead that broke
 
 -- What a list made ahead depends on besides the level: the scale, its weights and the prices.
 local function aheadStamp()
@@ -101,6 +103,16 @@ function S.AheadFor(level)
     return nil
 end
 
+-- The list made ahead for `level` on the same scale, though the weights or the prices moved since.
+function S.AheadStale(level)
+    local ahead = S.ahead
+    if not ahead or ahead.level ~= level then return nil end
+    local scale, _, engine = A.Scale()
+    if not scale then return nil end
+    local same = engine.id .. "/" .. scale.id .. "/"
+    return ahead.stamp:sub(1, #same) == same and ahead or nil
+end
+
 local function aheadSoon(delay)
     if aheadQueued then return end
     aheadQueued = true
@@ -116,6 +128,8 @@ function S.Ahead()
     local level = (UnitLevel("player") or 0) + 1
     local cap = GetMaxPlayerLevel and GetMaxPlayerLevel() or 60
     if level > cap or aheadRunning or S.AheadFor(level) then return end
+    -- (a search that keeps breaking is not run over and over)
+    if (failed[level] or 0) >= 3 then return end
     watchScans()
     -- (there is only ever one search: the others go first)
     if S.job or S.scanning then return aheadSoon(30) end
@@ -123,6 +137,7 @@ function S.Ahead()
     local stamp = aheadStamp()
     A.Find(function() end, function(finished, result)
         aheadRunning = false
+        if result == "error" then failed[level] = (failed[level] or 0) + 1 end
         if result ~= "done" then return end
         S.ahead = { level = level, stamp = stamp, found = finished.found, questFound = finished.questFound, worn = finished.worn }
         tell("done")
@@ -182,9 +197,26 @@ function S.Invalidate(delay)
     end)
 end
 
+-- Prices that came without a scan of the whole house (the player searching there): the lists are made again, once
+-- for a burst of them.
+local pricesQueued = false
+local function newPrices()
+    if pricesQueued or S.scanning then return end
+    pricesQueued = true
+    C_Timer.After(PRICES_AFTER, function()
+        pricesQueued = false
+        if S.scanning then return end -- (the scan's end does it)
+        scans = scans + 1
+        aheadSoon(10)
+        A.Forget()
+        S.Invalidate()
+    end)
+end
+
 function watchScans()
     if watching or not A.HasPriceSource() then return end
     watching = true
+    if A.WatchPrices then A.WatchPrices(newPrices) end
     A.WatchScan(function(progress, completed)
         local was = S.scanning
         S.scanning, S.scanned = progress ~= nil, progress or 0

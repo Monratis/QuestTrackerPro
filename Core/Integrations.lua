@@ -204,6 +204,83 @@ local function ShowLink(name, url)
     end
 end
 
+ns.ShowLink = ShowLink
+
+-- What the gear upgrades miss: a line about each missing addon with a button to its address, for the auction tab and
+-- the upgrade window. notice.Fill(width, accent, colour) lays it out and returns its height (0: nothing is missing).
+local NEEDS = {
+    { text = "NEED_SCORER", missing = function() return not ns.Auction.CanScore() end,
+        addons = { { "Pawn", CURSE .. "pawn" }, { "GearQuest", CURSE .. "gearquest-forever" } } },
+    { text = "NEED_AUCTIONATOR", missing = function() return not ns.Auction.HasPriceSource() end,
+        addons = { { "Auctionator", CURSE .. "auctionator" } } },
+}
+
+function ns.AddonNotice(parent)
+    local notice = CreateFrame("Frame", nil, parent)
+    local font = ns.QT and ns.QT.fonts and ns.QT.fonts.text or "GameFontHighlight"
+    local function line()
+        local fs = notice:CreateFontString(nil, "OVERLAY", font)
+        fs:SetJustifyH("CENTER")
+        fs:SetWordWrap(true)
+        return fs
+    end
+    local parts = {}
+    for i, need in ipairs(NEEDS) do
+        local part = { need = need, text = line(), buttons = {} }
+        for j, addon in ipairs(need.addons) do
+            local b = CreateFrame("Button", nil, notice)
+            b.back = b:CreateTexture(nil, "BORDER")
+            b.back:SetAllPoints()
+            local over = b:CreateTexture(nil, "HIGHLIGHT")
+            over:SetAllPoints()
+            over:SetColorTexture(1, 1, 1, 0.1)
+            b.label = b:CreateFontString(nil, "OVERLAY", font)
+            b.label:SetPoint("CENTER")
+            b.label:SetText(addon[1])
+            b:SetSize(112, 24)
+            b:SetScript("OnClick", function() ShowLink(addon[1], addon[2]) end)
+            part.buttons[j] = b
+        end
+        parts[i] = part
+    end
+    local hint = line()
+
+    function notice.Fill(width, accent, colour)
+        local y = 0
+        local function put(fs, value, alpha, gap)
+            fs:ClearAllPoints()
+            fs:SetPoint("TOP", notice, "TOP", 0, -y)
+            fs:SetWidth(width)
+            fs:SetText(value)
+            fs:SetTextColor(colour[1], colour[2], colour[3], alpha)
+            fs:Show()
+            y = y + math.ceil(fs:GetStringHeight() or 14) + gap
+        end
+        for _, part in ipairs(parts) do
+            local shown = part.need.missing() and true or false
+            part.text:SetShown(shown)
+            for _, b in ipairs(part.buttons) do b:SetShown(shown) end
+            if shown then
+                put(part.text, L[part.need.text], 1, 8)
+                local n = #part.buttons
+                local left = -(n * 112 + (n - 1) * 8) / 2
+                for j, b in ipairs(part.buttons) do
+                    b:ClearAllPoints()
+                    b:SetPoint("TOPLEFT", notice, "TOP", left + (j - 1) * 120, -y)
+                    b.back:SetColorTexture(accent[1], accent[2], accent[3], 0.3)
+                end
+                y = y + 24 + 14
+            end
+        end
+        hint:SetShown(y > 0)
+        if y > 0 then put(hint, L.NEED_HINT, 0.65, 0) end
+        notice:SetSize(width, math.max(1, y))
+        return y
+    end
+
+    return notice
+end
+
 local function MakeRow(page, entry, group, y, stripe)
     local row = CreateFrame("Frame", nil, page)
     row:SetHeight(ROW_H)

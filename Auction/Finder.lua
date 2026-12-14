@@ -86,6 +86,13 @@ function A.WatchScan(listener)
     }, names)
 end
 
+-- Any new prices in Auctionator's database (a scan, or an ordinary search at the auction house): listener().
+function A.WatchPrices(listener)
+    local a = auctionator()
+    local api = a and type(a.API) == "table" and a.API.v1
+    if api and api.RegisterForDBUpdate then pcall(api.RegisterForDBUpdate, CALLER_ID, listener) end
+end
+
 -- Shows the item in Auctionator, where it is bought. A suffixed item is searched by its plain name, which finds
 -- every variant.
 function A.Search(entry)
