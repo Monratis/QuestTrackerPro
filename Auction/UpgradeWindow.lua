@@ -221,7 +221,9 @@ local function rowEnter(self)
     end
     local real = A.RealCostText(item, wornFor(item), worn)
     if real then GameTooltip:AddLine(real, 1, 0.82, 0, true) end
-    GameTooltip:AddLine(item.questID and L.UP_HINT_QUEST or L.UP_HINT_AH, 0.6, 0.8, 1, true)
+    if item.questID or A.HasAuctionator() then
+        GameTooltip:AddLine(item.questID and L.UP_HINT_QUEST or L.UP_HINT_AH, 0.6, 0.8, 1, true)
+    end
     GameTooltip:Show()
     -- (beside it, what is worn there now)
     if GameTooltip_ShowCompareItem then GameTooltip_ShowCompareItem(GameTooltip) end

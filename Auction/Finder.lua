@@ -1,5 +1,5 @@
--- Quest Tracker Pro, auction upgrades: the search itself. Prices come from Auctionator's database - we never scan
--- the auction house, at most we ask Auctionator to. The work runs in small slices and only while asked for.
+-- Quest Tracker Pro, auction upgrades: the search itself. Prices come from Auctionator's database, or without it from
+-- Auctioneer or TradeSkillMaster (Sources.lua) - we never scan the auction house, at most we ask Auctionator to. The work runs in small slices and only while asked for.
 local _, ns = ...
 local A = ns.Auction
 
@@ -29,16 +29,23 @@ local function database()
     return type(db) == "table" and db or nil
 end
 
-function A.HasPriceSource()
+function A.HasAuctionator()
     local a = auctionator()
     return a ~= nil and type(a.API) == "table" and type(a.API.v1) == "table"
+end
+
+function A.HasPriceSource()
+    return A.HasAuctionator() or (A.OtherSource ~= nil and A.OtherSource() ~= nil)
 end
 
 -- Auctionator counts its scan days from a fixed date.
 local function today()
     local a = auctionator()
     local zero = a and a.Constants and a.Constants.SCAN_DAY_0
-    if not zero then return nil end
+    if not zero then
+        if not database() and A.OtherSource and A.OtherSource() then return A.Day() end
+        return nil
+    end
     return math.floor((time() - zero) / 86400)
 end
 
@@ -90,7 +97,11 @@ end
 function A.WatchPrices(listener)
     local a = auctionator()
     local api = a and type(a.API) == "table" and a.API.v1
-    if api and api.RegisterForDBUpdate then pcall(api.RegisterForDBUpdate, CALLER_ID, listener) end
+    if api and api.RegisterForDBUpdate then
+        pcall(api.RegisterForDBUpdate, CALLER_ID, listener)
+    elseif not api and A.OtherSource and A.OtherSource() then
+        A.WatchOther(listener)
+    end
 end
 
 -- Shows the item in Auctionator, where it is bought. A suffixed item is searched by its plain name, which finds
@@ -201,6 +212,7 @@ function A.Forget()
     pool, forgotten = nil, forgotten + 1
     kinds, scanDay = {}, nil
     scores, scoresFor = {}, nil
+    if A.ForgetOther then A.ForgetOther() end
 end
 
 -- The weights of a scale changed: what was scored by them is scored again.
@@ -405,6 +417,7 @@ end
 -- The job runs as a coroutine: `pause` hands the frame back once the slice is used up.
 local function run(job, pause)
     local db = database()
+    if not db and A.OtherDatabase then db = A.OtherDatabase(pause) end
     if not db and not job.quests then return "no_source" end
     db = db or {}
     local scorer = A.Scorer()
