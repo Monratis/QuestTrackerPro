@@ -221,7 +221,7 @@ local function text(value, extra, c, y, x, width, justify)
     return size
 end
 
-local function rule(c, y, width, alpha)
+local function rule(c, y, width, alpha, x)
     used.line = used.line + 1
     local t = pool.line[used.line]
     if not t then
@@ -231,17 +231,24 @@ local function rule(c, y, width, alpha)
         pool.line[used.line] = t
     end
     t:ClearAllPoints()
-    t:SetPoint("CENTER", frame, "TOPLEFT", WIDTH / 2, -y)
+    t:SetPoint("CENTER", frame, "TOPLEFT", x or WIDTH / 2, -y)
     t:SetSize(width, 9)
     t:SetVertexColor(c[1], c[2], c[3], alpha or 1)
     t:Show()
 end
 
--- A section's name over a glowing rule.
+-- A section's name between two short rules that fade away from it.
 local function heading(value, accent, y)
-    local size = text(value, 2, accent, y, PAD, WIDTH - PAD * 2)
-    rule(accent, y + size + 6, WIDTH * 0.92)
-    return y + size + 14
+    local size = text(value, 0, accent, y, PAD, WIDTH - PAD * 2)
+    local fs = pool.text[used.text]
+    local named = fs.GetStringWidth and fs:GetStringWidth() or 0
+    local side = math.floor((WIDTH - PAD * 2 - named) / 2) - 8
+    if side >= 16 then
+        local middle = y + size / 2 + 1
+        rule(accent, middle, side, 0.55, PAD + side / 2)
+        rule(accent, middle, side, 0.55, WIDTH - PAD - side / 2)
+    end
+    return y + size + 8
 end
 
 local paint
@@ -344,7 +351,7 @@ local function gearRow(item, C, y)
     local r, g, bl = 1, 1, 1
     if GetItemQualityColor and item.quality then r, g, bl = GetItemQualityColor(item.quality) end
     b.edge:SetColorTexture(r, g, bl, 0.9)
-    b.back:SetColorTexture(r, g, bl, 0.09)
+    b.back:SetColorTexture(1, 1, 1, 0.035)
     b.right:SetPoint("RIGHT", -6, 0)
     b.name:SetPoint("BOTTOMLEFT", b.art, "RIGHT", 7, 0)
     b.name:SetPoint("RIGHT", b, "RIGHT", -48, 0)
@@ -462,7 +469,7 @@ local function gearSection(found, light, C, y)
             b:ClearAllPoints()
             b:SetPoint("TOPLEFT", b.left, -y)
             setFont(b.label, 0)
-            b.back:SetColorTexture(accent[1], accent[2], accent[3], 0.28)
+            b.back:SetColorTexture(accent[1], accent[2], accent[3], 0.2)
             b:Show()
         end
         return y + 22 + 8
@@ -481,9 +488,17 @@ local function gearSection(found, light, C, y)
     if #found == 0 then
         return y + text(L.LU_NO_UPGRADES, -1, C.dim, y, PAD, WIDTH - PAD * 2) + 8
     end
-    for i = 1, math.min(#found, GEAR_SHOWN) do
-        gearRow(found[i], C, y)
-        y = y + GEAR_ROW + 2
+    -- (the three biggest, then listed by the gain they show: an empty slot first)
+    local shown = {}
+    for i = 1, math.min(#found, GEAR_SHOWN) do shown[i] = found[i] end
+    table.sort(shown, function(a, b)
+        local pa, pb = a.pct or math.huge, b.pct or math.huge
+        if pa ~= pb then return pa > pb end
+        return a.delta > b.delta
+    end)
+    for _, item in ipairs(shown) do
+        gearRow(item, C, y)
+        y = y + GEAR_ROW + 4
     end
     return y + 4
 end
@@ -494,7 +509,7 @@ function paint(data)
     local light = { accent[1] * 0.6 + 0.4, accent[2] * 0.6 + 0.4, accent[3] * 0.6 + 0.4 }
     used.text, used.line, used.row = 0, 0, 0
 
-    frame.ground:SetVertexColor(0.02 + accent[1] * 0.05, 0.02 + accent[2] * 0.05, 0.03 + accent[3] * 0.05, 0.96)
+    frame.ground:SetVertexColor(0.02 + accent[1] * 0.05, 0.02 + accent[2] * 0.05, 0.03 + accent[3] * 0.05, 1)
     frame.rays:SetVertexColor(accent[1], accent[2], accent[3], 0.6)
     frame.halo:SetVertexColor(light[1], light[2], light[3], 1)
     for _, spark in ipairs(frame.sparks) do spark:SetVertexColor(light[1], light[2], light[3], 1) end
@@ -504,12 +519,12 @@ function paint(data)
 
     -- the face sits on the panel's top edge; the level under it
     local wide = WIDTH - PAD * 2
-    local y = FACE + 16
-    y = y + text(L.LU_LEVEL:format(data.level), 10, light, y, PAD, wide) + 3
+    local y = FACE + 22
+    y = y + text(L.LU_LEVEL:format(data.level), 10, light, y, PAD, wide) + 6
     local took = lastLevel(data)
-    if took then y = y + text(took, -1, C.dim, y, PAD, wide) + 2 end
+    if took then y = y + text(took, -1, C.dim, y, PAD, wide) + 4 end
     if (data.talents or 0) > 0 then y = y + text(L.LU_TALENT:format(data.talents), 1, C.done, y, PAD, wide) + 2 end
-    y = y + 8
+    y = y + 10
 
     frame.later:Hide()
     for _, b in ipairs(frame.links) do b:Hide() end
@@ -532,8 +547,10 @@ function paint(data)
     end
     if zone then y = y + text(zone, -1, C.info, y, PAD, WIDTH - PAD * 2) + 6 end
 
-    rule(accent, y + 4, WIDTH * 0.92)
-    y = y + 12
+    frame.timer:ClearAllPoints()
+    frame.timer:SetPoint("CENTER", frame, "TOPLEFT", WIDTH / 2, -(y + 4))
+    frame.timer:SetVertexColor(accent[1], accent[2], accent[3], 0.9)
+    y = y + 14
 
     for i = used.text + 1, #pool.text do pool.text[i]:Hide() end
     for i = used.line + 1, #pool.line do pool.line[i]:Hide() end
@@ -636,6 +653,12 @@ local function build()
     frame.ground:SetPoint("TOPLEFT", -40, -(FACE / 2 - 18))
     frame.ground:SetPoint("BOTTOMRIGHT", 40, -22)
 
+    -- (runs down to the middle until the card closes; held while the mouse is on it)
+    frame.timer = frame:CreateTexture(nil, "ARTWORK")
+    frame.timer:SetTexture(MEDIA .. "LuLine")
+    frame.timer:SetBlendMode("ADD")
+    frame.timer:SetSize(WIDTH * 0.92, 9)
+
     frame.loops = {}
     buildFace()
     buildLater()
@@ -643,13 +666,14 @@ local function build()
 
     local x = CreateFrame("Button", nil, frame)
     x:SetSize(20, 20)
-    x:SetPoint("TOPRIGHT", -2, -(FACE / 2 + 4))
-    x.text = x:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    x:SetPoint("TOPRIGHT", -10, -(FACE / 2 + 10))
+    x.text = x:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     x.text:SetPoint("CENTER")
     x.text:SetText("x")
+    x.text:SetTextColor(0.65, 0.65, 0.65)
     x:SetScript("OnClick", close)
     x:SetScript("OnEnter", function(self) self.text:SetTextColor(1, 0.35, 0.35) end)
-    x:SetScript("OnLeave", function(self) self.text:SetTextColor(1, 1, 1) end)
+    x:SetScript("OnLeave", function(self) self.text:SetTextColor(0.65, 0.65, 0.65) end)
 
     frame:SetScript("OnMouseUp", function(_, button)
         if button == "RightButton" then close() end
@@ -671,6 +695,7 @@ local function build()
             self:Hide()
         else
             self:SetAlpha(math.min(1, (ends - now) / FADE))
+            self.timer:SetWidth(WIDTH * 0.92 * math.max(0.01, math.min(1, (ends - now) / STAYS)))
         end
     end)
     frame:SetScript("OnHide", function(self)
