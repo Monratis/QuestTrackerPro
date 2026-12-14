@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.171
+
+- Auction upgrades also read prices from Auctioneer and TradeSkillMaster when Auctionator is not installed.
+- Item values also come from Auctioneer.
+
 ## 1.0.0.170
 
 - Level-up screen: much smaller, closes by itself, and the upgrades for the next level are prepared ahead of time. When they are not ready it says so and shows the arrow to open them later.

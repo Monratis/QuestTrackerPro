@@ -70,6 +70,26 @@ local PROVIDERS = {
             return value
         end,
     },
+    { -- Auctioneer: the cheapest buyout in its scan, else its market value
+        present = function()
+            local a = _G.AucAdvanced
+            local api = type(a) == "table" and a.API
+            return type(api) == "table" and type(api.QueryImage) == "function"
+                and type(api.GetMarketValue) == "function" and api or nil
+        end,
+        price = function(api, link, id)
+            local best
+            -- (a link's name tells a random suffix apart: "of the Bear" is not priced as "of the Owl")
+            local name = link:match("|h%[(.-)%]|h")
+            for _, row in ipairs(api.QueryImage({ itemId = id }) or {}) do
+                -- (9: the name, 11: the stack's size, 17: its buyout)
+                local buyout = (not name or not row[9] or row[9] == name) and positive(row[17])
+                local each = buyout and math.floor(buyout / math.max(1, row[11] or 1))
+                if each and (not best or each < best) then best = each end
+            end
+            return best or api.GetMarketValue(link)
+        end,
+    },
     { -- AuctionDB
         present = function()
             local db = _G.AuctionDB

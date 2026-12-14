@@ -1079,6 +1079,7 @@ local function buildBuy(list)
         if item and not A.Search(item) then ns.say(L.AU_SEARCH_FAILED) end
     end)
     openBtn.label:SetText(L.AU_BUY_IN_AUCTIONATOR)
+    openBtn:SetShown(A.HasAuctionator())
     closeBtn = button(card, 84, close)
     closeBtn.label:SetText(L.AU_BUY_CLOSE)
 
@@ -1304,6 +1305,8 @@ local function build()
     refresh.label:SetText(L.AU_REFRESH)
     refresh:SetWidth(math.ceil(refresh.label:GetStringWidth()) + 24)
     refresh.tipTitle, refresh.tip = L.AU_REFRESH, L.AU_REFRESH_TIP
+    -- (only Auctionator can be asked to scan)
+    refresh:SetShown(A.HasAuctionator())
 
     -- Who scores, and by which scale.
     local engine = chooser(frame, 190, L.AU_ENGINE, function()
@@ -1580,9 +1583,14 @@ local function addTab()
     if not A.TabOn() or not AuctionHouseFrame then return end
     lib = lib or (LibStub and LibStub("LibAHTab-1-0", true))
     if not frame and not missing then
-        if A.Available() and lib then
+        if A.Available() then
             build()
-            lib:CreateTab(TAB_ID, frame, L.AU_TAB, L.AU_TAB)
+            if lib then
+                lib:CreateTab(TAB_ID, frame, L.AU_TAB, L.AU_TAB)
+            else
+                -- (only Auctionator brings the tab library)
+                own = ownButton(frame)
+            end
         else
             missing = buildMissing()
             if lib then
