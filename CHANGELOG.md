@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.172
+
+- Level-up screen tidied up: lighter section headings, calmer upgrade rows listed by the gain they show, and more space between the lines.
+- The line at the bottom of the level-up screen shows how long it stays open.
+
 ## 1.0.0.171
 
 - Auction upgrades also read prices from Auctioneer and TradeSkillMaster when Auctionator is not installed.
