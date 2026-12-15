@@ -8,6 +8,13 @@ local QDB, buildIndex, canTake, done, field = S.QDB, S.buildIndex, S.canTake, S.
 local onQuest, questieHidden, tooHard, zone = S.onQuest, S.questieHidden, S.tooHard, S.zone
 local areaByName, areaName, canon, journal, journalQuest = S.areaByName, S.areaName, S.canon, S.journal, S.journalQuest
 
+-- Raids (area IDs): their gear is not offered. Forever has not opened them (or not all), and a raid is no quest trip.
+-- Onyxia's Lair, Zul'Gurub, Blackwing Lair, Molten Core, Ruins and Temple of Ahn'Qiraj, Naxxramas, and the later
+-- raids, should the database list them.
+local RAIDS = { [2159] = true, [1977] = true, [2677] = true, [2717] = true, [3429] = true, [3428] = true,
+    [3456] = true, [3457] = true, [3836] = true, [3923] = true, [3607] = true, [3845] = true, [3606] = true,
+    [3959] = true, [4075] = true, [3805] = true }
+
 local MAX_STEPS = 8 -- a chain longer than this before the reward is not "within reach"
 
 -- Adds to `need` the quests still to be done before `id`; false when `id` cannot be had at this level. Every quest on
@@ -90,7 +97,7 @@ local function areaOfJournal(key)
 end
 
 -- The dungeon (or raid) a quest is done in, or nil: by the area the database files it under, else by the Dungeon
--- Journal. Battlegrounds are in the database's dungeons too: not counted.
+-- Journal. Battlegrounds are in the database's dungeons too: not counted. false: a raid (not offered).
 local function dungeonOf(questID)
     local dungeons = zone.dungeons
     if not dungeons then return nil end
@@ -105,6 +112,7 @@ local function dungeonOf(questID)
     end
     if area then
         if C.BATTLEGROUNDS and C.BATTLEGROUNDS[area] then return nil end
+        if RAIDS[area] then return false end
         return areaName(area)
     end
     local fdj = journal()
@@ -129,7 +137,7 @@ function C.questGear(level, pause)
         if steps then
             local inLog = onQuest(questID) and true or false
             local dungeon = dungeonOf(questID)
-            for _, itemID in ipairs(rewardsOf[questID]) do
+            for _, itemID in ipairs(dungeon == false and {} or rewardsOf[questID]) do
                 local have = byItem[itemID]
                 -- (a reward this level cannot wear is not worth asking the server about)
                 local wear = not have and field(QDB.Item, itemID, "requiredLevel")
