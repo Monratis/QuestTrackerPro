@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.173
+
+- The Upgrades window no longer lists gear from raid quests (Molten Core, Blackwing Lair, Naxxramas and the rest), so nothing from a raid that is not in Forever shows up under Dungeons.
+
 ## 1.0.0.172
 
 - Level-up screen tidied up: lighter section headings, calmer upgrade rows listed by the gain they show, and more space between the lines.
