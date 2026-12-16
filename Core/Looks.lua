@@ -70,7 +70,7 @@ Looks.GROUPS = {
         media("bgtex", "background"),
         color("border", 0.30, 0.30, 0.34, 1, true),
         media("edge", "border"),
-        num("pad", 6, 2, 16),
+        num("pad", 6, 0, 16),
     } },
     { id = "head", fields = {
         face("headface"),
@@ -162,7 +162,12 @@ Looks.GROUPS = {
         choice("bullet", "square", "square", "dash", "dot", "star", "diamond", "arrow", "none",
             "ring", "triangle", "hexagon", "plus", "chevron", "heart"),
         num("bulletsize", 0, 0, 14),
-        choice("check", "modern", "modern", "classic"),
+        -- Finished objectives: gone, or their mark, text colour and crossing out.
+        flag("hidedone", false),
+        choice("check", "modern", "modern", "classic", "dot", "star", "diamond", "ring", "heart", "plus", "none"),
+        color("checkcol", 0.45, 0.88, 0.45, 1),
+        choice("donetext", "faded", "faded", "green", "own"),
+        color("donecol", 0.45, 0.50, 0.45, 1),
         flag("strike", false),
         flag("countright", false),
         num("indent", 12, 0, 30),
@@ -399,6 +404,10 @@ local function rgba(c, a) return { c[1], c[2], c[3], a or c[4] } end
 
 local GLYPHS = { ring = "GlyphRing", triangle = "GlyphTriangle", hexagon = "GlyphHexagon", plus = "GlyphPlus",
     chevron = "GlyphChevron", heart = "GlyphHeart" }
+-- A finished objective's own mark: texture, size, turn. ("modern" and "classic" are the game's checks.)
+local DONE_MARKS = { dot = { MEDIA .. "Dot", 7 }, star = { MEDIA .. "Star", 10 },
+    diamond = { "Interface\\Buttons\\WHITE8X8", 6, math.pi / 4 }, ring = { MEDIA .. "GlyphRing", 9 },
+    heart = { MEDIA .. "GlyphHeart", 9 }, plus = { MEDIA .. "GlyphPlus", 9 } }
 -- The corners of a window that its title bar shares.
 local TOP_OF = { all = "top", top = "top", left = "topleft", right = "topright", diag = "topleft",
     anti = "topright" }
@@ -433,7 +442,9 @@ function Looks.Build(values, kit)
     elseif v.frame == "tooltip" then
         bd.edgeFile, bd.edgeSize, bd.headerInset, t.trackerEdge = TOOLTIP_EDGE, 12, 4, nil
         bd.insets = { left = 3, right = 3, top = 3, bottom = 3 }
-        bd.pad = math.max(v.pad, 7)
+        bd.pad = math.max(v.pad, 3)
+    elseif v.frame == "thin" then
+        bd.pad = math.max(v.pad, 1)
     end
     local bgFile = T.MediaPath("background", v.bgtex)
     if bgFile then bd.bgFile = bgFile end
@@ -441,18 +452,18 @@ function Looks.Build(values, kit)
     if edgeFile then
         bd.edgeFile, bd.edgeSize, bd.headerInset, t.trackerEdge = edgeFile, edgeSize or 12, 4, nil
         bd.insets = { left = 3, right = 3, top = 3, bottom = 3 }
-        bd.pad = math.max(v.pad, 7)
+        bd.pad = math.max(v.pad, 3)
     end
     local win = shapeOf(v, "win")
     if win then
-        -- The player's own window shape stands in place of the frame and its textures. Text and the popups' side
-        -- stripes keep clear of the corners.
+        -- The player's own window shape stands in place of the frame and its textures. The popups' side stripes keep
+        -- clear of the corners; the tracker's margin is the player's, down to the edge line itself.
         local cut = win.shape == "square" and 0 or win.size
         bd.shape, bd.bgFile, bd.edgeFile, bd.edgeSize = win, WHITE, nil, 0
         bd.insets = { left = 0, right = 0, top = 0, bottom = 0 }
         bd.headerInset = win.edgeW
         bd.stripeInset = win.edgeW + math.ceil(cut * 0.3)
-        bd.pad = math.max(v.pad, win.edgeW + math.ceil(cut * 0.35))
+        bd.pad = math.max(v.pad, win.edgeW)
         t.trackerEdge = nil
         if win.edgeW == 0 then t.trackerEdge = false end
     end
@@ -563,6 +574,18 @@ function Looks.Build(values, kit)
     end
     t.checkAtlas = v.check == "classic" and "ui-questtracker-tracker-check" or "Tracker-Check"
     t.doneStrike = v.strike or nil
+    local mark = DONE_MARKS[v.check]
+    if mark then
+        t.doneMark = { tex = mark[1], size = mark[2], rotate = mark[3], color = rgb(v.checkcol) }
+    elseif v.check == "none" then
+        t.doneMark = { none = true }
+    end
+    if v.donetext == "green" then
+        t.doneText = rgb(v.done)
+    elseif v.donetext == "own" then
+        t.doneText = rgb(v.donecol)
+    end
+    t.hideDone = v.hidedone or nil
     t.countRight = v.countright or nil
     t.abandonHover = v.abandonhover or nil
     t.hoverWhite = v.hoverwhite or nil
@@ -706,6 +729,20 @@ function Looks.Snapshot(t)
     end
     v.check = t.checkAtlas == "ui-questtracker-tracker-check" and "classic" or "modern"
     v.strike = t.doneStrike and true or false
+    local mark = t.doneMark
+    if mark then
+        v.check = "none"
+        for key, d in pairs(DONE_MARKS) do
+            if d[1] == mark.tex then v.check = key end
+        end
+        if mark.color then put("checkcol", mark.color) end
+    end
+    if t.doneText then
+        local same = t.done and t.doneText[1] == t.done[1] and t.doneText[2] == t.done[2] and t.doneText[3] == t.done[3]
+        v.donetext = same and "green" or "own"
+        if not same then put("donecol", t.doneText) end
+    end
+    v.hidedone = t.hideDone and true or false
     v.countright = t.countRight and true or false
 
     v.bar = bar.style == "none" and "none" or (bar.round and "round")
@@ -755,6 +792,7 @@ local WIRE = {
     { "plshape", "plcorners", "plsize", "pledgew" }, { "chipshape", "chipcorners", "chipsize", "chipedgew" },
     "rulestyle", "ruleh", "itemshape", "bulletsize",
     "loc", "locpos", "loczone", "loccoords", "locdist", "loccol",
+    "checkcol", "donetext", "donecol", "hidedone",
 }
 local WIRE_SECTIONS = { "weekly", "important", "turnin", "missable", "log", "pickup", "next", "dungeons", "tracked",
     "shop" }

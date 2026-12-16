@@ -385,9 +385,9 @@ local function createFrame()
     C.head.arrow:SetTexture(C.arrow)
     C.head.arrow:SetSize(12, 12)
     C.head.arrow:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
-    C.head.arrow:SetPoint("RIGHT", -C.PAD, 0)
+    C.head.arrow:SetPoint("RIGHT", -C.HEAD_PAD, 0)
     C.head.count = C.head:CreateFontString(nil, "OVERLAY", FONT_TEXT)
-    C.head.count:SetPoint("LEFT", C.PAD, 0)
+    C.head.count:SetPoint("LEFT", C.HEAD_PAD, 0)
     C.head.count:SetJustifyH("LEFT")
     C.head.count:SetWordWrap(false)
     C.head.countVal = 0
@@ -410,7 +410,7 @@ local function createFrame()
 
     -- The upgrade window's button (Auction/UpgradeWindow.lua), at the left end of the bar while the feature is on.
     local up = ns.ArrowBadge(C.head, 18)
-    up:SetPoint("LEFT", C.head, "LEFT", C.PAD - 3, 0)
+    up:SetPoint("LEFT", C.head, "LEFT", C.HEAD_PAD - 3, 0)
     local function paintUp(hot) up.paint(hot, C.done) end
     up:SetScript("OnEnter", function(self)
         C.hideCard()
@@ -438,7 +438,7 @@ local function createFrame()
         up:SetShown(on)
         if not on then return 0 end
         up:ClearAllPoints()
-        up:SetPoint("LEFT", C.head, "LEFT", C.PAD - 3, 0)
+        up:SetPoint("LEFT", C.head, "LEFT", C.HEAD_PAD - 3, 0)
         paintUp(up:IsMouseOver())
         return 20
     end
@@ -502,7 +502,7 @@ local function createFrame()
                 end
                 C.head.icon:SetSize(isz, isz)
                 C.head.icon:ClearAllPoints()
-                C.head.icon:SetPoint("LEFT", C.PAD + upW, 0)
+                C.head.icon:SetPoint("LEFT", C.HEAD_PAD + upW, 0)
                 C.head.icon:Show()
             else
                 C.head.icon:Hide()
@@ -510,7 +510,7 @@ local function createFrame()
             if questCount ~= nil then C.head.count:SetText(("(%d/40)"):format(questCount)) end
             C.head.text:SetJustifyH("LEFT")
             C.head.text:ClearAllPoints()
-            C.head.text:SetPoint("LEFT", C.PAD + upW + isz + 5, 0)
+            C.head.text:SetPoint("LEFT", C.HEAD_PAD + upW + isz + 5, 0)
             C.head.count:ClearAllPoints()
             C.head.count:SetPoint("LEFT", C.head.text, "LEFT", math.ceil(C.head.text:GetStringWidth() or 0) + 6, 0)
             C.head.text:SetPoint("RIGHT", C.head.arrow, "LEFT", -6, 0)
@@ -537,7 +537,7 @@ local function createFrame()
             if questCount ~= nil then C.head.count:SetText(("(%d/40)"):format(questCount)) end
             local barW = C.frame:GetWidth() or C.WIDTH
             local countW = C.noHeadCount and -5 or math.ceil(C.head.count:GetStringWidth() or 0)
-            local side = C.PAD + 12 + 6 + upW -- room for the buttons, kept on both sides so the group stays centred
+            local side = C.HEAD_PAD + 12 + 6 + upW -- room for the buttons, kept on both sides so the group stays centred
             local maxW = math.max(20, barW - 2 * side - countW - 5 - iconW)
             local titleW = math.ceil((C.head.text.GetUnboundedStringWidth and C.head.text:GetUnboundedStringWidth())
                 or C.head.text:GetStringWidth() or 0)
@@ -558,10 +558,10 @@ local function createFrame()
         if C.head.icon then C.head.icon:Hide() end
         C.head.text:SetJustifyH("CENTER")
         C.head.count:ClearAllPoints()
-        C.head.count:SetPoint("LEFT", C.PAD + upW, 0)
+        C.head.count:SetPoint("LEFT", C.HEAD_PAD + upW, 0)
         local countW = math.ceil(C.head.count:GetStringWidth() or 0)
-        local leftInset = C.PAD + upW + countW + 6
-        local rightInset = C.PAD + 12 + 6
+        local leftInset = C.HEAD_PAD + upW + countW + 6
+        local rightInset = C.HEAD_PAD + 12 + 6
         local symInset = math.max(leftInset, rightInset)
         local barW = C.frame:GetWidth() or C.WIDTH
         local titleW = math.ceil((C.head.text.GetUnboundedStringWidth and C.head.text:GetUnboundedStringWidth())
@@ -953,11 +953,11 @@ local function createFrame()
             C.head.line:SetShown(not settings().collapsed)
         end
         C.head.arrow:ClearAllPoints()
-        C.head.arrow:SetPoint("RIGHT", -C.PAD, 0)
+        C.head.arrow:SetPoint("RIGHT", -C.HEAD_PAD, 0)
         if C.updateHeaderFold then C.updateHeaderFold() end
         if C.head.count then
             C.head.count:ClearAllPoints()
-            C.head.count:SetPoint("LEFT", C.PAD + (C.head.up and C.head.up:IsShown() and 20 or 0), 0)
+            C.head.count:SetPoint("LEFT", C.HEAD_PAD + (C.head.up and C.head.up:IsShown() and 20 or 0), 0)
             if C.head.updateCountColor then C.head.updateCountColor(C.head.countVal or 0) end
         end
         local htc = (C.header and C.header.color == "accent") and C.accent or C.title

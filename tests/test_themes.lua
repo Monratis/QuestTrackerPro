@@ -1443,8 +1443,19 @@ do
     checkEq(Looks.CleanName(""), L.LOOK_DEFAULT_NAME, "An empty name gets one")
     checkEq(#Looks.CleanName("a" .. string.rep("\128", 900)), 4, "A character is at most four bytes")
     checkEq(Looks.Clean({ font = "lsm:Path/Like\\Name" }).font, "lsm:Path/Like\\Name", "A shared font may have slashes")
+    local ticked = Looks.Build(Looks.Clean({ check = "star", checkcol = { 1, 0, 0, 1 }, donetext = "own",
+        donecol = { 0, 0, 1, 1 }, hidedone = false }), T.PresetKit)
+    check(ticked.doneMark.tex:find("Star") ~= nil, "A finished objective takes its own mark")
+    checkEq(ticked.doneText[3], 1, "and its own text colour")
+    local again = Looks.Snapshot(ticked)
+    checkEq(again.check, "star", "The mark comes back from the look")
+    checkEq(again.donetext, "own", "and so does the text colour")
+    checkEq(Looks.Build(Looks.Clean({ hidedone = true }), T.PresetKit).hideDone, true, "Finished objectives can be hidden")
+    checkEq(Looks.Build(Looks.Clean({ pad = 0, frame = "none" }), T.PresetKit).layout.pad, 0, "The margin can be 0")
+    checkEq(Looks.Build(Looks.Clean({ pad = 0, winshape = "round", winsize = "12", winedgew = 2 }),
+        T.PresetKit).layout.pad, 2, "A shaped window keeps only its edge line clear")
     local framed = Looks.Build({ frame = "tooltip", pad = 2 }, T.PresetKit)
-    checkEq(framed.layout.pad, 7, "Text stays off the tooltip frame")
+    checkEq(framed.layout.pad, 3, "The tooltip frame's own line stays clear")
 
     -- Importing adds the look; it is a theme like any other.
     local id = Looks.Import(code)

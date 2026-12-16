@@ -17,7 +17,7 @@ local function current()
     return Looks.Get(settings().theme)
 end
 
--- Fields only some styles draw: greyed while the others are chosen. get(key) reads the look.
+-- Fields only some styles draw: not shown while the others are chosen. get(key) reads the look.
 local function boxed(get)
     local c = get("card")
     return c == "box" or c == "framed" or c == "round"
@@ -65,7 +65,15 @@ local USED = {
     barown = anyBar,
     barfill = function(get) return get("barown") and anyBar(get) end,
     abandonhover = function(get) return get("abandon") end,
-    questzone = function() return true end,
+    hidedone = function() return true end,
+    check = function(get) return not get("hidedone") end,
+    strike = function(get) return not get("hidedone") end,
+    donetext = function(get) return not get("hidedone") end,
+    donecol = function(get) return not get("hidedone") and get("donetext") == "own" end,
+    checkcol = function(get)
+        local c = get("check")
+        return not get("hidedone") and c ~= "modern" and c ~= "classic" and c ~= "none"
+    end,
     cardin = boxed,
     cardedge = function(get) local c = get("card") return c == "lines" or c == "box" or c == "framed" end,
     cardpad = anyCard,
@@ -286,7 +294,8 @@ local function newPreview(box, boxW, resolve, selected, pick)
         local titleSize = math.max(9, size + (lay.titleDelta or 0))
         local textSize = math.max(9, size + (lay.textDelta or -2))
         local headSize = math.max(9, size + (lay.headDelta or 1))
-        local pad = math.max(4, lay.pad or 4)
+        local pad = lay.pad or 4
+        local headPad = math.max(pad, 4)
         local w = boxW - 2 * pad
         local sec, hdr = t.section or {}, t.header or {}
         local headH = lay.headerH or 22
@@ -307,7 +316,7 @@ local function newPreview(box, boxW, resolve, selected, pick)
         local ty = math.floor((headH - headSize) / 2)
         local zone = L.THEME_PREVIEW_ZONE
         if hdr.align == "left" then
-            local x = pad
+            local x = headPad
             if hdr.iconAtlas and atlas(hdr.iconAtlas, x, ty, 14, 14, "ARTWORK") then
                 x = x + 19
             elseif hdr.icon and not hdr.iconAtlas then
@@ -317,9 +326,9 @@ local function newPreview(box, boxW, resolve, selected, pick)
             local fs = text(zone, headSize, zoneC, x, ty, nil, nil, "head")
             if not t.noHeadCount then text("(3/40)", textSize, t.dim, x + math.ceil(fs:GetStringWidth()) + 6, ty + 1) end
         else
-            local fs = text(t.noHeadCount and zone or (zone .. "  |cff9aa0a8(3/40)|r"), headSize, zoneC, pad, ty, w,
-                "CENTER", "head")
-            local ix = math.max(pad, math.floor((boxW - math.ceil(fs:GetStringWidth())) / 2) - 19)
+            local fs = text(t.noHeadCount and zone or (zone .. "  |cff9aa0a8(3/40)|r"), headSize, zoneC, headPad, ty,
+                boxW - 2 * headPad, "CENTER", "head")
+            local ix = math.max(headPad, math.floor((boxW - math.ceil(fs:GetStringWidth())) / 2) - 19)
             if hdr.iconAtlas then
                 atlas(hdr.iconAtlas, ix, ty, 14, 14, "ARTWORK")
             elseif hdr.icon then
@@ -422,7 +431,16 @@ local function newPreview(box, boxW, resolve, selected, pick)
         -- An objective or a closing line under a title; returns where its text starts.
         local function line(str, color, tx, done, count, part)
             local ox = t.levelInTitle and not t.poi and (x + 2) or tx
-            if done then
+            local mine = done == "obj" and t.doneMark
+            if mine then
+                if mine.tex then
+                    local i = tex(ox + (8 - mine.size) / 2, y + (textSize - mine.size) / 2, mine.size, mine.size,
+                        "ARTWORK")
+                    i:SetTexture(mine.tex)
+                    i:SetVertexColor(mine.color[1], mine.color[2], mine.color[3], 1)
+                    if i.SetRotation then i:SetRotation(mine.rotate or 0) end
+                end
+            elseif done then
                 atlas(t.checkAtlas or "Tracker-Check", ox, y - 1, 12, 12, "ARTWORK")
             elseif t.objDash then
                 fill(ox + 2, y + textSize / 2, 5, 1.5, color, 1, "ARTWORK")
@@ -438,7 +456,7 @@ local function newPreview(box, boxW, resolve, selected, pick)
                 fill(ox + 2, y + textSize / 2 - 2, 4, 4, t.accent, 1, "ARTWORK")
             end
             local fs = text(str, textSize, color, ox + 11, y, right - ox - 11, nil, "text")
-            if done and t.doneStrike then
+            if done == "obj" and t.doneStrike then
                 fill(ox + 11, y + textSize / 2, math.min(right - ox - 11, fs:GetStringWidth()), 1, color, 0.75,
                     "OVERLAY")
             end
@@ -517,7 +535,7 @@ local function newPreview(box, boxW, resolve, selected, pick)
             end
             if t.loc and t.loc.all then placeLine(tx) end
             objective(L.THEME_PREVIEW_OBJ, tx, 0.375)
-            line(L.LOOK_SAMPLE_DONE, t.dim, tx, true)
+            if not t.hideDone then line(L.LOOK_SAMPLE_DONE, t.doneText or t.dim, tx, "obj") end
         end)
         quest(L.THEME_PREVIEW_Q2, 10, true, function(tx)
             if t.poi then
@@ -1321,9 +1339,8 @@ function T.BuildOptions(pg, y, pageW, onApply, textSizeHere)
             lbl:SetText(L.THEME_WINDOW_ALPHA:format(("%d%%"):format(math.floor(a * 100 + 0.5))))
             sl:Set(a)
             hover:SetChecked(settings().themeHoverFull ~= false)
-            hover:SetEnabled(a < 1)
-            hover:SetAlpha(a < 1 and 1 or 0.45)
-            hoverLbl:SetAlpha(a < 1 and 1 or 0.45)
+            hover:SetShown(a < 1)
+            hoverLbl:SetShown(a < 1)
         end
         return 72
     end
@@ -1401,11 +1418,7 @@ function T.BuildOptions(pg, y, pageW, onApply, textSizeHere)
             local r = CreateFrame("Frame", nil, f)
             local h = fieldRow(r, field, list)
             r:SetSize(cw, h)
-            local used = USED[field.key]
-            if used then
-                list[#list + 1] = function() r:SetAlpha(used(value) and 1 or 0.4) end
-            end
-            rows[#rows + 1] = { row = r, h = h, shown = SHOWN[field.key] }
+            rows[#rows + 1] = { row = r, h = h, shown = SHOWN[field.key], used = USED[field.key] }
         end
         local extra
         if key == "window" then
@@ -1420,7 +1433,7 @@ function T.BuildOptions(pg, y, pageW, onApply, textSizeHere)
         local function stack()
             local at = base
             for _, r in ipairs(rows) do
-                local on = not r.shown or r.shown(value)
+                local on = (not r.shown or r.shown(value)) and (not r.used or r.used(value)) and true or false
                 r.row:SetShown(on)
                 if on then
                     r.row:ClearAllPoints()

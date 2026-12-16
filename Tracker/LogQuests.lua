@@ -189,7 +189,7 @@ function C.logQuestBody(y, e)
     for _, s in ipairs(shown or C.none) do
         local name = itemLabel(s.itemID)
         if s.have then
-            sub(name .. ": 1/1", C.dim, { icon = C.check, iconAtlas = C.checkAtlas, strike = C.doneStrike })
+            if not C.hideDone then sub(name .. ": 1/1", C.doneText or C.dim, C.doneOpts()) end
         else
             waiting = true
             sub(name .. ": 0/1", C.objective, C.objectiveOpts())
@@ -225,9 +225,11 @@ function C.logQuestBody(y, e)
     for i, obj in ipairs(objectives) do
         if obj.text and obj.text ~= "" then
             if obj.finished then
-                local text, oo = C.splitCount(obj.text, { icon = C.check, iconAtlas = C.checkAtlas, strike = C.doneStrike }, true)
-                oo.key, oo.prog = id .. ":" .. i, obj.numRequired or 1
-                sub(text, C.dim, oo)
+                if not C.hideDone then
+                    local text, oo = C.splitCount(obj.text, C.doneOpts(), true)
+                    oo.key, oo.prog = id .. ":" .. i, obj.numRequired or 1
+                    sub(text, C.doneText or C.dim, oo)
+                end
             else
                 local need = obj.numRequired or 0
                 -- A bar only once there is progress: an empty track under every "0/N" line is just noise.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.180
+
+- Finished objectives are yours to style: hide them, pick their mark and its color, their text color, cross them out.
+- The window's inner margin can be 0.
+- The look editor no longer shows options that would change nothing.
+
 ## 1.0.0.179
 
 - Redesigned look editor: the parts listed on the left, a larger sample in the middle, their settings on the right.
