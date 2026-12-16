@@ -1029,6 +1029,7 @@ function T.ApplyTo(C)
     C.header = t.header
     C.bullet = t.bullet
     C.doneStrike = t.doneStrike and true or false
+    C.doneMark, C.doneText, C.hideDone = t.doneMark, t.doneText, t.hideDone and true or false
     C.lay = t.layout
     C.countRight = t.countRight and true or false
     C.chipBox = t.chipBox and true or false

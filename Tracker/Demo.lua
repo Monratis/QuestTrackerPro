@@ -87,9 +87,10 @@ local function renderDemo(s, fold)
         sub("Starving Blisterpaw  |cff8f949e(Use the bramble on a dead one)|r", C.info,
             { icon = C.arrow, iconSize = 9, iconColor = C.info })
         quest("Wastewander Justice", 44)
-        local doneText, doneOpts = C.splitCount("Wastewander Bandit slain: 10/10", { icon = C.check,
-            iconAtlas = C.checkAtlas, strike = C.doneStrike }, true)
-        sub(doneText, C.dim, doneOpts)
+        if not C.hideDone then
+            local doneText, doneOpts = C.splitCount("Wastewander Bandit slain: 10/10", C.doneOpts(), true)
+            sub(doneText, C.doneText or C.dim, doneOpts)
+        end
         obj("Wastewander Thief slain: 6/10", 0.6, 10)
         obj("Wastewander Assassin slain: 2/6", 2 / 6, 6)
         quest("Water Pouch Bounty", 43)

@@ -580,6 +580,20 @@ function C.cardEnd(y, tint)
     return bottom
 end
 
+-- A finished objective's look: the game's check, a mark of the look's own, or none.
+function C.doneOpts()
+    local m, o = C.doneMark, nil
+    if not m then
+        o = { icon = C.check, iconAtlas = C.checkAtlas }
+    elseif m.none then
+        o = { markW = C.markW }
+    else
+        o = { icon = m.tex, iconSize = m.size, iconColor = m.color, rotate = m.rotate }
+    end
+    o.strike = C.doneStrike
+    return o
+end
+
 -- An unfinished objective's look: a dot in the accent colour, or the game's own grey "-" (Blizzard theme).
 -- need (optional): how many the objective asks for (a segmented bar draws one segment per item).
 function C.objectiveOpts(bar, need)
@@ -611,7 +625,7 @@ function C.splitCount(text, o, done)
     if not (name and name ~= "") then return text, o end
     o = o or {}
     o.right = count
-    o.rightColor = done and C.dim or C.text
+    o.rightColor = done and (C.doneText or C.dim) or C.text
     return name, o
 end
 

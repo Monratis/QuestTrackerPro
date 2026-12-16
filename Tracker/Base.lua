@@ -76,6 +76,7 @@ function C.applySize()
     local size = math.max(FONT_MIN, math.min(FONT_MAX, s.fontSize or 13))
     local hi = (C.backdrop and C.backdrop.headerInset) or 1
     C.PAD = (C.backdrop and C.backdrop.pad) or 4
+    C.HEAD_PAD = math.max(C.PAD, 4) -- (the title bar's text and buttons never sit on the very edge)
     C.HEADER_H = math.max(C.headerMin or 22, size + 8)
     C.topGap = 2
     C.botPad = math.max(2, hi + 1)
@@ -99,6 +100,7 @@ local function applyFonts()
     if lay then
         C.HEADER_H, C.PAD, C.LINE_GAP, C.OBJ_INDENT = lay.headerH, lay.pad, lay.lineGap, lay.objIndent
         C.CARD_IN = lay.cardIn
+        C.HEAD_PAD = math.max(C.PAD, 4)
     end
     local size = math.max(FONT_MIN, math.min(FONT_MAX, settings().fontSize or 13))
     local fallbackPath, _, fallbackFlags = GameFontHighlight:GetFont()
