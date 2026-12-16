@@ -1980,6 +1980,35 @@ do
                 closeMenu()
                 onPick(item.id)
             end)
+            -- An entry that can be deleted (item.onDelete) has an "x" at its right; it asks once more first.
+            if item.onDelete and not b.del then
+                b.del = CreateFrame("Button", nil, b)
+                b.del:SetHeight(rowH)
+                b.del:SetPoint("RIGHT", -2, 0)
+                b.del.text = b.del:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                b.del.text:SetPoint("RIGHT", -4, 0)
+                local hl = b.del:CreateTexture(nil, "HIGHLIGHT")
+                hl:SetAllPoints()
+                hl:SetColorTexture(1, 0.3, 0.25, 0.3)
+            end
+            b.text:SetPoint("RIGHT", item.onDelete and -24 or -6, 0)
+            if b.del then
+                local del = b.del
+                del:SetShown(item.onDelete ~= nil)
+                del:SetWidth(20)
+                del.armed = false
+                del.text:SetText("|cffff6655x|r")
+                del:SetScript("OnClick", function()
+                    if not del.armed then
+                        del.armed = true
+                        del:SetWidth(70)
+                        del.text:SetText("|cffff6655" .. ns.L.LOOK_DELETE_SHORT .. "|r")
+                        return
+                    end
+                    closeMenu()
+                    item.onDelete(item.id)
+                end)
+            end
             b:Show()
         end
         for i = count + 1, #menuRows do
