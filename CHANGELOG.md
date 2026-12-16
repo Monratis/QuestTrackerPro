@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0.174
+
+- New look editor: click a part of the preview (title bar, sections, cards, quest, objectives, bars) and change it: colors, fonts and sizes for each part, textures, gradients, icons and markers.
+- Make your own looks and share them as a code. A code can also carry your tracker size and section order.
+- Choose what the tracker shows: quest level, quest count, "Quest in:", turn-in name and the abandon button.
+- Optional effects: smooth bars, a flash on progress, pulsing ready quests and fading in combat.
+- Looks: reworked Classic and Slate, Auto now follows the UI you use, the Obsidian look is gone.
+- Fixed errors in combat from cooldowns the game hides.
+
 ## 1.0.0.173
 
 - The Upgrades window no longer lists gear from raid quests (Molten Core, Blackwing Lair, Naxxramas and the rest), so nothing from a raid that is not in Forever shows up under Dungeons.

@@ -53,6 +53,8 @@ function C.logQuestBody(y, e)
     local item = questItem(id, e.complete)
     local failed = C_QuestLog.IsFailed and C_QuestLog.IsFailed(id)
     local o = tagOptions(id, { chip = tostring(level or "?"), chipColor = { difficultyRGB(level) }, abandon = true })
+    if C.poi and not item then o.poi = e.complete and "turnin" or "progress" end
+    o.pulse = e.complete and true or nil
     if e.later then
         o.right, o.rightColor = tostring(readyAt(level)), C.warn
     end
@@ -70,7 +72,8 @@ function C.logQuestBody(y, e)
     if fc and fc.icon then title = ("|T%s:14:14:0:0|t %s"):format(fc.icon, title) end
     -- (the route's order is the tracker's order: no step number before the title, it ran into the level)
     y, l = addLine(y, item and (ITEM_SIZE + 3) or 0, title, FONT_TITLE,
-        e.complete and C.done or ((failed and C.warn) or (e.later and C.dim) or C.questTitle), o)
+        -- (the Classic look keeps a finished title gold: its icon says it is done)
+        (e.complete and not C.poi) and C.done or ((failed and C.warn) or (e.later and C.dim) or C.questTitle), o)
     l.kind, l.questID, l.title, l.head = "quest", id, info.title, level or true
     if item then
         wants[#wants + 1] = { questID = id, item = item, line = l, header = e.header, isOnMap = info.isOnMap }
@@ -84,7 +87,7 @@ function C.logQuestBody(y, e)
         return sl
     end
     if t0 then t0 = C.perfLap("card/title", t0) end
-    if e.where then sub(L.QT_QUEST_IN:format(e.where), C.dim) end
+    if e.where and not C.noQuestZone then sub(L.QT_QUEST_IN:format(e.where), C.dim) end
     -- Party members on it too: their names in class colours (hover the quest: their progress).
     local with = C.partyWith(id, party)
     if with then sub(("|T%s:11:11|t %s"):format(C.partyIcon, with), C.dim) end
@@ -138,7 +141,9 @@ function C.logQuestBody(y, e)
         local by = field(QDB.Quest, id, "finishedBy")
         local npcNames = type(by) == "table" and names(QDB.Npc, by[1]) or ""
         local who = type(by) == "table" and (npcNames ~= "" and npcNames or names(QDB.Object, by[2])) or ""
-        sub(L.QT_COMPLETE .. (who ~= "" and ("  |cff8f949e" .. who .. "|r") or ""), C.done, { icon = C.check })
+        if C.noTurnIn then who = "" end
+        sub(L.QT_COMPLETE .. (who ~= "" and ("  |cff8f949e" .. who .. "|r") or ""), C.poi and C.dim or C.done,
+            C.poi and { markW = 8 } or { icon = C.check })
         return C.addTimerLine(y, ind, id, info.title, addLine)
     end
     if t0 then t0 = C.perfLap("card/journal, step", t0) end
@@ -208,7 +213,9 @@ function C.logQuestBody(y, e)
     for i, obj in ipairs(objectives) do
         if obj.text and obj.text ~= "" then
             if obj.finished then
-                sub(obj.text, C.dim, { icon = C.check, iconAtlas = C.checkAtlas, strike = C.doneStrike })
+                local text, oo = C.splitCount(obj.text, { icon = C.check, iconAtlas = C.checkAtlas, strike = C.doneStrike }, true)
+                oo.key, oo.prog = id .. ":" .. i, obj.numRequired or 1
+                sub(text, C.dim, oo)
             else
                 local need = obj.numRequired or 0
                 -- A bar only once there is progress: an empty track under every "0/N" line is just noise.
@@ -224,8 +231,10 @@ function C.logQuestBody(y, e)
                 end
                 -- The hint names each mob with its chance; without one, the chance follows the objective.
                 local rate = not hint and rates and hintFor(rates, obj.text)
-                local text = rate and (obj.text .. "  |cff8f949e" .. rate .. "|r") or obj.text
-                sub(text, waiting and C.dim or C.objective, C.objectiveOpts(bar))
+                local text, oo = C.splitCount(obj.text, C.objectiveOpts(bar, need))
+                oo.key, oo.prog = id .. ":" .. i, got
+                if rate then text = text .. "  |cff8f949e" .. rate .. "|r" end
+                sub(text, waiting and C.dim or C.objective, oo)
                 if hint then
                     local hl = sub(hint, src and src.boss and C.warn or C.info,
                         { icon = C.arrow, iconSize = 9, iconColor = C.info })
@@ -494,6 +503,7 @@ do
     local function setHeadArrow(rot)
         if not (C.head and C.head.arrow) then return end
         C.head.arrowRot = rot
+        if C.nativeHead then rot = 0 end -- (the game's collapse button does not turn)
         if C.head.arrow.SetRotation then C.head.arrow:SetRotation(rot) end
     end
 

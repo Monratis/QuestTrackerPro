@@ -288,7 +288,7 @@ end
 -- The game hides some unit data from addons (a "secret" value: nameplates, units in combat). Such a value cannot be
 -- split, compared or joined into text, so it counts as unknown.
 function known(value)
-    if value == nil or (issecretvalue and issecretvalue(value)) then return nil end
+    if (issecretvalue and issecretvalue(value)) or value == nil then return nil end
     return value
 end
 
@@ -557,6 +557,7 @@ function C.talkNow(w, getPos)
     local item = w.item
     if getCooldown then
         local start, duration, enable = getCooldown(item.itemID)
+        start, duration, enable = known(start), known(duration), known(enable)
         if enable ~= 0 and start and duration and duration > 1.5 and (start + duration - GetTime()) > 0.5 then
             return false
         end
@@ -594,6 +595,7 @@ function isNow(w, getNpcs, getPos)
     if C_QuestLog.IsComplete and C_QuestLog.IsComplete(w.questID) then return false end
     if getCooldown then
         local start, duration, enable = getCooldown(item.itemID)
+        start, duration, enable = known(start), known(duration), known(enable)
         if enable ~= 0 and start and duration and duration > 1.5 and (start + duration - GetTime()) > 0.5 then
             return false
         end

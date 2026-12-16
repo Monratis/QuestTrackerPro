@@ -16,6 +16,7 @@ local questZone, readyAt, setPortrait, settings, showDetails, showInLog = S.ques
 
 local function lineEnter(self)
     C.hideCard()
+    if C.abandonHover and self.abandon:IsShown() then self.abandon.icon:SetAlpha(0.45) end
     -- Blizzard theme: a quest's title turns white under the mouse, as in the game's tracker.
     if C.hoverWhite and self.head and self.text then self.text:SetTextColor(1, 1, 1) end
     if self.section then
@@ -356,7 +357,7 @@ local function acquire()
             GameTooltip:Show()
         end)
         x:SetScript("OnLeave", function(self)
-            self.icon:SetAlpha(0.45)
+            self.icon:SetAlpha(C.abandonHover and 0 or 0.45)
             GameTooltip:Hide()
         end)
         x:SetScript("OnClick", function(self) C.abandonQuest(self:GetParent().questID) end)
@@ -371,6 +372,7 @@ local function acquire()
         l:SetScript("OnClick", lineClick)
         l:SetScript("OnEnter", lineEnter)
         l:SetScript("OnLeave", function(self)
+            if C.abandonHover then self.abandon.icon:SetAlpha(0) end
             if self.head and self.textColor and C.hoverWhite then
                 local tc = self.textColor
                 self.text:SetTextColor(tc[1], tc[2], tc[3])
@@ -398,17 +400,84 @@ local function acquire()
     l.mark:Hide()
     l.right:Hide()
     l.abandon:Hide()
+    l.abandon.icon:SetAlpha(C.abandonHover and 0 or 0.45)
+    if l.pulseAnim then l.pulseAnim:Stop() end
+    if l.flashAnim then
+        l.flashAnim:Stop()
+        l.flashTex:SetAlpha(0)
+    end
+    if l.bar then C.stopTween(l.bar) end
+    if l.poiBg then l.poiBg:Hide() l.poi:Hide() end
+    if l.secBtn then l.secBtn:Hide() end
     l.barBg:Hide()
     l.bar:Hide()
     l.rule:Hide()
     if l.barEdge then l.barEdge:Hide() end
     if l.spark then l.spark:Hide() end
+    if l.segs then for i = 1, #l.segs do l.segs[i]:Hide() end end
     if l.caps then for i = 1, 4 do l.caps[i]:Hide() end end
     if l.strike then l.strike:Hide() end
     if l.sband then l.sband:Hide() end
     if l.face then l.face:Hide() end
     l:Show()
     return l
+end
+
+-- The Classic look's round quest icon left of a title ("turnin": finished, else in progress), the game's own art.
+C.POI_W = 24
+function C.paintPoi(l, state, size)
+    if not l.poiBg then
+        l.poiBg = l:CreateTexture(nil, "BACKGROUND", nil, 2)
+        l.poi = l:CreateTexture(nil, "ARTWORK")
+    end
+    local art = state == "turnin" and "UI-QuestIcon-TurnIn-Normal" or "Quest-In-Progress-Icon-yellow"
+    for _, t in ipairs({ l.poiBg, l.poi }) do
+        t:SetSize(30, 30)
+        t:ClearAllPoints()
+        t:SetPoint("CENTER", l, "TOPLEFT", C.POI_W / 2 - 2, -math.floor(size / 2) - 5)
+    end
+    l.poiBg:SetShown(ns.Theme.SetAtlasSafe(l.poiBg, "UI-QuestPoi-QuestNumber") and true or false)
+    l.poi:SetShown(ns.Theme.SetAtlasSafe(l.poi, art) and true or false)
+end
+
+-- Behind a section label: the game's secondary header art centred on the text (C.sectionArt) with its fold button,
+-- or a flat plate (C.sectionPlate).
+function C.paintSectionBand(l, w, size, button)
+    if not l.sband then l.sband = l:CreateTexture(nil, "BACKGROUND", nil, -2) end
+    l.sband:ClearAllPoints()
+    if C.sectionArt and ns.Theme.SetAtlasSafe(l.sband, C.sectionArt) then
+        l.sband:SetSize(w + 24, 30)
+        l.sband:SetPoint("CENTER", l, "TOPLEFT", w / 2, -size / 2)
+        if button then
+            if not l.secBtn then l.secBtn = l:CreateTexture(nil, "ARTWORK") end
+            l.secBtn:SetSize(16, 16)
+            l.secBtn:ClearAllPoints()
+            l.secBtn:SetPoint("RIGHT", l, "TOPRIGHT", -2, -size / 2)
+            l.secBtn:SetShown(ns.Theme.SetAtlasSafe(l.secBtn, button) and true or false)
+        end
+    elseif C.sectionPlate then
+        local p = C.sectionPlate
+        l.sband:SetColorTexture(p[1], p[2], p[3], p[4])
+        l.sband:SetPoint("TOPLEFT", 0, 3)
+        l.sband:SetPoint("BOTTOMRIGHT", 6, 1) -- (past the line: its count keeps a margin)
+        l.rule:Show()
+    else
+        l.rule:Show()
+        return
+    end
+    l.sband:Show()
+end
+
+-- A card round a block of lines in the sections that draw none otherwise (themes with C.cardAll). Not inside
+-- another card.
+function C.blockBegin(y, stripe)
+    if not C.cardAll or C.cardTop then return y end
+    return C.cardBegin(y, stripe)
+end
+
+function C.blockEnd(y, tint)
+    if not C.cardAll or not C.cardTop then return y end
+    return C.cardEnd(y, tint) + C.lay.questGap
 end
 
 -- Adds one line at y (from the top of the content) and returns the y below it, and the line.
@@ -451,19 +520,140 @@ function C.cardEnd(y, tint)
 end
 
 -- An unfinished objective's look: a dot in the accent colour, or the game's own grey "-" (Blizzard theme).
-function C.objectiveOpts(bar)
+-- need (optional): how many the objective asks for (a segmented bar draws one segment per item).
+function C.objectiveOpts(bar, need)
+    local o
     if C.objNub then
-        return { icon = C.dot, iconAtlas = C.objNub, iconSize = 10, iconColor = C.objective, bar = bar,
+        o = { icon = C.dot, iconAtlas = C.objNub, iconSize = 10, iconColor = C.objective, bar = bar,
             iconH = C.objDash and 2 or nil, iconSizeFallback = 6 }
+    elseif C.objDash then
+        o = { icon = C.dot, iconSize = 6, iconH = 2, iconColor = C.objective, bar = bar }
+    else
+        local b = C.bullet
+        if b and b.tex then
+            o = { icon = b.tex, iconSize = b.size or 8, iconColor = b.color or C.accent, bar = bar, rotate = b.rotate }
+        else
+            o = { icon = C.dot, iconSize = 5, iconColor = C.accent, bar = bar }
+        end
     end
-    if C.objDash then
-        return { icon = C.dot, iconSize = 6, iconH = 2, iconColor = C.objective, bar = bar }
+    o.barMax = need
+    if C.poi then o.markW = 8 end
+    return o
+end
+
+-- Themes that show an objective's count at the right (C.countRight): "Thief slain: 6/10" becomes the text
+-- "Thief slain" and, in o.right, "6/10". Other themes, or text without a count, come back unchanged.
+function C.splitCount(text, o, done)
+    if not (C.countRight and type(text) == "string") then return text, o end
+    local name, count = text:match("^(.-):%s*(%d+%s*/%s*%d+)$")
+    if not name then count, name = text:match("^(%d+%s*/%s*%d+)%s+(.+)$") end
+    if not (name and name ~= "") then return text, o end
+    o = o or {}
+    o.right = count
+    o.rightColor = done and C.dim or C.text
+    return name, o
+end
+
+-- Effects of a player's own look (C.fxSmooth, C.fxFlash, C.fxPulse). The game's animation groups run the flash and
+-- the pulse; one OnUpdate runs while a bar is growing and stops with the last one. What a quest's objective had is
+-- remembered by quest and objective, not by line: lines are reused.
+do
+    local seen, barSeen, tweens = {}, {}, {}
+    local driver
+    local TIME = 0.35
+
+    local function step(_, elapsed)
+        for bar, t in pairs(tweens) do
+            t.at = t.at + elapsed
+            local p = math.min(1, t.at / TIME)
+            bar:SetWidth(math.max(1, t.from + (t.to - t.from) * p))
+            if p >= 1 then tweens[bar] = nil end
+        end
+        if not next(tweens) then driver:SetScript("OnUpdate", nil) end
     end
-    local b = C.bullet
-    if b and b.tex then
-        return { icon = b.tex, iconSize = b.size or 8, iconColor = b.color or C.accent, bar = bar, rotate = b.rotate }
+    function C.stopTween(bar)
+        tweens[bar] = nil
     end
-    return { icon = C.dot, iconSize = 5, iconColor = C.accent, bar = bar }
+
+    local function loop(region, kind, fromA, toA, duration)
+        if not region.CreateAnimationGroup then return nil end
+        local g = region:CreateAnimationGroup()
+        if not g then return nil end
+        local a = g:CreateAnimation("Alpha")
+        a:SetFromAlpha(fromA)
+        a:SetToAlpha(toA)
+        a:SetDuration(duration)
+        if kind then g:SetLooping(kind) end
+        return g
+    end
+
+    function C.lineEffects(l, o)
+        -- A bar grows from what it showed before.
+        if C.fxSmooth and o.key and o.bar then
+            local was = barSeen[o.key]
+            barSeen[o.key] = o.bar
+            if was and was < o.bar and l.bar:IsShown() then
+                local to = l.bar:GetWidth()
+                local from = to * (was / o.bar)
+                l.bar:SetWidth(math.max(1, from))
+                tweens[l.bar] = { from = from, to = to, at = 0 }
+                driver = driver or CreateFrame("Frame")
+                driver:SetScript("OnUpdate", step)
+            end
+        end
+        -- A flash over an objective that moved on.
+        if C.fxFlash and o.key and o.prog then
+            local was = seen[o.key]
+            seen[o.key] = o.prog
+            if was and o.prog > was then
+                if not l.flashTex then
+                    l.flashTex = l:CreateTexture(nil, "OVERLAY")
+                    l.flashTex:SetAllPoints(l)
+                    l.flashAnim = loop(l.flashTex, nil, 1, 0, 0.9)
+                    if l.flashAnim and l.flashAnim.SetScript then
+                        l.flashAnim:SetScript("OnFinished", function() l.flashTex:SetAlpha(0) end)
+                    end
+                end
+                if l.flashAnim then
+                    l.flashTex:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.35)
+                    l.flashTex:SetAlpha(1)
+                    l.flashAnim:Play()
+                end
+            end
+        end
+        -- A quest ready to turn in breathes.
+        if C.fxPulse and o.pulse then
+            l.pulseAnim = l.pulseAnim or loop(l.text, "BOUNCE", 1, 0.4, 0.9)
+            if l.pulseAnim then l.pulseAnim:Play() end
+        end
+    end
+end
+
+-- The hover highlight of a line in the theme's colour. Painted once per theme change, not per redraw.
+function C.paintHover(l)
+    l.hlGen = C.lookGen
+    l.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4])
+end
+
+-- A segmented bar (C.bar.style "segments"): one block per item asked for, filled ones in the bar's colour.
+function C.barSegments(l, x, y, w, h, need, frac, color, track)
+    l.segs = l.segs or {}
+    local gap = 2
+    local sw = (w - gap * (need - 1)) / need
+    local got = math.floor(frac * need + 0.5)
+    for i = 1, need do
+        local t = l.segs[i]
+        if not t then
+            t = l:CreateTexture(nil, "ARTWORK")
+            l.segs[i] = t
+        end
+        local c = i <= got and color or track
+        t:SetColorTexture(c[1], c[2], c[3], i <= got and 0.95 or (c[4] or 1))
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT", l, "TOPLEFT", x + (i - 1) * (sw + gap), y)
+        t:SetSize(math.max(1, sw), h)
+        t:Show()
+    end
 end
 
 -- One half-circle end of a pill bar (Media\Dot cut in half), at x / y from the line's top left.
@@ -497,10 +687,20 @@ local function addLine(y, x, text, font, color, o)
         tx = FACE_SIZE + 7
     elseif o.chip and C.levelInTitle then
         -- "[26] Title", the level in its colour, as the game's quest log writes it.
-        local c = o.chipColor or C.text
-        text = ("|cff%02x%02x%02x[%s]|r %s"):format(math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5),
-            math.floor(c[3] * 255 + 0.5), o.chip, text)
-    elseif o.chip then
+        if C.noLevel then
+            text = text
+        elseif C.plainLevel then
+            text = ("[%s] %s"):format(o.chip, text)
+        else
+            local c = o.chipColor or C.text
+            text = ("|cff%02x%02x%02x[%s]|r %s"):format(math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5),
+                math.floor(c[3] * 255 + 0.5), o.chip, text)
+        end
+        if o.poi then
+            C.paintPoi(l, o.poi, size)
+            tx = C.POI_W
+        end
+    elseif o.chip and not C.noLevel then
         local c = o.chipColor or C.text
         l.chip:SetFontObject(FONT_TEXT)
         l.chip:SetText(o.chip)
@@ -512,7 +712,8 @@ local function addLine(y, x, text, font, color, o)
         l.chipBg:SetPoint("TOPLEFT", l.chip, "TOPLEFT", 0, 2)
         l.chipBg:SetPoint("BOTTOMRIGHT", l.chip, "BOTTOMRIGHT", 0, -2)
         -- On a card the level's colour is the card's strip: the number alone, no box.
-        l.chipBg:SetColorTexture(c[1], c[2], c[3], C.cardTop and 0 or 0.16)
+        -- (C.chipBox: a theme that keeps the box on its cards too)
+        l.chipBg:SetColorTexture(c[1], c[2], c[3], (C.cardTop and not C.chipBox) and 0 or (C.chipBox and 0.22 or 0.16))
         l.chip:Show()
         l.chipBg:Show()
         tx = C.chipW + 4
@@ -532,18 +733,32 @@ local function addLine(y, x, text, font, color, o)
         end
         if l.mark.SetRotation then l.mark:SetRotation(o.rotate or 0) end
         l.mark:ClearAllPoints()
-        l.mark:SetPoint("CENTER", l, "TOPLEFT", C.markW / 2 - 1, -math.floor(size / 2) - 1)
+        local mw, mx = o.markW or C.markW, nil
+        if C.poi then
+            if o.iconAtlas and o.iconAtlas == C.checkAtlas then
+                -- The game's check hangs left of the dash column.
+                mw, mx = 8, -3
+                l.mark:SetSize(14, 14)
+            elseif x == inCard and not o.markW then
+                -- A title-level line ("!" of a quest to take): in the quest icons' column.
+                mw = C.POI_W
+            end
+        end
+        l.mark:SetPoint("CENTER", l, "TOPLEFT", mx or (mw / 2 - 1), -math.floor(size / 2) - 1)
         l.mark:Show()
-        tx = C.markW
+        tx = mw
+    elseif o.markW then
+        tx = o.markW
     end
     local rw = 0
-    if o.abandon then
+    if o.abandon and not C.noAbandon then
         -- Centred on the title's first line.
         l.abandon:ClearAllPoints()
         l.abandon:SetPoint("TOPRIGHT", 0, -math.max(0, math.floor((size - C.abandonW) / 2 + 0.5)))
         l.abandon:Show()
         rw = C.abandonW + 6
     end
+    if o.button and C.sectionArt then rw = 20 end -- (the section's fold button has the right end)
     -- The right-hand note is in the smaller text font: dropped onto the title's baseline.
     local rfo = _G[FONT_TEXT]
     local rsize = rfo and select(2, rfo:GetFont()) or size
@@ -584,7 +799,8 @@ local function addLine(y, x, text, font, color, o)
         l.strike:SetColorTexture(c[1], c[2], c[3], 0.75)
         l.strike:Show()
     end
-    if o.bar then
+    -- (a theme without bars keeps only the ones with a meaning of their own: a timer, the weekly meter)
+    if o.bar and not (C.bar and C.bar.style == "none" and not (o.barColor or o.barH)) then
         local bw = o.barW or (w - tx)
         -- On a card the bar is thin and close under its text: the gap between quests stays the larger one.
         local slim = inCard > 0 and not o.barH
@@ -644,6 +860,9 @@ local function addLine(y, x, text, font, color, o)
                     l.spark:Show()
                 end
             end
+        elseif look and look.style == "segments" and o.barMax and o.barMax > 1 and o.barMax <= 10 then
+            l.barEdge:Hide()
+            C.barSegments(l, tx, -(h + gap), bw, bh, o.barMax, math.max(0, math.min(1, o.bar)), look.fill or bc, tc)
         else
         ns.Theme.StyleBar(l.barBg, l.bar, l.barEdge, look ~= C.none and look or nil, bc, tc)
         l.barBg:Show()
@@ -669,13 +888,16 @@ local function addLine(y, x, text, font, color, o)
         end
         h = h + gap + bh
     end
+    if C.fxSmooth or C.fxFlash or C.fxPulse then C.lineEffects(l, o) end
     if o.rule then
         l.rule:ClearAllPoints()
         l.rule:SetPoint("BOTTOMLEFT", 0, 0)
         l.rule:SetPoint("BOTTOMRIGHT", 0, 0)
         h = h + 4
-        -- A section header on the game's own header art (Blizzard theme), else the divider.
-        if C.headerArt then
+        -- A section header on the game's own header art (Blizzard and Classic), on a plate (Slate), else the divider.
+        if C.sectionArt or C.sectionPlate then
+            C.paintSectionBand(l, w, size, o.button)
+        elseif C.headerArt then
             if not l.sband then l.sband = l:CreateTexture(nil, "BACKGROUND", nil, -2) end
             l.sband:ClearAllPoints()
             l.sband:SetPoint("TOPLEFT", -2, 3)
@@ -691,6 +913,7 @@ local function addLine(y, x, text, font, color, o)
         end
     end
     l.textColor = c
+    if l.hlGen ~= C.lookGen then C.paintHover(l) end
     l.hl:SetShown(not o.flat)
     l:ClearAllPoints()
     l:SetPoint("TOPLEFT", C.content, "TOPLEFT", x, -y)
@@ -772,9 +995,13 @@ local function addSection(y, key, label, count)
         local sc = sec.color == "dim" and C.dim or C.accent
         if closed then sc = { C.dim[1] * 0.7, C.dim[2] * 0.7, C.dim[3] * 0.7 } end
         y, l = addLine(y, 0, brackets and ("%s (%s)"):format(title, tostring(count)) or title,
-            (sec.font == "text" and FONT_TEXT) or (sec.font == "head" and FONT_HEAD) or FONT_TITLE, sc, {
+            (sec.font == "own" and "QTPSecFont") or (sec.font == "text" and FONT_TEXT)
+                or (sec.font == "head" and FONT_HEAD) or FONT_TITLE, sc, {
             icon = sec.icon, iconSize = sec.iconSize or 12, iconColor = closed and C.dim or C.accent,
-            right = (not brackets) and tostring(count) or nil, rule = sec.rule ~= false,
+            right = (not brackets and sec.count ~= "none") and tostring(count) or nil, rule = sec.rule ~= false,
+            rotate = sec.rotate,
+            button = C.sectionArt and ("ui-questtrackerbutton-secondary-" .. (closed and "expand" or "collapse")),
+            markW = (C.cardAll and not sec.icon) and 6 or nil, rightPad = C.sectionPlate and 6 or nil,
             center = sec.align == "center" })
         l.section = key
         return y + (C.lay.headGap or 1), closed

@@ -61,6 +61,7 @@ ns.QT = {
             h.band:SetTexCoord(0, 1, 0, 1)
             h.band:SetColorTexture(C.band[1], C.band[2], C.band[3], C.band[4])
             if C.headerArt then ns.Theme.SetAtlasSafe(h.band, C.headerArt) end
+            if C.placeHeadBand then C.placeHeadBand(h) end
             h.line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], C.headerArt and 0 or (C.headerLineAlpha or 0.45))
         end
     end,

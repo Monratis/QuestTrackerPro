@@ -15,7 +15,33 @@ T.LIST = {
 -- Built-in looks that need no UI addon.
 local BUILTIN = { auto = true, minimal = true }
 -- Retired looks: a character that had one gets Minimal.
-local RETIRED = { midnight = true, dark = true, slate = true }
+local RETIRED = { midnight = true, dark = true, slate = true, obsidian = true }
+
+-- The player's own look (Core/Looks.lua), or nil.
+local function ownLook(id)
+    return ns.Looks and ns.Looks.Get(id)
+end
+
+-- Every theme there is now: the built-in ones, then the player's own.
+function T.List()
+    local out = {}
+    for _, entry in ipairs(T.LIST) do out[#out + 1] = entry end
+    for _, look in ipairs(ns.Looks and ns.Looks.List() or {}) do
+        out[#out + 1] = { id = look.id, label = look.name, own = true }
+    end
+    return out
+end
+
+-- Looks defined in other files (Core/ThemeLooks.lua): id -> function(kit) returning the theme table.
+T.PRESETS = {}
+
+-- Adds a built-in look: listed in the options after the ones above, built by build(T.PresetKit).
+function T.RegisterLook(id, labelKey, build)
+    if type(id) ~= "string" or type(build) ~= "function" or T.PRESETS[id] then return end
+    BUILTIN[id] = true
+    T.PRESETS[id] = build
+    T.LIST[#T.LIST + 1] = { id = id, labelKey = labelKey }
+end
 
 T.BORDER_OPTIONS = {
     { id = "theme",    labelKey = "THEME_DEFAULT" },
@@ -144,12 +170,13 @@ function T.DetectUI()
     if type(_G.NDui) == "table" and type(_G.NDui[1]) == "table" then
         return "ndui", UI_NAMES.ndui
     end
-    -- No UI addon: our own look.
+    -- No UI addon: the player's interface is the game's own, so Auto looks like the game's tracker.
+    if T.PRESETS and T.PRESETS.classic then return "classic", UI_NAMES.blizzard end
     return "minimal", UI_NAMES.minimal
 end
 
 function T.IsThemeAvailable(id)
-    if BUILTIN[id] then return true end
+    if BUILTIN[id] or ownLook(id) then return true end
     if id == "ellesmere" then return type(_G.EllesmereUI) == "table" end
     if id == "elvui" then return type(_G.ElvUI) == "table" and type(_G.ElvUI[1]) == "table" end
     if id == "tukui" then return type(_G.Tukui) == "table" and type(_G.Tukui[1]) == "table" end
@@ -174,6 +201,8 @@ end
 function T.ThemeLabel(id)
     -- Auto is just "Auto": it takes the look of the UI addon it finds, without naming it.
     if id == "auto" then return L.THEME_AUTO end
+    local own = ownLook(id)
+    if own then return own.name end
     for _, entry in ipairs(T.LIST) do
         if entry.id == id then return L[entry.labelKey] or id end
     end
@@ -246,7 +275,22 @@ if type(_G.EllesmereUI) == "table" and type(_G.EllesmereUI.RegisterSkin) == "fun
     end)
 end
 
+local lsmHooked
 function T.HookExternalEvents()
+    -- Media other addons register after us: drawn again once it arrives.
+    local media = not lsmHooked and lsm()
+    if media and type(media.RegisterCallback) == "function" then
+        lsmHooked = true
+        local pending
+        pcall(media.RegisterCallback, "QuestTrackerPro", "LibSharedMedia_Registered", function()
+            if pending or not ownLook(settings().theme) or not (C_Timer and C_Timer.After) then return end
+            pending = true
+            C_Timer.After(1, function()
+                pending = false
+                T.NotifyChange()
+            end)
+        end)
+    end
     if not elvHooked and type(_G.ElvUI) == "table" and type(_G.ElvUI[1]) == "table" then
         local E = _G.ElvUI[1]
         if type(E.UpdateMedia) == "function" and hooksecurefunc then
@@ -347,7 +391,28 @@ local function classAccent()
     return r, g, b
 end
 
+-- What a look in another file builds on (Core/ThemeLooks.lua).
+T.PresetKit = { base = baseTheme, classColor = playerClassColor, star = STAR }
+
+-- The tracker as a UI suite leaves the game's own one once skinned: a list without boxes, section names on a line,
+-- "- " objectives and bars in the suite's own texture with a dark pixel edge.
+local function skinnedList(t, barTex)
+    t.card = { bg = { 0, 0, 0, 0 }, border = { 0, 0, 0, 0 }, noTint = true, sheen = false, stripe = false }
+    t.section = { style = "flush", font = "head", count = "brackets" }
+    t.header = { align = "left" }
+    t.objDash = true
+    t.levelInTitle = true
+    t.bar = { style = "flat", h = 5, edge = { 0, 0, 0, 0.9 }, tex = type(barTex) == "string" and barTex or nil }
+    local lay = t.layout
+    lay.pad, lay.headerH, lay.lineGap, lay.objIndent = 6, 24, 2, 12
+    lay.cardIn, lay.cardTop, lay.cardBottom, lay.questGap, lay.sectionGap, lay.headGap = 0, 2, 2, 6, 8, 3
+end
+
 local function buildPreset(id)
+    local extra = T.PRESETS[id]
+    if extra then return extra(T.PresetKit) end
+    local own = ownLook(id)
+    if own then return ns.Looks.Build(own.v, T.PresetKit) end
     if id == "minimal" then
         -- Clean and light, for the explorer: the class colour on dark, stars beside the objectives, finished ones
         -- crossed out, slim rounded bars, the zone centred. Colours keep their meaning (green done, orange warning,
@@ -439,19 +504,61 @@ local function buildPreset(id)
             end
         end
 
-        -- The background colour of the player's EllesmereUI quest tracker, when that module is on.
+        -- Auto wears what the player's own tracker settings say, read here each time (their defaults when the
+        -- module has saved none). The stock styles of EllesmereUI keep the game's tracker: so do we.
         local eqt = type(_G._EQT_DB) == "table" and type(_G._EQT_DB.profile) == "table"
             and _G._EQT_DB.profile.questTracker
-        if type(eqt) == "table" and type(eqt.bgR) == "number" then
-            bg = { eqt.bgR, eqt.bgG or eqt.bgR, eqt.bgB or eqt.bgR, bg[4] }
-        end
+        eqt = type(eqt) == "table" and eqt or {}
+        if (eqt.useClassicStyle or eqt.useBlizzardStyle) and T.PRESETS.classic then return buildPreset("classic") end
 
-        -- Minimal's layout and class colour (built fresh: the two looks share no tables), dressed for
-        -- EllesmereUI: its font and its tracker's background colour at Minimal's opacity. Not EllesmereUI's accent,
-        -- nor its tracker's yellow titles: the class colour is the accent, the titles stay Minimal's calm ones.
-        local t = buildPreset("minimal")
-        t.bg = { bg[1], bg[2], bg[3], t.bg[4] }
-        t.border = border
+        local function rgb(r, g, b, dr, dg, db)
+            return { type(r) == "number" and r or dr, type(g) == "number" and g or dg, type(b) == "number" and b or db }
+        end
+        local function num(v, d) return type(v) == "number" and v or d end
+        local accent = type(eui) == "table" and type(eui.ELLESMERE_GREEN) == "table" and eui.ELLESMERE_GREEN
+        accent = accent and rgb(accent.r, accent.g, accent.b, 0.047, 0.824, 0.624) or { 0.047, 0.824, 0.624 }
+        -- Header and line colour: class colour, a colour of the player's own, or (unset) the accent.
+        local function pick(useClass, useAccent, r, g, b)
+            if useClass then
+                local c = playerClassColor()
+                return { c[1], c[2], c[3] }
+            end
+            if useAccent ~= false then return { accent[1], accent[2], accent[3] } end
+            return rgb(r, g, b, 1, 1, 1)
+        end
+        local head = pick(eqt.headerShowClassColor, eqt.headerUseAccent, eqt.headerR, eqt.headerG, eqt.headerB)
+        local line = pick(eqt.lineShowClassColor, eqt.lineUseAccent, eqt.lineR, eqt.lineG, eqt.lineB)
+        local lineAlpha = math.max(0, math.min(1, num(eqt.lineAlpha, 100) / 100))
+        if type(eqt.bgR) == "number" then bg = { eqt.bgR, num(eqt.bgG, eqt.bgR), num(eqt.bgB, eqt.bgR), bg[4] } end
+        local alpha = math.max(0, math.min(1, num(eqt.bgAlpha, 0.75)))
+        local titles = rgb(eqt.titleR, eqt.titleG, eqt.titleB, 1.000, 0.910, 0.471)
+
+        local t = baseTheme({ bg[1], bg[2], bg[3], alpha }, { 0, 0, 0, 0 }, border,
+            { head[1], head[2], head[3], 1 }, head, titles)
+        t.text = { 0.90, 0.90, 0.90 }
+        t.objective = { 0.80, 0.80, 0.80 }
+        t.dim = { 0.60, 0.60, 0.60 }
+        t.done = rgb(eqt.completedR, eqt.completedG, eqt.completedB, 0.251, 1.000, 0.349)
+        t.hover = { 1, 1, 1, 0.07 }
+        t.barBg = { 0.15, 0.15, 0.15, 0.80 }
+        t.rule = { line[1], line[2], line[3], lineAlpha * 0.6 }
+        t.itemBorder = { 0, 0, 0, 1 }
+        t.headerLineAlpha = eqt.showTopLine == false and 0 or lineAlpha
+        t.lineColor = line
+        -- Their tracker draws no boxes: a list on one panel.
+        t.card = { bg = { 0, 0, 0, 0 }, border = { 0, 0, 0, 0 }, noTint = true, sheen = false, stripe = false }
+        t.objDash = true
+        t.levelInTitle = true
+        t.section = { style = "flush", font = "head", count = "brackets" }
+        t.header = { align = "left", lineTop = eqt.topLinePos ~= "below" }
+        t.bar = { style = "flat", h = 5, edge = { 0, 0, 0, 0.9 } }
+        local lay = t.layout
+        lay.pad, lay.headerH, lay.lineGap, lay.objIndent = 8, 24, 2, 12
+        lay.cardIn, lay.cardTop, lay.cardBottom, lay.questGap, lay.sectionGap, lay.headGap = 0, 2, 2, 6, 8, 3
+        -- Their font sizes, moved along by the tracker's own size setting (13 = as theirs).
+        lay.titleDelta = num(eqt.titleFontSize, 12) - 13
+        lay.textDelta = num(eqt.objectiveFontSize, 10) - 13
+        lay.headDelta = num(eqt.headerFontSize, 13) - 13
         t.font = { path = fontPath, flags = fontFlag, shadow = fontShadow }
         -- Dialogs and notifications keep EllesmereUI's pixel edge; the tracker itself has none.
         t.backdrop = {
@@ -459,7 +566,7 @@ local function buildPreset(id)
             edgeFile = "Interface\\Buttons\\WHITE8X8",
             edgeSize = 1,
             insets = { left = 0, right = 0, top = 0, bottom = 0 },
-            pad = 3,
+            pad = 8,
             headerInset = 0,
         }
         t.trackerEdge = false
@@ -508,6 +615,7 @@ local function buildPreset(id)
         t.itemBorder = { border[1], border[2], border[3], 1 }
         t.headerLineAlpha = 0.70
         t.font = { path = fontPath, flags = fontFlag, shadow = (fontFlag == "") }
+        skinnedList(t, type(E) == "table" and type(E.media) == "table" and E.media.normTex)
         return t
     end
 
@@ -540,6 +648,8 @@ local function buildPreset(id)
         t.itemBorder = { border[1], border[2], border[3], 1 }
         t.headerLineAlpha = 0.65
         t.font = { path = fontPath, flags = "OUTLINE", shadow = false }
+        local tuk = type(_G.Tukui) == "table" and _G.Tukui[2]
+        skinnedList(t, type(tuk) == "table" and type(tuk.Medias) == "table" and tuk.Medias.Normal)
         return t
     end
 
@@ -576,11 +686,93 @@ local function buildPreset(id)
         t.itemBorder = { 0, 0, 0, 1 }
         t.headerLineAlpha = 0.75
         t.font = { path = fontPath, flags = "OUTLINE", shadow = false }
+        local db = type(_G.NDui) == "table" and _G.NDui[4]
+        skinnedList(t, type(db) == "table" and db.normTex)
         return t
     end
 
     -- Fallback to our own default look
     return buildPreset("minimal")
+end
+
+---------------------------------------------------------------------------
+-- Textures a look may pick: the game's own, plus LibSharedMedia's. A look keeps the choice's id ("rock",
+-- "lsm:Name"), never a file path.
+---------------------------------------------------------------------------
+
+T.MEDIA = {
+    statusbar = {
+        { id = "game", label = "Status bar", path = "Interface\\TargetingFrame\\UI-StatusBar" },
+        { id = "raid", label = "Raid bar", path = "Interface\\RaidFrame\\Raid-Bar-Hp-Fill" },
+        { id = "skills", label = "Skill bar", path = "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar" },
+    },
+    background = {
+        { id = "rock", label = "Rock", path = "Interface\\FrameGeneral\\UI-Background-Rock" },
+        { id = "marble", label = "Marble", path = "Interface\\FrameGeneral\\UI-Background-Marble" },
+        { id = "parchment", label = "Parchment",
+            path = "Interface\\AchievementFrame\\UI-Achievement-Parchment-Horizontal" },
+        { id = "dialog", label = "Dialog", path = "Interface\\DialogFrame\\UI-DialogBox-Background" },
+        { id = "tooltip", label = "Tooltip", path = "Interface\\Tooltips\\UI-Tooltip-Background" },
+    },
+    border = {
+        { id = "tooltip", label = "Tooltip", path = "Interface\\Tooltips\\UI-Tooltip-Border", size = 12 },
+        { id = "dialog", label = "Dialog", path = "Interface\\DialogFrame\\UI-DialogBox-Border", size = 16 },
+        { id = "gold", label = "Gold dialog", path = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", size = 16 },
+    },
+}
+
+local function lsmFetch(kind, name)
+    local lib = lsm()
+    if lib and type(lib.Fetch) == "function" then
+        -- (true: nothing back for a name this player does not have, instead of the library's default)
+        local ok, path = pcall(lib.Fetch, lib, kind, name, true)
+        if ok and type(path) == "string" and path ~= "" then return path end
+    end
+    return nil
+end
+
+function T.MediaChoices(kind)
+    local list = { { id = "none", label = L.THEME_BORDER_NONE } }
+    for _, m in ipairs(T.MEDIA[kind] or {}) do list[#list + 1] = { id = m.id, label = m.label, path = m.path } end
+    local lib = lsm()
+    if lib and type(lib.List) == "function" then
+        local ok, names = pcall(lib.List, lib, kind)
+        if ok and type(names) == "table" then
+            for _, name in ipairs(names) do
+                if type(name) == "string" and name ~= "" and name ~= "None" then
+                    local path = lsmFetch(kind, name)
+                    if path then list[#list + 1] = { id = "lsm:" .. name, label = name, path = path } end
+                end
+            end
+        end
+    end
+    return list
+end
+
+-- The file (and edge size) of a choice; nil for "none" or media this player does not have.
+function T.MediaPath(kind, id)
+    for _, m in ipairs(T.MEDIA[kind] or {}) do
+        if m.id == id then return m.path, m.size end
+    end
+    local name = type(id) == "string" and id:match("^lsm:(.+)$")
+    if name then return lsmFetch(kind, name), kind == "border" and 12 or nil end
+    return nil
+end
+
+function T.MediaId(kind, path)
+    if type(path) ~= "string" then return nil end
+    for _, m in ipairs(T.MediaChoices(kind)) do
+        if m.path == path then return m.id end
+    end
+    return nil
+end
+
+function T.MediaLabel(kind, id)
+    for _, m in ipairs(T.MEDIA[kind] or {}) do
+        if m.id == id then return m.label end
+    end
+    if id == "none" then return L.THEME_BORDER_NONE end
+    return (type(id) == "string" and id:match("^lsm:(.+)$")) or tostring(id)
 end
 
 ---------------------------------------------------------------------------
@@ -639,6 +831,18 @@ local function resolveFontOverride(id)
     return nil
 end
 
+-- The file of a font choice ("blizzard", "lsm:Name"), or nil when this player has no such font.
+T.FontPath = resolveFontOverride
+
+-- The font choice that gives this file, or nil.
+function T.FontId(path)
+    if type(path) ~= "string" then return nil end
+    for _, f in ipairs(T.FontChoices()) do
+        if f.path == path then return f.id end
+    end
+    return nil
+end
+
 ---------------------------------------------------------------------------
 -- Resolve + Apply Overrides to Tracker Palette C
 ---------------------------------------------------------------------------
@@ -677,6 +881,13 @@ function T.Resolve(overrideId, pure)
     if pure then
         return t
     end
+
+    -- Whole window opacity (text included) and full opacity on mouse-over
+    t.windowAlpha = type(s.themeWindowAlpha) == "number" and math.max(0.1, clamp01(s.themeWindowAlpha, 1)) or 1
+    t.hoverFull = s.themeHoverFull ~= false
+
+    -- A player's own look says the rest itself: the adjustments below are for the built-in ones.
+    if ownLook(id) then return t end
 
     -- Accent override
     local accMode = s.themeAccentMode or "theme"
@@ -730,10 +941,6 @@ function T.Resolve(overrideId, pure)
     if type(s.themeBandAlpha) == "number" then
         t.band[4] = clamp01(s.themeBandAlpha, t.band[4])
     end
-
-    -- Whole window opacity (text included) and full opacity on mouse-over
-    t.windowAlpha = type(s.themeWindowAlpha) == "number" and math.max(0.1, clamp01(s.themeWindowAlpha, 1)) or 1
-    t.hoverFull = s.themeHoverFull ~= false
 
     -- Border override
     local brdMode = s.themeBorder or "theme"
@@ -823,6 +1030,26 @@ function T.ApplyTo(C)
     C.bullet = t.bullet
     C.doneStrike = t.doneStrike and true or false
     C.lay = t.layout
+    C.countRight = t.countRight and true or false
+    C.chipBox = t.chipBox and true or false
+    C.sectionArt = t.sectionArt
+    C.fonts = t.fonts
+    C.headerMin = t.headerMin
+    C.bandTex, C.band2 = t.bandTex, t.band2
+    C.noLevel, C.noAbandon = t.noLevel and true or false, t.noAbandon and true or false
+    C.noHeadCount, C.noQuestZone = t.noHeadCount and true or false, t.noQuestZone and true or false
+    C.noTurnIn = t.noTurnIn and true or false
+    C.fxSmooth, C.fxFlash, C.fxPulse = t.fxSmooth and true or false, t.fxFlash and true or false, t.fxPulse and true or false
+    C.combatAlpha = t.combatAlpha
+    C.lineColor = t.lineColor
+    C.sectionPlate = t.sectionPlate
+    C.nativeHead = t.nativeHead and true or false
+    C.poi = t.poi and true or false
+    C.plainLevel = t.plainLevel and true or false
+    C.abandonHover = t.abandonHover and true or false
+    C.cardAll = t.cardAll and true or false
+    -- Bumped on every apply: pooled lines repaint their theme-dependent parts once when it changes.
+    C.lookGen = (C.lookGen or 0) + 1
     C.trackerBgAlpha = t.trackerBgAlpha
     C.trackerEdge = t.trackerEdge ~= false
     return t
@@ -846,6 +1073,19 @@ end
 ---------------------------------------------------------------------------
 -- Quest cards: the shade behind one quest in the tracker (and in the options preview)
 ---------------------------------------------------------------------------
+
+-- A texture in a colour, with an optional image file and an optional second colour towards the right.
+function T.Paint(tex, file, color, color2)
+    local r, g, b, a = color[1], color[2], color[3], color[4] or 1
+    tex:SetVertexColor(1, 1, 1, 1)
+    if not (file or color2) then
+        tex:SetColorTexture(r, g, b, a)
+        return
+    end
+    if file then tex:SetTexture(file) else tex:SetColorTexture(1, 1, 1, 1) end
+    if color2 and T.Gradient(tex, "HORIZONTAL", r, g, b, a, color2[1], color2[2], color2[3], color2[4] or 1) then return end
+    tex:SetVertexColor(r, g, b, a)
+end
 
 -- An atlas of the client's own art, if this client has it (else false, the texture untouched).
 function T.SetAtlasSafe(tex, atlas)
@@ -893,7 +1133,16 @@ function T.StyleBar(track, fill, edge, bar, color, trackColor)
         return
     end
     track:SetColorTexture(tc[1], tc[2], tc[3], tc[4] or 1)
-    if style == "status" or style == "stat" then
+    if bar.grad and style ~= "segments" then
+        if bar.tex then fill:SetTexture(bar.tex) else fill:SetColorTexture(1, 1, 1, 1) end
+        local g = bar.grad
+        if not gradient(fill, "HORIZONTAL", fc[1], fc[2], fc[3], 1, g[1], g[2], g[3], 1) then
+            fill:SetVertexColor(fc[1], fc[2], fc[3], 1)
+        end
+    elseif bar.tex then
+        fill:SetTexture(bar.tex)
+        fill:SetVertexColor(fc[1], fc[2], fc[3], 1)
+    elseif style == "status" or style == "stat" then
         fill:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
         fill:SetVertexColor(fc[1], fc[2], fc[3], 1)
     elseif style == "gloss" then
@@ -988,8 +1237,46 @@ function T.PaintCard(c, parent, left, top, w, h, card, tint, stripe)
     if not painted then
         c.bg:SetColorTexture(bg[1], bg[2], bg[3], fadeTo and ((bg[4] or 0.4) + fadeTo) / 2 or (bg[4] or 0.4))
     end
+    -- (a pooled card may have had another look's texture or gradient: always set)
+    if card.tex or card.grad then
+        T.Paint(c.bg, card.tex, bg, card.grad)
+    elseif not fadeTo and c.bg.SetVertexColor then
+        c.bg:SetVertexColor(1, 1, 1, 1)
+    end
     c.bg:Show()
     if c.nine then for i = 1, 9 do c.nine[i]:Hide() end end
+    if c.art then c.art:Hide() end
+    if card.edgeFile then
+        -- The game's framed art (card.edgeFile, e.g. the tooltip edge): one backdrop frame per pooled card, made once,
+        -- just above the content's own textures and below its lines. A quest ready to turn in tints the edge.
+        if not c.art then
+            c.art = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+            c.art:EnableMouse(false)
+        end
+        local a = c.art
+        if a.SetBackdrop then
+            local key = card.edgeFile .. (card.tex or "")
+            if a.qtpEdge ~= key then
+                local ins = card.edgeInset or 3
+                a:SetBackdrop({ bgFile = card.tex or "Interface\\Buttons\\WHITE8X8", edgeFile = card.edgeFile,
+                    edgeSize = card.edgeSize or 12, insets = { left = ins, right = ins, top = ins, bottom = ins } })
+                a.qtpEdge = key
+            end
+            a:SetFrameLevel(parent:GetFrameLevel())
+            a:ClearAllPoints()
+            a:SetPoint("TOPLEFT", parent, "TOPLEFT", left, -top)
+            a:SetSize(w, h)
+            a:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 0.9)
+            local e = tint or card.border or { 1, 1, 1, 0.3 }
+            a:SetBackdropBorderColor(e[1], e[2], e[3], tint and 1 or (e[4] or 1))
+            a:Show()
+            c.bg:Hide()
+            c.sheen:Hide()
+            c.stripe:Hide()
+            for i = 1, 4 do c.edges[i]:Hide() end
+            return
+        end
+    end
     if card.round then
         -- A rounded card: the pieces replace the flat fill; a quest ready to turn in tints the fill instead of the edge.
         c.bg:SetColorTexture(0, 0, 0, 0)
@@ -1057,6 +1344,7 @@ function T.PaintCard(c, parent, left, top, w, h, card, tint, stripe)
         E[4]:SetPoint("BOTTOMRIGHT", c.bg, "BOTTOMRIGHT", 0, 1)
         E[4]:SetWidth(1)
         for i = 1, 4 do
+            if E[i].SetVertexColor then E[i]:SetVertexColor(1, 1, 1, 1) end
             E[i]:SetColorTexture(e[1], e[2], e[3], e[4] or 0.2)
             E[i]:Show()
         end
@@ -1066,6 +1354,7 @@ function T.PaintCard(c, parent, left, top, w, h, card, tint, stripe)
 end
 
 function T.HideCard(c)
+    if c.art then c.art:Hide() end
     c.bg:Hide()
     if c.nine then for i = 1, 9 do c.nine[i]:Hide() end end
     c.sheen:Hide()
@@ -1538,7 +1827,7 @@ function T.ApplyRegisteredDialogs()
 end
 
 ---------------------------------------------------------------------------
--- Theme Options Builder (shared by standalone window and Blizzard settings)
+-- Drop-down menu and colour picker (the look editor, Core/LookEditor.lua)
 ---------------------------------------------------------------------------
 
 do
@@ -1694,598 +1983,5 @@ do
         end
     end
 
-    local function optionLabel(list, id)
-        for _, entry in ipairs(list) do
-            if entry.id == id then return L[entry.labelKey] or entry.label or id end
-        end
-        return id
-    end
-
-    local function menuItems(list)
-        local out = {}
-        for _, entry in ipairs(list) do
-            out[#out + 1] = { id = entry.id, label = L[entry.labelKey] or entry.label or entry.id }
-        end
-        return out
-    end
-
-    function T.BuildOptions(pg, y, pageW, onApply)
-        pg:HookScript("OnHide", closeMenu)
-
-        local gridW = math.min(348, pageW - 24)
-        local head = pg:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        head:SetPoint("TOPLEFT", 12, y - 6)
-        head:SetText(L.THEME_SECTION)
-        local activeLbl = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        activeLbl:SetPoint("TOPRIGHT", pg, "TOPLEFT", 12 + gridW, y - 8)
-        activeLbl:SetJustifyH("RIGHT")
-        local rule = pg:CreateTexture(nil, "ARTWORK")
-        rule:SetPoint("TOPLEFT", 12, y - 22)
-        rule:SetSize(gridW, 1)
-        rule:SetColorTexture(1, 0.82, 0, 0.35)
-        y = y - 30
-
-        local updaters = {}
-        local hoverThemeId
-        local previewBox
-        local updatePreview
-
-        -- Visual theme cards (3 columns)
-        local cols, cardH, gap = 3, 34, 6
-        local cardW = math.floor((gridW - (cols - 1) * gap) / cols)
-        local cards = {}
-
-        local function applyCardLook(card, pt, selected, available)
-            if card.SetEnabled then card:SetEnabled(available) end
-            if not available then
-                if card.SetBackdrop and card._cardMode ~= "unavail" then
-                    card._cardMode = "unavail"
-                    card:SetBackdrop({
-                        bgFile = "Interface\\Buttons\\WHITE8X8",
-                        edgeFile = "Interface\\Buttons\\WHITE8X8",
-                        edgeSize = 1,
-                        insets = { left = 0, right = 0, top = 0, bottom = 0 },
-                    })
-                    card:SetBackdropColor(0.05, 0.05, 0.05, 0.45)
-                    if card.SetBackdropBorderColor then
-                        card:SetBackdropBorderColor(0.24, 0.24, 0.24, 0.45)
-                    end
-                end
-                card.band:ClearAllPoints()
-                card.band:SetPoint("TOPLEFT", 1, -1)
-                card.band:SetPoint("TOPRIGHT", -1, -1)
-                card.band:SetHeight(8)
-                card.band:SetColorTexture(0.09, 0.09, 0.09, 0.50)
-                card.stripe:SetColorTexture(0.28, 0.28, 0.28, 0.45)
-                card.dot:SetColorTexture(0.35, 0.35, 0.35, 0.55)
-                card.label:SetTextColor(0.42, 0.42, 0.42)
-                card.hl:SetColorTexture(1, 1, 1, 0)
-                for _, edge in ipairs(card.selEdges) do edge:Hide() end
-                return
-            end
-            card.hl:SetColorTexture(1, 1, 1, 0.08)
-            if card.SetBackdrop then
-                local bd = pt.backdrop
-                local bdKey = (bd.bgFile or "") .. "|" .. (bd.edgeFile or "") .. "|" .. tostring(bd.edgeSize)
-                if card._cardMode ~= bdKey then
-                    card._cardMode = bdKey
-                    card:SetBackdrop({
-                        bgFile = bd.bgFile or "Interface\\Buttons\\WHITE8X8",
-                        edgeFile = bd.edgeFile or "Interface\\Buttons\\WHITE8X8",
-                        edgeSize = (bd.edgeFile and bd.edgeSize == 12) and 8 or 1,
-                        insets = bd.edgeFile and bd.insets or { left = 0, right = 0, top = 0, bottom = 0 },
-                    })
-                end
-                card:SetBackdropColor(pt.bg[1], pt.bg[2], pt.bg[3], math.max(0.55, pt.bg[4] or 0.8))
-                if card.SetBackdropBorderColor then
-                    if selected then
-                        card:SetBackdropBorderColor(pt.accent[1], pt.accent[2], pt.accent[3], 1)
-                    elseif (pt.border[4] or 0) <= 0.05 then
-                        card:SetBackdropBorderColor(0.45, 0.45, 0.45, 0.45)
-                    else
-                        card:SetBackdropBorderColor(pt.border[1], pt.border[2], pt.border[3], math.max(0.45, pt.border[4] or 0.8))
-                    end
-                end
-            end
-            local hi = (pt.backdrop and pt.backdrop.edgeFile == "Interface\\Tooltips\\UI-Tooltip-Border") and 2 or 1
-            card.band:ClearAllPoints()
-            card.band:SetPoint("TOPLEFT", hi, -hi)
-            card.band:SetPoint("TOPRIGHT", -hi, -hi)
-            card.band:SetHeight(8)
-            card.band:SetColorTexture(pt.band[1], pt.band[2], pt.band[3], math.max(0.5, pt.band[4] or 0.9))
-            card.stripe:SetColorTexture(pt.accent[1], pt.accent[2], pt.accent[3], 0.95)
-            card.dot:SetColorTexture(pt.accent[1], pt.accent[2], pt.accent[3], 1)
-            card.label:SetTextColor(pt.title[1], pt.title[2], pt.title[3])
-            for _, edge in ipairs(card.selEdges) do
-                edge:SetShown(selected)
-                edge:SetColorTexture(pt.accent[1], pt.accent[2], pt.accent[3], 0.95)
-            end
-        end
-
-        for i, entry in ipairs(T.LIST) do
-            local col = (i - 1) % cols
-            local row = math.floor((i - 1) / cols)
-            local card = CreateFrame("Button", nil, pg, BackdropTemplateMixin and "BackdropTemplate" or nil)
-            card.themeId = entry.id
-            card:SetSize(cardW, cardH)
-            card:SetPoint("TOPLEFT", 12 + col * (cardW + gap), y - row * (cardH + gap))
-
-            card.band = card:CreateTexture(nil, "BACKGROUND", nil, 1)
-            card.stripe = card:CreateTexture(nil, "BORDER")
-            card.stripe:SetPoint("TOPLEFT", card.band, "BOTTOMLEFT")
-            card.stripe:SetPoint("TOPRIGHT", card.band, "BOTTOMRIGHT")
-            card.stripe:SetHeight(1)
-
-            card.dot = card:CreateTexture(nil, "ARTWORK")
-            card.dot:SetSize(6, 6)
-            card.dot:SetPoint("LEFT", 8, -4)
-
-            card.label = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            card.label:SetPoint("LEFT", card.dot, "RIGHT", 5, 0)
-            card.label:SetPoint("RIGHT", -5, -4)
-            card.label:SetJustifyH("LEFT")
-            card.label:SetWordWrap(false)
-            card.label:SetText(T.CardLabel(entry.id))
-
-            card.hl = card:CreateTexture(nil, "HIGHLIGHT")
-            card.hl:SetAllPoints()
-            card.hl:SetColorTexture(1, 1, 1, 0.08)
-
-            local eTop = card:CreateTexture(nil, "OVERLAY")
-            eTop:SetPoint("TOPLEFT", 0, 0)
-            eTop:SetPoint("TOPRIGHT", 0, 0)
-            eTop:SetHeight(2)
-            local eBot = card:CreateTexture(nil, "OVERLAY")
-            eBot:SetPoint("BOTTOMLEFT", 0, 0)
-            eBot:SetPoint("BOTTOMRIGHT", 0, 0)
-            eBot:SetHeight(2)
-            local eLeft = card:CreateTexture(nil, "OVERLAY")
-            eLeft:SetPoint("TOPLEFT", 0, 0)
-            eLeft:SetPoint("BOTTOMLEFT", 0, 0)
-            eLeft:SetWidth(2)
-            local eRight = card:CreateTexture(nil, "OVERLAY")
-            eRight:SetPoint("TOPRIGHT", 0, 0)
-            eRight:SetPoint("BOTTOMRIGHT", 0, 0)
-            eRight:SetWidth(2)
-            card.selEdges = { eTop, eBot, eLeft, eRight }
-
-            if card.SetMotionScriptsWhileDisabled then
-                card:SetMotionScriptsWhileDisabled(true)
-            end
-            card:SetScript("OnEnter", function(self)
-                GameTooltip:SetOwner(self, "ANCHOR_TOP")
-                if T.IsThemeAvailable(self.themeId) then
-                    hoverThemeId = self.themeId
-                    if updatePreview then updatePreview() end
-                    GameTooltip:SetText(T.ThemeLabel(self.themeId))
-                else
-                    GameTooltip:SetText(T.ThemeLabel(self.themeId), 0.6, 0.6, 0.6)
-                    GameTooltip:AddLine(L.THEME_UNAVAILABLE, 0.65, 0.65, 0.65, true)
-                end
-                GameTooltip:Show()
-            end)
-            card:SetScript("OnLeave", function()
-                if hoverThemeId then
-                    hoverThemeId = nil
-                    if updatePreview then updatePreview() end
-                end
-                ns.HideTooltip()
-            end)
-            card:SetScript("OnClick", function(self)
-                if not T.IsThemeAvailable(self.themeId) then return end
-                settings().theme = self.themeId
-                hoverThemeId = nil
-                if onApply then onApply() end
-            end)
-            cards[i] = card
-        end
-        local numRows = math.ceil(#T.LIST / cols)
-        y = y - numRows * cardH - (numRows - 1) * gap - 10
-
-        -- Live mini-tracker preview box
-        local pvCaption = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        pvCaption:SetPoint("TOPLEFT", 14, y)
-        pvCaption:SetTextColor(0.72, 0.74, 0.80)
-        y = y - 16
-
-        local pvW, pvH = gridW, 120
-        previewBox = CreateFrame("Frame", nil, pg, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        previewBox:SetSize(pvW, pvH)
-        previewBox:SetPoint("TOPLEFT", 12, y)
-        pg.previewBox = previewBox
-        pg.themeCards = cards
-
-        previewBox.band = previewBox:CreateTexture(nil, "BACKGROUND", nil, 1)
-        previewBox.headLine = previewBox:CreateTexture(nil, "BORDER")
-        previewBox.headLine:SetHeight(1)
-
-        previewBox.title = previewBox:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        previewBox.title:SetJustifyH("CENTER")
-        previewBox.title:SetWordWrap(false)
-        previewBox.title:SetText(L.THEME_PREVIEW_ZONE)
-
-        previewBox.sec = previewBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        previewBox.sec:SetJustifyH("CENTER")
-        previewBox.sec:SetText((L.THEME_PREVIEW_SEC or "QUESTS HERE"):upper())
-
-        previewBox.secRule = previewBox:CreateTexture(nil, "BORDER")
-        previewBox.secRule:SetHeight(1)
-
-        previewBox.chip1Bg = previewBox:CreateTexture(nil, "BACKGROUND", nil, 2)
-        previewBox.chip1Bg:SetSize(22, 14)
-        previewBox.chip1 = previewBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        previewBox.chip1:SetPoint("CENTER", previewBox.chip1Bg, "CENTER", 0, 0)
-        previewBox.chip1:SetText("12")
-
-        previewBox.q1 = previewBox:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        previewBox.q1:SetJustifyH("LEFT")
-        previewBox.q1:SetWordWrap(false)
-        previewBox.q1:SetText(L.THEME_PREVIEW_Q1)
-
-        previewBox.obj1 = previewBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        previewBox.obj1:SetJustifyH("LEFT")
-        previewBox.obj1:SetWordWrap(false)
-        previewBox.obj1:SetText(L.THEME_PREVIEW_OBJ)
-
-        previewBox.card1 = T.MakeCard(previewBox)
-        previewBox.card2 = T.MakeCard(previewBox)
-
-        previewBox.barBg = previewBox:CreateTexture(nil, "BACKGROUND", nil, 2)
-        previewBox.barBg:SetHeight(3)
-        previewBox.barFill = previewBox:CreateTexture(nil, "ARTWORK")
-        previewBox.barFill:SetHeight(3)
-
-        previewBox.chip2Bg = previewBox:CreateTexture(nil, "BACKGROUND", nil, 2)
-        previewBox.chip2Bg:SetSize(22, 14)
-        previewBox.chip2 = previewBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        previewBox.chip2:SetPoint("CENTER", previewBox.chip2Bg, "CENTER", 0, 0)
-        previewBox.chip2:SetText("10")
-
-        previewBox.q2 = previewBox:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        previewBox.q2:SetJustifyH("LEFT")
-        previewBox.q2:SetWordWrap(false)
-        previewBox.q2:SetText(L.THEME_PREVIEW_Q2)
-
-        previewBox.doneText = previewBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        previewBox.doneText:SetJustifyH("LEFT")
-        previewBox.doneText:SetWordWrap(false)
-        previewBox.doneText:SetText(L.QT_COMPLETE)
-
-        local function setPvFont(fs, path, size, flags, shadow)
-            local fallback = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
-            local ok = pcall(fs.SetFont, fs, path or fallback, size, flags or "")
-            if not ok then pcall(fs.SetFont, fs, fallback, size, flags or "") end
-            if shadow then
-                fs:SetShadowOffset(1, -1)
-                fs:SetShadowColor(0, 0, 0, 0.85)
-            else
-                fs:SetShadowOffset(0, 0)
-            end
-        end
-
-        updatePreview = function()
-            local pt = hoverThemeId and T.Resolve(hoverThemeId, true) or T.Resolve()
-            local bd = pt.backdrop
-            local hi = (bd and bd.headerInset) or 1
-            local pad = (bd and bd.pad) or 8
-
-            if hoverThemeId then
-                pvCaption:SetText(L.THEME_PREVIEW_FMT:format(T.ThemeLabel(hoverThemeId)))
-            else
-                local curId = settings().theme or "auto"
-                if curId ~= "auto" and not T.IsThemeAvailable(curId) then curId = "auto" end
-                pvCaption:SetText(L.THEME_PREVIEW_FMT:format(T.ThemeLabel(curId)))
-            end
-
-            if previewBox.SetBackdrop then
-                previewBox:SetBackdrop({
-                    bgFile = bd.bgFile or "Interface\\Buttons\\WHITE8X8",
-                    edgeFile = bd.edgeFile,
-                    edgeSize = bd.edgeSize or 0,
-                    insets = bd.insets,
-                })
-                -- As the tracker draws it: a theme may leave the tracker without a window (Blizzard).
-                previewBox:SetBackdropColor(pt.bg[1], pt.bg[2], pt.bg[3], pt.trackerBgAlpha or pt.bg[4])
-                if previewBox.SetBackdropBorderColor and bd.edgeFile then
-                    previewBox:SetBackdropBorderColor(pt.border[1], pt.border[2], pt.border[3],
-                        pt.trackerEdge == false and 0 or (pt.border[4] or 1))
-                end
-            end
-
-            previewBox.band:ClearAllPoints()
-            previewBox.band:SetPoint("TOPLEFT", hi, -hi)
-            previewBox.band:SetPoint("TOPRIGHT", -hi, -hi)
-            previewBox.band:SetHeight(20)
-            previewBox.band:SetColorTexture(pt.band[1], pt.band[2], pt.band[3], pt.band[4])
-
-            previewBox.headLine:ClearAllPoints()
-            previewBox.headLine:SetPoint("TOPLEFT", previewBox.band, "BOTTOMLEFT")
-            previewBox.headLine:SetPoint("TOPRIGHT", previewBox.band, "BOTTOMRIGHT")
-            previewBox.headLine:SetColorTexture(pt.accent[1], pt.accent[2], pt.accent[3], pt.headerLineAlpha or 0.45)
-
-            previewBox.title:ClearAllPoints()
-            -- (in the middle, as the tracker's zone name)
-            previewBox.title:SetPoint("LEFT", previewBox.band, "LEFT", pad + 20, 0)
-            previewBox.title:SetPoint("RIGHT", previewBox.band, "RIGHT", -(pad + 20), 0)
-            previewBox.title:SetTextColor(pt.title[1], pt.title[2], pt.title[3])
-            previewBox:SetAlpha(pt.windowAlpha or 1)
-
-            local topY = -(20 + hi + 5)
-            previewBox.sec:ClearAllPoints()
-            previewBox.sec:SetPoint("TOPLEFT", previewBox, "TOPLEFT", pad + 20, topY)
-            previewBox.sec:SetPoint("TOPRIGHT", previewBox, "TOPRIGHT", -(pad + 20), topY)
-            previewBox.sec:SetTextColor(pt.accent[1], pt.accent[2], pt.accent[3])
-
-            previewBox.secRule:ClearAllPoints()
-            previewBox.secRule:SetPoint("TOPLEFT", previewBox, "TOPLEFT", pad, topY - 12)
-            previewBox.secRule:SetPoint("TOPRIGHT", previewBox, "TOPRIGHT", -pad, topY - 12)
-            previewBox.secRule:SetColorTexture(pt.rule[1], pt.rule[2], pt.rule[3], pt.rule[4])
-
-            local q1Y = topY - 17
-            previewBox.chip1Bg:ClearAllPoints()
-            previewBox.chip1Bg:SetPoint("TOPLEFT", previewBox, "TOPLEFT", pad, q1Y)
-            previewBox.chip1Bg:SetColorTexture(1, 0.82, 0, 0.16)
-            previewBox.chip1:SetTextColor(1, 0.82, 0)
-
-            previewBox.q1:ClearAllPoints()
-            previewBox.q1:SetPoint("LEFT", previewBox.chip1Bg, "RIGHT", 6, 0)
-            previewBox.q1:SetPoint("RIGHT", previewBox, "RIGHT", -pad, 0)
-            previewBox.q1:SetTextColor(pt.questTitle[1], pt.questTitle[2], pt.questTitle[3])
-
-            previewBox.obj1:ClearAllPoints()
-            previewBox.obj1:SetPoint("TOPLEFT", previewBox.q1, "BOTTOMLEFT", 0, -2)
-            previewBox.obj1:SetPoint("RIGHT", previewBox, "RIGHT", -pad, 0)
-            previewBox.obj1:SetText((pt.objDash and "- " or "") .. L.THEME_PREVIEW_OBJ)
-            local oc = pt.objective or pt.text
-            previewBox.obj1:SetTextColor(oc[1], oc[2], oc[3])
-
-            previewBox.barBg:ClearAllPoints()
-            previewBox.barBg:SetPoint("TOPLEFT", previewBox.obj1, "BOTTOMLEFT", 0, -2)
-            previewBox.barBg:SetPoint("RIGHT", previewBox, "RIGHT", -pad, 0)
-            local pb = pt.bar or {}
-            local bh = math.max(2, math.min(7, pb.h or 3))
-            previewBox.barBg:SetHeight(bh)
-            previewBox.barFill:SetHeight(bh)
-
-            local bw = math.max(20, pvW - 2 * pad - 28)
-            previewBox.barFill:ClearAllPoints()
-            previewBox.barFill:SetPoint("TOPLEFT", previewBox.barBg, "TOPLEFT")
-            previewBox.barFill:SetWidth(math.floor(bw * 0.375))
-            T.StyleBar(previewBox.barBg, previewBox.barFill, nil, pb, pt.accent, pt.barBg)
-
-            local q2Y = q1Y - 37
-            T.PaintCard(previewBox.card1, previewBox, pad - 3, -q1Y - 3, pvW - 2 * pad + 6, 36, pt.card, nil, { 1, 0.82, 0 })
-            T.PaintCard(previewBox.card2, previewBox, pad - 3, -q2Y - 3, pvW - 2 * pad + 6, 33, pt.card, pt.done,
-                { 0.25, 0.9, 0.4 })
-            previewBox.chip2Bg:ClearAllPoints()
-            previewBox.chip2Bg:SetPoint("TOPLEFT", previewBox, "TOPLEFT", pad, q2Y)
-            previewBox.chip2Bg:SetColorTexture(0.25, 0.9, 0.4, 0.16)
-            previewBox.chip2:SetTextColor(0.25, 0.9, 0.4)
-
-            previewBox.q2:ClearAllPoints()
-            previewBox.q2:SetPoint("LEFT", previewBox.chip2Bg, "RIGHT", 6, 0)
-            previewBox.q2:SetPoint("RIGHT", previewBox, "RIGHT", -pad, 0)
-            previewBox.q2:SetTextColor(pt.done[1], pt.done[2], pt.done[3])
-
-            previewBox.doneText:ClearAllPoints()
-            previewBox.doneText:SetPoint("TOPLEFT", previewBox.q2, "BOTTOMLEFT", 0, -2)
-            previewBox.doneText:SetPoint("RIGHT", previewBox, "RIGHT", -pad, 0)
-            previewBox.doneText:SetTextColor(pt.done[1], pt.done[2], pt.done[3])
-
-            local f = pt.font or {}
-            setPvFont(previewBox.title, f.path, 12, f.flags, f.shadow)
-            setPvFont(previewBox.sec, f.path, 10, f.flags, f.shadow)
-            setPvFont(previewBox.chip1, f.path, 10, f.flags, f.shadow)
-            setPvFont(previewBox.q1, f.path, 11, f.flags, f.shadow)
-            setPvFont(previewBox.obj1, f.path, 9, f.flags, f.shadow)
-            setPvFont(previewBox.chip2, f.path, 10, f.flags, f.shadow)
-            setPvFont(previewBox.q2, f.path, 11, f.flags, f.shadow)
-            setPvFont(previewBox.doneText, f.path, 9, f.flags, f.shadow)
-        end
-
-        local pureCache = {}
-        updaters[#updaters + 1] = function()
-            local curId = settings().theme or "auto"
-            if curId ~= "auto" and not T.IsThemeAvailable(curId) then
-                curId = "auto"
-            end
-            activeLbl:SetText(T.ThemeLabel(curId))
-            for _, card in ipairs(cards) do
-                local avail = T.IsThemeAvailable(card.themeId)
-                local pt = card.themeId == "auto" and T.Resolve("auto", true) or pureCache[card.themeId]
-                if not pt then
-                    pt = T.Resolve(card.themeId, true)
-                    pureCache[card.themeId] = pt
-                end
-                applyCardLook(card, pt, avail and card.themeId == curId, avail)
-            end
-            updatePreview()
-        end
-
-        y = y - pvH - 10
-
-        local labelX, ctrlX, ctrlW = 14, 150, 198
-
-        local function addSelectorRow(caption, width, getItems, getId, getLabel, onPick)
-            local lbl = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-            lbl:SetPoint("TOPLEFT", labelX, y - 4)
-            lbl:SetText(caption)
-            local btn = ns.MakeButton(pg, "", width or ctrlW)
-            btn:SetPoint("TOPLEFT", ctrlX, y)
-            btn:SetScript("OnClick", function(self)
-                openMenu(self, getItems(), getId(), function(picked)
-                    onPick(picked)
-                    if onApply then onApply() end
-                end)
-            end)
-            updaters[#updaters + 1] = function()
-                btn:SetText(getLabel(getId()))
-            end
-            y = y - 26
-            return btn
-        end
-
-        local function accentMenuItems()
-            local out = {}
-            local hasWWT = type(_G.WhoWonThatAPI) == "table"
-            -- Monra Bag System's accent: offered with it installed (or still picked from before).
-            local hasMBS = type(_G.MonraBagSystemAPI) == "table" or settings().themeAccentMode == "mbs"
-            for _, entry in ipairs(T.ACCENT_OPTIONS) do
-                if (entry.id ~= "wwt" or hasWWT) and (entry.id ~= "mbs" or hasMBS) then
-                    out[#out + 1] = { id = entry.id, label = L[entry.labelKey] or entry.label or entry.id }
-                end
-            end
-            return out
-        end
-
-        local accBtn = addSelectorRow(L.THEME_ACCENT, ctrlW - 28,
-            accentMenuItems,
-            function() return settings().themeAccentMode or "theme" end,
-            function(id) return optionLabel(T.ACCENT_OPTIONS, id) end,
-            function(id)
-                local s = settings()
-                s.themeAccentMode = id
-                if id == "custom" and type(s.themeAccentColor) ~= "table" then
-                    local cur = T.Resolve()
-                    s.themeAccentColor = { cur.accent[1], cur.accent[2], cur.accent[3] }
-                end
-            end
-        )
-        local swatch = CreateFrame("Button", nil, pg)
-        swatch:SetSize(22, 22)
-        swatch:SetPoint("LEFT", accBtn, "RIGHT", 6, 0)
-        swatch.brd = swatch:CreateTexture(nil, "BACKGROUND")
-        swatch.brd:SetAllPoints()
-        swatch.brd:SetColorTexture(0.35, 0.35, 0.40, 0.9)
-        swatch.tex = swatch:CreateTexture(nil, "ARTWORK")
-        swatch.tex:SetPoint("TOPLEFT", 2, -2)
-        swatch.tex:SetPoint("BOTTOMRIGHT", -2, 2)
-        swatch:SetScript("OnEnter", function(self)
-            self.brd:SetColorTexture(1, 0.82, 0, 1)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText(L.THEME_ACCENT_CUSTOM or "Custom color", 1, 1, 1)
-            GameTooltip:Show()
-        end)
-        swatch:SetScript("OnLeave", function(self)
-            self.brd:SetColorTexture(0.35, 0.35, 0.40, 0.9)
-            ns.HideTooltip()
-        end)
-        swatch:SetScript("OnClick", function()
-            local s = settings()
-            local prevMode = s.themeAccentMode
-            local prevCol = s.themeAccentColor and { s.themeAccentColor[1], s.themeAccentColor[2], s.themeAccentColor[3] } or nil
-            local resolved = T.Resolve()
-            local cur = s.themeAccentColor or resolved.accent
-            local r0, g0, b0 = cur[1] or 1, cur[2] or 0.82, cur[3] or 0
-            s.themeAccentMode = "custom"
-            s.themeAccentColor = { r0, g0, b0 }
-            if onApply then onApply() end
-            openColorPicker(r0, g0, b0,
-                function(nr, ng, nb)
-                    s.themeAccentMode = "custom"
-                    s.themeAccentColor = { nr, ng, nb }
-                    if onApply then onApply() end
-                end,
-                function()
-                    s.themeAccentMode = prevMode
-                    s.themeAccentColor = prevCol
-                    if onApply then onApply() end
-                end
-            )
-        end)
-        updaters[#updaters + 1] = function()
-            local cur = T.Resolve()
-            swatch.tex:SetColorTexture(cur.accent[1], cur.accent[2], cur.accent[3], 1)
-        end
-
-        -- "-" / "+" / "Auto" stepper for an opacity setting (nil = theme default).
-        local function addAlphaRow(fmt, key, getBase, minA, defaultText)
-            local lbl = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-            lbl:SetPoint("TOPLEFT", labelX, y - 4)
-            local auto = ns.MakeButton(pg, "Auto", 56)
-            auto:SetPoint("TOPLEFT", ctrlX + ctrlW - 56, y)
-            auto:SetScript("OnClick", function()
-                settings()[key] = nil
-                if onApply then onApply() end
-            end)
-            local plus = ns.MakeButton(pg, "+", 28)
-            plus:SetPoint("RIGHT", auto, "LEFT", -4, 0)
-            local minus = ns.MakeButton(pg, "-", 28)
-            minus:SetPoint("RIGHT", plus, "LEFT", -4, 0)
-            local function step(delta)
-                local s = settings()
-                local base = type(s[key]) == "number" and s[key] or getBase()
-                s[key] = math.max(minA, math.min(1, math.floor((base + delta) * 20 + 0.5) / 20))
-                if onApply then onApply() end
-            end
-            minus:SetScript("OnClick", function() step(-0.10) end)
-            plus:SetScript("OnClick", function() step(0.10) end)
-            updaters[#updaters + 1] = function()
-                local a = settings()[key]
-                local curA = type(a) == "number" and a or getBase()
-                local txt = type(a) == "number" and ("%d%%"):format(math.floor(a * 100 + 0.5)) or defaultText
-                lbl:SetText(fmt:format(txt))
-                auto:SetEnabled(type(a) == "number")
-                minus:SetEnabled(curA > minA + 0.001)
-                plus:SetEnabled(curA < 0.999)
-            end
-            y = y - 26
-        end
-
-        local function pureTheme()
-            return T.Resolve(nil, true)
-        end
-        addAlphaRow(L.THEME_WINDOW_ALPHA, "themeWindowAlpha", function() return 1 end, 0.1, "100%")
-        addAlphaRow(L.THEME_BG_ALPHA, "themeBgAlpha",
-            function() return pureTheme().bg[4] or 0.84 end, 0, L.THEME_DEFAULT)
-        addAlphaRow(L.THEME_BAND_ALPHA, "themeBandAlpha",
-            function() return T.Resolve().band[4] or 0.9 end, 0, L.THEME_DEFAULT)
-
-        local hoverCheck = ns.MakeCheck(pg, labelX - 4, y, L.THEME_HOVER_FULL, function(self)
-            settings().themeHoverFull = self:GetChecked() and true or false
-            if onApply then onApply() end
-        end)
-        updaters[#updaters + 1] = function()
-            local s = settings()
-            local canHover = type(s.themeWindowAlpha) == "number" and s.themeWindowAlpha < 1
-            hoverCheck:SetChecked(s.themeHoverFull ~= false)
-            hoverCheck:SetEnabled(canHover)
-            if hoverCheck.label then hoverCheck.label:SetAlpha(canHover and 1 or 0.45) end
-        end
-        y = y - 28
-
-        addSelectorRow(L.THEME_BORDER, ctrlW,
-            function() return menuItems(T.BORDER_OPTIONS) end,
-            function() return settings().themeBorder or "theme" end,
-            function(id) return optionLabel(T.BORDER_OPTIONS, id) end,
-            function(id) settings().themeBorder = id end
-        )
-
-        addSelectorRow(L.THEME_FONT, ctrlW,
-            function() return T.FontChoices() end,
-            function() return settings().themeFont or "theme" end,
-            function(id) return T.FontLabel(id) end,
-            function(id) settings().themeFont = id end
-        )
-
-        addSelectorRow(L.THEME_OUTLINE, ctrlW,
-            function() return menuItems(T.OUTLINE_OPTIONS) end,
-            function() return settings().themeOutline or "theme" end,
-            function(id) return optionLabel(T.OUTLINE_OPTIONS, id) end,
-            function(id) settings().themeOutline = id end
-        )
-
-        local resetApp = ns.MakeButton(pg, L.THEME_RESET, 170)
-        resetApp:SetPoint("TOPLEFT", 12, y - 2)
-        resetApp:SetScript("OnClick", function()
-            T.ResetOverrides()
-        end)
-        y = y - 30
-
-        pg.refreshTheme = function()
-            for _, fn in ipairs(updaters) do fn() end
-        end
-        pg.refreshTheme()
-        return y
-    end
+    T.OpenMenu, T.CloseMenu, T.OpenColorPicker = openMenu, closeMenu, openColorPicker
 end

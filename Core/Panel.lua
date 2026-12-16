@@ -325,9 +325,9 @@ function ns.RegisterPanel()
             end)
             local function Options()
                 local container = Settings.CreateControlTextContainer()
-                for _, entry in ipairs(T.LIST) do
+                for _, entry in ipairs(T.List()) do
                     if entry.id == "auto" or not T.IsThemeAvailable or T.IsThemeAvailable(entry.id) then
-                        local label = (T.ThemeLabel and T.ThemeLabel(entry.id)) or L[entry.labelKey] or entry.id
+                        local label = (T.ThemeLabel and T.ThemeLabel(entry.id)) or (entry.own and entry.label or L[entry.labelKey]) or entry.id
                         container:Add(entry.id, label)
                     end
                 end
