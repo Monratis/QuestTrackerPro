@@ -33,10 +33,10 @@ local function renderDemo(s, fold)
         return
     end
     C.scroll:Show()
-    local y, closed, l = 0, nil, nil
+    local y, closed, l = C.sectionArt and 7 or 0, nil, nil
     local function section(key, label, count)
         y = C.cardEnd(y)
-        if y > 0 then y = y + (C.lay.sectionGap or 4) end
+        if y > (C.sectionArt and 7 or 0) then y = y + (C.lay.sectionGap or 4) end
         y, closed = addSection(y, "demo:" .. key, label, count)
         return not closed
     end
@@ -47,6 +47,10 @@ local function renderDemo(s, fold)
         if C.cardTop then y = C.cardEnd(y) + C.lay.questGap end
         y = C.cardBegin(y, o.chipColor)
         local top = y
+        if C.poi then
+            if not o.item then o.poi = color == C.done and "turnin" or "progress" end
+            color = nil
+        end
         y, l = addLine(y, o.item and (ITEM_SIZE + 3) or 0, title, FONT_TITLE, color or C.questTitle, o)
         if o.item then
             wants[#wants + 1] = { questID = -1, item = o.item, line = l }
@@ -56,8 +60,9 @@ local function renderDemo(s, fold)
     local function sub(text, color, o)
         y = addLine(y, C.OBJ_INDENT, text, FONT_TEXT, color, o)
     end
-    local function obj(text, frac)
-        sub(text, C.objective, C.objectiveOpts(frac))
+    local function obj(text, frac, need)
+        local t, o = C.splitCount(text, C.objectiveOpts(frac, need))
+        sub(t, C.objective, o)
     end
 
     if section("turnin", L.QT_TURNIN, 2) then
@@ -78,18 +83,21 @@ local function renderDemo(s, fold)
     if section("log", L.QT_IN_LOG, 4) then
         quest("Screecher Spirits", 45, { item = { itemID = 10699, tex = "Interface\\Icons\\INV_Misc_Herb_07" },
             right = L.QT_USE_NOW, rightColor = C.done })
-        obj("Screecher spirits collected: 1/3", 1 / 3)
+        obj("Screecher spirits collected: 1/3", 1 / 3, 3)
         sub("Starving Blisterpaw  |cff8f949e(Use the bramble on a dead one)|r", C.info,
             { icon = C.arrow, iconSize = 9, iconColor = C.info })
         quest("Wastewander Justice", 44)
-        sub("Wastewander Bandit slain: 10/10", C.dim, { icon = C.check, iconAtlas = C.checkAtlas, strike = C.doneStrike })
-        obj("Wastewander Thief slain: 6/10", 0.6)
-        obj("Wastewander Assassin slain: 2/6", 2 / 6)
+        local doneText, doneOpts = C.splitCount("Wastewander Bandit slain: 10/10", { icon = C.check,
+            iconAtlas = C.checkAtlas, strike = C.doneStrike }, true)
+        sub(doneText, C.dim, doneOpts)
+        obj("Wastewander Thief slain: 6/10", 0.6, 10)
+        obj("Wastewander Assassin slain: 2/6", 2 / 6, 6)
         quest("Water Pouch Bounty", 43)
         obj("Wastewander Water Pouch: 3/5  |cff8f949e32%|r", 0.6)
         sub("Buy: Refreshing Spring Water - Innkeeper Fizzgrimble", C.shop, { icon = C.coin, iconSize = 11 })
         quest("The Thirsty Goblin", 47, nil, C.done)
-        sub(L.QT_COMPLETE .. "  |cff8f949eMarin Noggenfogger|r", C.done, { icon = C.check })
+        sub(L.QT_COMPLETE .. "  |cff8f949eMarin Noggenfogger|r", C.poi and C.dim or C.done,
+            C.poi and { markW = 8 } or { icon = C.check })
         y = C.cardEnd(y, C.done)
     end
     if section("dungeon", "Zul'Farrak  44-54", 3) then
@@ -97,10 +105,21 @@ local function renderDemo(s, fold)
         obj("Divino-matic Rod: 0/1", nil)
         sub("Sergeant Bly |cff6be080done|r  Kaelia 0/1", C.dim, { icon = C.partyIcon, iconSize = 11 })
         y = C.cardEnd(y) + C.lay.questGap
+        y = C.blockBegin(y)
         y = addLine(y, 0, "Gahz'rilla", FONT_TEXT, { difficultyRGB(50) }, { icon = C.avail, iconSize = 13, right = "50" })
         y = addLine(y, C.markW, L.QT_LEADS_TO:format("Gahz'rilla"), FONT_TEXT, C.dim,
             { icon = C.arrow, iconSize = 9, iconColor = C.dim })
+        y = C.blockEnd(y)
+        y = C.blockBegin(y)
         y = addLine(y, 0, "Troll Temper", FONT_TEXT, { difficultyRGB(46) }, { icon = C.portal, iconSize = 13, right = "46" })
+        y = C.blockEnd(y)
+    end
+    if section("pickup", L.QT_SEC_PICKUP, 1) then
+        y = C.blockBegin(y)
+        y = addLine(y, 0, "Thirst Unending", FONT_TEXT, { difficultyRGB(45) }, { icon = C.avail, iconSize = 13, right = "45" })
+        y = addLine(y, C.markW, L.QT_PICKUP_SUB:format("Tran'rek", 60), FONT_TEXT, C.dim,
+            { icon = C.arrow, iconSize = 9, iconColor = C.dim })
+        y = C.blockEnd(y)
     end
     if section("shop", L.QT_SHOP, 1) then
         quest("Ice Cold in Stranglethorn", 40)

@@ -224,6 +224,7 @@ function C.renderBody()
     local hearth = s.hearthHint ~= false and ns.Hearth and ns.Hearth.Advice(all, mine, pos, hearthSkip) or nil
     local function drawHearth()
         local l
+        y = C.blockBegin(y)
         y, l = addLine(y, 0, hearth.spell or L.QT_HEARTH:format(hearth.name), FONT_TITLE, C.done,
             { icon = C.hearthIcon, iconSize = 13 })
         l.kind, l.hearth = "hearth", hearth
@@ -231,6 +232,7 @@ function C.renderBody()
         if hearth.levelUp then why = why .. "  ·  " .. L.QT_HEARTH_LEVEL end
         y, l = addLine(y, C.markW, why, FONT_TEXT, C.dim, { icon = C.arrow, iconSize = 9, iconColor = C.dim })
         l.kind, l.hearth = "hearth", hearth
+        y = C.blockEnd(y)
     end
     R.turnin = function()
         if not advice and not hearth then return false end
@@ -286,6 +288,7 @@ function C.renderBody()
                 y, l = addLine(y, 0, text, FONT_TEXT, color, { icon = C.dot, iconSize = 5, iconColor = color })
                 l.kind, l.questID, l.title = "avail", entry.id, entry.name
             end
+            y = C.blockBegin(y)
             for _, w in ipairs(wishedDrops) do
                 local l
                 y, l = addLine(y, 0, L.QT_WWT_WISH:format(w.name, w.bossName or "?"), FONT_TEXT, C.accent,
@@ -297,6 +300,7 @@ function C.renderBody()
                 row(L.QT_TAKE_INSIDE:format(r.name, journalText(r.id, r.entry, "pickup") or "?"), C.accent, r)
             end
             for _, r in ipairs(checklist.drops) do row(L.QT_LOOT:format(journalItem(r.item) or "?", r.name), C.text, r) end
+            y = C.blockEnd(y)
         end
         return true
     end
@@ -451,7 +455,8 @@ function C.renderBody()
     local function questSection(key, label, list)
         y, closed = addSection(y, key, label, #list)
         if not closed then
-            for i, e in ipairs(list) do y = addLogQuest(y, e) + (i < #list and 5 or 0) end
+            local gap = C.poi and C.lay.questGap or 5
+            for i, e in ipairs(list) do y = addLogQuest(y, e) + (i < #list and gap or 0) end
         else
             offerItems(list)
         end
@@ -462,6 +467,7 @@ function C.renderBody()
     local function drawTake(r)
         local l
         local color = r.level and { difficultyRGB(r.level) } or C.text
+        y = C.blockBegin(y)
         y, l = addLine(y, 0, r.name, FONT_TEXT, color, {
             icon = r.inside and C.portal or C.avail, iconSize = 13,
             right = r.level and tostring(r.level) or nil })
@@ -471,6 +477,7 @@ function C.renderBody()
             y, l = addLine(y, C.markW, sub, FONT_TEXT, C.dim, { icon = C.arrow, iconSize = 9, iconColor = C.dim })
             l.kind, l.questID, l.title, l.take = "avail", r.id, r.name, r
         end
+        y = C.blockEnd(y)
     end
 
     -- Inside a dungeon: the section is named after it, and under its quests in the log come the ones to be taken
@@ -500,7 +507,7 @@ function C.renderBody()
             return false
         end
         local top = y
-        local IN = 8
+        local IN = C.poi and C.POI_W or 8
         local s = settings()
         -- Done this week and the player asked not to see it: nothing until the reset (the tick redraws then).
         if s.weeklyHideDone and #weeklyLog == 0 and weeklyNote and weeklyNote.done then
@@ -524,13 +531,20 @@ function C.renderBody()
         end
         local closed = s.closed.weekly
         local short = C.weeklyShortTime(resetSec)
-        y, l = addLine(y + 5, IN, weeklyDone and L.QT_WEEKLY_HEAD_DONE or L.QT_WEEKLY_HEAD, FONT_TEXT, C.dim, {
-            icon = C.arrow, iconSize = 10, iconColor = C.accent, rotate = closed and 0 or -math.pi / 2,
+        -- The Classic look draws it as one of the game's section headers, with no box under it.
+        local native = C.sectionArt ~= nil
+        y, l = addLine(y + 5, (native or C.sectionPlate) and 0 or IN, weeklyDone and L.QT_WEEKLY_HEAD_DONE or L.QT_WEEKLY_HEAD,
+            FONT_TEXT, native and C.accent or C.dim, {
+            icon = (not native) and C.arrow or nil, iconSize = 10, iconColor = C.accent,
+            rotate = closed and 0 or -math.pi / 2,
             right = (weeklyDone and short) and L.QT_WEEKLY_AGAIN:format(short) or short,
-            rightColor = C.weeklyTimerColor(resetSec, weeklyDone), rightPad = IN })
+            rightColor = C.weeklyTimerColor(resetSec, weeklyDone), rightPad = (native and 0) or (C.sectionPlate and 6) or IN,
+            rule = native or C.sectionPlate ~= nil,
+            button = native and ("ui-questtrackerbutton-secondary-" .. (closed and "expand" or "collapse")) or nil })
         l.section = "weekly"
         l.weeklyDone = weeklyDone or nil
         C.armWeeklyTick(resetSec)
+        if not closed then y = C.blockBegin(y) end
         if closed then
             offerItems(weeklyLog)
         else
@@ -606,6 +620,11 @@ function C.renderBody()
                 end
             end
         end
+        if C.cardAll or C.sectionArt then
+            if C.weeklyCard then C.weeklyCard:Hide() end
+            y = C.blockEnd(y)
+            return true
+        end
         y = y + 6
         -- The card behind the lines: a faint gold wash, a gold strip on the left, a thin gold border.
         local card = C.weeklyCard
@@ -659,6 +678,7 @@ function C.renderBody()
         if closed then return true end
         for _, r in ipairs(list) do
             local l
+            y = C.blockBegin(y)
             y, l = addLine(y, 0, r.name, FONT_TEXT, r.level and { difficultyRGB(r.level) } or C.text, {
                 icon = C.avail, iconSize = 13, right = r.level and tostring(r.level) or nil })
             l.kind, l.questID, l.title, l.take = "avail", r.id, r.name, r
@@ -675,6 +695,7 @@ function C.renderBody()
             if r.step and logShown then sub = sub .. "  ·  " .. L.QT_PICKUP_BEFORE:format(r.step) end
             y, l = addLine(y, C.markW, sub, FONT_TEXT, C.dim, { icon = C.arrow, iconSize = 9, iconColor = C.dim })
             l.kind, l.questID, l.title, l.take = "avail", r.id, r.name, r
+            y = C.blockEnd(y)
         end
         return true
     end
@@ -693,6 +714,7 @@ function C.renderBody()
         if closed then return true end
         for _, z in ipairs(list) do
             local l
+            y = C.blockBegin(y)
             y, l = addLine(y, 0, z.name, FONT_TITLE, C.questTitle,
                 { icon = C.mapIcon, iconSize = 13, right = L.QT_NEXT_COUNT:format(z.count) })
             l.kind, l.nextZone = "next", z
@@ -701,6 +723,7 @@ function C.renderBody()
             if z.other then sub = sub .. "  ·  " .. L.QT_NEXT_OTHER end
             y, l = addLine(y, C.markW, sub, FONT_TEXT, C.dim, { icon = C.arrow, iconSize = 9, iconColor = C.dim })
             l.kind, l.nextZone = "next", z
+            y = C.blockEnd(y)
         end
         return true
     end
@@ -744,7 +767,7 @@ function C.renderBody()
                 l.kind, l.questID, l.title = "quest", e.id, e.info.title
                 local ind = C.OBJ_INDENT
                 local z = questZone(e.id)
-                if z then
+                if z and not C.noQuestZone then
                     y, l = addLine(y, ind, L.QT_QUEST_IN:format(areaName(z)), FONT_TEXT, C.dim, { flat = true })
                 end
                 for _, b in ipairs(e.buys) do
@@ -772,7 +795,8 @@ function C.renderBody()
             end
         elseif R[key] then
             local start = y
-            if y > 0 then y = y + (C.lay.sectionGap or 4) end
+            -- (the game's header art reaches below the title bar and above a section's label: room for both)
+            if y > 0 then y = y + (C.lay.sectionGap or 4) elseif C.sectionArt or C.cardAll then y = 7 end
             if not R[key]() then y = start end
             if C.perfOn then C.perfMark(key) end
         end

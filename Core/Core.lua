@@ -520,7 +520,9 @@ local WIDTH, HEIGHT = 420, 488
 local function createOptionsWindow()
     ns.InitDB()
     local f = CreateFrame("Frame", "QuestTrackerProOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(WIDTH, HEIGHT)
+    -- With the game's settings panel this window is the look editor alone: two columns side by side.
+    local look = ns.settingsCategory ~= nil
+    f:SetSize(look and 880 or WIDTH, look and 640 or HEIGHT)
     local pos = ns.db.windowPos
     if pos then
         f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
@@ -553,7 +555,7 @@ local function createOptionsWindow()
     page:SetPoint("TOPLEFT", 0, -28)
     page:SetPoint("BOTTOMRIGHT", 0, 0)
     if settingsSpec and settingsSpec.build then
-        settingsSpec.build(page)
+        settingsSpec.build(page, look and 846 or nil)
     end
     if ns.Theme and ns.Theme.RegisterDialog then
         ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset })

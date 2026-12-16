@@ -78,6 +78,7 @@ end
 function updateCooldown(b)
     if not (b.itemID and getCooldown) then return end
     local start, duration, enable = getCooldown(b.itemID)
+    if issecretvalue and (issecretvalue(start) or issecretvalue(duration) or issecretvalue(enable)) then return end
     if start and CooldownFrame_Set then CooldownFrame_Set(b.cd, start, duration, enable) end
 end
 
@@ -301,7 +302,9 @@ function C.useTabCooldown(t)
     local start, duration, enable
     if getCooldown then
         local ok, a, b, c = pcall(getCooldown, t.itemID)
-        if ok then start, duration, enable = a, b, c end
+        if ok and not (issecretvalue and (issecretvalue(a) or issecretvalue(b) or issecretvalue(c))) then
+            start, duration, enable = a, b, c
+        end
     end
     -- The use button laid over the icon has its own sweep.
     if t.btn:IsShown() then updateCooldown(t.btn) end

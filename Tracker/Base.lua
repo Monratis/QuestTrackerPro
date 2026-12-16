@@ -76,7 +76,7 @@ function C.applySize()
     local size = math.max(FONT_MIN, math.min(FONT_MAX, s.fontSize or 13))
     local hi = (C.backdrop and C.backdrop.headerInset) or 1
     C.PAD = (C.backdrop and C.backdrop.pad) or 4
-    C.HEADER_H = math.max(22, size + 8)
+    C.HEADER_H = math.max(C.headerMin or 22, size + 8)
     C.topGap = 2
     C.botPad = math.max(2, hi + 1)
     if type(s.width) == "number" then
@@ -105,11 +105,12 @@ local function applyFonts()
     local path = (C.font and C.font.path) or fallbackPath
     local flags = (C.font and C.font.flags) or fallbackFlags or ""
     local shadow = C.font == nil or C.font.shadow ~= false
-    local function make(name, base, s)
+    -- over (a player's own look): that part's own font file and outline.
+    local function make(name, base, s, over)
         local f = _G[name] or CreateFont(name)
         f:CopyFontObject(base)
         if path then
-            local ok = pcall(f.SetFont, f, path, s, flags)
+            local ok = pcall(f.SetFont, f, over and over.path or path, s, over and over.flags or flags)
             if not ok and fallbackPath then
                 pcall(f.SetFont, f, fallbackPath, s, flags)
             end
@@ -121,9 +122,12 @@ local function applyFonts()
             f:SetShadowOffset(0, 0)
         end
     end
-    make(FONT_TEXT, GameFontHighlightSmall, math.max(9, size + (lay and lay.textDelta or -2)))
-    make(FONT_TITLE, GameFontHighlight, math.max(9, size + (lay and lay.titleDelta or 0)))
-    make(FONT_HEAD, GameFontNormal, math.max(9, size + (lay and lay.headDelta or 1)))
+    local parts = C.fonts or C.none
+    make(FONT_TEXT, GameFontHighlightSmall, math.max(9, size + (lay and lay.textDelta or -2)), parts.text)
+    make(FONT_TITLE, GameFontHighlight, math.max(9, size + (lay and lay.titleDelta or 0)), parts.title)
+    make(FONT_HEAD, GameFontNormal, math.max(9, size + (lay and lay.headDelta or 1)), parts.head)
+    -- (section names: only a player's own look uses this one)
+    make("QTPSecFont", GameFontNormal, math.max(9, size + (lay and lay.secDelta or 0)), parts.sec)
     -- Notifications keep one size whatever the tracker's text size: their cards are laid out around it.
     make(C.nfont.title, GameFontHighlight, 13)
     make(C.nfont.text, GameFontHighlightSmall, 11)

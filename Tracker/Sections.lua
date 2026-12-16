@@ -649,8 +649,8 @@ function C.hasBuff(k)
     -- Not readable: its cooldown tells when it was used last.
     if getCooldown then
         local ok, start, duration = pcall(getCooldown, k.item)
-        if ok and type(start) == "number" and start > 0 and type(duration) == "number" and duration > 1.5
-            and not C.isSecret(start) then
+        if ok and type(start) == "number" and type(duration) == "number" and not C.isSecret(start)
+            and not C.isSecret(duration) and start > 0 and duration > 1.5 then
             local ago = GetTime() - start
             local died = type(s.buffDied) == "table" and s.buffDied[k.item] or nil
             if ago < C.BUFF_TIME and (s.buffUntil[k.item] or 0) < now + C.BUFF_TIME - ago - 5

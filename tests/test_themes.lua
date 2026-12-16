@@ -250,6 +250,18 @@ local function makeFrame(ftype, name, parent, template)
     function f:SetOwner() end
     function f:AddLine() end
     function f:NumLines() return 0 end
+    -- edit boxes
+    function f:SetAutoFocus() end
+    function f:SetMultiLine() end
+    function f:SetMaxLetters() end
+    function f:SetCursorPosition() end
+    function f:HighlightText() end
+    function f:SetFocus() self._focus = true end
+    function f:ClearFocus() self._focus = false end
+    function f:HasFocus() return self._focus and true or false end
+    function f:SetTextInsets() end
+    function f:StartMoving() end
+    function f:StopMovingOrSizing() end
     function f:SetCooldown() end
     function f:SetPortraitTexture() end
     function f:SetUnit() end
@@ -476,6 +488,7 @@ do
     checkColor(t.band, 0.11, 0.11, 0.13, 0.92, "ElvUI live backdropcolor")
     checkColor(t.border, 0.15, 0.15, 0.18, 1.0, "ElvUI live bordercolor")
     checkColor(t.accent, 0.1, 0.8, 0.4, 1.0, "ElvUI live rgbvaluecolor")
+    check(t.card.bg[4] == 0 and t.objDash, "ElvUI: a list without boxes")
     checkEq(t.font.path, "Fonts\\Expressway.TTF", "ElvUI live LSM font fetch")
     checkEq(t.font.flags, "", "ElvUI fontStyle NONE normalizes to empty flag")
     checkEq(t.font.shadow, true, "ElvUI shadow enabled when outline is empty")
@@ -490,7 +503,9 @@ do
     id = ns.Theme.DetectUI()
     checkEq(id, "ellesmere", "DetectUI detects EllesmereUI")
     t = ns.Theme.Resolve()
-    checkColor(t.accent, 0.25, 0.78, 0.92, 1, "Auto with EllesmereUI uses the class colour (Mage), not ELLESMERE_GREEN")
+    checkColor(t.card.bg, 0, 0, 0, 0, "Auto with EllesmereUI: no boxes, as its own tracker")
+    checkEq(t.levelInTitle, true, "Auto with EllesmereUI: the level in the title")
+    checkColor(t.questTitle, 1, 0.91, 0.471, nil, "Auto with EllesmereUI: its tracker's title colour")
     checkEq(t.font.path, "Fonts\\EUI_Highway.TTF", "EllesmereUI live questTracker font")
     checkEq(t.font.flags, "OUTLINE", "EllesmereUI live outline flag")
     checkEq(t.font.shadow, false, "EllesmereUI shadow off when GetFontUseShadow returns false")
@@ -534,8 +549,8 @@ do
     registeredApply(mockS)
     check(changeCount >= 1, "RegisterSkin dispatch triggers OnChange")
     local t = ns.Theme.Resolve()
-    checkColor(t.accent, 0.25, 0.78, 0.92, 1, "EllesmereUI accent is ignored: the class colour stays")
-    checkColor(t.bg, 0.07, 0.07, 0.09, 0.40, "EllesmereUI modern style colour at Minimal's opacity")
+    check(t.accent[1] ~= 0.25, "Auto takes the UI's own accent, not the class colour")
+    checkColor(t.bg, 0.07, 0.07, 0.09, 0.75, "EllesmereUI modern style colour at its tracker's opacity")
 
     -- Live accent change via OnLooksChanged
     mockS.GetAccentColor = function() return 0.2, 0.9, 0.7 end
@@ -543,7 +558,7 @@ do
     looksCb()
     check(changeCount > before, "S.OnLooksChanged triggers live theme change")
     t = ns.Theme.Resolve()
-    checkColor(t.accent, 0.25, 0.78, 0.92, 1, "Class colour stays after OnLooksChanged")
+    check(t.accent[1] ~= 0.25, "Still the UI's accent after OnLooksChanged")
 
     -- Dialog skinning when theme is auto (ellesmere), and skipped when overridden to minimal
     local dlg1 = makeFrame("Frame", "TestDlg1", _G.UIParent, "BasicFrameTemplateWithInset")
@@ -769,7 +784,7 @@ do
         GetFontOutlineFlag = function() return "OUTLINE" end,
         GetFontUseShadow = function() return false end,
     }
-    local ns = loadAddon({ "Locales.lua", "Core.lua", "Prices.lua", "Theme.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" })
+    local ns = loadAddon({ "Locales.lua", "Core.lua", "Prices.lua", "Theme.lua", "Looks.lua", "LookEditor.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" })
     fireEvent("ADDON_LOADED", "QuestTrackerPro")
     fireEvent("PLAYER_LOGIN")
     flushTimers()
@@ -783,15 +798,15 @@ do
     local _, tfs = titleFont:GetFont()
     checkEq(fp, "Fonts\\EUI_Highway.TTF", "Tracker font matches EllesmereUI on login")
     checkEq(ff, "OUTLINE", "Tracker font outline matches EllesmereUI on login")
-    checkEq(tfs, 14, "Tracker default quest title font size is 14 (Minimal layout)")
-    checkEq(fs, 12, "Quest objective font size is 2pt smaller than quest title")
+    checkEq(tfs, 12, "Auto: the quest title at the UI tracker's size")
+    checkEq(fs, 10, "Auto: objectives at the UI tracker's size")
 
     -- Verify tracker frame and alert/toast frames got EllesmereUI theme
     local qtf = _G["QuestTrackerProFrame"]
     local af = _G["QuestTrackerProAlertFrame"]
     local tf = _G["QuestTrackerProToastFrame"]
     check(qtf ~= nil and af ~= nil and tf ~= nil, "Tracker, Alert, and Toast frames created")
-    checkColor(qtf._backdropColor, 0.035, 0.035, 0.035, 0.40, "Tracker frame backdrop: EllesmereUI colour at Minimal's opacity")
+    checkColor(qtf._backdropColor, 0.035, 0.035, 0.035, 0.75, "Tracker frame backdrop: the UI tracker's colour and opacity")
     checkEq(qtf:GetBackdrop().edgeFile, "Interface\\Buttons\\WHITE8X8", "Tracker uses 1px WHITE8X8 border in EllesmereUI")
 
     -- Open options window and verify BuildOptions controls were created and populated
@@ -845,7 +860,7 @@ do
     checkColor(df.go._backdropBorderColor, 0.25, 0.78, 0.92, 0.60, "DetailsFrame primary CTA respects class accent override")
     q.themeAccentMode = "theme"
     ns.Theme.NotifyChange()
-    checkColor(df.go._backdropBorderColor, 0.25, 0.78, 0.92, 0.60, "DetailsFrame primary CTA uses the class colour in Auto with EllesmereUI")
+    checkColor(df.go._backdropBorderColor, 0.05, 0.85, 0.65, 0.60, "DetailsFrame primary CTA uses the UI's accent in Auto")
 
     -- Abandon from DetailsFrame syncs both selections and never passes blank GetAbandonQuestName() (" ")
     local selectedLegacy, selectedModern = 2, 999
@@ -1150,6 +1165,297 @@ do
         if line == "Wolf Hunt" then titleCount = titleCount + 1 end
     end
     checkEq(titleCount, 1, "Item tooltip shows quest title exactly once across rapid/repeated calls")
+end
+
+-- Extra looks (Core/ThemeLooks.lua): Classic and Slate are listed, resolve to their own tables, and the
+-- tracker's helpers for them (count at the right, framed cards) work.
+do
+    resetEnvironment()
+    local ns = loadAddon({ "Locales.lua", "Core.lua", "Theme.lua", "ThemeLooks.lua" })
+    ns.InitDB()
+    local T = ns.Theme
+    local listed = {}
+    for _, e in ipairs(T.LIST) do listed[e.id] = e.labelKey end
+    for _, id in ipairs({ "classic", "slatecard" }) do
+        check(listed[id] ~= nil, "Look listed in the options: " .. id)
+        check(T.IsThemeAvailable(id), "Look always available: " .. id)
+        check(T.ThemeLabel(id) ~= id and T.ThemeLabel(id) ~= nil, "Look has a label: " .. id)
+        check(T.CardLabel(id) ~= id, "Look has a card label: " .. id)
+        ns.InitDB().quests.theme = id
+        checkEq(T.EffectiveId(), id, "Picked look is the effective one: " .. id)
+        local t = T.Resolve()
+        checkEq(t.id, id, "Resolve builds the look: " .. id)
+    end
+    checkEq(listed.minimal, "THEME_MINIMAL", "Minimal stays listed")
+    checkEq(T.LIST[1].id, "auto", "Auto stays first")
+
+    ns.InitDB().quests.theme = "obsidian"
+    checkEq(T.EffectiveId(), "minimal", "Retired Obsidian look: Minimal")
+
+    local t
+
+    -- Classic: free-standing; the game's own tracker.
+    ns.InitDB().quests.theme = "classic"
+    t = T.Resolve()
+    checkEq(t.trackerBgAlpha, 0, "Classic: no window behind the tracker")
+    checkEq(t.card.bg[4], 0, "Classic: no box behind a quest")
+    checkEq(t.headerArt, "ui-questtracker-primary-objective-header", "Classic: the game's header art")
+    checkEq(t.sectionArt, "UI-QuestTracker-Secondary-Objective-Header", "Classic: the game's section art")
+    checkEq(t.bar.style, "none", "Classic: no progress bars, as the game's tracker")
+    checkEq(t.font.flags, "", "Classic: shadow without outline")
+    check(t.poi and t.plainLevel and t.abandonHover, "Classic: quest icons, plain level, abandon on hover")
+
+    -- Slate: framed cards drawn through one pooled backdrop frame per card.
+    ns.InitDB().quests.theme = "slatecard"
+    t = T.Resolve()
+    checkEq(t.bar.style, "segments", "Slate: segmented bars")
+    check(t.card.edgeFile ~= nil and t.chipBox, "Slate: framed cards and a boxed level")
+    check(t.cardAll and t.sectionPlate ~= nil, "Slate: every section on cards, labels on plates")
+    local parent = CreateFrame("Frame")
+    local c = T.MakeCard(parent)
+    T.PaintCard(c, parent, 0, 10, 200, 40, t.card)
+    check(c.art ~= nil and c.art:IsShown(), "Slate: the framed card is shown")
+    check(not c.bg:IsShown(), "Slate: the flat fill is hidden under the frame")
+    local art = c.art
+    T.PaintCard(c, parent, 0, 60, 200, 30, t.card, { 0.2, 1, 0.2 })
+    check(c.art == art, "Slate: the card's frame is made once and reused")
+    T.HideCard(c)
+    check(not c.art:IsShown(), "Slate: hiding the card hides its frame")
+    -- Back to a flat look: the frame stays hidden.
+    ns.InitDB().quests.theme = "minimal"
+    T.PaintCard(c, parent, 0, 10, 200, 40, T.Resolve().card)
+    check(not c.art:IsShown(), "Flat card after Slate: no frame")
+    ns.InitDB().quests.theme = "auto"
+end
+
+-- The tracker's helpers for those looks.
+do
+    resetEnvironment()
+    local ns = loadAddon({ "Locales.lua", "Core.lua", "Prices.lua", "Theme.lua", "ThemeLooks.lua", "Conflicts.lua",
+        "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" })
+    fireEvent("ADDON_LOADED", "QuestTrackerPro")
+    fireEvent("PLAYER_LOGIN")
+    flushTimers()
+    local C = ns.TrackerShare.C
+    ns.InitDB().quests.theme = "slatecard"
+    ns.Theme.ApplyTo(C)
+    local text, o = C.splitCount("Wastewander Thief slain: 6/10", { icon = "x" })
+    checkEq(text, "Wastewander Thief slain", "Count at the right: text without the count")
+    checkEq(o and o.right, "6/10", "Count at the right: the count")
+    checkEq(o and o.icon, "x", "Count at the right: other options kept")
+    text, o = C.splitCount("8/10 Ogres slain", {})
+    checkEq(text, "Ogres slain", "Count first (some locales): text")
+    checkEq(o.right, "8/10", "Count first (some locales): count")
+    text = C.splitCount("Talk to Rexxar")
+    checkEq(text, "Talk to Rexxar", "No count: text unchanged")
+    local _, od = C.splitCount("Bandit slain: 10/10", {}, true)
+    check(od.rightColor == C.dim, "A finished objective's count is dim")
+    local opts = C.objectiveOpts(0.5, 6)
+    checkEq(opts.barMax, 6, "Objective options carry how many are needed")
+    local gen = C.lookGen
+    ns.InitDB().quests.theme = "minimal"
+    ns.Theme.ApplyTo(C)
+    check(C.lookGen ~= gen, "Applying a theme bumps the look generation")
+    checkEq(C.countRight, false, "Minimal: counts stay in the text")
+    text = C.splitCount("Wastewander Thief slain: 6/10", {})
+    checkEq(text, "Wastewander Thief slain: 6/10", "Minimal: text unchanged")
+    ns.InitDB().quests.theme = "auto"
+end
+
+-- The player's own looks (Core/Looks.lua) and their editor (Core/LookEditor.lua).
+do
+    resetEnvironment()
+    _G.QuestTrackerProNodes = nil
+    local ns = loadAddon({ "Locales.lua", "Core.lua", "Prices.lua", "Theme.lua", "ThemeLooks.lua", "Looks.lua",
+        "LookEditor.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" })
+    fireEvent("ADDON_LOADED", "QuestTrackerPro")
+    fireEvent("PLAYER_LOGIN")
+    flushTimers()
+    local T, Looks, q = ns.Theme, ns.Looks, ns.InitDB().quests
+    local L = ns.L
+
+    checkEq(#Looks.List(), 0, "No own looks at first")
+    checkEq(rawget(_G, "QuestTrackerProNodes") and QuestTrackerProNodes.looks, nil, "Nothing saved by looking")
+
+    -- A snapshot of each built-in look draws like it.
+    for _, entry in ipairs(T.LIST) do
+        q.theme = entry.id
+        local from = T.Resolve()
+        local made = Looks.Build(Looks.Snapshot(from), T.PresetKit)
+        checkEq(made.poi and true or false, from.poi and true or false, entry.id .. " copy: quest marks")
+        checkEq(made.cardAll and true or false, from.cardAll and true or false, entry.id .. " copy: cards")
+        checkEq(made.headerArt, from.headerArt, entry.id .. " copy: title bar art")
+        checkEq(made.sectionArt, from.sectionArt, entry.id .. " copy: section art")
+        checkEq(made.bar.style, from.bar.style, entry.id .. " copy: bar style")
+        checkEq(made.layout.questGap, from.layout.questGap, entry.id .. " copy: space between quests")
+        checkColor(made.accent, from.accent[1], from.accent[2], from.accent[3], 1, entry.id .. " copy: accent")
+    end
+
+    -- A code goes out and comes back.
+    q.theme = "slatecard"
+    local values = Looks.Snapshot(T.Resolve())
+    values.accent = { 1, 0, 0, 1 }
+    values.questgap, values.font = 9, "lsm:Friz; =!% Test"
+    local code = Looks.Encode("Zażółć !;= look", values)
+    check(code:match("^QTP1!") ~= nil and not code:find("%s") and not code:find("|"), "The code is one plain word")
+    local name, back = Looks.Decode(code)
+    checkEq(name, "Zażółć !;= look", "The name survives the code")
+    checkColor(back.accent, 1, 0, 0, 1, "A colour survives the code")
+    checkEq(back.questgap, 9, "A number survives the code")
+    checkEq(back.font, "lsm:Friz; =!% Test", "A font name survives the code")
+    checkEq(back.card, "framed", "A choice survives the code")
+    checkEq(select(1, Looks.Decode("  " .. code:sub(1, 40) .. "\n" .. code:sub(41) .. " ")), name,
+        "Line breaks picked up on the way do not matter")
+
+    -- Bad codes are refused, with the reason.
+    local function why(c) local n, e = Looks.Decode(c); return n == nil and e or ("accepted " .. tostring(n)) end
+    checkEq(why(""), "empty", "Nothing pasted")
+    checkEq(why("hello"), "format", "Not a code")
+    checkEq(why(code:sub(1, #code - 60)), "damaged", "A code cut short")
+    checkEq(why((code:gsub("questgap=9", "questgap=8"))), "damaged", "A changed code")
+    checkEq(why((code:gsub("^QTP1", "QTP2"))), "version", "A newer version's code")
+    checkEq(why(string.rep("x", 20000)), "format", "Far too long")
+
+    -- What a code says is checked: it cannot reach outside the fields and their limits.
+    local clean = Looks.Clean({ pad = 999, questgap = -5, frame = "evil", font = "Interface\\x.ttf",
+        accent = { 5, -1, 0.5 }, bg = "red", nonsense = 1 })
+    checkEq(clean.pad, 16, "A number is kept in its range (top)")
+    checkEq(clean.questgap, 0, "A number is kept in its range (bottom)")
+    checkEq(clean.frame, "none", "An unknown choice takes the default")
+    checkEq(clean.font, "theme", "A file path is not a font choice")
+    checkColor(clean.accent, 1, 0, 0.5, 1, "A colour is clamped")
+    checkEq(clean.nonsense, nil, "Unknown fields are dropped")
+    checkEq(Looks.CleanName("|cffff0000Red|r\n"), "cffff0000Redr", "A name carries no escape codes")
+    checkEq(Looks.CleanName(""), L.LOOK_DEFAULT_NAME, "An empty name gets one")
+    checkEq(#Looks.CleanName("a" .. string.rep("\128", 900)), 4, "A character is at most four bytes")
+    checkEq(Looks.Clean({ font = "lsm:Path/Like\\Name" }).font, "lsm:Path/Like\\Name", "A shared font may have slashes")
+    local framed = Looks.Build({ frame = "tooltip", pad = 2 }, T.PresetKit)
+    checkEq(framed.layout.pad, 7, "Text stays off the tooltip frame")
+
+    -- Importing adds the look; it is a theme like any other.
+    local id = Looks.Import(code)
+    check(Looks.IsId(id), "An imported look gets an id")
+    check(T.IsThemeAvailable(id), "An own look is available")
+    checkEq(T.ThemeLabel(id), "Zażółć !;= look", "An own look goes by its name")
+    checkEq(#T.List(), #T.LIST + 1, "The list of themes includes it")
+    q.theme = id
+    q.themeAccentMode, q.themeAccentColor = "custom", { 0, 1, 0 }
+    checkColor(T.Resolve().accent, 1, 0, 0, 1, "An own look keeps its colours over the quick adjustments")
+    q.themeAccentMode, q.themeAccentColor = "theme", nil
+    check(Looks.Set(id, "mark", "icon"), "A field can be changed")
+    check(T.Resolve().poi, "and the theme follows")
+    check(not Looks.Set(id, "mark", "nope"), "A bad value is refused")
+    checkEq(Looks.Value(id, "mark"), "icon", "and the old one stays")
+    local ok2, msg = Looks.Import("junk")
+    check(ok2 == nil and msg == L.LOOK_ERR_FORMAT, "Importing junk says why")
+
+    -- The tracker draws it, and a deleted look falls back to Auto.
+    T.ApplyTo(ns.TrackerShare.C)
+    checkEq(ns.TrackerShare.C.themeId, id, "The tracker wears the own look")
+    checkEq(ns.TrackerShare.C.poi, true, "with its quest marks")
+    Looks.Remove(id)
+    check(not T.IsThemeAvailable(id), "A deleted look is gone")
+    checkEq(T.EffectiveId(), (T.DetectUI()), "and the character falls back to Auto")
+
+    for i = 1, Looks.MAX do Looks.Add("n" .. i, {}) end
+    checkEq(Looks.Add("one more", {}), nil, "No more than MAX looks")
+    for _, look in ipairs(Looks.List()) do Looks.Remove(look.id) end
+
+    -- Textures travel by id, never as a path; what this player lacks is left out.
+    local tex = Looks.Clean({ bartex = "Interface\\evil", bgtex = "rock", edge = "lsm:Nope" })
+    checkEq(tex.bartex, "none", "A file path is not a texture choice")
+    checkEq(tex.bgtex, "rock", "A built-in texture is kept")
+    local drawn = Looks.Build(tex, T.PresetKit)
+    check(drawn.backdrop.bgFile:find("Rock") ~= nil, "The window wears it")
+    checkEq(drawn.backdrop.edgeFile, nil, "A texture this player lacks draws nothing")
+
+    -- The sharer's layout goes with the code and is taken only when asked for.
+    local layoutCode = Looks.Encode("L", {}, { order = { "tracked", "log", "bogus" }, hidden = { shop = true },
+        width = 320, height = 500 })
+    local _, _, got = Looks.Decode(layoutCode)
+    checkEq(got.order[1] .. "," .. got.order[2] .. "," .. tostring(got.order[3]), "tracked,log,nil",
+        "Only known sections travel")
+    check(got.hidden.shop and got.width == 320 and got.height == 500, "Hidden sections and size travel")
+    q.width, q.sectionOrder = 280, nil
+    local panelTable = q.sectionHidden
+    Looks.Remove(Looks.Import(layoutCode))
+    checkEq(q.width, 280, "Not asked: the player's size stays")
+    Looks.Remove(Looks.Import(layoutCode, true))
+    checkEq(q.width, 320, "Asked: the sharer's size")
+    checkEq(q.sectionOrder[1], "tracked", "and section order")
+    check(q.sectionHidden == panelTable and panelTable.shop, "The hidden sections table is changed in place")
+    q.width, q.sectionOrder, q.sectionHidden = nil, nil, {}
+
+    -- Content switches and effects reach the tracker.
+    local fx = Looks.Add("fx", { level = false, abandon = false, pulse = true, flash = true, smooth = true,
+        combatalpha = 40, headcount = false })
+    q.theme = fx
+    local C = ns.TrackerShare.C
+    T.ApplyTo(C)
+    check(C.noLevel and C.noAbandon and C.noHeadCount, "Level, abandon button and count can be left out")
+    check(C.fxPulse and C.fxFlash and C.fxSmooth, "Effects are on")
+    checkEq(C.combatAlpha, 0.4, "Combat opacity")
+    Looks.Set(fx, "headh", 34)
+    T.ApplyTo(C)
+    C.applySize()
+    checkEq(C.HEADER_H, 34, "The title bar height reaches the tracker")
+    ns.QT_Refresh()
+    flushTimers()
+    q.theme = "auto"
+    T.ApplyTo(C)
+    check(not (C.noLevel or C.fxPulse or C.combatAlpha or C.bandTex), "A built-in look has none of it")
+    Looks.Remove(fx)
+
+    -- The editor: make a copy, open a group, change a field.
+    createdFrames = createdFrames or {}
+    q.theme = "minimal"
+    ns.OpenLookWindow()
+    local function byText(text)
+        for i = #createdFrames, 1, -1 do
+            local f = createdFrames[i]
+            if f._kind == "Button" and f.GetText and f:GetText() == text then return f end
+        end
+    end
+    local make = byText(L.LOOK_NEW)
+    check(make ~= nil, "The editor offers a new look")
+    make:FireScript("OnClick", "LeftButton")
+    check(Looks.IsId(q.theme), "New from this look: made and put on")
+    checkEq(#Looks.List(), 1, "one own look now")
+    -- (the mock page is never "visible", so the window's own refresh is called here)
+    local page
+    for _, f in ipairs(createdFrames) do
+        if f.refreshTheme then page = f end
+    end
+    page.refreshTheme()
+    local head
+    for _, f in ipairs(createdFrames) do
+        if f.lookGroup == "bar" then head = f end
+    end
+    check(head ~= nil, "An own look shows its field groups")
+    -- every part's panel builds (in the game each is built on its first click)
+    local chips = {}
+    for _, f in ipairs(createdFrames) do
+        -- (the newest of each: the game's panel and our window each build an editor)
+        if f.lookGroup then chips[f.lookGroup] = f end
+    end
+    local parts = 0
+    for _ in pairs(chips) do parts = parts + 1 end
+    checkEq(parts, 10, "Ten parts to edit")
+    for _, chip in pairs(chips) do
+        local ok, err = pcall(function()
+            chip:FireScript("OnClick", "LeftButton")
+            page.refreshTheme()
+        end)
+        check(ok, "Panel " .. chip.lookGroup .. ": " .. tostring(err))
+    end
+    if head then head:FireScript("OnClick", "LeftButton") end
+    page.refreshTheme()
+    local del = byText(L.LOOK_DELETE)
+    del:FireScript("OnClick", "LeftButton")
+    checkEq(#Looks.List(), 1, "The first click on Delete only asks")
+    del:FireScript("OnClick", "LeftButton")
+    checkEq(#Looks.List(), 0, "The second deletes")
+    checkEq(q.theme, "auto", "and Auto is back")
 end
 
 print(("Tests finished: %d passed, %d failed"):format(passed, failed))

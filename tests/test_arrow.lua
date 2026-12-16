@@ -233,6 +233,14 @@ do
     check(not btn:IsShown(), "the jump button is off during a fight")
     A2._test.jumpUI.sync()
     check(btn:IsShown(), "and back after it")
+    -- In a fight the game hides a spell's cooldown: comparing it raised an error inside CooldownFrame_Set.
+    local secret = setmetatable({}, { __name = "secret" })
+    _G.issecretvalue = function(v) return v == secret end
+    _G.GetSpellCooldown = function() return secret, secret, 1 end
+    _G.CooldownFrame_Set = function(_, start) return start > 0 end
+    local ok, err = pcall(A2._test.jumpUI.sync)
+    check(ok, "a secret cooldown is not handed to CooldownFrame_Set: " .. tostring(err))
+    _G.issecretvalue, _G.GetSpellCooldown, _G.CooldownFrame_Set = nil, nil, nil
     A2._test.setJump(nil)
     check(not btn:IsShown() and btn._attrs.type1 == nil, "clearing jump hides and disarms button")
 end

@@ -1426,13 +1426,16 @@ do
                 if art.wayKey ~= w.key then
                     art.wayKey = w.key
                     art.icon:SetTexture(wayIcon(w))
+                    if art.cd and art.cd.Clear then art.cd:Clear() end
                 end
                 local look = ns.QT and ns.QT.look and ns.QT.look()
                 local c = look and look.itemBorder
                 if c then art.bg:SetColorTexture(c[1], c[2], c[3], c[4] or 1) end
                 if art.cd and CooldownFrame_Set then
                     local s, d, e = wayCooldown(w)
-                    if s then CooldownFrame_Set(art.cd, s, d, e) end
+                    -- (a spell's cooldown is a secret value in a fight: CooldownFrame_Set compares it and errors)
+                    local hidden = issecretvalue and (issecretvalue(s) or issecretvalue(d) or issecretvalue(e))
+                    if not hidden and s then CooldownFrame_Set(art.cd, s, d, e) end
                 end
                 art:Show()
                 if not art.pulse:IsPlaying() then art.pulse:Play() end

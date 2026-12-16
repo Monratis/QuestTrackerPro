@@ -448,8 +448,34 @@ local function createFrame()
     function C.updateHeaderFold(hot)
         if not (C.head and C.head.arrow) then return end
         local isHot = hot ~= nil and hot or C.head:IsMouseOver()
+        -- The Classic look: the game's own collapse button.
+        local art = C.nativeHead and ("ui-questtrackerbutton-" .. (settings().collapsed and "expand" or "collapse") .. "-all")
+        if art and ns.Theme.SetAtlasSafe(C.head.arrow, art) then
+            C.head.arrow.native = true
+            C.head.arrow:SetSize(18, 19)
+            C.head.arrow:SetVertexColor(1, 1, 1)
+            if C.head.arrow.SetRotation then C.head.arrow:SetRotation(0) end
+            return
+        end
+        if C.head.arrow.native then
+            C.head.arrow.native = nil
+            C.head.arrow:SetTexture(C.arrow)
+            C.head.arrow:SetTexCoord(0, 1, 0, 1)
+            C.head.arrow:SetSize(12, 12)
+        end
         local ac = isHot and C.accent or C.dim
         C.head.arrow:SetVertexColor(ac[1], ac[2], ac[3])
+    end
+
+    -- The title bar's art: filling the bar, or (the game's header, C.nativeHead) 40 tall and past both sides.
+    function C.placeHeadBand(head)
+        head.band:ClearAllPoints()
+        if C.nativeHead then
+            head.band:SetPoint("CENTER", head, "CENTER", 0, 0)
+            head.band:SetSize(C.WIDTH + 30, 40)
+        else
+            head.band:SetAllPoints(head)
+        end
     end
 
     function C.layoutHeader(questCount)
@@ -460,15 +486,21 @@ local function createFrame()
         end
         local hs = C.header
         local upW = placeUp()
+        C.head.count:SetAlpha(C.noHeadCount and 0 or 1)
         C.head.text:SetWidth(0) -- only the centred header sets a width of its own
         if hs and hs.align == "left" then
             -- The theme's own header: its icon, the title flush left, the count in brackets right after it.
             if not C.head.icon then C.head.icon = C.head:CreateTexture(nil, "ARTWORK") end
-            local isz = hs.icon and (hs.iconSize or 13) or -5 -- no icon: the title starts at the edge
-            if hs.icon then
-                C.head.icon:SetTexture(hs.icon)
+            local isz = (hs.icon or hs.iconAtlas) and (hs.iconSize or 13) or -5 -- no icon: the title starts at the edge
+            if hs.icon or hs.iconAtlas then
+                -- The game's art in its own colours (hs.iconAtlas), else a white texture in the accent.
+                if hs.iconAtlas and ns.Theme.SetAtlasSafe(C.head.icon, hs.iconAtlas) then
+                    C.head.icon:SetVertexColor(1, 1, 1)
+                else
+                    C.head.icon:SetTexture(hs.icon or "Interface\\AddOns\\QuestTrackerPro\\Media\\Star")
+                    C.head.icon:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
+                end
                 C.head.icon:SetSize(isz, isz)
-                C.head.icon:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
                 C.head.icon:ClearAllPoints()
                 C.head.icon:SetPoint("LEFT", C.PAD + upW, 0)
                 C.head.icon:Show()
@@ -486,16 +518,35 @@ local function createFrame()
         end
         if hs and hs.align == "center" then
             -- The zone and its count "(17/40)" as one group in the middle of the bar (narrowed only if too long).
-            if C.head.icon then C.head.icon:Hide() end
+            -- The theme's icon, if any, leads the group.
+            local iconW = 0
+            if hs.icon or hs.iconAtlas then
+                if not C.head.icon then C.head.icon = C.head:CreateTexture(nil, "ARTWORK") end
+                if hs.iconAtlas and ns.Theme.SetAtlasSafe(C.head.icon, hs.iconAtlas) then
+                    C.head.icon:SetVertexColor(1, 1, 1)
+                else
+                    C.head.icon:SetTexture(hs.icon)
+                    C.head.icon:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
+                end
+                C.head.icon:SetSize(hs.iconSize or 13, hs.iconSize or 13)
+                iconW = (hs.iconSize or 13) + 5
+                C.head.icon:Show()
+            elseif C.head.icon then
+                C.head.icon:Hide()
+            end
             if questCount ~= nil then C.head.count:SetText(("(%d/40)"):format(questCount)) end
             local barW = C.frame:GetWidth() or C.WIDTH
-            local countW = math.ceil(C.head.count:GetStringWidth() or 0)
+            local countW = C.noHeadCount and -5 or math.ceil(C.head.count:GetStringWidth() or 0)
             local side = C.PAD + 12 + 6 + upW -- room for the buttons, kept on both sides so the group stays centred
-            local maxW = math.max(20, barW - 2 * side - countW - 5)
+            local maxW = math.max(20, barW - 2 * side - countW - 5 - iconW)
             local titleW = math.ceil((C.head.text.GetUnboundedStringWidth and C.head.text:GetUnboundedStringWidth())
                 or C.head.text:GetStringWidth() or 0)
             titleW = math.min(titleW, maxW)
-            local x = math.floor((barW - titleW - 5 - countW) / 2 + 0.5)
+            local x = math.floor((barW - iconW - titleW - 5 - countW) / 2 + 0.5) + iconW
+            if iconW > 0 then
+                C.head.icon:ClearAllPoints()
+                C.head.icon:SetPoint("LEFT", x - iconW, 0)
+            end
             C.head.text:SetJustifyH("LEFT")
             C.head.text:ClearAllPoints()
             C.head.text:SetPoint("LEFT", x, 0)
@@ -850,6 +901,8 @@ local function createFrame()
     local fadeElapsed = 0
     C.frame:HookScript("OnUpdate", function(self, elapsed)
         local base = C.windowAlpha or 1
+        -- (a look of the player's own may fade the tracker in combat; hovering still brings it back)
+        if C.combatAlpha and InCombatLockdown() then base = base * C.combatAlpha end
         local a = self:GetAlpha()
         if base >= 1 and a >= 1 then return end
         fadeElapsed = fadeElapsed + elapsed
@@ -879,12 +932,14 @@ local function createFrame()
         C.head:SetPoint("TOPRIGHT", -hi, -hi)
         C.head:SetHeight(C.HEADER_H - hi)
         C.head.band:SetTexCoord(0, 1, 0, 1)
-        C.head.band:SetColorTexture(C.band[1], C.band[2], C.band[3], C.band[4])
+        ns.Theme.Paint(C.head.band, C.bandTex, C.band, C.band2)
         -- Blizzard theme: the game's own tracker header art behind the zone name.
         if C.headerArt then ns.Theme.SetAtlasSafe(C.head.band, C.headerArt) end
+        C.placeHeadBand(C.head)
         if C.head.hl then C.head.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4]) end
         -- (no line under the header art: the art has its own rim)
-        C.head.line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], C.headerArt and 0 or (C.headerLineAlpha or 0.45))
+        local lc = C.lineColor or C.accent
+        C.head.line:SetColorTexture(lc[1], lc[2], lc[3], C.headerArt and 0 or (C.headerLineAlpha or 0.45))
         -- The accent line under the title bar, or along the window's top edge (C.header.lineTop).
         C.head.line:ClearAllPoints()
         local lineTop = C.header and C.header.lineTop
