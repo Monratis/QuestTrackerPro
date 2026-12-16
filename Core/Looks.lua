@@ -144,6 +144,15 @@ Looks.GROUPS = {
         flag("hoverwhite", false),
         color("hover", 1, 1, 1, 0.07, true),
     } },
+    -- Where the quest's NPC or objective is, written on the tracker (off unless asked for).
+    { id = "loc", fields = {
+        choice("loc", "off", "off", "turnin", "all"),
+        choice("locpos", "line", "line", "after"),
+        flag("loczone", true),
+        flag("loccoords", true),
+        flag("locdist", true),
+        color("loccol", 0.55, 0.78, 1.00, 1),
+    } },
     { id = "obj", fields = {
         face("objface"),
         num("textsize", -2, -4, 2),
@@ -528,6 +537,11 @@ function Looks.Build(values, kit)
     end
     t.cardAll = (v.card ~= "none" and v.cardall) or nil
 
+    if v.loc ~= "off" and (v.loczone or v.loccoords or v.locdist) then
+        t.loc = { all = v.loc == "all", after = v.locpos == "after", zone = v.loczone, coords = v.loccoords,
+            dist = v.locdist, color = rgb(v.loccol) }
+    end
+
     -- Objectives
     if v.bullet == "dash" then
         t.objDash = true
@@ -668,6 +682,12 @@ function Looks.Snapshot(t)
     putShape("pl", t.plateShape)
     putShape("chip", t.chipShape)
     v.rulestyle, v.ruleh, v.itemshape = t.ruleStyle, t.ruleH, t.itemShape
+    local loc = t.loc
+    if loc then
+        v.loc, v.locpos = loc.all and "all" or "turnin", loc.after and "after" or "line"
+        v.loczone, v.loccoords, v.locdist = loc.zone, loc.coords, loc.dist
+        put("loccol", loc.color)
+    end
     if shape then
         v.card = "box"
         putShape("card", shape)
@@ -734,6 +754,7 @@ local WIRE = {
     { "winshape", "wincorners", "winsize", "winedgew" }, { "hbshape", "hbcorners", "hbsize", "hbedgew" },
     { "plshape", "plcorners", "plsize", "pledgew" }, { "chipshape", "chipcorners", "chipsize", "chipedgew" },
     "rulestyle", "ruleh", "itemshape", "bulletsize",
+    "loc", "locpos", "loczone", "loccoords", "locdist", "loccol",
 }
 local WIRE_SECTIONS = { "weekly", "important", "turnin", "missable", "log", "pickup", "next", "dungeons", "tracked",
     "shop" }

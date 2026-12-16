@@ -418,6 +418,25 @@ do
         return best, bestLabel, bestD and math.sqrt(bestD), bestG
     end
 
+    -- "Tanaris  67, 22  340 yd" for the nearest place of a quest (mode as for nearest), as the look asks (C.loc);
+    -- nil when the look shows none or no place is known.
+    function C.locText(questID, mode, pos)
+        local want = C.loc
+        if not want then return nil end
+        local p, _, d = nearest(questID, mode, pos or C.sortPos or playerPos())
+        if not p then return nil end
+        local parts = {}
+        if want.zone then
+            local info = p.map and C_Map.GetMapInfo and C_Map.GetMapInfo(p.map)
+            local zone = info and info.name or (p.area and areaName(canon(p.area)))
+            if zone then parts[#parts + 1] = zone end
+        end
+        if want.coords and p.x and p.y and p.x >= 0 then parts[#parts + 1] = ("%.0f, %.0f"):format(p.x, p.y) end
+        if want.dist and d then parts[#parts + 1] = L.QT_LOC_YARDS:format(math.floor(d + 0.5)) end
+        if #parts == 0 then return nil end
+        return table.concat(parts, "  ")
+    end
+
     -- A waypoint to the nearest spawn of one mob.
     function C.goNpc(npc, title) return C.goEntity(QDB.Npc, npc, title) end
 

@@ -96,6 +96,7 @@ local function renderDemo(s, fold)
         obj("Wastewander Water Pouch: 3/5  |cff8f949e32%|r", 0.6)
         sub("Buy: Refreshing Spring Water - Innkeeper Fizzgrimble", C.shop, { icon = C.coin, iconSize = 11 })
         quest("The Thirsty Goblin", 47, nil, C.done)
+        if C.loc then sub("Tanaris  52, 28  340 yd", C.loc.color) end
         sub(L.QT_COMPLETE .. "  |cff8f949eMarin Noggenfogger|r", C.poi and C.dim or C.done,
             C.poi and { markW = 8 } or { icon = C.check })
         y = C.cardEnd(y, C.done)

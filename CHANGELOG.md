@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.178
+
+- New "Location" tab in the look editor (off by default): the tracker can write where to go (zone, coordinates, distance) at turn-ins or for every quest, on its own line or after the NPC's name, in your color.
+
 ## 1.0.0.177
 
 - Your own looks can be deleted right from the "My looks" list: click the x, then "Delete?".

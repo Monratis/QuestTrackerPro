@@ -1045,6 +1045,7 @@ function T.ApplyTo(C)
     C.sectionPlate = t.sectionPlate
     C.headShape, C.plateShape, C.chipShape = t.headShape, t.plateShape, t.chipShape
     C.ruleStyle, C.ruleH, C.itemShape = t.ruleStyle, t.ruleH, t.itemShape
+    C.loc = t.loc
     C.nativeHead = t.nativeHead and true or false
     C.poi = t.poi and true or false
     C.plainLevel = t.plainLevel and true or false

@@ -1554,7 +1554,7 @@ do
     end
     local parts = 0
     for _ in pairs(chips) do parts = parts + 1 end
-    checkEq(parts, 10, "Ten parts to edit")
+    checkEq(parts, 11, "Eleven parts to edit")
     for _, chip in pairs(chips) do
         local ok, err = pcall(function()
             chip:FireScript("OnClick", "LeftButton")
