@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.175
+
+- Share codes of your own looks are much shorter: a whole look fits in one chat line. Codes from 1.0.0.174 still import.
+
 ## 1.0.0.174
 
 - New look editor: click a part of the preview (title bar, sections, cards, quest, objectives, bars) and change it: colors, fonts and sizes for each part, textures, gradients, icons and markers.
