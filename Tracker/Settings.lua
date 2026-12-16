@@ -328,7 +328,9 @@ local function build(p, width)
     y = y - 30
     end
 
-    -- Text size of the tracker: - / + buttons.
+    -- Text size of the tracker: - / + buttons. The wide look editor has it in its Layout part instead.
+    local inEditor = native and pageW >= 700
+    if not inEditor then
     local sizeLabel = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     sizeLabel:SetPoint("TOPLEFT", 14, y - 6)
     pg.showSize = function()
@@ -342,9 +344,11 @@ local function build(p, width)
     bigger:SetScript("OnClick", function() C.setSize(1) end)
     pg.showSize()
     y = y - 30
+    end
 
     if ns.Theme and ns.Theme.BuildOptions then
-        y = ns.Theme.BuildOptions(pg, y, pageW, ns.Theme.NotifyChange or C.refreshTheme)
+        y = ns.Theme.BuildOptions(pg, y, pageW, ns.Theme.NotifyChange or C.refreshTheme,
+            inEditor)
     end
 
     if not native then
@@ -375,6 +379,16 @@ local function build(p, width)
     pg.status:SetPoint("TOPLEFT", 12, y - 6)
     pg.status:SetWidth(pageW - 24)
     pg.status:SetJustifyH("LEFT")
+    -- (the wide look editor fills the window exactly: no status line under it, nothing to scroll)
+    if inEditor then
+        pg.status:Hide()
+        pg.fit = function() pg:SetHeight(math.max(1, -y)) end
+        if sf.ScrollBar then
+            sf.ScrollBar:SetAlpha(0)
+            sf.ScrollBar:EnableMouse(false)
+            sf.ScrollBar:Hide()
+        end
+    end
 
     pages[#pages + 1] = pg
     p:HookScript("OnShow", refreshPage)

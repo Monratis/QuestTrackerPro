@@ -6,6 +6,7 @@ local _, ns = ...
 local L = ns.L
 local T = ns.Theme
 local Looks = ns.Looks
+local UI = ns.LookUI
 
 local function settings()
     return ns.InitDB().quests
@@ -102,6 +103,12 @@ for _, p in ipairs(PARTS) do PICTURES[p .. "shape"], PICTURES[p .. "corners"] = 
 ---------------------------------------------------------------------------
 
 local ELEMENTS = { "window", "head", "sec", "card", "quest", "loc", "obj", "bar", "text", "fx", "layout" }
+-- The same parts as the wide editor lists them.
+local NAV = {
+    { "WINDOW", { "window", "head", "layout" } },
+    { "CONTENT", { "sec", "card", "quest", "loc", "obj", "bar" } },
+    { "STYLE", { "text", "fx" } },
+}
 local DEPTH = { window = 0, card = 1, head = 2, sec = 2, quest = 3, obj = 3, loc = 3, bar = 4 }
 
 -- box: the frame to draw in. resolve() returns the theme; selected() the chosen part; pick(key) on a click.
@@ -203,7 +210,7 @@ local function newPreview(box, boxW, resolve, selected, pick)
                 e:SetPoint(pts[1], 0, 0)
                 e:SetPoint(pts[2], 0, 0)
                 if i <= 2 then e:SetHeight(1) else e:SetWidth(1) end
-                e:SetColorTexture(1, 0.82, 0, 1)
+                e:SetColorTexture(UI.accent[1], UI.accent[2], UI.accent[3], 1)
                 b.edges[i] = e
             end
             b:SetScript("OnClick", function(self) pick(self.element) end)
@@ -680,7 +687,8 @@ end
 -- The editor
 ---------------------------------------------------------------------------
 
-function T.BuildOptions(pg, y, pageW, onApply)
+-- textSizeHere: the tracker's text size is set in the editor's Layout part (the page has no row of its own).
+function T.BuildOptions(pg, y, pageW, onApply, textSizeHere)
     pg:HookScript("OnHide", T.CloseMenu)
 
     -- A wide page has the sample on the left and the chosen part's settings on the right.
@@ -688,11 +696,20 @@ function T.BuildOptions(pg, y, pageW, onApply)
     local fullW = pageW - 24
     local updaters = {}
     local element = "window"
-    local hoverThemeId, previewBox, updatePreview
+    local hoverThemeId, previewBox, updatePreview, saidFull
     local snapshot                       -- a built-in look's values, read once per refresh
 
-    local function apply()
+    -- While a slider is dragged the tracker is re-skinned at most ten times a second, not on every step.
+    local pending
+    local function applyNow()
+        pending = false
         if onApply then onApply() end
+    end
+    local function apply()
+        if not (UI.dragging and C_Timer and C_Timer.After) then return applyNow() end
+        if pending then return end
+        pending = true
+        C_Timer.After(0.1, applyNow)
     end
     local function use(id)
         settings().theme = id
@@ -720,7 +737,9 @@ function T.BuildOptions(pg, y, pageW, onApply)
         local from = T.ThemeLabel(settings().theme or "auto"):gsub("%s*%(.*%)", "")
         local id = Looks.Add(L.LOOK_COPY_NAME:format(from), snap())
         if not id then
-            ns.say(L.LOOK_ERR_FULL:format(Looks.MAX))
+            local now = GetTime and GetTime() or 0
+            if not saidFull or now - saidFull > 3 then ns.say(L.LOOK_ERR_FULL:format(Looks.MAX)) end
+            saidFull = now
             return nil
         end
         settings().theme = id
@@ -736,7 +755,11 @@ function T.BuildOptions(pg, y, pageW, onApply)
     local function set(key, v)
         if not current() and same(snap()[key], v) then return end
         local id = ensureOwn()
-        if not (id and Looks.Set(id, key, v)) then return end
+        if not (id and Looks.Set(id, key, v)) then
+            -- (not taken: the control goes back to what the look says)
+            if pg.refreshTheme then pg.refreshTheme() end
+            return
+        end
         -- (a shape shows only on a style that draws one: picking a shape switches to it)
         if v ~= "auto" and key == "cardshape" then
             local c = Looks.Value(id, "card")
@@ -763,48 +786,27 @@ function T.BuildOptions(pg, y, pageW, onApply)
     end
     pg:HookScript("OnHide", closePicker)
 
-    ---------------------------------------------------------------- header, the built-in looks, the player's
-    local head = pg:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    head:SetPoint("TOPLEFT", 12, y - 4)
-    head:SetText(L.THEME_SECTION)
-    local activeLbl = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    activeLbl:SetPoint("TOPRIGHT", pg, "TOPLEFT", 12 + fullW, y - 6)
-    activeLbl:SetJustifyH("RIGHT")
-    local rule = pg:CreateTexture(nil, "ARTWORK")
-    rule:SetPoint("TOPLEFT", 12, y - 20)
-    rule:SetSize(fullW, 1)
-    rule:SetColorTexture(1, 0.82, 0, 0.35)
-    y = y - 26
-
-    local gap, cardH = 6, 28
-    local cardW = wide and 110 or math.floor((fullW - 3 * gap) / #T.LIST)
+    ---------------------------------------------------------------- the looks: the built-in ones, the player's own
+    local TOP = y - 4
+    local cardW, gap = 76, 4
     local cards = {}
     for i, entry in ipairs(T.LIST) do
-        local card = CreateFrame("Button", nil, pg, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local card = CreateFrame("Button", nil, pg)
         card.themeId = entry.id
-        card:SetSize(cardW, cardH)
-        card:SetPoint("TOPLEFT", 12 + (i - 1) * (cardW + gap), y)
+        card:SetSize(cardW, 26)
+        card:SetPoint("TOPLEFT", 12 + (i - 1) * (cardW + gap), TOP)
+        UI.Box(card, UI.field)
         card.dot = card:CreateTexture(nil, "ARTWORK")
-        card.dot:SetSize(6, 6)
+        card.dot:SetSize(8, 8)
         card.dot:SetPoint("LEFT", 8, 0)
-        card.label = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        card.label = UI.Text(card, T.CardLabel(entry.id))
         card.label:SetPoint("LEFT", card.dot, "RIGHT", 6, 0)
         card.label:SetPoint("RIGHT", -4, 0)
         card.label:SetJustifyH("LEFT")
         card.label:SetWordWrap(false)
-        card.label:SetText(T.CardLabel(entry.id))
-        card.hl = card:CreateTexture(nil, "HIGHLIGHT")
-        card.hl:SetAllPoints()
-        card.hl:SetColorTexture(1, 1, 1, 0.08)
-        card.selEdges = {}
-        for k, pts in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" },
-            { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
-            local e = card:CreateTexture(nil, "OVERLAY")
-            e:SetPoint(pts[1], 0, 0)
-            e:SetPoint(pts[2], 0, 0)
-            if k <= 2 then e:SetHeight(2) else e:SetWidth(2) end
-            card.selEdges[k] = e
-        end
+        local hl = card:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.08)
         card:SetScript("OnEnter", function(self)
             hoverThemeId = self.themeId
             if updatePreview then updatePreview() end
@@ -820,34 +822,18 @@ function T.BuildOptions(pg, y, pageW, onApply)
     end
 
     local function paintCardLook(card, pt, chosen)
-        if card.SetBackdrop then
-            card:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8",
-                edgeSize = 1 })
-            card:SetBackdropColor(pt.bg[1], pt.bg[2], pt.bg[3], math.max(0.55, pt.bg[4] or 0.8))
-            if chosen then
-                card:SetBackdropBorderColor(pt.accent[1], pt.accent[2], pt.accent[3], 1)
-            else
-                card:SetBackdropBorderColor(0.45, 0.45, 0.45, 0.45)
-            end
-        end
+        card:paint(chosen and { 0.23, 0.20, 0.12, 1 } or UI.field, chosen and UI.accent or nil)
         card.dot:SetColorTexture(pt.accent[1], pt.accent[2], pt.accent[3], 1)
-        card.label:SetTextColor(pt.title[1], pt.title[2], pt.title[3])
-        for _, edge in ipairs(card.selEdges) do
-            edge:SetShown(chosen)
-            edge:SetColorTexture(pt.accent[1], pt.accent[2], pt.accent[3], 0.95)
-        end
+        card.label:SetTextColor(chosen and UI.accent[1] or UI.text[1], chosen and UI.accent[2] or UI.text[2],
+            chosen and UI.accent[3] or UI.text[3])
     end
 
-    local mineX = 12 + #T.LIST * (cardW + gap) + 8
-    if not wide then
-        mineX = 12
-        y = y - cardH - 4
-    end
-    local mineLbl = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    mineLbl:SetPoint("TOPLEFT", mineX, y - 8)
-    mineLbl:SetText(L.LOOK_MINE)
-    local mine = ns.MakeButton(pg, "", math.min(240, 12 + fullW - mineX - 80))
-    mine:SetPoint("TOPLEFT", mineX + 80, y - 3)
+    -- Wide: built-ins, own looks, new and import on one line. Narrow: own looks under the built-ins.
+    local mineX = wide and (12 + #T.LIST * (cardW + gap) + 8) or 12
+    local row = wide and 0 or 1
+    local mine = UI.Button(pg, "", wide and 190 or 180, 26)
+    mine:SetPoint("TOPLEFT", mineX, TOP - row * 30)
+    UI.Arrow(mine)
     mine:SetScript("OnClick", function(self)
         local items = {}
         local function remove(id)
@@ -859,62 +845,49 @@ function T.BuildOptions(pg, y, pageW, onApply)
             items[#items + 1] = { id = look.id, label = look.name, onDelete = remove }
         end
         if #items == 0 then return end
-        T.OpenMenu(self, items, settings().theme, use)
+        T.OpenMenu(self, items, settings().theme, use, UI)
     end)
     updaters[#updaters + 1] = function()
         local own, n = current(), #Looks.List()
         mine:SetText(own and own.name or (n == 0 and L.LOOK_MINE_NONE or L.LOOK_MINE_PICK:format(n)))
         mine:SetEnabled(n > 0)
+        mine.tone = own and UI.accent or nil
+        mine:repaint()
     end
-    y = y - cardH - 6
 
-    ---------------------------------------------------------------- new, import, share, delete, name
     local function newLook()
         local own = current()
         local from = own and own.name or T.ThemeLabel(settings().theme or "auto"):gsub("%s*%(.*%)", "")
         local id = Looks.Add(L.LOOK_COPY_NAME:format(from), own and own.v or snap())
         if id then use(id) else ns.say(L.LOOK_ERR_FULL:format(Looks.MAX)) end
     end
-    local bw = wide and 120 or math.floor((fullW - gap) / 2)
-    local function toolbar(caption, width, col, row, onClick)
-        local b = ns.MakeButton(pg, caption, width)
-        b:SetPoint("TOPLEFT", col, y - row * 26)
-        b:SetScript("OnClick", onClick)
-        return b
+    local import = UI.Button(pg, L.LOOK_IMPORT, wide and 110 or 130, 26)
+    if wide then
+        import:SetPoint("TOPRIGHT", pg, "TOPLEFT", 12 + fullW, TOP)
+    else
+        import:SetPoint("TOPLEFT", 12, TOP - 2 * 30)
     end
-    toolbar(L.LOOK_NEW, wide and 160 or bw, 12, 0, newLook)
-    toolbar(L.LOOK_IMPORT, bw, wide and (12 + 160 + gap) or (12 + bw + gap), 0, function() showImport(use) end)
-    local thirdX = wide and (12 + 160 + 120 + 2 * gap) or 12
-    local thirdRow = wide and 0 or 1
-    local fourthX = wide and (thirdX + 120 + gap) or (12 + bw + gap)
-    local share = toolbar(L.LOOK_SHARE, bw, thirdX, thirdRow, function()
-        local own = current()
-        if own then showShare(own) end
-    end)
-    local armed
-    local delete = toolbar(L.LOOK_DELETE, bw, fourthX, thirdRow, function(self)
-        local own = current()
-        if not own then return end
-        -- Deleting a look cannot be taken back: a second click confirms it.
-        if armed ~= own.id then
-            armed = own.id
-            self:SetText(L.LOOK_DELETE_SURE)
-            return
-        end
-        armed = nil
-        Looks.Remove(own.id)
-        use("auto")
-    end)
-    local reset = toolbar(L.THEME_RESET, wide and 160 or bw, thirdX, thirdRow, function() T.ResetOverrides() end)
+    import:SetScript("OnClick", function() showImport(use) end)
+    local make = UI.Button(pg, L.LOOK_NEW, wide and 140 or 180, 26)
+    if wide then
+        make:SetPoint("RIGHT", import, "LEFT", -gap, 0)
+    else
+        make:SetPoint("LEFT", import, "RIGHT", gap, 0)
+    end
+    make:SetScript("OnClick", newLook)
 
-    local nameRow = wide and 0 or 2
-    local nameX = wide and (fourthX + 120 + 16) or 12
-    local nameLbl = pg:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    nameLbl:SetPoint("TOPLEFT", nameX, y - nameRow * 26 - 5)
-    nameLbl:SetText(L.LOOK_NAME)
-    local name = CreateFrame("EditBox", nil, pg, "InputBoxTemplate")
-    name:SetSize(math.min(200, 12 + fullW - nameX - 66), 20)
-    name:SetPoint("TOPLEFT", nameX + 60, y - nameRow * 26)
+    ---------------------------------------------------------------- the look in use: name, share, delete / reset
+    local second = TOP - (wide and 1 or 3) * 32
+    -- (narrow: share and delete go under the name)
+    local third = wide and second or second - 28
+    local nameLbl = UI.Text(pg, L.LOOK_NAME, UI.dim)
+    nameLbl:SetPoint("TOPLEFT", 12, second - 6)
+    local name = CreateFrame("EditBox", nil, pg)
+    name:SetSize(210, 22)
+    name:SetPoint("TOPLEFT", 66, second)
+    UI.Box(name, UI.sunken, UI.line)
+    name:SetFontObject("GameFontHighlightSmall")
+    name:SetTextInsets(7, 7, 0, 0)
     name:SetAutoFocus(false)
     name:SetMaxLetters(Looks.NAME_MAX)
     nameBox = name
@@ -936,6 +909,36 @@ function T.BuildOptions(pg, y, pageW, onApply)
         self:ClearFocus()
     end)
 
+    local share = UI.Button(pg, L.LOOK_SHARE, 110, 22)
+    share:SetPoint("TOPLEFT", wide and 282 or 12, third)
+    share:SetScript("OnClick", function()
+        local own = current()
+        if own then showShare(own) end
+    end)
+    local armed
+    local delete = UI.Button(pg, L.LOOK_DELETE, 120, 22)
+    delete:SetPoint("LEFT", share, "RIGHT", gap, 0)
+    delete:SetScript("OnClick", function(self)
+        local own = current()
+        if not own then return end
+        -- Deleting a look cannot be taken back: a second click confirms it.
+        if armed ~= own.id then
+            armed = own.id
+            self:SetText(L.LOOK_DELETE_SURE)
+            return
+        end
+        armed = nil
+        Looks.Remove(own.id)
+        use("auto")
+    end)
+    local reset = UI.Button(pg, L.THEME_RESET, 160, 22)
+    reset:SetPoint("TOPLEFT", 12, second)
+    reset:SetScript("OnClick", function() T.ResetOverrides() end)
+    local note = UI.Text(pg, L.LOOK_COPY_NOTE, UI.dim)
+    note:SetPoint("LEFT", reset, "RIGHT", 10, 0)
+    note:SetWidth(fullW - 170)
+    note:SetJustifyH("LEFT")
+
     -- Another look is on: a name still being typed goes to the look it was typed for, and its picker closes.
     updaters[#updaters + 1] = function()
         snapshot = nil
@@ -952,6 +955,7 @@ function T.BuildOptions(pg, y, pageW, onApply)
         share:SetShown(own ~= nil)
         delete:SetShown(own ~= nil)
         reset:SetShown(own == nil)
+        note:SetShown(own == nil)
         nameLbl:SetShown(own ~= nil)
         name:SetShown(own ~= nil)
         if own and not name:HasFocus() then
@@ -962,44 +966,86 @@ function T.BuildOptions(pg, y, pageW, onApply)
         armed = nil
         delete:SetText(L.LOOK_DELETE)
     end
-    y = y - (wide and 1 or 3) * 26 - 6
 
+    y = third - 30
     local divider = pg:CreateTexture(nil, "ARTWORK")
     divider:SetPoint("TOPLEFT", 12, y)
     divider:SetSize(fullW, 1)
-    divider:SetColorTexture(1, 1, 1, 0.10)
+    divider:SetColorTexture(UI.line[1], UI.line[2], UI.line[3], 1)
     y = y - 8
     local top = y
 
-    ---------------------------------------------------------------- the parts, and the sample to click
-    local pvW = wide and 370 or math.min(380, fullW)
-    local perRow = 5
-    local chipW = math.floor((pvW - (perRow - 1) * 4) / perRow)
+    ---------------------------------------------------------------- the parts: a list at the left (narrow: a grid)
+    local RAIL, STAGE_W, STAGE_H = 128, 386, 500
     local chips = {}
     local function pick(key)
         element = key
         redraw()
     end
-    for i, key in ipairs(ELEMENTS) do
-        local chip = ns.MakeButton(pg, L["LOOK_E_" .. key:upper()], chipW)
-        chip.lookGroup = key
-        chip:SetPoint("TOPLEFT", 12 + ((i - 1) % perRow) * (chipW + 4), y - math.floor((i - 1) / perRow) * 24)
-        chip:SetScript("OnClick", function() pick(key) end)
-        chips[key] = chip
+    local function chip(key, w)
+        local b = UI.Button(pg, L["LOOK_E_" .. key:upper()], w, 24)
+        b.lookGroup = key
+        b:SetScript("OnClick", function() pick(key) end)
+        chips[key] = b
+        return b
     end
-    y = y - math.ceil(#ELEMENTS / perRow) * 24 - 2
-    local pvCaption = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    pvCaption:SetPoint("TOPLEFT", 14, y)
-    pvCaption:SetWidth(pvW)
-    pvCaption:SetJustifyH("LEFT")
-    pvCaption:SetTextColor(0.72, 0.74, 0.80)
-    y = y - 16
-    local pvH = 370
-    previewBox = CreateFrame("Frame", nil, pg, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    if wide then
+        local ly = top
+        for _, group in ipairs(NAV) do
+            local head = UI.Text(pg, L["LOOK_NAV_" .. group[1]], UI.faint)
+            head:SetPoint("TOPLEFT", 18, ly - 6)
+            ly = ly - 24
+            for _, key in ipairs(group[2]) do
+                local b = chip(key, RAIL)
+                b.quiet = true
+                b.label:SetJustifyH("LEFT")
+                b.label:SetPoint("LEFT", 10, 0)
+                b:SetPoint("TOPLEFT", 12, ly)
+                b.repaint()
+                ly = ly - 26
+            end
+            ly = ly - 6
+        end
+    else
+        local perRow = 4
+        local chipW = math.floor((math.min(380, fullW) - (perRow - 1) * 4) / perRow)
+        for i, key in ipairs(ELEMENTS) do
+            chip(key, chipW):SetPoint("TOPLEFT", 12 + ((i - 1) % perRow) * (chipW + 4),
+                y - math.floor((i - 1) / perRow) * 28)
+        end
+        y = y - math.ceil(#ELEMENTS / perRow) * 28 - 4
+    end
+
+    ---------------------------------------------------------------- the sample, on a patch of the world
+    local stageW = wide and STAGE_W or math.min(380, fullW)
+    local stageH = wide and STAGE_H or 420
+    local stage = CreateFrame("Frame", nil, pg)
+    stage:SetSize(stageW, stageH)
+    stage:SetPoint("TOPLEFT", wide and (12 + RAIL + 8) or 12, y)
+    -- (sky over land: the tracker floats over the game, so it is judged over light and dark alike)
+    local bands = { { 0, 0.55, { 0.30, 0.43, 0.55 }, { 0.47, 0.55, 0.47 } },
+        { 0.55, 1, { 0.47, 0.55, 0.47 }, { 0.16, 0.18, 0.12 } } }
+    for _, b in ipairs(bands) do
+        local t = stage:CreateTexture(nil, "BACKGROUND", nil, -7)
+        t:SetPoint("TOPLEFT", 0, -b[1] * stageH)
+        t:SetSize(stageW, (b[2] - b[1]) * stageH)
+        t:SetColorTexture(1, 1, 1, 1)
+        T.Gradient(t, "VERTICAL", b[4][1], b[4][2], b[4][3], 1, b[3][1], b[3][2], b[3][3], 1)
+    end
+    local pvW, pvH = stageW - 36, stageH - 44
+    previewBox = CreateFrame("Frame", nil, stage, BackdropTemplateMixin and "BackdropTemplate" or nil)
     previewBox:SetSize(pvW, pvH)
-    previewBox:SetPoint("TOPLEFT", 12, y)
+    previewBox:SetPoint("TOP", 0, -10)
     pg.previewBox = previewBox
     pg.themeCards = cards
+    local pill = CreateFrame("Frame", nil, stage)
+    pill:SetSize(stageW - 24, 20)
+    pill:SetPoint("BOTTOM", 0, 8)
+    UI.Box(pill, { 0, 0, 0, 0.6 })
+    local pvCaption = UI.Text(pill, "")
+    pvCaption:SetPoint("CENTER")
+    pvCaption:SetWidth(stageW - 32)
+    pvCaption:SetWordWrap(false)
     updatePreview = newPreview(previewBox, pvW, function()
         if hoverThemeId then
             pvCaption:SetText(L.THEME_PREVIEW_FMT:format(T.ThemeLabel(hoverThemeId)))
@@ -1008,42 +1054,40 @@ function T.BuildOptions(pg, y, pageW, onApply)
         pvCaption:SetText(L.LOOK_CLICK_HINT)
         return T.Resolve()
     end, function() return element end, pick)
-    local leftBottom = y - pvH - 6
+    local leftBottom = y - stageH - 6
 
     ---------------------------------------------------------------- the chosen part's settings
-    local colX = wide and (12 + pvW + 18) or 12
-    local colW = wide and (pageW - colX - 8) or fullW
+    local colX = wide and (12 + RAIL + 8 + STAGE_W + 8) or 12
+    local colW = wide and (12 + fullW - colX) or math.min(380, fullW)
     local colTop = wide and top or leftBottom
-    local ctrlX = wide and 190 or 150
-    local ctrlW = math.min(220, colW - ctrlX)
+    local side = CreateFrame("Frame", nil, pg)
+    side:SetPoint("TOPLEFT", colX, colTop)
+    side:SetSize(colW, wide and STAGE_H or 40)
+    UI.Box(side, UI.panel)
+    local partTitle = UI.Text(side, "", UI.text, "GameFontNormalLarge")
+    partTitle:SetPoint("TOPLEFT", 12, -10)
+    partTitle:SetTextColor(UI.text[1], UI.text[2], UI.text[3])
 
-    local function label(parent, lx, ly, str, font)
-        local fs = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlight")
-        fs:SetPoint("TOPLEFT", lx, ly - 4)
-        fs:SetText(str)
+    -- Wide: the settings scroll inside their column. Narrow: they run down the page.
+    local host, scroll = side, nil
+    local cw = colW - (wide and 34 or 24)
+    if wide then
+        scroll, host = UI.Scroll(side)
+        scroll:SetPoint("TOPLEFT", 12, -38)
+        scroll:SetPoint("BOTTOMRIGHT", -22, 8)
+        host:SetWidth(cw)
+    end
+
+    local LABEL_W = 116
+    local CTRL_W = cw - LABEL_W - 6
+
+    local function label(parent, ly, str, w)
+        local fs = UI.Text(parent, str, UI.dim)
+        fs:SetPoint("TOPLEFT", 0, ly - 5)
+        fs:SetWidth(w or LABEL_W)
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(false)
         return fs
-    end
-    local function swatchButton(parent, w, h)
-        local b = CreateFrame("Button", nil, parent)
-        b:SetSize(w, h)
-        b.brd = b:CreateTexture(nil, "BACKGROUND")
-        b.brd:SetAllPoints()
-        b.brd:SetColorTexture(0.45, 0.45, 0.50, 0.9)
-        b.tex = b:CreateTexture(nil, "ARTWORK")
-        b.tex:SetPoint("TOPLEFT", 2, -2)
-        b.tex:SetPoint("BOTTOMRIGHT", -2, 2)
-        b:SetScript("OnEnter", function(self) self.brd:SetColorTexture(1, 0.82, 0, 1) end)
-        b:SetScript("OnLeave", function(self) self.brd:SetColorTexture(0.45, 0.45, 0.50, 0.9) end)
-        return b
-    end
-    local function selector(parent, ly, caption, getItems, getId, getLabel, onPick, list)
-        label(parent, 2, ly, caption)
-        local btn = ns.MakeButton(parent, "", ctrlW)
-        btn:SetPoint("TOPLEFT", ctrlX, ly)
-        btn:SetScript("OnClick", function(self)
-            T.OpenMenu(self, getItems(), getId(), onPick)
-        end)
-        list[#list + 1] = function() btn:SetText(getLabel(getId())) end
     end
 
     local function choiceLabel(f, c)
@@ -1051,35 +1095,58 @@ function T.BuildOptions(pg, y, pageW, onApply)
         return L[("LOOK_C_%s_%s"):format(f.as or f.key, c):upper()]
     end
 
+    -- A bar of choices takes the room its longest name needs: beside the label, under it, or not at all.
+    local function segmentFit(items)
+        local longest = 0
+        for _, item in ipairs(items) do longest = math.max(longest, #item.label) end
+        local need = #items * (longest * 6 + 8) + 4
+        if need <= CTRL_W then return "beside" end
+        if need <= cw then return "under" end
+    end
+
+    -- A button that opens the list of choices.
+    local function selector(parent, caption, getItems, getId, getLabel, onPick, list)
+        label(parent, 0, caption)
+        local btn = UI.Button(parent, "", CTRL_W, 22)
+        btn:SetPoint("TOPLEFT", LABEL_W + 6, 0)
+        btn:SetScript("OnClick", function(self)
+            T.OpenMenu(self, getItems(), getId(), onPick, UI)
+        end)
+        UI.Arrow(btn)
+        list[#list + 1] = function() btn:SetText(getLabel(getId())) end
+        return 28
+    end
+
     -- One small button per choice, with the shape drawn on it.
     local function pictures(parent, f, caption, list)
-        label(parent, 2, 0, caption)
         local n = #f.choices
-        local bw = math.min(32, math.floor((colW - ctrlX) / n) - 2)
+        local beside = n * 30 <= CTRL_W
+        local left, at = beside and (LABEL_W + 6) or 0, beside and 0 or -20
+        local room = beside and CTRL_W or cw
+        local bw = math.min(34, math.floor(room / n) - 3)
+        label(parent, 0, caption, not beside and cw or nil)
         local buttons = {}
         for i, c in ipairs(f.choices) do
             local b = CreateFrame("Button", nil, parent)
-            b:SetSize(bw, 22)
-            b:SetPoint("TOPLEFT", ctrlX + (i - 1) * (bw + 2), 0)
-            b.back = b:CreateTexture(nil, "BACKGROUND", nil, -8)
-            b.back:SetAllPoints()
+            b:SetSize(bw, 24)
+            b:SetPoint("TOPLEFT", left + (i - 1) * (bw + 3), at)
+            UI.Box(b, UI.sunken)
             local hl = b:CreateTexture(nil, "HIGHLIGHT")
             hl:SetAllPoints()
             hl:SetColorTexture(1, 1, 1, 0.12)
-            local ink = { 0.85, 0.87, 0.92, 1 }
+            local ink = { 0.82, 0.84, 0.90, 1 }
             if c == "auto" then
-                local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                local fs = UI.Text(b, "A")
                 fs:SetPoint("CENTER")
-                fs:SetText("A")
             elseif f.key == "itemshape" then
                 local pic = b:CreateTexture(nil, "ARTWORK")
                 pic:SetPoint("CENTER")
                 pic:SetSize(16, 16)
                 pic:SetTexture("Interface\\AddOns\\QuestTrackerPro\\Media\\Mask" .. c:sub(1, 1):upper() .. c:sub(2))
             elseif f.key == "barshape" then
-                ns.Shapes.PaintBar({ n = 0 }, b, 3, 7, bw - 6, 8, c, ink, 1, nil, "ARTWORK", 0)
+                ns.Shapes.PaintBar({ n = 0 }, b, 3, 8, bw - 6, 8, c, ink, 1, nil, "ARTWORK", 0)
             else
-                ns.Shapes.Paint({ n = 0 }, b, 4, 3, bw - 8, 16, {
+                ns.Shapes.Paint({ n = 0 }, b, 4, 4, bw - 8, 16, {
                     shape = f.as == "cardcorners" and "round" or c,
                     corners = f.as == "cardcorners" and c or "all",
                     size = 6, fill = ink, layer = "ARTWORK", sub = 0 })
@@ -1096,219 +1163,211 @@ function T.BuildOptions(pg, y, pageW, onApply)
         list[#list + 1] = function()
             local now = value(f.key) or f.def
             for c, b in pairs(buttons) do
-                if c == now then
-                    b.back:SetColorTexture(1, 0.82, 0, 0.55)
-                else
-                    b.back:SetColorTexture(1, 1, 1, 0.08)
-                end
+                b:paint(c == now and { 0.36, 0.29, 0.10, 1 } or UI.sunken, c == now and UI.accent or nil)
             end
         end
+        return beside and 30 or 50
     end
 
-    -- "- value +" over a list of choices in order.
+    -- A slider over a list of choices in order.
     local function steps(parent, f, caption, list)
-        label(parent, 2, 0, caption)
-        local minus = ns.MakeButton(parent, "-", 24)
-        minus:SetPoint("TOPLEFT", ctrlX, 0)
-        local val = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        val:SetPoint("LEFT", minus, "RIGHT", 4, 0)
-        val:SetWidth(38)
-        val:SetJustifyH("CENTER")
-        local plus = ns.MakeButton(parent, "+", 24)
-        plus:SetPoint("LEFT", val, "RIGHT", 4, 0)
-        local function at()
+        label(parent, 0, caption)
+        local sl = UI.Slider(parent, CTRL_W, 1, #f.choices, 1, function(i) return f.choices[i] end,
+            function(i) set(f.key, f.choices[i]) end)
+        sl:SetPoint("TOPLEFT", LABEL_W + 6, -2)
+        list[#list + 1] = function()
             local now = value(f.key) or f.def
             for i, c in ipairs(f.choices) do
-                if c == now then return i end
+                if c == now then sl:Set(i) end
             end
-            return 1
         end
-        minus:SetScript("OnClick", function() set(f.key, f.choices[math.max(1, at() - 1)]) end)
-        plus:SetScript("OnClick", function() set(f.key, f.choices[math.min(#f.choices, at() + 1)]) end)
-        list[#list + 1] = function()
-            local i = at()
-            val:SetText(f.choices[i])
-            minus:SetEnabled(i > 1)
-            plus:SetEnabled(i < #f.choices)
-        end
+        return 28
     end
 
+    -- Colours one click away; the big square opens the game's picker for any other.
+    local PRESETS = { { 0.95, 0.95, 0.95 }, { 0.95, 0.76, 0.25 }, { 0.35, 0.68, 0.96 }, { 0.37, 0.77, 0.42 },
+        { 0.90, 0.33, 0.30 }, { 0.70, 0.52, 0.95 }, { 0.06, 0.07, 0.10 } }
+
+    local function colorRow(parent, f, caption, list)
+        label(parent, 0, caption)
+        local sw = UI.Swatch(parent, 34, 20)
+        sw:SetPoint("TOPLEFT", LABEL_W + 6, -1)
+        sw:HookScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(L.LOOK_PICK_COLOR)
+            GameTooltip:Show()
+        end)
+        sw:HookScript("OnLeave", ns.HideTooltip)
+        sw:SetScript("OnClick", function()
+            local c = value(f.key)
+            if not c then return end
+            local own = current()
+            local id = own and own.id
+            pickerFor = id or "new"
+            T.OpenColorPicker(c[1], c[2], c[3], function(r, g, b)
+                if not id then
+                    -- (the picker reports the colour it opens with: no copy for that)
+                    if same(c, { r, g, b, c[4] }) then return end
+                    id = ensureOwn()
+                    if not id then return end
+                    pickerFor = id
+                end
+                local now = Looks.Value(id, f.key)
+                if now and Looks.Set(id, f.key, { r, g, b, now[4] }) then apply() end
+            end, function()
+                if id and Looks.Set(id, f.key, c) then apply() end
+            end)
+        end)
+        local dot = math.min(18, math.floor((CTRL_W - 40) / #PRESETS) - 2)
+        for i, p in ipairs(PRESETS) do
+            local b = UI.Swatch(parent, dot, dot)
+            b:SetPoint("TOPLEFT", LABEL_W + 46 + (i - 1) * (dot + 2), -2)
+            b.tex:SetColorTexture(p[1], p[2], p[3], 1)
+            b:SetScript("OnClick", function()
+                local c = value(f.key)
+                if c then set(f.key, { p[1], p[2], p[3], c[4] }) end
+            end)
+        end
+        local alpha
+        if f.alpha then
+            alpha = UI.Slider(parent, CTRL_W, 0, 1, 0.05, function(v) return ("%d%%"):format(math.floor(v * 100 + 0.5)) end,
+                function(v)
+                    local c = value(f.key)
+                    if c then set(f.key, { c[1], c[2], c[3], v }) end
+                end)
+            alpha:SetPoint("TOPLEFT", LABEL_W + 6, -24)
+            local lbl = UI.Text(parent, L.LOOK_OPACITY, UI.faint)
+            lbl:SetPoint("TOPRIGHT", parent, "TOPLEFT", LABEL_W, -28)
+        end
+        list[#list + 1] = function()
+            local c = value(f.key)
+            if not c then return end
+            sw.tex:SetColorTexture(c[1], c[2], c[3], 1)
+            if alpha then alpha:Set(c[4]) end
+        end
+        return f.alpha and 48 or 28
+    end
+
+    -- Builds one field's row; returns its height.
     local function fieldRow(parent, f, list)
         local caption = L["LOOK_F_" .. (f.as or f.key):upper()]
         if PICTURES[f.key] then
-            pictures(parent, f, caption, list)
+            return pictures(parent, f, caption, list)
         elseif f.as == "cardsize" then
-            steps(parent, f, caption, list)
+            return steps(parent, f, caption, list)
         elseif f.kind == "color" then
-            label(parent, 2, 0, caption)
-            local sw = swatchButton(parent, 44, 20)
-            sw:SetPoint("TOPLEFT", ctrlX, -1)
-            sw:SetScript("OnClick", function()
-                local c = value(f.key)
-                if not c then return end
-                local own = current()
-                local id = own and own.id
-                pickerFor = id or "new"
-                T.OpenColorPicker(c[1], c[2], c[3], function(r, g, b)
-                    if not id then
-                        -- (the picker reports the colour it opens with: no copy for that)
-                        if same(c, { r, g, b, c[4] }) then return end
-                        id = ensureOwn()
-                        if not id then return end
-                        pickerFor = id
-                    end
-                    local now = Looks.Value(id, f.key)
-                    if now and Looks.Set(id, f.key, { r, g, b, now[4] }) then apply() end
-                end, function()
-                    if id and Looks.Set(id, f.key, c) then apply() end
-                end)
-            end)
-            local pct, minus, plus
-            if f.alpha then
-                local function step(d)
-                    local c = value(f.key)
-                    if c then set(f.key, { c[1], c[2], c[3], math.floor((c[4] + d) * 20 + 0.5) / 20 }) end
-                end
-                minus = ns.MakeButton(parent, "-", 24)
-                minus:SetPoint("LEFT", sw, "RIGHT", 10, 0)
-                minus:SetScript("OnClick", function() step(-0.10) end)
-                pct = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                pct:SetPoint("LEFT", minus, "RIGHT", 4, 0)
-                pct:SetWidth(38)
-                pct:SetJustifyH("CENTER")
-                plus = ns.MakeButton(parent, "+", 24)
-                plus:SetPoint("LEFT", pct, "RIGHT", 4, 0)
-                plus:SetScript("OnClick", function() step(0.10) end)
-            end
-            list[#list + 1] = function()
-                local c = value(f.key)
-                if not c then return end
-                sw.tex:SetColorTexture(c[1], c[2], c[3], 1)
-                if pct then
-                    pct:SetText(("%d%%"):format(math.floor(c[4] * 100 + 0.5)))
-                    minus:SetEnabled(c[4] > 0.001)
-                    plus:SetEnabled(c[4] < 0.999)
-                end
-            end
+            return colorRow(parent, f, caption, list)
         elseif f.kind == "choice" then
-            local function str(c) return choiceLabel(f, c) end
-            selector(parent, 0, caption, function()
-                local out = {}
-                for _, c in ipairs(f.choices) do out[#out + 1] = { id = c, label = str(c) } end
-                return out
-            end, function() return value(f.key) end, str, function(c) set(f.key, c) end, list)
+            local items = {}
+            for _, c in ipairs(f.choices) do items[#items + 1] = { id = c, label = choiceLabel(f, c) } end
+            local fit = segmentFit(items)
+            if not fit then
+                return selector(parent, caption, function() return items end, function() return value(f.key) end,
+                    function(c) return choiceLabel(f, c) end, function(c) set(f.key, c) end, list)
+            end
+            local under = fit == "under"
+            label(parent, 0, caption, under and cw or nil)
+            local seg = UI.Segmented(parent, under and cw or CTRL_W, items, function(c) set(f.key, c) end)
+            seg:SetPoint("TOPLEFT", under and 0 or (LABEL_W + 6), under and -20 or 0)
+            list[#list + 1] = function() seg:Set(value(f.key)) end
+            return under and 48 or 28
         elseif f.kind == "font" then
-            selector(parent, 0, caption, function() return T.FontChoices() end,
+            return selector(parent, caption, function() return T.FontChoices() end,
                 function() return value(f.key) end, function(id) return T.FontLabel(id) end,
                 function(id) set(f.key, id) end, list)
         elseif f.kind == "media" then
-            selector(parent, 0, caption, function() return T.MediaChoices(f.media) end,
+            return selector(parent, caption, function() return T.MediaChoices(f.media) end,
                 function() return value(f.key) end, function(id) return T.MediaLabel(f.media, id) end,
                 function(id) set(f.key, id) end, list)
         elseif f.kind == "num" then
-            label(parent, 2, 0, caption)
-            local minus = ns.MakeButton(parent, "-", 24)
-            minus:SetPoint("TOPLEFT", ctrlX, 0)
-            local val = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-            val:SetPoint("LEFT", minus, "RIGHT", 4, 0)
-            val:SetWidth(38)
-            val:SetJustifyH("CENTER")
-            local plus = ns.MakeButton(parent, "+", 24)
-            plus:SetPoint("LEFT", val, "RIGHT", 4, 0)
-            minus:SetScript("OnClick", function() set(f.key, (value(f.key) or f.def) - (f.step or 1)) end)
-            plus:SetScript("OnClick", function() set(f.key, (value(f.key) or f.def) + (f.step or 1)) end)
+            label(parent, 0, caption)
+            local sl = UI.Slider(parent, CTRL_W, f.min, f.max, f.step or 1, nil, function(v) set(f.key, v) end)
+            sl:SetPoint("TOPLEFT", LABEL_W + 6, -2)
             list[#list + 1] = function()
                 local v = value(f.key)
-                if v == nil then return end
-                val:SetText(tostring(v))
-                minus:SetEnabled(v > f.min)
-                plus:SetEnabled(v < f.max)
+                if v ~= nil then sl:Set(v) end
             end
-        else
-            local check = ns.MakeCheck(parent, -2, 0, caption, function(self)
-                set(f.key, self:GetChecked() and true or false)
-            end)
-            list[#list + 1] = function() check:SetChecked(value(f.key) and true or false) end
+            return 28
         end
+        label(parent, 0, caption, cw - 40)
+        local sw = UI.Switch(parent, function(self) set(f.key, self:GetChecked() and true or false) end)
+        sw:SetPoint("TOPRIGHT", parent, "TOPLEFT", cw, -3)
+        list[#list + 1] = function() sw:SetChecked(value(f.key) and true or false) end
+        return 26
     end
 
     -- Window opacity and "full on mouse-over" belong to the player, whichever look is on.
-    local function playerRows(parent, ly, list)
-        local lbl = label(parent, 2, ly, "")
-        local minus = ns.MakeButton(parent, "-", 24)
-        minus:SetPoint("TOPLEFT", ctrlX, ly)
-        local plus = ns.MakeButton(parent, "+", 24)
-        plus:SetPoint("LEFT", minus, "RIGHT", 4, 0)
-        local function step(d)
-            local s = settings()
-            local a = type(s.themeWindowAlpha) == "number" and s.themeWindowAlpha or 1
-            a = math.max(0.1, math.min(1, math.floor((a + d) * 20 + 0.5) / 20))
-            s.themeWindowAlpha = a < 1 and a or nil
-            apply()
+    local function playerRows(parent, list)
+        local lbl = label(parent, 0, "", cw)
+        local function alphaNow()
+            local a = settings().themeWindowAlpha
+            return type(a) == "number" and a or 1
         end
-        minus:SetScript("OnClick", function() step(-0.10) end)
-        plus:SetScript("OnClick", function() step(0.10) end)
-        ly = ly - 26
-        local hover = ns.MakeCheck(parent, -2, ly, L.THEME_HOVER_FULL, function(self)
+        local sl = UI.Slider(parent, cw, 0.1, 1, 0.05, function(v) return ("%d%%"):format(math.floor(v * 100 + 0.5)) end,
+            function(v)
+                v = math.floor(v * 20 + 0.5) / 20
+                settings().themeWindowAlpha = v < 1 and v or nil
+                apply()
+            end)
+        sl:SetPoint("TOPLEFT", 0, -22)
+        local hoverLbl = label(parent, -46, L.THEME_HOVER_FULL, cw - 40)
+        local hover = UI.Switch(parent, function(self)
             settings().themeHoverFull = self:GetChecked() and true or false
             apply()
         end)
+        hover:SetPoint("TOPRIGHT", parent, "TOPLEFT", cw, -49)
         list[#list + 1] = function()
-            local s = settings()
-            local a = type(s.themeWindowAlpha) == "number" and s.themeWindowAlpha or 1
+            local a = alphaNow()
             lbl:SetText(L.THEME_WINDOW_ALPHA:format(("%d%%"):format(math.floor(a * 100 + 0.5))))
-            minus:SetEnabled(a > 0.101)
-            plus:SetEnabled(a < 0.999)
-            hover:SetChecked(s.themeHoverFull ~= false)
+            sl:Set(a)
+            hover:SetChecked(settings().themeHoverFull ~= false)
             hover:SetEnabled(a < 1)
-            if hover.label then hover.label:SetAlpha(a < 1 and 1 or 0.45) end
+            hover:SetAlpha(a < 1 and 1 or 0.45)
+            hoverLbl:SetAlpha(a < 1 and 1 or 0.45)
         end
-        return ly - 28
+        return 72
     end
 
     local groups = {}
     for _, def in ipairs(Looks.GROUPS) do groups[def.id] = def end
-    local ROW = 25
 
     -- Size and sections: this character's tracker, whichever look is on. A share code takes them along.
     local function layoutRows(f, list)
         local ly = 0
-        local function size(caption, key, fieldName, step, lo, hi, fallback)
-            local lbl = label(f, 2, ly, caption)
-            local minus = ns.MakeButton(f, "-", 24)
-            minus:SetPoint("TOPLEFT", ctrlX, ly)
-            local val = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-            val:SetPoint("LEFT", minus, "RIGHT", 4, 0)
-            val:SetWidth(44)
-            val:SetJustifyH("CENTER")
-            local plus = ns.MakeButton(f, "+", 24)
-            plus:SetPoint("LEFT", val, "RIGHT", 4, 0)
-            local function now()
+        -- (quiet: the change re-skins by itself)
+        local function size(caption, lo, hi, step, now, change, quiet)
+            label(f, ly, caption)
+            local sl = UI.Slider(f, CTRL_W, lo, hi, step, nil, function(v)
+                change(v)
+                if not quiet then apply() end
+            end)
+            sl:SetPoint("TOPLEFT", LABEL_W + 6, ly - 2)
+            list[#list + 1] = function() sl:Set(math.floor(now() + 0.5)) end
+            ly = ly - 28
+        end
+        local function stored(caption, key, fieldName, step, lo, hi, fallback)
+            size(caption, lo, hi, step, function()
                 local C = ns.TrackerShare and ns.TrackerShare.C
                 return settings()[key] or (C and C[fieldName]) or fallback
-            end
-            local function change(d)
-                settings()[key] = math.max(lo, math.min(hi, math.floor(now() + d + 0.5)))
-                apply()
-            end
-            minus:SetScript("OnClick", function() change(-step) end)
-            plus:SetScript("OnClick", function() change(step) end)
-            list[#list + 1] = function() val:SetText(tostring(math.floor(now() + 0.5))) end
-            ly = ly - ROW
+            end, function(v) settings()[key] = v end)
         end
-        size(L.LOOK_WIDTH, "width", "WIDTH", 10, 220, 700, 300)
-        size(L.LOOK_HEIGHT, "maxHeight", "MAX_HEIGHT", 20, 100, 1000, 460)
-        local sections = ns.MakeButton(f, L.LOOK_SECTIONS, 260)
+        local C = ns.TrackerShare and ns.TrackerShare.C
+        if textSizeHere and C and C.setSize then
+            size(L.LOOK_TEXT_SIZE, 10, 18, 1, function() return settings().fontSize or 13 end,
+                function(v) C.setSize(v - (settings().fontSize or 13)) end, true)
+        end
+        stored(L.LOOK_WIDTH, "width", "WIDTH", 10, 220, 700, 300)
+        stored(L.LOOK_HEIGHT, "maxHeight", "MAX_HEIGHT", 20, 100, 1000, 460)
+        local sections = UI.Button(f, L.LOOK_SECTIONS, cw, 24)
         sections:SetPoint("TOPLEFT", 0, ly - 6)
         sections:SetScript("OnClick", function()
             if ns.OpenSectionsWindow then ns.OpenSectionsWindow() end
         end)
         ly = ly - 40
-        local hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        hint:SetPoint("TOPLEFT", 2, ly)
-        hint:SetWidth(colW - 4)
+        local hint = UI.Text(f, L.LOOK_LAYOUT_HINT, UI.dim)
+        hint:SetPoint("TOPLEFT", 0, ly)
+        hint:SetWidth(cw)
         hint:SetJustifyH("LEFT")
-        hint:SetText(L.LOOK_LAYOUT_HINT)
         return ly - 34
     end
     -- Copies one part's shape to the window, title bar, section plates, cards, level badges and bars.
@@ -1328,34 +1387,34 @@ function T.BuildOptions(pg, y, pageW, onApply)
         Looks.Set(id, "barshape", (shape == "scoop" or shape == "step") and "chamfer" or shape)
         apply()
     end
+
     local panels = {}
     -- One panel per part, built the first time it is chosen.
     local function panel(key)
         if panels[key] then return panels[key] end
-        local f = CreateFrame("Frame", nil, pg)
-        f:SetPoint("TOPLEFT", colX, colTop - 24)
+        local f = CreateFrame("Frame", nil, host)
+        f:SetPoint("TOPLEFT", wide and 0 or 12, wide and 0 or -38)
         local list, ly = {}, 0
         if key == "layout" then ly = layoutRows(f, list) end
         local base, rows = ly, {}
         for _, field in ipairs(groups[key] and groups[key].fields or {}) do
-            local row = CreateFrame("Frame", nil, f)
-            row:SetSize(colW, ROW - 1)
-            fieldRow(row, field, list)
+            local r = CreateFrame("Frame", nil, f)
+            local h = fieldRow(r, field, list)
+            r:SetSize(cw, h)
             local used = USED[field.key]
             if used then
-                list[#list + 1] = function() row:SetAlpha(used(value) and 1 or 0.4) end
+                list[#list + 1] = function() r:SetAlpha(used(value) and 1 or 0.4) end
             end
-            rows[#rows + 1] = { row = row, shown = SHOWN[field.key] }
+            rows[#rows + 1] = { row = r, h = h, shown = SHOWN[field.key] }
         end
         local extra
         if key == "window" then
             extra = CreateFrame("Frame", nil, f)
-            extra:SetSize(colW, 1)
-            extra:SetHeight(-playerRows(extra, 0, list))
+            extra:SetSize(cw, playerRows(extra, list))
         end
-        local same = SAME[key] and ns.MakeButton(f, L.LOOK_SHAPE_ALL, 260)
-        if same then
-            same:SetScript("OnClick", function() everywhere(SAME[key]) end)
+        local all = SAME[key] and UI.Button(f, L.LOOK_SHAPE_ALL, cw, 24)
+        if all then
+            all:SetScript("OnClick", function() everywhere(SAME[key]) end)
         end
         -- Stacked again on every refresh: rows that change nothing right now leave no gap.
         local function stack()
@@ -1366,24 +1425,25 @@ function T.BuildOptions(pg, y, pageW, onApply)
                 if on then
                     r.row:ClearAllPoints()
                     r.row:SetPoint("TOPLEFT", 0, at)
-                    at = at - ROW
+                    at = at - r.h
                 end
             end
-            if same then
+            if all then
                 local on = SHOWN[SAME[key] .. "edgew"](value)
-                same:SetShown(on)
+                all:SetShown(on)
                 if on then
-                    same:ClearAllPoints()
-                    same:SetPoint("TOPLEFT", 0, at - 6)
-                    at = at - 32
+                    all:ClearAllPoints()
+                    all:SetPoint("TOPLEFT", 0, at - 6)
+                    at = at - 34
                 end
             end
             if extra then
                 extra:ClearAllPoints()
-                extra:SetPoint("TOPLEFT", 0, at - 8)
-                at = at - 8 - extra:GetHeight()
+                extra:SetPoint("TOPLEFT", 0, at - 10)
+                at = at - 10 - 72
             end
-            f:SetSize(colW, math.max(1, -at))
+            f.height = math.max(1, -at)
+            f:SetSize(cw, f.height)
         end
         f.refresh = function()
             stack()
@@ -1393,35 +1453,23 @@ function T.BuildOptions(pg, y, pageW, onApply)
         return f
     end
 
-    local partTitle = pg:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    partTitle:SetPoint("TOPLEFT", colX, colTop)
-    local note = pg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    note:SetJustifyH("LEFT")
-    note:SetTextColor(0.72, 0.74, 0.80)
-    note:SetWidth(colW)
-
     updaters[#updaters + 1] = function()
         partTitle:SetText(L["LOOK_E_" .. element:upper()])
-        for key, chip in pairs(chips) do
-            if chip.LockHighlight then
-                if key == element then chip:LockHighlight() else chip:UnlockHighlight() end
-            end
-        end
+        for key, b in pairs(chips) do b:SetOn(key == element) end
         for key, f in pairs(panels) do
             if key ~= element then f:Hide() end
         end
         local f = panel(element)
         f:Show()
         f.refresh()
-        note:ClearAllPoints()
-        note:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -8)
-        note:SetText(L.LOOK_COPY_NOTE)
-        note:SetShown(current() == nil and element ~= "layout")
+        if scroll and side.element ~= element then scroll:SetVerticalScroll(0) end
+        side.element = element
+        if scroll then scroll:Fit(f.height) end
+        if not wide then side:SetHeight(f.height + 46) end
     end
     updaters[#updaters + 1] = function()
         local curId = settings().theme or "auto"
         if curId ~= "auto" and not T.IsThemeAvailable(curId) then curId = "auto" end
-        activeLbl:SetText(T.ThemeLabel(curId))
         for _, card in ipairs(cards) do
             paintCardLook(card, T.Resolve(card.themeId, true), card.themeId == curId)
         end
@@ -1433,10 +1481,9 @@ function T.BuildOptions(pg, y, pageW, onApply)
     end
     pg.refreshTheme()
 
-    -- The page is as tall as the tallest panel needs.
+    if wide then return math.min(leftBottom, top - STAGE_H - 6) end
+    -- (narrow: the page is as tall as the longest panel needs)
     local rows = 0
     for _, def in ipairs(Looks.GROUPS) do rows = math.max(rows, #def.fields) end
-    local rightH = 24 + rows * ROW + 68
-    if wide then return math.min(leftBottom, top - rightH) end
-    return leftBottom - rightH
+    return leftBottom - (46 + rows * 40 + 80)
 end
