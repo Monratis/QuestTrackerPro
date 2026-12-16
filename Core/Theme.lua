@@ -1908,7 +1908,8 @@ do
         menu.sf:SetScrollChild(menu.child)
     end
 
-    local function openMenu(anchor, items, currentId, onPick)
+    -- skin: { bg, line } to draw the menu in, else the look's colours.
+    local function openMenu(anchor, items, currentId, onPick, skin)
         ensureMenu()
         if menu:IsShown() and activeAnchor == anchor then
             closeMenu()
@@ -1942,6 +1943,12 @@ do
         local mw = math.max(anchor:GetWidth() or 190, 190)
         local mh = visible * rowH + 8
         local needScroll = count > maxVisible
+        if skin and menu.SetBackdrop then
+            menu:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8",
+                edgeSize = 1 })
+            menu:SetBackdropColor(skin.bg[1], skin.bg[2], skin.bg[3], 1)
+            menu:SetBackdropBorderColor(skin.line[1], skin.line[2], skin.line[3], 1)
+        end
         menu:SetSize(mw + (needScroll and 16 or 0), mh)
         menu.sf:ClearAllPoints()
         menu.sf:SetPoint("TOPLEFT", 4, -4)

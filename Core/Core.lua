@@ -519,10 +519,24 @@ local WIDTH, HEIGHT = 420, 488
 
 local function createOptionsWindow()
     ns.InitDB()
-    local f = CreateFrame("Frame", "QuestTrackerProOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
-    -- With the game's settings panel this window is the look editor alone: two columns side by side.
+    -- With the game's settings panel this window is the look editor alone: parts, sample and settings side by
+    -- side, in its own flat frame (it does not put on the look being edited).
     local look = ns.settingsCategory ~= nil
-    f:SetSize(look and 880 or WIDTH, look and 640 or HEIGHT)
+    local f = CreateFrame("Frame", "QuestTrackerProOptionsFrame", UIParent,
+        not (look and ns.LookUI) and "BasicFrameTemplateWithInset" or nil)
+    f:SetSize(look and 920 or WIDTH, look and 624 or HEIGHT)
+    local UI = look and ns.LookUI
+    if UI then
+        UI.Box(f, UI.bg, UI.line)
+        local bar = f:CreateTexture(nil, "BACKGROUND", nil, -5)
+        bar:SetPoint("TOPLEFT", 1, -1)
+        bar:SetPoint("TOPRIGHT", -1, -1)
+        bar:SetHeight(26)
+        bar:SetColorTexture(UI.panel[1], UI.panel[2], UI.panel[3], 1)
+        f.CloseButton = UI.Button(f, "x", 22, 20)
+        f.CloseButton:SetPoint("TOPRIGHT", -4, -4)
+        f.CloseButton:SetScript("OnClick", function() f:Hide() end)
+    end
     local pos = ns.db.windowPos
     if pos then
         f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
@@ -544,7 +558,7 @@ local function createOptionsWindow()
     tinsert(UISpecialFrames, "QuestTrackerProOptionsFrame")
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    title:SetPoint("TOP", 8, -5)
+    title:SetPoint("TOP", 8, UI and -8 or -5)
     title:SetText(L.TITLE)
     local logo = f:CreateTexture(nil, "ARTWORK")
     logo:SetSize(16, 16)
@@ -555,9 +569,9 @@ local function createOptionsWindow()
     page:SetPoint("TOPLEFT", 0, -28)
     page:SetPoint("BOTTOMRIGHT", 0, 0)
     if settingsSpec and settingsSpec.build then
-        settingsSpec.build(page, look and 846 or nil)
+        settingsSpec.build(page, look and 886 or nil)
     end
-    if ns.Theme and ns.Theme.RegisterDialog then
+    if not UI and ns.Theme and ns.Theme.RegisterDialog then
         ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset })
     end
     optionsWindow = f

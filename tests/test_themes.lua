@@ -784,7 +784,7 @@ do
         GetFontOutlineFlag = function() return "OUTLINE" end,
         GetFontUseShadow = function() return false end,
     }
-    local ns = loadAddon({ "Locales.lua", "Core.lua", "Prices.lua", "Shapes.lua", "Theme.lua", "Looks.lua", "LookEditor.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" })
+    local ns = loadAddon({ "Locales.lua", "Core.lua", "Prices.lua", "Shapes.lua", "Theme.lua", "Looks.lua", "LookWidgets.lua", "LookEditor.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" })
     fireEvent("ADDON_LOADED", "QuestTrackerPro")
     fireEvent("PLAYER_LOGIN")
     flushTimers()
@@ -1267,7 +1267,7 @@ do
     resetEnvironment()
     _G.QuestTrackerProNodes = nil
     local ns = loadAddon({ "Locales.lua", "Core.lua", "Prices.lua", "Shapes.lua", "Theme.lua", "ThemeLooks.lua", "Looks.lua",
-        "LookEditor.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" })
+        "LookWidgets.lua", "LookEditor.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" })
     fireEvent("ADDON_LOADED", "QuestTrackerPro")
     fireEvent("PLAYER_LOGIN")
     flushTimers()
