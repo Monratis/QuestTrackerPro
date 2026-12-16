@@ -88,6 +88,11 @@ function C.logQuestBody(y, e)
     end
     if t0 then t0 = C.perfLap("card/title", t0) end
     if e.where and not C.noQuestZone then sub(L.QT_QUEST_IN:format(e.where), C.dim) end
+    -- Where to go for what is still to do (a finished quest says it under "Ready to turn in").
+    if C.loc and C.loc.all and not e.complete then
+        local at = C.locText(id, "objective")
+        if at then sub(at, C.loc.color, { icon = C.arrow, iconSize = 9, iconColor = C.loc.color }) end
+    end
     -- Party members on it too: their names in class colours (hover the quest: their progress).
     local with = C.partyWith(id, party)
     if with then sub(("|T%s:11:11|t %s"):format(C.partyIcon, with), C.dim) end
@@ -142,8 +147,15 @@ function C.logQuestBody(y, e)
         local npcNames = type(by) == "table" and names(QDB.Npc, by[1]) or ""
         local who = type(by) == "table" and (npcNames ~= "" and npcNames or names(QDB.Object, by[2])) or ""
         if C.noTurnIn then who = "" end
-        sub(L.QT_COMPLETE .. (who ~= "" and ("  |cff8f949e" .. who .. "|r") or ""), C.poi and C.dim or C.done,
-            C.poi and { markW = 8 } or { icon = C.check })
+        local at = C.locText and C.locText(id, "turnin")
+        local tail = ""
+        if at and C.loc.after then
+            local c = C.loc.color
+            tail = ("  |cff%02x%02x%02x%s|r"):format(c[1] * 255, c[2] * 255, c[3] * 255, at)
+        end
+        sub(L.QT_COMPLETE .. (who ~= "" and ("  |cff8f949e" .. who .. "|r") or "") .. tail,
+            C.poi and C.dim or C.done, C.poi and { markW = 8 } or { icon = C.check })
+        if at and not C.loc.after then sub(at, C.loc.color, { icon = C.arrow, iconSize = 9, iconColor = C.loc.color }) end
         return C.addTimerLine(y, ind, id, info.title, addLine)
     end
     if t0 then t0 = C.perfLap("card/journal, step", t0) end

@@ -255,6 +255,11 @@ function C.renderBody()
             local nameH = math.ceil(l.text:GetStringHeight())
             l:SetHeight(nameH)
             y = top + nameH + C.LINE_GAP + 1
+            local at = advice.quests[1] and C.locText and C.locText(advice.quests[1].id, "turnin")
+            if at then
+                y, l = addLine(y, ind, at, FONT_TEXT, C.loc.color, { flat = true })
+                l.kind, l.advice = "turnin", advice
+            end
             for _, q in ipairs(advice.quests) do
                 y, l = addLine(y, ind, q.title, FONT_TEXT, C.text, { icon = C.check, iconSize = 11, iconColor = C.done })
                 l.kind, l.advice = "turnin", advice
@@ -472,6 +477,12 @@ function C.renderBody()
             icon = r.inside and C.portal or C.avail, iconSize = 13,
             right = r.level and tostring(r.level) or nil })
         l.kind, l.questID, l.title, l.take = "avail", r.id, r.name, r
+        local at = C.loc and C.loc.all and not r.inside and C.locText(r.id, "giver")
+        if at then
+            y, l = addLine(y, C.markW, at, FONT_TEXT, C.loc.color, { icon = C.arrow, iconSize = 9,
+                iconColor = C.loc.color })
+            l.kind, l.questID, l.title, l.take = "avail", r.id, r.name, r
+        end
         local sub = (r.leads and L.QT_LEADS_TO:format(r.leads)) or r.loot
         if sub then
             y, l = addLine(y, C.markW, sub, FONT_TEXT, C.dim, { icon = C.arrow, iconSize = 9, iconColor = C.dim })

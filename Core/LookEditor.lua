@@ -90,6 +90,9 @@ for _, p in ipairs(PARTS) do
     SHOWN[p .. "corners"], SHOWN[p .. "size"], SHOWN[p .. "edgew"] = cornered, cornered, on
 end
 
+local function locOn(get) return get("loc") ~= "off" end
+SHOWN.locpos, SHOWN.loczone, SHOWN.loccoords, SHOWN.locdist, SHOWN.loccol = locOn, locOn, locOn, locOn, locOn
+
 -- Fields picked by clicking a small drawing of each choice.
 local PICTURES = { barshape = true, itemshape = true }
 for _, p in ipairs(PARTS) do PICTURES[p .. "shape"], PICTURES[p .. "corners"] = true, true end
@@ -98,8 +101,8 @@ for _, p in ipairs(PARTS) do PICTURES[p .. "shape"], PICTURES[p .. "corners"] = 
 -- The sample tracker: drawn from the knobs the tracker itself reads, its parts clickable
 ---------------------------------------------------------------------------
 
-local ELEMENTS = { "window", "head", "sec", "card", "quest", "obj", "bar", "text", "fx", "layout" }
-local DEPTH = { window = 0, card = 1, head = 2, sec = 2, quest = 3, obj = 3, bar = 4 }
+local ELEMENTS = { "window", "head", "sec", "card", "quest", "loc", "obj", "bar", "text", "fx", "layout" }
+local DEPTH = { window = 0, card = 1, head = 2, sec = 2, quest = 3, obj = 3, loc = 3, bar = 4 }
 
 -- box: the frame to draw in. resolve() returns the theme; selected() the chosen part; pick(key) on a click.
 -- Returns paint().
@@ -438,6 +441,20 @@ local function newPreview(box, boxW, resolve, selected, pick)
             return ox + 11
         end
 
+        -- Where to go, as the location settings write it (a sample).
+        local function place()
+            local o, parts = t.loc, {}
+            if o.zone then parts[#parts + 1] = L.THEME_PREVIEW_ZONE end
+            if o.coords then parts[#parts + 1] = "52, 28" end
+            if o.dist then parts[#parts + 1] = L.QT_LOC_YARDS:format(340) end
+            return table.concat(parts, "  ")
+        end
+        local function placeLine(tx)
+            text(place(), textSize, t.loc.color, tx + 11, y, right - tx - 11, nil, "text")
+            region("loc", tx, y - 1, right - tx, textSize + 2)
+            y = y + textSize + lineGap + 2
+        end
+
         local function objective(str, tx, frac)
             local count
             if t.countRight then
@@ -491,6 +508,7 @@ local function newPreview(box, boxW, resolve, selected, pick)
                 region("quest", tx, y - 1, right - tx, textSize + 2)
                 y = y + textSize + lineGap + 2
             end
+            if t.loc and t.loc.all then placeLine(tx) end
             objective(L.THEME_PREVIEW_OBJ, tx, 0.375)
             line(L.LOOK_SAMPLE_DONE, t.dim, tx, true)
         end)
@@ -501,8 +519,14 @@ local function newPreview(box, boxW, resolve, selected, pick)
                 region("obj", tx, y - 2, right - tx, textSize + 4)
                 y = y + textSize + lineGap + 2
             else
-                line(L.QT_COMPLETE .. (t.noTurnIn and "" or "  |cff8f949eMarshal Dughan|r"), t.done, tx, true)
+                local tail = ""
+                if t.loc and t.loc.after then
+                    local c = t.loc.color
+                    tail = ("  |cff%02x%02x%02x%s|r"):format(c[1] * 255, c[2] * 255, c[3] * 255, place())
+                end
+                line(L.QT_COMPLETE .. (t.noTurnIn and "" or "  |cff8f949eMarshal Dughan|r") .. tail, t.done, tx, true)
             end
+            if t.loc and not (t.loc.after and not t.poi) then placeLine(tx) end
         end)
         y = y + (lay.sectionGap or 4)
         section(L.LOOK_SAMPLE_SEC, 1)
