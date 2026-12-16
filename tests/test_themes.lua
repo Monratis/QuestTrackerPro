@@ -1297,7 +1297,7 @@ do
     values.accent = { 1, 0, 0, 1 }
     values.questgap, values.font = 9, "lsm:Friz; =!% Test"
     local code = Looks.Encode("Zażółć !;= look", values)
-    check(code:match("^QTP1!") ~= nil and not code:find("%s") and not code:find("|"), "The code is one plain word")
+    check(code:match("^QTP2!![%w_%-]+!%x+$") ~= nil, "The code is one plain word")
     local name, back = Looks.Decode(code)
     checkEq(name, "Zażółć !;= look", "The name survives the code")
     checkColor(back.accent, 1, 0, 0, 1, "A colour survives the code")
@@ -1312,8 +1312,55 @@ do
     checkEq(why(""), "empty", "Nothing pasted")
     checkEq(why("hello"), "format", "Not a code")
     checkEq(why(code:sub(1, #code - 60)), "damaged", "A code cut short")
-    checkEq(why((code:gsub("questgap=9", "questgap=8"))), "damaged", "A changed code")
-    checkEq(why((code:gsub("^QTP1", "QTP2"))), "version", "A newer version's code")
+    local swapped = code:sub(11, 11) == "A" and "B" or "A"
+    checkEq(why(code:sub(1, 10) .. swapped .. code:sub(12)), "damaged", "A changed code")
+    checkEq(why((code:gsub("^QTP2", "QTP3"))), "version", "A newer version's code")
+
+    -- Only what differs from the defaults travels.
+    local plain = Looks.Encode("Plain", {})
+    check(#plain < 30, "A look of defaults is a tiny code: " .. #plain)
+    local small = Looks.Encode("Red", { accent = { 1, 0, 0, 1 }, questgap = 9, strike = true })
+    check(#small < 40, "Three changes stay short: " .. #small)
+    check(select(2, Looks.Decode(small)).strike == true, "A flag survives the code")
+    checkEq(select(2, Looks.Decode(plain)).headh, 24, "Defaults come back")
+
+    -- The format is fixed: this code must mean the same in every later version.
+    local pinName, pin, pinLayout = Looks.Decode("QTP2!!A1Bpbg8CBQEBCgFAAfQBAoL_AACZFZ4bAP8AJQNFSgRyYWlkUQVhcmlhbA!8cb7a5")
+    checkEq(pinName, "Pin", "The pinned code's name")
+    check(pin.frame == "thin" and pin.card == "box" and pin.headh == 30 and pin.strike and pin.font == "arial"
+        and pin.bartex == "raid", "Its choices, numbers, flags and names")
+    checkColor(pin.bg, 1, 0, 0, 0.6, "A see-through colour", 0.003)
+    checkColor(pin.accent, 0, 1, 0, 1, "An opaque colour")
+    check(pinLayout.order[1] == "log" and pinLayout.order[2] == "weekly" and pinLayout.hidden.shop
+        and pinLayout.width == 320 and pinLayout.height == 500, "Its layout")
+
+    -- A whole look fits one chat line, and comes back as it was.
+    for _, id in ipairs({ "minimal", "classic", "slatecard" }) do
+        q.theme = id
+        local snap = Looks.Snapshot(T.Resolve())
+        local full = Looks.Encode("My " .. id, snap)
+        check(#full <= 255, "A whole look's code is short: " .. id .. " " .. #full)
+        local _, got = Looks.Decode(full)
+        check(Looks.Encode("My " .. id, got) == full, "and survives the round trip: " .. id)
+    end
+    q.theme = "auto"
+    checkEq(#Looks.WIRE, (function()
+        local n = 0
+        for _ in pairs(Looks.FIELDS) do n = n + 1 end
+        return n
+    end)(), "Every field has a number in the code format")
+    for _, key in ipairs(Looks.WIRE) do check(Looks.FIELDS[key] ~= nil, "A known field: " .. key) end
+
+    -- A code from 1.0.0.174 is still read.
+    local function sum(s)
+        local h = 7
+        for i = 1, #s do h = (h * 31 + s:byte(i)) % 16777216 end
+        return ("%06x"):format(h)
+    end
+    local text = "Old!accent=ff0000ff;questgap=9;card=framed;@width=320"
+    local oldName, oldValues, oldLayout = Looks.Decode("QTP1!" .. text .. "!" .. sum(text))
+    checkEq(oldName, "Old", "An old code's name")
+    check(oldValues.questgap == 9 and oldValues.card == "framed" and oldLayout.width == 320, "and what it says")
     checkEq(why(string.rep("x", 20000)), "format", "Far too long")
 
     -- What a code says is checked: it cannot reach outside the fields and their limits.

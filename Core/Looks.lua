@@ -12,7 +12,7 @@ Looks.MAX = 30              -- looks kept
 Looks.NAME_MAX = 24         -- characters of a name
 Looks.CODE_MAX = 4000       -- bytes of a pasted code
 
-local VERSION = "QTP1"
+local VERSION = "QTP2"
 local MEDIA = "Interface\\AddOns\\QuestTrackerPro\\Media\\"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local TOOLTIP_EDGE = "Interface\\Tooltips\\UI-Tooltip-Border"
@@ -593,11 +593,231 @@ function Looks.Snapshot(t)
 end
 
 ---------------------------------------------------------------------------
--- Share codes: QTP1!name!key=value;...!checksum
+-- Share codes: QTP2!!<base64>!<checksum>
+--
+-- Binary, in URL-safe base64, holding only what differs from the fields' defaults:
+--   name (length, bytes), the sharer's layout (flags, then what they say), then one entry per changed field:
+--   its number in WIRE, and its value (nothing for a flag: it is the opposite of the default).
+-- The numbers in WIRE and WIRE_SECTIONS, the order of a field's choices and the defaults are part of the
+-- format: only ever add at the end. Entries go in ascending order, so a field added later comes last and an
+-- older addon stops there, keeping the rest.
+-- QTP1 codes (1.0.0.174: name!key=value;...!checksum) are still read.
 ---------------------------------------------------------------------------
 
-local function escape(s)
-    return (s:gsub("[^%w_%-%.]", function(c) return ("%%%02X"):format(c:byte()) end))
+local WIRE = {
+    "frame", "bg", "bgtex", "border", "edge", "pad",
+    "headface", "headsize", "headol", "title", "headalign", "headicon", "headcount", "head", "band", "bandtex",
+    "bandgrad", "band2", "headline", "line", "headh",
+    "sec", "secface", "secfont", "secsize", "secol", "accent", "rule", "plate", "secalign", "seccount", "secicon",
+    "caps", "secdim", "secgap", "headgap",
+    "card", "cardbg", "cardtex", "cardgrad", "cardbg2", "cardedge", "cardstripe", "cardtint", "cardall", "cardin",
+    "cardpad", "questgap",
+    "mark", "titleface", "titlesize", "titleol", "quest", "done", "level", "questzone", "turnin", "abandon",
+    "abandonhover", "hoverwhite", "hover",
+    "objface", "textsize", "objol", "obj", "dim", "bullet", "check", "strike", "countright", "indent", "linegap",
+    "bar", "bartex", "barown", "barfill", "bargrad", "bar2", "barbg", "barh",
+    "font", "outline", "shadow", "text", "warn", "info", "shop",
+    "smooth", "flash", "pulse", "combatalpha",
+}
+local WIRE_SECTIONS = { "weekly", "important", "turnin", "missable", "log", "pickup", "next", "dungeons", "tracked",
+    "shop" }
+Looks.WIRE = WIRE
+local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+local function checksum(s)
+    local h = 7
+    for i = 1, #s do h = (h * 31 + s:byte(i)) % 16777216 end
+    return ("%06x"):format(h)
+end
+
+local function toBase64(data)
+    local out = {}
+    for i = 1, #data, 3 do
+        local a, b, c = data:byte(i, i + 2)
+        local n = a * 65536 + (b or 0) * 256 + (c or 0)
+        for k = 1, c and 4 or (b and 3 or 2) do
+            local d = math.floor(n / 64 ^ (4 - k)) % 64
+            out[#out + 1] = B64:sub(d + 1, d + 1)
+        end
+    end
+    return table.concat(out)
+end
+
+local function fromBase64(s)
+    if s:find("[^A-Za-z0-9_%-]") then return nil end
+    local out, n, have = {}, 0, 0
+    for ch in s:gmatch(".") do
+        n, have = n * 64 + B64:find(ch, 1, true) - 1, have + 6
+        if have >= 8 then
+            have = have - 8
+            out[#out + 1] = string.char(math.floor(n / 2 ^ have))
+            n = n % 2 ^ have
+        end
+    end
+    return table.concat(out)
+end
+
+local function byte(x) return math.floor(math.max(0, math.min(1, x)) * 255 + 0.5) end
+
+local function same(f, a, b)
+    if f.kind ~= "color" then return a == b end
+    return byte(a[1]) == byte(b[1]) and byte(a[2]) == byte(b[2]) and byte(a[3]) == byte(b[3])
+        and byte(a[4] or 1) == byte(b[4] or 1)
+end
+
+-- The sections the tracker knows, and the limits of its size (Tracker/Base.lua).
+local function sectionKeys()
+    local C = ns.TrackerShare and ns.TrackerShare.C
+    local known = {}
+    for _, key in ipairs(C and C.SECTIONS or {}) do known[key] = true end
+    return known
+end
+
+local function sectionNumbers(keys)
+    local known, number, out = sectionKeys(), {}, {}
+    for i, key in ipairs(WIRE_SECTIONS) do number[key] = i end
+    for _, key in ipairs(keys) do
+        if known[key] and number[key] then out[#out + 1] = number[key] end
+    end
+    return out
+end
+
+-- layout (optional): { order = { keys }, hidden = { [key] = true }, width, height } - the sharer's tracker.
+function Looks.Encode(name, values, layout)
+    local v = Looks.Clean(values)
+    local out = {}
+    local function put(n) out[#out + 1] = string.char(n) end
+    local function str(s)
+        put(#s)
+        out[#out + 1] = s
+    end
+
+    str(Looks.CleanName(name))
+
+    local order, hidden, width, height
+    if layout then
+        local keys = {}
+        for key, on in pairs(layout.hidden or {}) do
+            if on then keys[#keys + 1] = key end
+        end
+        hidden = sectionNumbers(keys)
+        table.sort(hidden)
+        order = sectionNumbers(layout.order or {})
+        if #order == 0 then order = nil end
+        width = type(layout.width) == "number" and math.max(0, math.min(65535, math.floor(layout.width + 0.5))) or nil
+        height = type(layout.height) == "number" and math.max(0, math.min(65535, math.floor(layout.height + 0.5)))
+            or nil
+    end
+    put((order and 1 or 0) + (hidden and 2 or 0) + (width and 4 or 0) + (height and 8 or 0))
+    for _, list in ipairs({ order or false, hidden or false }) do
+        if list then
+            put(#list)
+            for _, n in ipairs(list) do put(n) end
+        end
+    end
+    for _, size in ipairs({ width or false, height or false }) do
+        if size then
+            put(math.floor(size / 256))
+            put(size % 256)
+        end
+    end
+
+    for number, key in ipairs(WIRE) do
+        local f, x = FIELDS[key], v[key]
+        if not same(f, x, f.def) then
+            if f.kind == "color" then
+                -- (an opaque colour needs no alpha byte: the number's high bit says one follows)
+                local a = byte(x[4] or 1)
+                put(a < 255 and number + 128 or number)
+                put(byte(x[1]))
+                put(byte(x[2]))
+                put(byte(x[3]))
+                if a < 255 then put(a) end
+            else
+                put(number)
+                if f.kind == "choice" then
+                    for i, c in ipairs(f.choices) do
+                        if c == x then put(i) end
+                    end
+                elseif f.kind == "num" then
+                    put(x + 128)
+                elseif f.kind ~= "flag" then
+                    str(x)
+                end
+            end
+        end
+    end
+
+    local body = toBase64(table.concat(out))
+    -- (the empty second part keeps the shape of a QTP1 code: an older addon says "newer version", not "damaged")
+    return VERSION .. "!!" .. body .. "!" .. checksum("!" .. body)
+end
+
+-- name, values, layout out of the bytes of a QTP2 code; nothing when they end too soon.
+local function unpackData(data)
+    local at = 1
+    local function get()
+        local b = data:byte(at)
+        if not b then error("short", 0) end
+        at = at + 1
+        return b
+    end
+    local function str()
+        local n = get()
+        if at + n - 1 > #data then error("short", 0) end
+        local s = data:sub(at, at + n - 1)
+        at = at + n
+        return s
+    end
+
+    local name = str()
+    local known, layout = sectionKeys(), nil
+    local function list()
+        local out, seen = {}, {}
+        for _ = 1, get() do
+            local key = WIRE_SECTIONS[get()]
+            if key and known[key] and not seen[key] then
+                out[#out + 1] = key
+                seen[key] = true
+            end
+        end
+        return out
+    end
+    local flags = get()
+    local function has(bitValue) return math.floor(flags / bitValue) % 2 == 1 end
+    local function size() return math.max(100, math.min(1000, get() * 256 + get())) end
+    if flags > 0 then layout = {} end
+    if has(1) then layout.order = list() end
+    if has(2) then
+        layout.hidden = {}
+        for _, key in ipairs(list()) do layout.hidden[key] = true end
+    end
+    if has(4) then layout.width = size() end
+    if has(8) then layout.height = size() end
+
+    local values = {}
+    while at <= #data do
+        local n = get()
+        local alpha = n >= 128
+        local f = FIELDS[WIRE[n % 128]]
+        -- (a field of a newer addon: it and all after it are unknown)
+        if not f then break end
+        local x
+        if f.kind == "color" then
+            local r, g, b = get(), get(), get()
+            x = { r / 255, g / 255, b / 255, (alpha and get() or 255) / 255 }
+        elseif f.kind == "flag" then
+            x = not f.def
+        elseif f.kind == "choice" then
+            x = f.choices[get()]
+        elseif f.kind == "num" then
+            x = get() - 128
+        else
+            x = str()
+        end
+        values[f.key] = x
+    end
+    return name, values, layout
 end
 
 local function unescape(s)
@@ -608,19 +828,6 @@ local function checksum(s)
     local h = 7
     for i = 1, #s do h = (h * 31 + s:byte(i)) % 16777216 end
     return ("%06x"):format(h)
-end
-
-local function byte(x) return math.floor(math.max(0, math.min(1, x)) * 255 + 0.5) end
-
-local function write(f, v)
-    if f.kind == "color" then
-        return ("%02x%02x%02x%02x"):format(byte(v[1]), byte(v[2]), byte(v[3]), byte(v[4] or 1))
-    elseif f.kind == "flag" then
-        return v and "1" or "0"
-    elseif f.kind == "font" or f.kind == "media" then
-        return escape(v)
-    end
-    return tostring(v)
 end
 
 local function read(f, s)
@@ -639,53 +846,8 @@ local function read(f, s)
     return s
 end
 
--- The sections the tracker knows, and the limits of its size (Tracker/Base.lua).
-local function sectionKeys()
-    local C = ns.TrackerShare and ns.TrackerShare.C
-    local known = {}
-    for _, key in ipairs(C and C.SECTIONS or {}) do known[key] = true end
-    return known
-end
-
--- layout (optional): { order = { keys }, hidden = { [key] = true }, width, height } - the sharer's tracker.
-function Looks.Encode(name, values, layout)
-    local v = Looks.Clean(values)
-    local parts = {}
-    for _, f in ipairs(ORDER) do
-        parts[#parts + 1] = f.key .. "=" .. write(f, v[f.key])
-    end
-    if layout then
-        local known, order, hidden = sectionKeys(), {}, {}
-        for _, key in ipairs(layout.order or {}) do
-            if known[key] then order[#order + 1] = key end
-        end
-        for key, on in pairs(layout.hidden or {}) do
-            if on and known[key] then hidden[#hidden + 1] = key end
-        end
-        table.sort(hidden)
-        if #order > 0 then parts[#parts + 1] = "@order=" .. table.concat(order, ".") end
-        parts[#parts + 1] = "@hidden=" .. table.concat(hidden, ".")
-        if type(layout.width) == "number" then parts[#parts + 1] = "@width=" .. math.floor(layout.width + 0.5) end
-        if type(layout.height) == "number" then parts[#parts + 1] = "@height=" .. math.floor(layout.height + 0.5) end
-    end
-    local head = escape(Looks.CleanName(name)) .. "!" .. table.concat(parts, ";")
-    return VERSION .. "!" .. head .. "!" .. checksum(head)
-end
-
--- name, values from a pasted code; else nil and why: "empty", "format", "version" (made by a newer addon) or
--- "damaged" (cut short or changed).
-function Looks.Decode(code)
-    if type(code) ~= "string" or code == "" then return nil, "empty" end
-    if #code > Looks.CODE_MAX * 2 then return nil, "format" end
-    code = code:gsub("%s+", "")
-    if code == "" then return nil, "empty" end
-    if #code > Looks.CODE_MAX then return nil, "format" end
-    local ver, name, body, sum = code:match("^(QTP%d+)!([^!]*)!([^!]*)!(%x+)$")
-    if not ver then
-        return nil, code:match("^QTP%d+!") and "damaged" or "format"
-    end
-    if ver ~= VERSION then return nil, "version" end
-    if checksum(name .. "!" .. body) ~= sum:lower() then return nil, "damaged" end
+-- name, values, layout of a QTP1 body.
+local function unpackText(name, body)
     local values = {}
     for key, s in body:gmatch("([%w_]+)=([^;]*)") do
         local f = FIELDS[key]
@@ -715,5 +877,31 @@ function Looks.Decode(code)
             if n then layout[key] = math.max(100, math.min(1000, n)) end
         end
     end
-    return Looks.CleanName(unescape(name)), Looks.Clean(values), layout
+    return unescape(name), values, layout
+end
+
+-- name, values, layout from a pasted code; else nil and why: "empty", "format", "version" (made by a newer
+-- addon) or "damaged" (cut short or changed).
+function Looks.Decode(code)
+    if type(code) ~= "string" or code == "" then return nil, "empty" end
+    if #code > Looks.CODE_MAX * 2 then return nil, "format" end
+    code = code:gsub("%s+", "")
+    if code == "" then return nil, "empty" end
+    if #code > Looks.CODE_MAX then return nil, "format" end
+    local ver, name, body, sum = code:match("^(QTP%d+)!([^!]*)!([^!]*)!(%x+)$")
+    if not ver then
+        return nil, code:match("^QTP%d+!") and "damaged" or "format"
+    end
+    if ver ~= VERSION and ver ~= "QTP1" then return nil, "version" end
+    if checksum(name .. "!" .. body) ~= sum:lower() then return nil, "damaged" end
+    local values, layout
+    if ver == "QTP1" then
+        name, values, layout = unpackText(name, body)
+    else
+        local data = fromBase64(body)
+        local ok, a, b, c = pcall(unpackData, data or "")
+        if not ok then return nil, "damaged" end
+        name, values, layout = a, b, c
+    end
+    return Looks.CleanName(name), Looks.Clean(values), layout
 end
