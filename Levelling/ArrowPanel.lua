@@ -306,6 +306,11 @@ function AP.Menu(owner, step)
     QT.skin(menu)
     -- (a menu over the game: the theme's colours, but solid, with an edge, so it stands out from the world)
     menu:SetBackdropColor(C.bg[1], C.bg[2], C.bg[3], 0.95)
+    local solid = C.border or C.accent
+    if menu.qtpShaped then
+        ns.Shapes.Recolor(menu, { C.bg[1], C.bg[2], C.bg[3], 0.95 },
+            { solid[1], solid[2], solid[3], math.max(0.6, solid[4] or 1) })
+    end
     if menu.SetBackdropBorderColor then
         local e = C.border or C.accent
         menu:SetBackdropBorderColor(e[1], e[2], e[3], math.max(0.6, e[4] or 1))

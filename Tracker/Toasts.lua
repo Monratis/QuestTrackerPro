@@ -320,6 +320,8 @@ function makeToasts()
     function C.skinToasts()
         if not toastFrame then return end
         local hi = (C.backdrop and C.backdrop.headerInset) or 1
+        -- (a shaped window's corners: the stripe steps in further)
+        local side = C.backdrop and C.backdrop.stripeInset or hi
         local bAlpha = math.max(0.35, C.border[4] or 0.35)
         local lum = (C.border[1] or 0) + (C.border[2] or 0) + (C.border[3] or 0)
         local brd = (lum < 0.25 or (C.border[4] or 0) < 0.12) and { 1, 1, 1, 0.16 }
@@ -330,8 +332,8 @@ function makeToasts()
             r.sheen:SetPoint("TOPLEFT", hi, -hi)
             r.sheen:SetPoint("TOPRIGHT", -hi, -hi)
             r.stripe:ClearAllPoints()
-            r.stripe:SetPoint("TOPLEFT", hi, -hi)
-            r.stripe:SetPoint("BOTTOMLEFT", hi, hi)
+            r.stripe:SetPoint("TOPLEFT", side, -side)
+            r.stripe:SetPoint("BOTTOMLEFT", side, side)
             r.frame:ClearAllPoints()
             r.frame:SetPoint("LEFT", 11 + hi, 0)
             r.title:SetTextColor(C.text[1], C.text[2], C.text[3])
@@ -662,12 +664,13 @@ local function makeLootBanner()
         local c = subtle and (C.accent or GOLD_SUBTLE) or GOLD
         local brdAlpha = subtle and 0.48 or 0.82
         C.setBackdrop(lootBanner, math.max(0.88, C.bg[4] or 0.94), { c[1], c[2], c[3], brdAlpha })
+        local side = C.backdrop and C.backdrop.stripeInset or hi
         lootBanner.sheen:ClearAllPoints()
         lootBanner.sheen:SetPoint("TOPLEFT", hi, -hi)
         lootBanner.sheen:SetPoint("TOPRIGHT", -hi, -hi)
         lootBanner.shade:ClearAllPoints()
-        lootBanner.shade:SetPoint("TOPLEFT", hi, -hi)
-        lootBanner.shade:SetPoint("BOTTOMLEFT", hi, hi)
+        lootBanner.shade:SetPoint("TOPLEFT", side, -side)
+        lootBanner.shade:SetPoint("BOTTOMLEFT", side, side)
         if lootBanner.shade.SetGradient and CreateColor then
             lootBanner.shade:SetGradient("HORIZONTAL",
                 CreateColor(c[1], c[2], c[3], subtle and 0.07 or 0.15),
@@ -676,12 +679,12 @@ local function makeLootBanner()
             lootBanner.shade:SetVertexColor(c[1], c[2], c[3], subtle and 0.04 or 0.09)
         end
         lootBanner.stripe:ClearAllPoints()
-        lootBanner.stripe:SetPoint("TOPLEFT", hi, -hi)
-        lootBanner.stripe:SetPoint("BOTTOMLEFT", hi, hi)
+        lootBanner.stripe:SetPoint("TOPLEFT", side, -side)
+        lootBanner.stripe:SetPoint("BOTTOMLEFT", side, side)
         lootBanner.stripe:SetColorTexture(c[1], c[2], c[3], subtle and 0.70 or 0.98)
         lootBanner.flash:ClearAllPoints()
-        lootBanner.flash:SetPoint("TOPLEFT", hi, -hi)
-        lootBanner.flash:SetPoint("BOTTOMRIGHT", -hi, hi)
+        lootBanner.flash:SetPoint("TOPLEFT", side, -side)
+        lootBanner.flash:SetPoint("BOTTOMRIGHT", -side, side)
         lootBanner.iconFrame:ClearAllPoints()
         lootBanner.iconFrame:SetPoint("TOPLEFT", 10 + hi, -(10 + hi))
         lootBanner.iconFrame:SetColorTexture(c[1], c[2], c[3], subtle and 0.65 or 0.90)

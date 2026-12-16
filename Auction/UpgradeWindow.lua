@@ -515,6 +515,9 @@ paint = function()
         QT.skin(frame, head)
         -- (the theme's see-through, but never so much that a list over the world cannot be read)
         frame:SetBackdropColor(C.bg[1], C.bg[2], C.bg[3], math.max(0.95, C.bg[4] or 1))
+        if frame.qtpShaped then
+            ns.Shapes.Recolor(frame, { C.bg[1], C.bg[2], C.bg[3], math.max(0.95, C.bg[4] or 1) })
+        end
     end
     head.icon:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
     color(head.text, C.title or C.text)

@@ -1043,6 +1043,8 @@ function T.ApplyTo(C)
     C.combatAlpha = t.combatAlpha
     C.lineColor = t.lineColor
     C.sectionPlate = t.sectionPlate
+    C.headShape, C.plateShape, C.chipShape = t.headShape, t.plateShape, t.chipShape
+    C.ruleStyle, C.ruleH, C.itemShape = t.ruleStyle, t.ruleH, t.itemShape
     C.nativeHead = t.nativeHead and true or false
     C.poi = t.poi and true or false
     C.plainLevel = t.plainLevel and true or false
@@ -1246,6 +1248,41 @@ function T.PaintCard(c, parent, left, top, w, h, card, tint, stripe)
     c.bg:Show()
     if c.nine then for i = 1, 9 do c.nine[i]:Hide() end end
     if c.art then c.art:Hide() end
+    if c.shape then ns.Shapes.Hide(c.shape) end
+    if card.shape and ns.Shapes then
+        -- The player's own shape: fill, outline and the level stripe on its straight left side.
+        local o = card.shape
+        c.shape = c.shape or { n = 0 }
+        local fill = bg
+        if tint then
+            local m = c.mix or {}
+            c.mix = m
+            for i = 1, 3 do m[i] = bg[i] * 0.88 + tint[i] * 0.12 end
+            m[4] = bg[4]
+            fill = m
+        end
+        local edge = card.border
+        if tint then edge = { tint[1], tint[2], tint[3], 0.6 } end
+        ns.Shapes.Paint(c.shape, parent, left, top, w, h, { shape = o.shape, corners = o.corners, size = o.size,
+            edgeW = o.edgeW, fill = fill, grad = card.grad, edge = o.edgeW > 0 and edge or nil })
+        c.bg:Hide()
+        c.sheen:Hide()
+        for i = 1, 4 do c.edges[i]:Hide() end
+        c.stripe:ClearAllPoints()
+        if stripe and card.stripe ~= false then
+            local inset = o.shape ~= "square" and math.min(o.size, math.floor(h / 2) - 1) or 0
+            local shaped = ns.Shapes.CORNERS[o.corners] or ns.Shapes.CORNERS.all
+            c.stripe:SetPoint("TOPLEFT", c.bg, "TOPLEFT", o.edgeW, -math.max(shaped[1] and inset or 0, o.edgeW))
+            c.stripe:SetPoint("BOTTOMLEFT", c.bg, "BOTTOMLEFT", o.edgeW,
+                math.max(shaped[3] and inset or 0, o.edgeW))
+            c.stripe:SetWidth(2)
+            c.stripe:SetColorTexture(stripe[1], stripe[2], stripe[3], 0.9)
+            c.stripe:Show()
+        else
+            c.stripe:Hide()
+        end
+        return
+    end
     if card.edgeFile then
         -- The game's framed art (card.edgeFile, e.g. the tooltip edge): one backdrop frame per pooled card, made once,
         -- just above the content's own textures and below its lines. A quest ready to turn in tints the edge.
@@ -1355,6 +1392,7 @@ end
 
 function T.HideCard(c)
     if c.art then c.art:Hide() end
+    if c.shape then ns.Shapes.Hide(c.shape) end
     c.bg:Hide()
     if c.nine then for i = 1, 9 do c.nine[i]:Hide() end end
     c.sheen:Hide()

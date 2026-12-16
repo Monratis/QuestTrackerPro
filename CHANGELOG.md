@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.176
+
+- Look editor: shapes for your own looks. Rounded, cut, scooped or notched corners for the window, title bar, section plates, quest cards and level badges; choose which corners, their size and the edge width. "Use this shape everywhere" does it in one click.
+- Progress bars with rounded, cut or slanted ends, up to 14 px tall. Item buttons rounded, circle or hexagon.
+- New objective marks and icons (ring, triangle, hexagon, plus, chevron, heart), an own mark size, and dashed, fading or double dividers.
+- Shapes are picked by clicking small drawings, and travel with share codes. Popups and the arrow panel take the window's shape.
+
 ## 1.0.0.175
 
 - Share codes of your own looks are much shorter: a whole look fits in one chat line. Codes from 1.0.0.174 still import.

@@ -784,7 +784,7 @@ do
         GetFontOutlineFlag = function() return "OUTLINE" end,
         GetFontUseShadow = function() return false end,
     }
-    local ns = loadAddon({ "Locales.lua", "Core.lua", "Prices.lua", "Theme.lua", "Looks.lua", "LookEditor.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" })
+    local ns = loadAddon({ "Locales.lua", "Core.lua", "Prices.lua", "Shapes.lua", "Theme.lua", "Looks.lua", "LookEditor.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" })
     fireEvent("ADDON_LOADED", "QuestTrackerPro")
     fireEvent("PLAYER_LOGIN")
     flushTimers()
@@ -1266,7 +1266,7 @@ end
 do
     resetEnvironment()
     _G.QuestTrackerProNodes = nil
-    local ns = loadAddon({ "Locales.lua", "Core.lua", "Prices.lua", "Theme.lua", "ThemeLooks.lua", "Looks.lua",
+    local ns = loadAddon({ "Locales.lua", "Core.lua", "Prices.lua", "Shapes.lua", "Theme.lua", "ThemeLooks.lua", "Looks.lua",
         "LookEditor.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" })
     fireEvent("ADDON_LOADED", "QuestTrackerPro")
     fireEvent("PLAYER_LOGIN")
@@ -1344,12 +1344,79 @@ do
         check(Looks.Encode("My " .. id, got) == full, "and survives the round trip: " .. id)
     end
     q.theme = "auto"
-    checkEq(#Looks.WIRE, (function()
-        local n = 0
-        for _ in pairs(Looks.FIELDS) do n = n + 1 end
-        return n
-    end)(), "Every field has a number in the code format")
-    for _, key in ipairs(Looks.WIRE) do check(Looks.FIELDS[key] ~= nil, "A known field: " .. key) end
+    local numbered = {}
+    for _, entry in ipairs(Looks.WIRE) do
+        for _, key in ipairs(type(entry) == "table" and entry or { entry }) do
+            check(Looks.FIELDS[key] ~= nil, "A known field: " .. key)
+            check(not numbered[key], "Numbered once: " .. key)
+            numbered[key] = true
+        end
+    end
+    for key in pairs(Looks.FIELDS) do check(numbered[key], "Every field is in the code format: " .. key) end
+    check(#Looks.WIRE <= 127, "A field's number fits seven bits")
+
+    -- Shapes: they travel in the code, are drawn by the theme, and no two pieces of a box overlap.
+    local shaped = Looks.Clean({ card = "box", cardshape = "chamfer", cardcorners = "diag", cardsize = "12",
+        cardedgew = 2, bar = "gloss", barshape = "slant" })
+    local _, back = Looks.Decode(Looks.Encode("s", shaped))
+    for _, key in ipairs({ "cardshape", "cardcorners", "cardsize", "cardedgew", "barshape" }) do
+        checkEq(back[key], shaped[key], "A shape comes back from its code: " .. key)
+    end
+    local drawnShape = Looks.Build(shaped, T.PresetKit)
+    check(drawnShape.card.shape.shape == "chamfer" and drawnShape.card.shape.size == 12, "The card's shape")
+    checkEq(drawnShape.bar.shape, "slant", "The bar's shape")
+    local snapShape = Looks.Snapshot(drawnShape)
+    check(snapShape.cardshape == "chamfer" and snapShape.cardsize == "12" and snapShape.barshape == "slant",
+        "A copy of a shaped look keeps its shapes")
+    checkEq(Looks.Build(Looks.Clean({ card = "round" }), T.PresetKit).card.round, 6, "A rounded style is as before")
+
+    local boxes = {}
+    local parent = { GetEffectiveScale = function() return 1 end }
+    function parent:CreateTexture()
+        local t = {}
+        function t:SetPoint(_, _, _, x, y) self.x, self.y = x, -y end
+        function t:SetSize(w, h) self.w, self.h = w, h end
+        function t:Show() self.on = true end
+        function t:Hide() self.on = false end
+        function t:ClearAllPoints() end
+        function t:SetTexture() end
+        function t:SetTexCoord() end
+        function t:SetVertexColor() end
+        function t:SetDrawLayer() end
+        boxes[#boxes + 1] = t
+        return t
+    end
+    local set = { n = 0 }
+    for _, shape in ipairs(Looks.FIELDS.cardshape.choices) do
+        for _, corners in ipairs(Looks.FIELDS.cardcorners.choices) do
+            for edgeW = 0, 3 do
+                for _, h in ipairs({ 10, 60 }) do
+                    ns.Shapes.Paint(set, parent, 0, 0, 100, h, { shape = shape, corners = corners, size = 16,
+                        edgeW = edgeW, fill = { 1, 1, 1, 0.5 }, edge = { 1, 0, 0, 0.5 } })
+                    local area, apart = 0, true
+                    for i = 1, set.n do
+                        local a = set[i]
+                        area = area + a.w * a.h
+                        for j = i + 1, set.n do
+                            local b = set[j]
+                            local ox = math.min(a.x + a.w, b.x + b.w) - math.max(a.x, b.x)
+                            local oy = math.min(a.y + a.h, b.y + b.h) - math.max(a.y, b.y)
+                            -- (the fill and the outline of one shaped corner share a place, not a texel)
+                            local twin = a.x == b.x and a.y == b.y and a.w == b.w and a.h == b.h
+                            if ox > 0.01 and oy > 0.01 and not twin then apart = false end
+                        end
+                    end
+                    local name = shape .. " " .. corners .. " edge " .. edgeW .. " h " .. h
+                    check(apart, "Pieces do not overlap: " .. name)
+                    check(area >= 100 * h - (2 * edgeW) ^ 2 - 0.01, "The box is covered: " .. name)
+                end
+            end
+        end
+    end
+    ns.Shapes.Hide(set)
+    check(set.n == 0 and not boxes[1].on, "Hiding a shape hides its pieces")
+    ns.Shapes.PaintBar(set, parent, 0, 0, 1, 8, "slant", { 1, 1, 1 }, 1)
+    check(set.n >= 2, "A barely started slanted bar still shows its ends")
 
     -- A code from 1.0.0.174 is still read.
     local function sum(s)

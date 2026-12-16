@@ -296,12 +296,13 @@ function makeAlert()
         local c = C.alertFrame.questID and C.done or C.accent
         local hi = (C.backdrop and C.backdrop.headerInset) or 1
         C.setBackdrop(C.alertFrame, math.max(0.88, C.bg[4] or 0.94), { c[1], c[2], c[3], 0.55 })
+        local side = C.backdrop and C.backdrop.stripeInset or hi
         C.alertFrame.sheen:ClearAllPoints()
         C.alertFrame.sheen:SetPoint("TOPLEFT", hi, -hi)
         C.alertFrame.sheen:SetPoint("TOPRIGHT", -hi, -hi)
         C.alertFrame.stripe:ClearAllPoints()
-        C.alertFrame.stripe:SetPoint("TOPLEFT", hi, -hi)
-        C.alertFrame.stripe:SetPoint("BOTTOMLEFT", hi, hi)
+        C.alertFrame.stripe:SetPoint("TOPLEFT", side, -side)
+        C.alertFrame.stripe:SetPoint("BOTTOMLEFT", side, side)
         C.alertFrame.stripe:SetColorTexture(c[1], c[2], c[3], 0.95)
         C.alertFrame.iconFrame:ClearAllPoints()
         C.alertFrame.iconFrame:SetPoint("LEFT", 10 + hi, 0)
@@ -327,6 +328,7 @@ function showAlert(msg, icon, pinned, sub, questID, dist, click)
     local w = f:GetWidth() or 420
     local c = questID and C.done or C.accent
     if f.SetBackdropBorderColor then f:SetBackdropBorderColor(c[1], c[2], c[3], 0.55) end
+    if f.qtpShaped then ns.Shapes.Recolor(f, nil, { c[1], c[2], c[3], 0.55 }) end
     f.stripe:SetColorTexture(c[1], c[2], c[3], 0.95)
     f.iconFrame:SetColorTexture(c[1], c[2], c[3], 0.85)
     -- icon: a texture, or { npc = id } for the NPC's face in place of an icon.

@@ -37,6 +37,21 @@ end
 local function flag(key, def)
     return { key = key, kind = "flag", def = def }
 end
+-- The four shape fields of a part (Core/Shapes.lua). "auto": as the style draws it. as: the name the editor
+-- captions them by.
+local function shaped(prefix, sizes, size)
+    local out = {
+        choice(prefix .. "shape", "auto", "auto", "square", "round", "chamfer", "scoop", "step"),
+        choice(prefix .. "corners", "all", "all", "top", "bottom", "left", "right", "diag", "anti"),
+        { key = prefix .. "size", kind = "choice", def = size, choices = sizes },
+        num(prefix .. "edgew", 1, 0, 3),
+    }
+    for i, as in ipairs({ "cardshape", "cardcorners", "cardsize", "cardedgew" }) do
+        out[i].as = as
+    end
+    return out
+end
+local SIZES = { "4", "6", "8", "10", "12", "16" }
 
 -- A part's own font and outline: "theme"/"same" follow the look's font.
 local function face(key)
@@ -50,6 +65,7 @@ end
 Looks.GROUPS = {
     { id = "window", fields = {
         choice("frame", "none", "none", "thin", "tooltip"),
+        shaped("win", SIZES, "8"),
         color("bg", 0.03, 0.03, 0.04, 0.55, true),
         media("bgtex", "background"),
         color("border", 0.30, 0.30, 0.34, 1, true),
@@ -62,9 +78,11 @@ Looks.GROUPS = {
         outline("headol"),
         color("title", 1, 0.82, 0, 1),
         choice("headalign", "center", "left", "center"),
-        choice("headicon", "none", "none", "star", "pin", "quest"),
+        choice("headicon", "none", "none", "star", "pin", "quest", "ring", "triangle", "hexagon", "plus",
+            "chevron", "heart"),
         flag("headcount", true),
         choice("head", "band", "band", "art"),
+        shaped("hb", SIZES, "8"),
         color("band", 0.06, 0.06, 0.07, 0.70, true),
         media("bandtex", "statusbar"),
         flag("bandgrad", false),
@@ -75,6 +93,9 @@ Looks.GROUPS = {
     } },
     { id = "sec", fields = {
         choice("sec", "line", "line", "plain", "art", "plate"),
+        shaped("pl", SIZES, "6"),
+        choice("rulestyle", "solid", "solid", "fade", "dots", "double"),
+        num("ruleh", 1, 1, 3),
         face("secface"),
         choice("secfont", "text", "head", "title", "text"),
         num("secsize", 0, -4, 4),
@@ -84,7 +105,8 @@ Looks.GROUPS = {
         color("plate", 0.05, 0.06, 0.08, 0.92, true),
         choice("secalign", "left", "left", "center"),
         choice("seccount", "brackets", "brackets", "right", "none"),
-        choice("secicon", "none", "none", "star", "diamond", "arrow", "quest"),
+        choice("secicon", "none", "none", "star", "diamond", "arrow", "quest", "ring", "triangle", "hexagon",
+            "plus", "chevron", "heart"),
         flag("caps", true),
         flag("secdim", false),
         num("secgap", 8, 0, 20),
@@ -92,6 +114,7 @@ Looks.GROUPS = {
     } },
     { id = "card", fields = {
         choice("card", "lines", "none", "lines", "box", "framed", "round"),
+        shaped("card", SIZES, "8"),
         color("cardbg", 0.06, 0.07, 0.09, 0.80, true),
         media("cardtex", "background"),
         flag("cardgrad", false),
@@ -106,6 +129,8 @@ Looks.GROUPS = {
     } },
     { id = "quest", fields = {
         choice("mark", "number", "number", "box", "title", "icon"),
+        shaped("chip", { "4", "6", "8" }, "4"),
+        choice("itemshape", "auto", "auto", "round", "circle", "hex"),
         face("titleface"),
         num("titlesize", 0, -2, 4),
         outline("titleol"),
@@ -125,7 +150,9 @@ Looks.GROUPS = {
         outline("objol"),
         color("obj", 0.90, 0.90, 0.90, 1),
         color("dim", 0.62, 0.64, 0.68, 1),
-        choice("bullet", "square", "square", "dash", "dot", "star", "diamond", "arrow", "none"),
+        choice("bullet", "square", "square", "dash", "dot", "star", "diamond", "arrow", "none",
+            "ring", "triangle", "hexagon", "plus", "chevron", "heart"),
+        num("bulletsize", 0, 0, 14),
         choice("check", "modern", "modern", "classic"),
         flag("strike", false),
         flag("countright", false),
@@ -134,13 +161,14 @@ Looks.GROUPS = {
     } },
     { id = "bar", fields = {
         choice("bar", "flat", "none", "flat", "round", "gloss", "status", "segments"),
+        choice("barshape", "auto", "auto", "square", "round", "chamfer", "slant"),
         media("bartex", "statusbar"),
         flag("barown", false),
         color("barfill", 0.35, 0.72, 1.00, 1),
         flag("bargrad", false),
         color("bar2", 0.90, 0.45, 0.85, 1),
         color("barbg", 1, 1, 1, 0.12, true),
-        num("barh", 4, 2, 8),
+        num("barh", 4, 2, 14),
     } },
     { id = "text", fields = {
         { key = "font", kind = "font", def = "theme" },
@@ -161,6 +189,16 @@ Looks.GROUPS = {
 
 local FIELDS, ORDER = {}, {}
 for _, g in ipairs(Looks.GROUPS) do
+    -- (a part's shape fields sit in the list as a list of their own)
+    local flat = {}
+    for _, f in ipairs(g.fields) do
+        if f.key then
+            flat[#flat + 1] = f
+        else
+            for _, inner in ipairs(f) do flat[#flat + 1] = inner end
+        end
+    end
+    g.fields = flat
     for _, f in ipairs(g.fields) do
         FIELDS[f.key] = f
         ORDER[#ORDER + 1] = f
@@ -350,6 +388,18 @@ end
 local function rgb(c) return { c[1], c[2], c[3] } end
 local function rgba(c, a) return { c[1], c[2], c[3], a or c[4] } end
 
+local GLYPHS = { ring = "GlyphRing", triangle = "GlyphTriangle", hexagon = "GlyphHexagon", plus = "GlyphPlus",
+    chevron = "GlyphChevron", heart = "GlyphHeart" }
+-- The corners of a window that its title bar shares.
+local TOP_OF = { all = "top", top = "top", left = "topleft", right = "topright", diag = "topleft",
+    anti = "topright" }
+
+local function shapeOf(v, prefix)
+    if v[prefix .. "shape"] == "auto" then return nil end
+    return { shape = v[prefix .. "shape"], corners = v[prefix .. "corners"], size = tonumber(v[prefix .. "size"]),
+        edgeW = v[prefix .. "edgew"] }
+end
+
 local MARKS = {
     number = {},
     box    = { chipBox = true },
@@ -384,7 +434,27 @@ function Looks.Build(values, kit)
         bd.insets = { left = 3, right = 3, top = 3, bottom = 3 }
         bd.pad = math.max(v.pad, 7)
     end
+    local win = shapeOf(v, "win")
+    if win then
+        -- The player's own window shape stands in place of the frame and its textures. Text and the popups' side
+        -- stripes keep clear of the corners.
+        local cut = win.shape == "square" and 0 or win.size
+        bd.shape, bd.bgFile, bd.edgeFile, bd.edgeSize = win, WHITE, nil, 0
+        bd.insets = { left = 0, right = 0, top = 0, bottom = 0 }
+        bd.headerInset = win.edgeW
+        bd.stripeInset = win.edgeW + math.ceil(cut * 0.3)
+        bd.pad = math.max(v.pad, win.edgeW + math.ceil(cut * 0.35))
+        t.trackerEdge = nil
+        if win.edgeW == 0 then t.trackerEdge = false end
+    end
     t.backdrop = bd
+    if v.head == "band" then
+        t.headShape = shapeOf(v, "hb")
+        if not t.headShape and win and win.shape ~= "square" and TOP_OF[win.corners] then
+            t.headShape = { shape = win.shape, corners = TOP_OF[win.corners], size = win.size, edgeW = 0,
+                derived = true }
+        end
+    end
     if v.head ~= "art" then
         t.bandTex = T.MediaPath("statusbar", v.bandtex)
         t.band2 = v.bandgrad and rgba(v.band2) or nil
@@ -403,6 +473,8 @@ function Looks.Build(values, kit)
         t.header.iconAtlas, t.header.icon, t.header.iconSize = "Waypoint-MapPin-Untracked", MEDIA .. "Star", 16
     elseif v.headicon == "quest" then
         t.header.iconAtlas, t.header.icon, t.header.iconSize = "UI-QuestIcon-TurnIn-Normal", MEDIA .. "Star", 16
+    elseif GLYPHS[v.headicon] then
+        t.header.icon, t.header.iconSize = MEDIA .. GLYPHS[v.headicon], 13
     end
     t.headerLineAlpha = v.headline == "none" and 0 or v.line[4]
     if v.head == "art" then
@@ -417,13 +489,17 @@ function Looks.Build(values, kit)
     local SEC_ICONS = { star = { MEDIA .. "Star", 10 }, diamond = { WHITE, 6, math.pi / 4 },
         arrow = { "Interface\\ChatFrame\\ChatFrameExpandArrow", 11 },
         quest = { "Interface\\GossipFrame\\AvailableQuestIcon", 13 } }
-    local si = SEC_ICONS[v.secicon]
+    local si = SEC_ICONS[v.secicon] or (GLYPHS[v.secicon] and { MEDIA .. GLYPHS[v.secicon], 10 })
     if si then t.section.icon, t.section.iconSize, t.section.rotate = si[1], si[2], si[3] end
     if v.sec == "art" then
         t.sectionArt = "UI-QuestTracker-Secondary-Objective-Header"
     elseif v.sec == "plate" then
         t.sectionPlate = rgba(v.plate)
+        t.plateShape = shapeOf(v, "pl")
     end
+    if v.rulestyle ~= "solid" or v.ruleh > 1 then t.ruleStyle, t.ruleH = v.rulestyle, v.ruleh end
+    if v.mark == "number" or v.mark == "box" then t.chipShape = shapeOf(v, "chip") end
+    if v.itemshape ~= "auto" then t.itemShape = v.itemshape end
 
     -- Quest marks
     for k, val in pairs(MARKS[v.mark]) do t[k] = val end
@@ -445,6 +521,11 @@ function Looks.Build(values, kit)
             t.card.round = 6
         end
     end
+    if v.cardshape ~= "auto" and (v.card == "box" or v.card == "round") then
+        t.card.shape = { shape = v.cardshape, corners = v.cardcorners, size = tonumber(v.cardsize),
+            edgeW = v.cardedgew }
+        t.card.round, t.card.tex = nil, nil
+    end
     t.cardAll = (v.card ~= "none" and v.cardall) or nil
 
     -- Objectives
@@ -461,6 +542,11 @@ function Looks.Build(values, kit)
     elseif v.bullet == "none" then
         t.bullet = { tex = WHITE, size = 0.01 }
     end
+    if GLYPHS[v.bullet] then t.bullet = { tex = MEDIA .. GLYPHS[v.bullet], size = 8 } end
+    if v.bulletsize > 0 and v.bullet ~= "dash" and v.bullet ~= "none" then
+        t.bullet = t.bullet or { tex = WHITE, size = 5 }
+        t.bullet.size = v.bulletsize
+    end
     t.checkAtlas = v.check == "classic" and "ui-questtracker-tracker-check" or "Tracker-Check"
     t.doneStrike = v.strike or nil
     t.countRight = v.countright or nil
@@ -471,6 +557,9 @@ function Looks.Build(values, kit)
     local style = v.bar == "round" and "flat" or v.bar
     t.bar = { style = style, h = v.barh, round = v.bar == "round" or nil, tex = T.MediaPath("statusbar", v.bartex),
         fill = v.barown and rgb(v.barfill) or nil, grad = v.bargrad and rgb(v.bar2) or nil }
+    if v.barshape ~= "auto" and v.bar ~= "none" and v.bar ~= "segments" then
+        t.bar.shape, t.bar.round, t.bar.tex, t.bar.style = v.barshape, nil, nil, "flat"
+    end
 
     local lay = t.layout
     -- (the tooltip frame asks for a wider margin than the look may: bd.pad has it)
@@ -568,6 +657,21 @@ function Looks.Snapshot(t)
     else
         v.card = "none"
     end
+    local shape = card.shape
+    local function putShape(prefix, o)
+        if not o or o.derived then return end
+        v[prefix .. "shape"], v[prefix .. "corners"] = o.shape, o.corners
+        v[prefix .. "size"], v[prefix .. "edgew"] = tostring(o.size), o.edgeW
+    end
+    putShape("win", bd.shape)
+    putShape("hb", t.headShape)
+    putShape("pl", t.plateShape)
+    putShape("chip", t.chipShape)
+    v.rulestyle, v.ruleh, v.itemshape = t.ruleStyle, t.ruleH, t.itemShape
+    if shape then
+        v.card = "box"
+        putShape("card", shape)
+    end
     v.cardstripe = card.stripe ~= false and v.card ~= "none"
     v.cardtint = not card.noTint
     v.cardall = t.cardAll and true or false
@@ -575,6 +679,11 @@ function Looks.Snapshot(t)
 
     local tex = t.bullet and t.bullet.tex
     v.bullet = t.objDash and "dash" or (tex and (tex:find("Star") and "star" or "dot")) or "square"
+    for key, file in pairs(GLYPHS) do
+        if tex and tex:find(file) then v.bullet = key end
+        if sec.icon and sec.icon:find(file) then v.secicon = key end
+        if hdr.icon and hdr.icon:find(file) then v.headicon = key end
+    end
     v.check = t.checkAtlas == "ui-questtracker-tracker-check" and "classic" or "modern"
     v.strike = t.doneStrike and true or false
     v.countright = t.countRight and true or false
@@ -582,6 +691,7 @@ function Looks.Snapshot(t)
     v.bar = bar.style == "none" and "none" or (bar.round and "round")
         or (bar.style == "stat" and "status") or bar.style or "flat"
     v.barh = bar.h
+    v.barshape = bar.shape
     v.bartex = T.MediaId("statusbar", bar.tex)
     if bar.fill then v.barown, v.barfill = true, { bar.fill[1], bar.fill[2], bar.fill[3], 1 } end
 
@@ -618,6 +728,12 @@ local WIRE = {
     "bar", "bartex", "barown", "barfill", "bargrad", "bar2", "barbg", "barh",
     "font", "outline", "shadow", "text", "warn", "info", "shop",
     "smooth", "flash", "pulse", "combatalpha",
+    -- (a group shares one number: all of its values follow. Numbers are few, 127 at most. A group never gains a
+    -- member: a new field takes a number of its own)
+    { "cardshape", "cardcorners", "cardsize", "cardedgew" }, "barshape",
+    { "winshape", "wincorners", "winsize", "winedgew" }, { "hbshape", "hbcorners", "hbsize", "hbedgew" },
+    { "plshape", "plcorners", "plsize", "pledgew" }, { "chipshape", "chipcorners", "chipsize", "chipedgew" },
+    "rulestyle", "ruleh", "itemshape", "bulletsize",
 }
 local WIRE_SECTIONS = { "weekly", "important", "turnin", "missable", "log", "pickup", "next", "dungeons", "tracked",
     "shop" }
@@ -722,9 +838,28 @@ function Looks.Encode(name, values, layout)
         end
     end
 
+    local function plain(f, x)
+        if f.kind == "choice" then
+            for i, c in ipairs(f.choices) do
+                if c == x then put(i) end
+            end
+        elseif f.kind == "num" then
+            put(x + 128)
+        elseif f.kind ~= "flag" then
+            str(x)
+        end
+    end
     for number, key in ipairs(WIRE) do
-        local f, x = FIELDS[key], v[key]
-        if not same(f, x, f.def) then
+        local group = type(key) == "table" and key
+        local f, x = FIELDS[not group and key], v[not group and key]
+        if group then
+            local changed = false
+            for _, k in ipairs(group) do changed = changed or not same(FIELDS[k], v[k], FIELDS[k].def) end
+            if changed then
+                put(number)
+                for _, k in ipairs(group) do plain(FIELDS[k], v[k]) end
+            end
+        elseif not same(f, x, f.def) then
             if f.kind == "color" then
                 -- (an opaque colour needs no alpha byte: the number's high bit says one follows)
                 local a = byte(x[4] or 1)
@@ -735,15 +870,7 @@ function Looks.Encode(name, values, layout)
                 if a < 255 then put(a) end
             else
                 put(number)
-                if f.kind == "choice" then
-                    for i, c in ipairs(f.choices) do
-                        if c == x then put(i) end
-                    end
-                elseif f.kind == "num" then
-                    put(x + 128)
-                elseif f.kind ~= "flag" then
-                    str(x)
-                end
+                plain(f, x)
             end
         end
     end
@@ -799,23 +926,28 @@ local function unpackData(data)
     while at <= #data do
         local n = get()
         local alpha = n >= 128
-        local f = FIELDS[WIRE[n % 128]]
+        local key = WIRE[n % 128]
+        local group = type(key) == "table" and key
+        local f = FIELDS[not group and key]
         -- (a field of a newer addon: it and all after it are unknown)
-        if not f then break end
+        if not (f or group) then break end
+        local function plain(field)
+            if field.kind == "choice" then return field.choices[get()] end
+            if field.kind == "num" then return get() - 128 end
+            return str()
+        end
         local x
-        if f.kind == "color" then
+        if group then
+            for _, k in ipairs(group) do values[k] = plain(FIELDS[k]) end
+        elseif f.kind == "color" then
             local r, g, b = get(), get(), get()
             x = { r / 255, g / 255, b / 255, (alpha and get() or 255) / 255 }
         elseif f.kind == "flag" then
             x = not f.def
-        elseif f.kind == "choice" then
-            x = f.choices[get()]
-        elseif f.kind == "num" then
-            x = get() - 128
         else
-            x = str()
+            x = plain(f)
         end
-        values[f.key] = x
+        if f then values[f.key] = x end
     end
     return name, values, layout
 end

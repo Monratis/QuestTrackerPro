@@ -24,19 +24,41 @@ end
 local function anyCard(get) return get("card") ~= "none" end
 local function anyBar(get) return get("bar") ~= "none" end
 local USED = {
-    border = function(get) return get("frame") ~= "none" end,
+    border = function(get) return get("frame") ~= "none" or get("winshape") ~= "auto" end,
+    frame = function(get) return get("winshape") == "auto" end,
+    bgtex = function(get) return get("winshape") == "auto" end,
+    edge = function(get) return get("winshape") == "auto" end,
+    bulletsize = function(get) local b = get("bullet") return b ~= "dash" and b ~= "none" end,
+    rulestyle = function(get) return get("sec") == "line" or get("sec") == "plate" end,
+    ruleh = function(get) return get("sec") == "line" or get("sec") == "plate" end,
     line = function(get) return get("head") ~= "art" and get("headline") ~= "none" end,
     band = function(get) return get("head") ~= "art" end,
     plate = function(get) return get("sec") == "plate" end,
     rule = function(get) return get("sec") ~= "art" end,
     cardbg = boxed,
-    cardtex = function(get) return boxed(get) and get("card") ~= "round" end,
+    cardtex = function(get)
+        local c = get("card")
+        -- (a framed card takes no shape: its texture still draws)
+        return c == "framed" or (c == "box" and get("cardshape") == "auto")
+    end,
+    -- (a chosen shape the style does not draw)
+    cardshape = function(get)
+        local c = get("card")
+        return get("cardshape") == "auto" or c == "box" or c == "round"
+    end,
+    barshape = function(get)
+        local b = get("bar")
+        return get("barshape") == "auto" or (b ~= "none" and b ~= "segments")
+    end,
     cardgrad = function(get) return boxed(get) and get("card") ~= "framed" end,
     cardbg2 = function(get) return boxed(get) and get("card") ~= "framed" and get("cardgrad") end,
     band2 = function(get) return get("bandgrad") and get("head") ~= "art" end,
-    bandtex = function(get) return get("head") ~= "art" end,
+    bandtex = function(get) return get("head") ~= "art" and get("hbshape") == "auto" end,
     bandgrad = function(get) return get("head") ~= "art" end,
-    bartex = function(get) local b = get("bar") return b == "flat" or b == "gloss" or b == "status" end,
+    bartex = function(get)
+        local b = get("bar")
+        return (b == "flat" or b == "gloss" or b == "status") and get("barshape") == "auto"
+    end,
     bargrad = function(get) local b = get("bar") return b == "flat" or b == "gloss" or b == "status" end,
     bar2 = function(get) return get("bargrad") and anyBar(get) end,
     barown = anyBar,
@@ -52,6 +74,25 @@ local USED = {
     barbg = anyBar,
     barh = anyBar,
 }
+
+-- Rows that are not there at all while they would change nothing.
+local SHOWN = {}
+local PARTS = { "win", "hb", "pl", "card", "chip" }
+for _, p in ipairs(PARTS) do
+    local function on(get)
+        if p == "card" then
+            local c = get("card")
+            if c ~= "box" and c ~= "round" then return false end
+        end
+        return get(p .. "shape") ~= "auto"
+    end
+    local function cornered(get) return on(get) and get(p .. "shape") ~= "square" end
+    SHOWN[p .. "corners"], SHOWN[p .. "size"], SHOWN[p .. "edgew"] = cornered, cornered, on
+end
+
+-- Fields picked by clicking a small drawing of each choice.
+local PICTURES = { barshape = true, itemshape = true }
+for _, p in ipairs(PARTS) do PICTURES[p .. "shape"], PICTURES[p .. "corners"] = true, true end
 
 ---------------------------------------------------------------------------
 -- The sample tracker: drawn from the knobs the tracker itself reads, its parts clickable
@@ -71,6 +112,7 @@ local function newPreview(box, boxW, resolve, selected, pick)
     local texs, nTex = {}, {}                 -- per draw layer
     local cards, nCard = {}, 0
     local hits, nHit = {}, 0
+    local bars, nBar = {}, 0                  -- shaped bar pieces
     local face, shadow
 
     local function text(str, size, c, x, y, w, justify, part)
@@ -188,15 +230,6 @@ local function newPreview(box, boxW, resolve, selected, pick)
         T.PaintCard(c, box, left, top, w, h, look, tint, stripe)
     end
 
-    local function hideCard(c)
-        c.bg:Hide()
-        c.sheen:Hide()
-        c.stripe:Hide()
-        for _, e in ipairs(c.edges) do e:Hide() end
-        if c.art then c.art:Hide() end
-        if c.nine then for i = 1, 9 do c.nine[i]:Hide() end end
-    end
-
     return function()
         local t = resolve()
         local bd, lay = t.backdrop, t.layout or {}
@@ -206,13 +239,29 @@ local function newPreview(box, boxW, resolve, selected, pick)
         for _, pool in pairs(texs) do
             for i = 1, #pool do pool[i]:Hide() end
         end
-        for i = 1, nCard do hideCard(cards[i]) end
+        for i = 1, nCard do T.HideCard(cards[i]) end
+        for i = 1, nBar do ns.Shapes.Hide(bars[i]) end
+        nBar = 0
         for i = 1, nHit do hits[i]:Hide() end
         nText, nCard, nHit = 0, 0, 0
         wipe(nTex)
 
         local boxH = box:GetHeight()
-        if box.SetBackdrop then
+        local function shapeAt(x, y, w, h, o, fillColor, edgeColor, grad, sub)
+            nBar = nBar + 1
+            bars[nBar] = bars[nBar] or { n = 0 }
+            ns.Shapes.Paint(bars[nBar], body, x, y, w, h, { shape = o.shape, corners = o.corners, size = o.size,
+                edgeW = o.edgeW, fill = fillColor, grad = grad, edge = o.edgeW > 0 and edgeColor or nil,
+                sub = sub or -6 })
+        end
+        if bd.shape then
+            local o = bd.shape
+            if box.SetBackdrop then box:SetBackdrop(nil) end
+            ns.Shapes.Frame(box, { shape = o.shape, corners = o.corners, size = o.size, edgeW = o.edgeW,
+                fill = { t.bg[1], t.bg[2], t.bg[3], t.trackerBgAlpha or t.bg[4] },
+                edge = o.edgeW > 0 and t.border or nil, sub = -8 })
+        elseif box.SetBackdrop then
+            ns.Shapes.Frame(box, nil)
             box:SetBackdrop({ bgFile = bd.bgFile or "Interface\\Buttons\\WHITE8X8", edgeFile = bd.edgeFile,
                 edgeSize = bd.edgeSize or 0, insets = bd.insets })
             box:SetBackdropColor(t.bg[1], t.bg[2], t.bg[3], t.trackerBgAlpha or t.bg[4])
@@ -234,8 +283,13 @@ local function newPreview(box, boxW, resolve, selected, pick)
         local lineGap = lay.lineGap or 1
 
         -- Title bar: the zone and its count.
+        local lcol = t.lineColor or t.accent
         if t.headerArt then
             atlas(t.headerArt, -8, headH / 2 - 20, boxW + 16, 40)
+        elseif t.headShape then
+            local hi = bd.headerInset or 1
+            shapeAt(hi, hi, boxW - 2 * hi, headH - hi, t.headShape, t.band, { lcol[1], lcol[2], lcol[3], 0.8 },
+                t.band2, -5)
         else
             T.Paint(tex(1, 1, boxW - 2, headH - 2), t.bandTex, t.band, t.band2)
         end
@@ -280,6 +334,9 @@ local function newPreview(box, boxW, resolve, selected, pick)
             if t.sectionArt then
                 atlas(t.sectionArt, pad - 8, y + secSize / 2 - 15, w + 16, 30)
                 atlas("ui-questtrackerbutton-secondary-collapse", pad + w - 16, y + secSize / 2 - 8, 16, 16, "ARTWORK")
+            elseif t.sectionPlate and t.plateShape then
+                shapeAt(pad, y - 3, w, secSize + 7, t.plateShape, t.sectionPlate,
+                    { t.accent[1], t.accent[2], t.accent[3], 0.7 })
             elseif t.sectionPlate then
                 fill(pad, y - 3, w, secSize + 7, t.sectionPlate)
             end
@@ -300,7 +357,19 @@ local function newPreview(box, boxW, resolve, selected, pick)
                 if sec.count ~= "none" then text(tostring(count), textSize, t.dim, pad, y + 1, w - 6, "RIGHT") end
             end
             if not t.sectionArt and sec.rule ~= false then
-                fill(pad, y + secSize + 3, w, 1, t.rule, t.rule[4], "BORDER")
+                local style, rh = t.ruleStyle, t.ruleH or 1
+                if style == "dots" then
+                    for dx = 0, w - 4, 8 do fill(pad + dx, y + secSize + 3, 4, rh, t.rule, 1, "BORDER") end
+                else
+                    local line = fill(pad, y + secSize + 3, w, rh, t.rule, t.rule[4], "BORDER")
+                    if style == "fade" then
+                        line:SetColorTexture(1, 1, 1, 1)
+                        T.Gradient(line, "HORIZONTAL", t.rule[1], t.rule[2], t.rule[3], 0.8, t.rule[1], t.rule[2],
+                            t.rule[3], 0)
+                    elseif style == "double" then
+                        fill(pad, y + secSize + 1 - rh, w, rh, t.rule, t.rule[4], "BORDER")
+                    end
+                end
             end
             region("sec", pad, y - 3, w, secSize + 8)
             y = y + secSize + 6 + (lay.headGap or 1) + 2
@@ -325,7 +394,12 @@ local function newPreview(box, boxW, resolve, selected, pick)
                 if not t.noLevel then name = ("[%d] %s"):format(level, name) end
             elseif not t.poi and not t.noLevel then
                 local c = done and t.done or { 1, 0.82, 0 }
-                if t.chipBox or not t.cardAll then fill(x, y - 1, 18, titleSize + 2, c, t.chipBox and 0.22 or 0.16) end
+                if t.chipShape then
+                    shapeAt(x, y - 1, 18, titleSize + 3, t.chipShape, { c[1], c[2], c[3], 0.25 },
+                        { c[1], c[2], c[3], 0.9 })
+                elseif t.chipBox or not t.cardAll then
+                    fill(x, y - 1, 18, titleSize + 2, c, t.chipBox and 0.22 or 0.16)
+                end
                 text(tostring(level), textSize, c, x, y + 1, 18, "CENTER")
                 tx = x + 24
             end
@@ -374,7 +448,15 @@ local function newPreview(box, boxW, resolve, selected, pick)
             local bar = t.bar or {}
             if bar.style == "none" then return end
             local bh, bw = bar.h or 3, right - ox
-            if bar.style == "segments" then
+            if bar.shape then
+                local function paint(width, color, alpha, color2, layer)
+                    nBar = nBar + 1
+                    bars[nBar] = bars[nBar] or { n = 0 }
+                    ns.Shapes.PaintBar(bars[nBar], body, ox, y, width, bh, bar.shape, color, alpha, color2, layer, 0)
+                end
+                paint(bw, t.barBg, t.barBg[4], nil, "BORDER")
+                paint(bw * frac, bar.fill or t.accent, 0.95, bar.grad, "ARTWORK")
+            elseif bar.style == "segments" then
                 local n, gap = 8, 2
                 local sw, filled = (bw - gap * (n - 1)) / n, math.floor(n * frac + 0.5)
                 for k = 1, n do
@@ -630,7 +712,23 @@ function T.BuildOptions(pg, y, pageW, onApply)
     local function set(key, v)
         if not current() and same(snap()[key], v) then return end
         local id = ensureOwn()
-        if id and Looks.Set(id, key, v) then apply() end
+        if not (id and Looks.Set(id, key, v)) then return end
+        -- (a shape shows only on a style that draws one: picking a shape switches to it)
+        if v ~= "auto" and key == "cardshape" then
+            local c = Looks.Value(id, "card")
+            if c ~= "box" and c ~= "round" then Looks.Set(id, "card", "box") end
+        elseif v ~= "auto" and key == "hbshape" then
+            Looks.Set(id, "head", "band")
+        elseif v ~= "auto" and key == "plshape" then
+            Looks.Set(id, "sec", "plate")
+        elseif v ~= "auto" and key == "chipshape" then
+            local m = Looks.Value(id, "mark")
+            if m ~= "number" and m ~= "box" then Looks.Set(id, "mark", "box") end
+        elseif v ~= "auto" and key == "barshape" then
+            local b = Looks.Value(id, "bar")
+            if b == "none" or b == "segments" then Looks.Set(id, "bar", "flat") end
+        end
+        apply()
     end
 
     -- The colour picker and the name box leave the window clickable: each keeps the look it was opened for.
@@ -917,9 +1015,100 @@ function T.BuildOptions(pg, y, pageW, onApply)
         list[#list + 1] = function() btn:SetText(getLabel(getId())) end
     end
 
+    local function choiceLabel(f, c)
+        if c:match("^%d+$") then return c end
+        return L[("LOOK_C_%s_%s"):format(f.as or f.key, c):upper()]
+    end
+
+    -- One small button per choice, with the shape drawn on it.
+    local function pictures(parent, f, caption, list)
+        label(parent, 2, 0, caption)
+        local n = #f.choices
+        local bw = math.min(32, math.floor((colW - ctrlX) / n) - 2)
+        local buttons = {}
+        for i, c in ipairs(f.choices) do
+            local b = CreateFrame("Button", nil, parent)
+            b:SetSize(bw, 22)
+            b:SetPoint("TOPLEFT", ctrlX + (i - 1) * (bw + 2), 0)
+            b.back = b:CreateTexture(nil, "BACKGROUND", nil, -8)
+            b.back:SetAllPoints()
+            local hl = b:CreateTexture(nil, "HIGHLIGHT")
+            hl:SetAllPoints()
+            hl:SetColorTexture(1, 1, 1, 0.12)
+            local ink = { 0.85, 0.87, 0.92, 1 }
+            if c == "auto" then
+                local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                fs:SetPoint("CENTER")
+                fs:SetText("A")
+            elseif f.key == "itemshape" then
+                local pic = b:CreateTexture(nil, "ARTWORK")
+                pic:SetPoint("CENTER")
+                pic:SetSize(16, 16)
+                pic:SetTexture("Interface\\AddOns\\QuestTrackerPro\\Media\\Mask" .. c:sub(1, 1):upper() .. c:sub(2))
+            elseif f.key == "barshape" then
+                ns.Shapes.PaintBar({ n = 0 }, b, 3, 7, bw - 6, 8, c, ink, 1, nil, "ARTWORK", 0)
+            else
+                ns.Shapes.Paint({ n = 0 }, b, 4, 3, bw - 8, 16, {
+                    shape = f.as == "cardcorners" and "round" or c,
+                    corners = f.as == "cardcorners" and c or "all",
+                    size = 6, fill = ink, layer = "ARTWORK", sub = 0 })
+            end
+            b:SetScript("OnClick", function() set(f.key, c) end)
+            b:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:SetText(choiceLabel(f, c))
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", ns.HideTooltip)
+            buttons[c] = b
+        end
+        list[#list + 1] = function()
+            local now = value(f.key) or f.def
+            for c, b in pairs(buttons) do
+                if c == now then
+                    b.back:SetColorTexture(1, 0.82, 0, 0.55)
+                else
+                    b.back:SetColorTexture(1, 1, 1, 0.08)
+                end
+            end
+        end
+    end
+
+    -- "- value +" over a list of choices in order.
+    local function steps(parent, f, caption, list)
+        label(parent, 2, 0, caption)
+        local minus = ns.MakeButton(parent, "-", 24)
+        minus:SetPoint("TOPLEFT", ctrlX, 0)
+        local val = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        val:SetPoint("LEFT", minus, "RIGHT", 4, 0)
+        val:SetWidth(38)
+        val:SetJustifyH("CENTER")
+        local plus = ns.MakeButton(parent, "+", 24)
+        plus:SetPoint("LEFT", val, "RIGHT", 4, 0)
+        local function at()
+            local now = value(f.key) or f.def
+            for i, c in ipairs(f.choices) do
+                if c == now then return i end
+            end
+            return 1
+        end
+        minus:SetScript("OnClick", function() set(f.key, f.choices[math.max(1, at() - 1)]) end)
+        plus:SetScript("OnClick", function() set(f.key, f.choices[math.min(#f.choices, at() + 1)]) end)
+        list[#list + 1] = function()
+            local i = at()
+            val:SetText(f.choices[i])
+            minus:SetEnabled(i > 1)
+            plus:SetEnabled(i < #f.choices)
+        end
+    end
+
     local function fieldRow(parent, f, list)
-        local caption = L["LOOK_F_" .. f.key:upper()]
-        if f.kind == "color" then
+        local caption = L["LOOK_F_" .. (f.as or f.key):upper()]
+        if PICTURES[f.key] then
+            pictures(parent, f, caption, list)
+        elseif f.as == "cardsize" then
+            steps(parent, f, caption, list)
+        elseif f.kind == "color" then
             label(parent, 2, 0, caption)
             local sw = swatchButton(parent, 44, 20)
             sw:SetPoint("TOPLEFT", ctrlX, -1)
@@ -971,7 +1160,7 @@ function T.BuildOptions(pg, y, pageW, onApply)
                 end
             end
         elseif f.kind == "choice" then
-            local function str(c) return L[("LOOK_C_%s_%s"):format(f.key, tostring(c)):upper()] end
+            local function str(c) return choiceLabel(f, c) end
             selector(parent, 0, caption, function()
                 local out = {}
                 for _, c in ipairs(f.choices) do out[#out + 1] = { id = c, label = str(c) } end
@@ -1091,6 +1280,23 @@ function T.BuildOptions(pg, y, pageW, onApply)
         hint:SetText(L.LOOK_LAYOUT_HINT)
         return ly - 34
     end
+    -- Copies one part's shape to the window, title bar, section plates, cards, level badges and bars.
+    local SAME = { window = "win", head = "hb", sec = "pl", card = "card", quest = "chip" }
+    local function everywhere(from)
+        local id = ensureOwn()
+        if not id then return end
+        local shape, corners = Looks.Value(id, from .. "shape"), Looks.Value(id, from .. "corners")
+        local size, edgeW = Looks.Value(id, from .. "size"), Looks.Value(id, from .. "edgew")
+        for _, p in ipairs(PARTS) do
+            Looks.Set(id, p .. "shape", shape)
+            Looks.Set(id, p .. "corners", corners)
+            -- (the small badge takes the largest size it has)
+            if not Looks.Set(id, p .. "size", size) then Looks.Set(id, p .. "size", "8") end
+            Looks.Set(id, p .. "edgew", edgeW)
+        end
+        Looks.Set(id, "barshape", (shape == "scoop" or shape == "step") and "chamfer" or shape)
+        apply()
+    end
     local panels = {}
     -- One panel per part, built the first time it is chosen.
     local function panel(key)
@@ -1099,20 +1305,57 @@ function T.BuildOptions(pg, y, pageW, onApply)
         f:SetPoint("TOPLEFT", colX, colTop - 24)
         local list, ly = {}, 0
         if key == "layout" then ly = layoutRows(f, list) end
+        local base, rows = ly, {}
         for _, field in ipairs(groups[key] and groups[key].fields or {}) do
             local row = CreateFrame("Frame", nil, f)
-            row:SetPoint("TOPLEFT", 0, ly)
             row:SetSize(colW, ROW - 1)
             fieldRow(row, field, list)
             local used = USED[field.key]
             if used then
                 list[#list + 1] = function() row:SetAlpha(used(value) and 1 or 0.4) end
             end
-            ly = ly - ROW
+            rows[#rows + 1] = { row = row, shown = SHOWN[field.key] }
         end
-        if key == "window" then ly = playerRows(f, ly - 8, list) end
-        f:SetSize(colW, -ly)
+        local extra
+        if key == "window" then
+            extra = CreateFrame("Frame", nil, f)
+            extra:SetSize(colW, 1)
+            extra:SetHeight(-playerRows(extra, 0, list))
+        end
+        local same = SAME[key] and ns.MakeButton(f, L.LOOK_SHAPE_ALL, 260)
+        if same then
+            same:SetScript("OnClick", function() everywhere(SAME[key]) end)
+        end
+        -- Stacked again on every refresh: rows that change nothing right now leave no gap.
+        local function stack()
+            local at = base
+            for _, r in ipairs(rows) do
+                local on = not r.shown or r.shown(value)
+                r.row:SetShown(on)
+                if on then
+                    r.row:ClearAllPoints()
+                    r.row:SetPoint("TOPLEFT", 0, at)
+                    at = at - ROW
+                end
+            end
+            if same then
+                local on = SHOWN[SAME[key] .. "edgew"](value)
+                same:SetShown(on)
+                if on then
+                    same:ClearAllPoints()
+                    same:SetPoint("TOPLEFT", 0, at - 6)
+                    at = at - 32
+                end
+            end
+            if extra then
+                extra:ClearAllPoints()
+                extra:SetPoint("TOPLEFT", 0, at - 8)
+                at = at - 8 - extra:GetHeight()
+            end
+            f:SetSize(colW, math.max(1, -at))
+        end
         f.refresh = function()
+            stack()
             for _, fn in ipairs(list) do fn() end
         end
         panels[key] = f
@@ -1162,7 +1405,7 @@ function T.BuildOptions(pg, y, pageW, onApply)
     -- The page is as tall as the tallest panel needs.
     local rows = 0
     for _, def in ipairs(Looks.GROUPS) do rows = math.max(rows, #def.fields) end
-    local rightH = 24 + rows * ROW + 36
+    local rightH = 24 + rows * ROW + 68
     if wide then return math.min(leftBottom, top - rightH) end
     return leftBottom - rightH
 end
