@@ -936,6 +936,7 @@ local function createFrame()
         -- Blizzard theme: the game's own tracker header art behind the zone name.
         if C.headerArt then ns.Theme.SetAtlasSafe(C.head.band, C.headerArt) end
         C.placeHeadBand(C.head)
+        C.paintHead(C.head)
         if C.head.hl then C.head.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4]) end
         -- (no line under the header art: the art has its own rim)
         local lc = C.lineColor or C.accent
@@ -943,8 +944,10 @@ local function createFrame()
         -- The accent line under the title bar, or along the window's top edge (C.header.lineTop).
         C.head.line:ClearAllPoints()
         local lineTop = C.header and C.header.lineTop
-        C.head.line:SetPoint(lineTop and "TOPLEFT" or "BOTTOMLEFT", 0, lineTop and hi or 0)
-        C.head.line:SetPoint(lineTop and "TOPRIGHT" or "BOTTOMRIGHT", 0, lineTop and hi or 0)
+        -- (a line along the top edge stops short of a shaped window's corners)
+        local cut = lineTop and C.backdrop and C.backdrop.shape and C.backdrop.stripeInset or 0
+        C.head.line:SetPoint(lineTop and "TOPLEFT" or "BOTTOMLEFT", cut, lineTop and hi or 0)
+        C.head.line:SetPoint(lineTop and "TOPRIGHT" or "BOTTOMRIGHT", -cut, lineTop and hi or 0)
         if not (C.isFoldAnimating and C.isFoldAnimating()) then
             C.head.line:SetAlpha(1)
             C.head.line:SetShown(not settings().collapsed)

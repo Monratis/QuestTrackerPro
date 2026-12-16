@@ -139,9 +139,41 @@ local function applyFonts()
     C.applySize()
 end
 
+-- The title bar in the player's own shape, in place of its flat band. (The tracker's and the arrow panel's.)
+function C.paintHead(head)
+    local shape = not C.headerArt and C.headShape
+    if not (shape or head.qtpShape) then return end
+    head.band:SetShown(not shape)
+    if not shape then return ns.Shapes.Frame(head, nil) end
+    local lc = C.lineColor or C.accent
+    ns.Shapes.Frame(head, { shape = shape.shape, corners = shape.corners, size = shape.size, edgeW = shape.edgeW,
+        fill = C.band, grad = C.band2, edge = shape.edgeW > 0 and { lc[1], lc[2], lc[3], 0.8 } or nil, sub = -7 })
+end
+
 function C.setBackdrop(f, bgAlpha, brd)
     if not (f and f.SetBackdrop) then return end
     local bd = C.backdrop
+    local shape = bd and bd.shape
+    if shape or f.qtpShaped then
+        f.qtpShaped = shape and true or nil
+        -- (a popup's soft top light would stick out of a shaped corner, and its stripe steps in)
+        if f.sheen then f.sheen:SetShown(not shape) end
+        if f.stripe then
+            local i = shape and bd.stripeInset or 1
+            f.stripe:ClearAllPoints()
+            f.stripe:SetPoint("TOPLEFT", i, -i)
+            f.stripe:SetPoint("BOTTOMLEFT", i, i)
+        end
+        if not shape then
+            ns.Shapes.Frame(f, nil)
+        else
+            f:SetBackdrop(nil)
+            ns.Shapes.Frame(f, { shape = shape.shape, corners = shape.corners, size = shape.size,
+                edgeW = shape.edgeW, edge = shape.edgeW > 0 and (brd or C.border) or nil, sub = -8,
+                fill = { C.bg[1], C.bg[2], C.bg[3], bgAlpha or C.bg[4] } })
+            return
+        end
+    end
     if bd then
         f:SetBackdrop({
             bgFile = bd.bgFile or "Interface\\Buttons\\WHITE8X8",

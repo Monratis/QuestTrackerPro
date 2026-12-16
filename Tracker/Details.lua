@@ -1971,7 +1971,8 @@ function C.setupDetails()
             local airy = (C.themeId == "glass" or C.themeId == "minimal")
             C.setBackdrop(win, math.max(airy and 0.45 or 0.84, C.bg[4] or 0.94))
             if win.edgeFrame then
-                if not (C.backdrop and C.backdrop.edgeFile) and win.edgeFrame.SetBackdrop then
+                local own = C.backdrop and (C.backdrop.edgeFile or C.backdrop.shape)
+                if not own and win.edgeFrame.SetBackdrop then
                     win.edgeFrame:SetBackdrop({ edgeFile = C.dot, edgeSize = 1 })
                     if win.edgeFrame.SetBackdropBorderColor then
                         win.edgeFrame:SetBackdropBorderColor(hb[1], hb[2], hb[3], hb[4])
@@ -1981,6 +1982,11 @@ function C.setupDetails()
                     win.edgeFrame:Hide()
                 end
             end
+            -- (a shaped window: the square header band and edge shades would cover its corners)
+            local square = not (C.backdrop and C.backdrop.shape)
+            win.band:SetShown(square)
+            if win.topFade then win.topFade:SetShown(square) end
+            if win.botFade then win.botFade:SetShown(square) end
             win.band:SetColorTexture(C.band[1], C.band[2], C.band[3], math.max(airy and 0.62 or 0.86, C.band[4] or 0.94))
             win.line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], math.max(0.50, C.headerLineAlpha or 0.50))
             win.foot:SetColorTexture(hb[1], hb[2], hb[3], hb[4] * 0.75)

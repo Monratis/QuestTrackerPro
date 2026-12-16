@@ -397,6 +397,9 @@ local function acquire()
     l.spot:Hide()
     l.chip:Hide()
     l.chipBg:Hide()
+    if l.chipShape then ns.Shapes.Hide(l.chipShape) end
+    if l.plateShape then ns.Shapes.Hide(l.plateShape) end
+    if l.rule2 then l.rule2:Hide() end
     l.mark:Hide()
     l.right:Hide()
     l.abandon:Hide()
@@ -407,6 +410,7 @@ local function acquire()
         l.flashTex:SetAlpha(0)
     end
     if l.bar then C.stopTween(l.bar) end
+    if l.shapeTween then C.stopTween(l.shapeTween) end
     if l.poiBg then l.poiBg:Hide() l.poi:Hide() end
     if l.secBtn then l.secBtn:Hide() end
     l.barBg:Hide()
@@ -416,6 +420,11 @@ local function acquire()
     if l.spark then l.spark:Hide() end
     if l.segs then for i = 1, #l.segs do l.segs[i]:Hide() end end
     if l.caps then for i = 1, 4 do l.caps[i]:Hide() end end
+    if l.trackShape then
+        ns.Shapes.Hide(l.trackShape)
+        ns.Shapes.Hide(l.fillShape)
+        l.shapeW = nil
+    end
     if l.strike then l.strike:Hide() end
     if l.sband then l.sband:Hide() end
     if l.face then l.face:Hide() end
@@ -440,6 +449,49 @@ function C.paintPoi(l, state, size)
     l.poi:SetShown(ns.Theme.SetAtlasSafe(l.poi, art) and true or false)
 end
 
+-- The level number's box in the player's own shape.
+function C.paintChip(l, c, size)
+    local o = C.chipShape
+    l.chipBg:SetColorTexture(0, 0, 0, 0)
+    if not l.chipShape then l.chipShape = { n = 0 } end
+    ns.Shapes.Paint(l.chipShape, l, 0, -1, C.chipW, size + 4, { shape = o.shape, corners = o.corners, size = o.size,
+        edgeW = o.edgeW, fill = { c[1], c[2], c[3], 0.25 }, sub = -1,
+        edge = o.edgeW > 0 and { c[1], c[2], c[3], 0.9 } or nil })
+end
+
+-- A section's divider as the look wants it: solid, fading out, dashed or double, 1-3 px. A look without a wish
+-- leaves it alone (but restores a line another look had styled).
+function C.paintRule(l)
+    local style, h = C.ruleStyle, C.ruleH or 1
+    local rule, c = l.rule, C.rule
+    if not style and not l.ruleStyled then return end
+    l.ruleStyled = style and true or nil
+    if rule.SetHorizTile then rule:SetHorizTile(style == "dots") end
+    rule:SetHeight(h)
+    rule:SetVertexColor(1, 1, 1, 1)
+    local strong = math.min(1, (c[4] or 1) * 2)
+    if style == "dots" then
+        rule:SetTexture("Interface\\AddOns\\QuestTrackerPro\\Media\\Dashes", "REPEAT", "CLAMP")
+        rule:SetVertexColor(c[1], c[2], c[3], strong)
+    elseif style == "fade" then
+        rule:SetColorTexture(1, 1, 1, 1)
+        if not ns.Theme.Gradient(rule, "HORIZONTAL", c[1], c[2], c[3], strong, c[1], c[2], c[3], 0) then
+            rule:SetColorTexture(c[1], c[2], c[3], c[4])
+        end
+    else
+        rule:SetColorTexture(c[1], c[2], c[3], c[4])
+    end
+    if style == "double" then
+        if not l.rule2 then l.rule2 = l:CreateTexture(nil, "BACKGROUND") end
+        l.rule2:ClearAllPoints()
+        l.rule2:SetPoint("BOTTOMLEFT", rule, "TOPLEFT", 0, 2)
+        l.rule2:SetPoint("BOTTOMRIGHT", rule, "TOPRIGHT", 0, 2)
+        l.rule2:SetHeight(h)
+        l.rule2:SetColorTexture(c[1], c[2], c[3], c[4])
+        l.rule2:Show()
+    end
+end
+
 -- Behind a section label: the game's secondary header art centred on the text (C.sectionArt) with its fold button,
 -- or a flat plate (C.sectionPlate).
 function C.paintSectionBand(l, w, size, button)
@@ -455,6 +507,15 @@ function C.paintSectionBand(l, w, size, button)
             l.secBtn:SetPoint("RIGHT", l, "TOPRIGHT", -2, -size / 2)
             l.secBtn:SetShown(ns.Theme.SetAtlasSafe(l.secBtn, button) and true or false)
         end
+    elseif C.sectionPlate and C.plateShape then
+        local o = C.plateShape
+        if not l.plateShape then l.plateShape = { n = 0 } end
+        ns.Shapes.Paint(l.plateShape, l, 0, -3, w + 6, size + 6, { shape = o.shape, corners = o.corners,
+            size = o.size, edgeW = o.edgeW, fill = C.sectionPlate, sub = -2,
+            edge = o.edgeW > 0 and { C.accent[1], C.accent[2], C.accent[3], 0.7 } or nil })
+        l.sband:Hide()
+        l.rule:Show()
+        return
     elseif C.sectionPlate then
         local p = C.sectionPlate
         l.sband:SetColorTexture(p[1], p[2], p[3], p[4])
@@ -592,11 +653,17 @@ do
         if C.fxSmooth and o.key and o.bar then
             local was = barSeen[o.key]
             barSeen[o.key] = o.bar
-            if was and was < o.bar and l.bar:IsShown() then
-                local to = l.bar:GetWidth()
+            -- (a shaped bar is repainted at each width instead of resizing one texture)
+            local bar = l.bar
+            if l.shapeW then
+                l.shapeTween = l.shapeTween or { SetWidth = function(_, width) l.paintShape(width) end }
+                bar = l.shapeTween
+            end
+            if was and was < o.bar and (l.shapeW or l.bar:IsShown()) then
+                local to = l.shapeW or l.bar:GetWidth()
                 local from = to * (was / o.bar)
-                l.bar:SetWidth(math.max(1, from))
-                tweens[l.bar] = { from = from, to = to, at = 0 }
+                bar:SetWidth(math.max(1, from))
+                tweens[bar] = { from = from, to = to, at = 0 }
                 driver = driver or CreateFrame("Frame")
                 driver:SetScript("OnUpdate", step)
             end
@@ -716,6 +783,7 @@ local function addLine(y, x, text, font, color, o)
         l.chipBg:SetColorTexture(c[1], c[2], c[3], (C.cardTop and not C.chipBox) and 0 or (C.chipBox and 0.22 or 0.16))
         l.chip:Show()
         l.chipBg:Show()
+        if C.chipShape then C.paintChip(l, c, size) end
         tx = C.chipW + 4
     elseif o.icon then
         local s = o.iconSize or math.floor(size * 0.95)
@@ -821,7 +889,27 @@ local function addLine(y, x, text, font, color, o)
         l.barEdge:SetPoint("BOTTOMRIGHT", l.barBg, "BOTTOMRIGHT", 1, -1)
         local bc = o.barColor or C.accent
         local pill = look and look ~= C.none and look.round
-        if pill then
+        local shape = look and look ~= C.none and look.shape
+        if shape then
+            -- The player's own bar shape (Core/Shapes.lua) in place of the two flat textures.
+            l.barEdge:Hide()
+            l.barBg:ClearAllPoints()
+            l.barBg:SetPoint("TOPLEFT", tx, -(h + gap))
+            l.barBg:SetSize(bw, bh)
+            l.barBg:SetColorTexture(0, 0, 0, 0)
+            l.barBg:Show()
+            if not l.trackShape then l.trackShape, l.fillShape = { n = 0 }, { n = 0 } end
+            ns.Shapes.PaintBar(l.trackShape, l, tx, h + gap, bw, bh, shape, tc, tc[4] or 1, nil, "BACKGROUND", 0)
+            local f = math.max(0, math.min(1, o.bar))
+            if f > 0 then
+                local fill, top, grad = look.fill or bc, h + gap, look.grad
+                l.shapeW = math.max(2 * ns.Shapes.BarEnd(shape, bh), bw * f)
+                l.paintShape = function(width)
+                    ns.Shapes.PaintBar(l.fillShape, l, tx, top, width, bh, shape, fill, 0.95, grad, "ARTWORK", 0)
+                end
+                l.paintShape(l.shapeW)
+            end
+        elseif pill then
             -- A pill: the track and the fill are a flat middle with a half circle (Media\Dot) at each end.
             ns.Theme.StyleBar(l.barBg, l.bar, l.barEdge, { style = "flat", fill = look.fill }, bc, tc)
             if l.barEdge then l.barEdge:Hide() end
@@ -911,6 +999,7 @@ local function addLine(y, x, text, font, color, o)
         else
             l.rule:Show()
         end
+        if l.rule:IsShown() then C.paintRule(l) end
     end
     l.textColor = c
     if l.hlGen ~= C.lookGen then C.paintHover(l) end

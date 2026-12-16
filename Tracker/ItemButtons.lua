@@ -107,6 +107,33 @@ local function itemEnter(self)
     GameTooltip:Show()
 end
 
+-- The item buttons' shape: each texture gets a mask of its own size (the icon's rim then shows all round), and the
+-- cooldown swipe takes the same shape.
+local MASKS = { round = "MaskRound", circle = "MaskCircle", hex = "MaskHex" }
+function C.shapeIcon(owner, ...)
+    local file = MASKS[C.itemShape or ""]
+    if not (file or owner.qtpShapedIcon) or not owner.CreateMaskTexture then return end
+    owner.qtpShapedIcon = true
+    file = file and ("Interface\\AddOns\\QuestTrackerPro\\Media\\" .. file) or "Interface\\Buttons\\WHITE8X8"
+    for i = 1, select("#", ...) do
+        local t = select(i, ...)
+        if t and t.AddMaskTexture then
+            if not t.qtpMask then
+                t.qtpMask = owner:CreateMaskTexture()
+                t.qtpMask:SetAllPoints(t)
+                t:AddMaskTexture(t.qtpMask)
+            end
+            -- (no shape again: a plain white mask lets everything through)
+            t.qtpMask:SetTexture(file, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        end
+    end
+    local cd = owner.cd
+    if cd and cd.SetSwipeTexture then
+        pcall(cd.SetSwipeTexture, cd, file)
+        if cd.SetSwipeColor then pcall(cd.SetSwipeColor, cd, 0, 0, 0, 0.8) end
+    end
+end
+
 local function makeItemButton(name, size)
     local b = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
     b:SetSize(size, size)
@@ -127,6 +154,7 @@ local function makeItemButton(name, size)
     b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     b.count:SetPoint("BOTTOMRIGHT", -1, 1)
     b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    C.shapeIcon(b, bg, b.icon, b.GetHighlightTexture and b:GetHighlightTexture())
     b.glow = b:CreateTexture(nil, "OVERLAY")
     b.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
     b.glow:SetBlendMode("ADD")
@@ -229,9 +257,13 @@ function C.skinItemButtons()
     local c = C.itemBorder
     if C.big and C.big.bg then
         C.big.bg:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
+        C.shapeIcon(C.big, C.big.bg, C.big.icon, C.big.GetHighlightTexture and C.big:GetHighlightTexture())
     end
     for _, b in ipairs(itemButtons) do
-        if b.bg then b.bg:SetColorTexture(c[1], c[2], c[3], c[4] or 1) end
+        if b.bg then
+            b.bg:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
+            C.shapeIcon(b, b.bg, b.icon, b.GetHighlightTexture and b:GetHighlightTexture())
+        end
     end
 end
 
@@ -429,6 +461,7 @@ function C.syncUseTab()
         end
     end
     t.iconBg:SetColorTexture(C.itemBorder[1], C.itemBorder[2], C.itemBorder[3], 1)
+    C.shapeIcon(t, t.iconBg, t.icon)
     local pad, gap = 5, 6
     local textW = C.USE_TAB_W - C.USE_TAB_ICON - pad * 2 - gap - 4
     local just = side == "left" and "LEFT" or "RIGHT"
