@@ -705,6 +705,7 @@ local strings = {
         LOOK_F_CARDEDGEW = "Edge width",
         LOOK_F_BARSHAPE = "Shape",
         LOOK_SHAPE_ALL = "Use this shape everywhere",
+        LOOK_DELETE_SHORT = "Delete?",
         LOOK_F_RULESTYLE = "Divider style",
         LOOK_F_RULEH = "Divider width",
         LOOK_F_ITEMSHAPE = "Item buttons",

@@ -826,7 +826,14 @@ function T.BuildOptions(pg, y, pageW, onApply)
     mine:SetPoint("TOPLEFT", mineX + 80, y - 3)
     mine:SetScript("OnClick", function(self)
         local items = {}
-        for _, look in ipairs(Looks.List()) do items[#items + 1] = { id = look.id, label = look.name } end
+        local function remove(id)
+            Looks.Remove(id)
+            if settings().theme == id then use("auto") else apply() end
+            redraw()
+        end
+        for _, look in ipairs(Looks.List()) do
+            items[#items + 1] = { id = look.id, label = look.name, onDelete = remove }
+        end
         if #items == 0 then return end
         T.OpenMenu(self, items, settings().theme, use)
     end)

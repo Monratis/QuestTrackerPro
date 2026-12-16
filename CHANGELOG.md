@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.177
+
+- Your own looks can be deleted right from the "My looks" list: click the x, then "Delete?".
+
 ## 1.0.0.176
 
 - Look editor: shapes for your own looks. Rounded, cut, scooped or notched corners for the window, title bar, section plates, quest cards and level badges; choose which corners, their size and the edge width. "Use this shape everywhere" does it in one click.
