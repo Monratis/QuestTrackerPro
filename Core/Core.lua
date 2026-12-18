@@ -244,6 +244,7 @@ function ns.InitDB()
     if q.escortAlert == nil then q.escortAlert = true end
     if q.rareAlert == nil then q.rareAlert = true end
     if q.autoShareDungeon == nil then q.autoShareDungeon = true end
+    if q.autoShareZone == nil then q.autoShareZone = true end
     if q.wwtIntegration == nil then q.wwtIntegration = true end
     if q.plater == nil then q.plater = true end
     if q.plateIcons == nil then q.plateIcons = true end

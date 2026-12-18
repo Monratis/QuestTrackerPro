@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.184
+
+- Smart quest sharing: a party member standing next to you who lacks a quest of this zone that you still work on gets it shared automatically. One at a time, once per quest, only quests their level, race and class allow, not in combat. Turn it off with "Share zone quests".
+
 ## 1.0.0.183
 
 - Party in your zone: a new "Together with your party" tracker section with the quests you share, the ones only they have, and the ones you can share with them (click).

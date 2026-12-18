@@ -1,4 +1,5 @@
--- Quest Tracker Pro, tracker: Auto share of dungeon quests on entering a dungeon in a party.
+-- Quest Tracker Pro, tracker: Auto share of quests with the party: dungeon quests on entering a dungeon, and in the
+-- open world the zone's quests a party member standing with us does not have.
 -- Part of the tracker (Tracker/*.lua, loaded in .toc order): the names its files share come through
 -- ns.TrackerShare (see the end of Tracker/Base.lua); state that changes while playing is kept in C.
 local _, ns = ...
@@ -7,6 +8,7 @@ local S = ns.TrackerShare
 local C = S.C
 local areaName, dbError, finisherAreas, here, journal, journalQuest = S.areaName, S.dbError, S.finisherAreas, S.here, S.journal, S.journalQuest
 local logQuestHere, readHere, readLog, settings = S.logQuestHere, S.readHere, S.readLog, S.settings
+local QDB, field = S.QDB, S.field
 
 ---------------------------------------------------------------------------
 -- Auto share dungeon quests: on entering a dungeon in a party, shares the
@@ -261,6 +263,141 @@ function C.setupAutoShare()
         for guid in pairs(partyGuids()) do members[guid] = true end
         if isInitialLogin or isReloadingUi then return end
         scheduleShare(2.5)
+    end
+
+    ---------------------------------------------------------------------------
+    -- Open world: a member standing with us lacks a quest of this zone that we still work on -> it is shared.
+    -- One quest at a time (a second offer while their window is open is lost), once per quest and member, never one
+    -- they cannot take, and not the very moment we took it (they are likely talking to the same NPC).
+    ---------------------------------------------------------------------------
+    do
+        local TICK = 4     -- seconds between two looks
+        local ANSWER = 20  -- seconds the member gets to take a shared quest before the next one
+        local FRESH = 12   -- seconds a quest just taken from an NPC waits
+        local offered = {}   -- questID -> { [GUID] = true }: offered already (or they were there when we got it)
+        local fresh = {}     -- questID -> GetTime() from which it may be shared
+        local fromParty = {} -- questID -> true: its window was opened by a player's share
+        local waiting        -- { id, units, till }: the last share, not answered yet
+
+        local function active()
+            return not dbError and settings().autoShareZone and QuestLogPushQuest and IsInGroup() and not IsInRaid()
+                and GetNumGroupMembers() <= 5 and not IsInInstance()
+        end
+
+        -- A member close enough to get a share: in sight and, when the game says, in range.
+        local function close(unit)
+            if not (UnitIsVisible(unit) and UnitIsConnected(unit)) or UnitIsDeadOrGhost(unit) then return false end
+            if UnitInRange then
+                local inRange, checked = UnitInRange(unit)
+                if issecretvalue and (issecretvalue(inRange) or issecretvalue(checked)) then return true end
+                if checked and not inRange then return false end
+            end
+            return true
+        end
+
+        local function lacks(unit, id)
+            if not (C_QuestLog and C_QuestLog.IsUnitOnQuest) then return false end
+            local ok, on = pcall(C_QuestLog.IsUnitOnQuest, unit, id)
+            return ok and on == false
+        end
+
+        local function allows(mask, n)
+            if type(mask) ~= "number" or mask == 0 or not n then return true end
+            return mask % (2 * n) >= n
+        end
+
+        -- Level, race and class as the database has them (what else they still need, the game tells).
+        local function canTake(unit, id)
+            local minLevel, level = field(QDB.Quest, id, "requiredLevel"), UnitLevel(unit)
+            if type(minLevel) == "number" and level and level > 0 and level < minLevel then return false end
+            local raceID = UnitRace and select(3, UnitRace(unit))
+            local classID = select(3, UnitClass(unit))
+            local raceMask = raceID and ((QDB.Enum and QDB.Enum.raceMaskById and QDB.Enum.raceMaskById[raceID])
+                or 2 ^ (raceID - 1))
+            return allows(field(QDB.Quest, id, "requiredRaces"), raceMask)
+                and allows(field(QDB.Quest, id, "requiredClasses"), classID and 2 ^ (classID - 1))
+        end
+
+        local function tick()
+            if not active() or InCombatLockdown() or UnitIsDeadOrGhost("player") or C.onTaxi() then return end
+            local members = {}
+            for guid, unit in pairs(partyGuids()) do
+                if close(unit) then members[#members + 1] = { guid = guid, unit = unit } end
+            end
+            if not members[1] then return end
+            table.sort(members, function(x, y) return x.unit < y.unit end)
+            local now = GetTime()
+            if waiting then
+                if now < waiting.till then
+                    for _, unit in ipairs(waiting.units) do
+                        if lacks(unit, waiting.id) then return end
+                    end
+                end
+                waiting = nil
+            end
+            readHere()
+            for _, e in ipairs(readLog()) do
+                local id = e.id
+                if id and now >= (fresh[id] or 0)
+                    and not (C_QuestLog.IsComplete and C_QuestLog.IsComplete(id)) then
+                    local to = {}
+                    for _, m in ipairs(members) do
+                        if not (offered[id] and offered[id][m.guid]) and lacks(m.unit, id) and canTake(m.unit, id) then
+                            to[#to + 1] = m
+                        end
+                    end
+                    if to[1] then
+                        e.complete = false
+                        local idx = questLogIndex(id)
+                        if logQuestHere(e) and idx and idx > 0 and isPushable(id, idx) and pushQuest(id, idx) then
+                            offered[id] = offered[id] or {}
+                            local names, units = {}, {}
+                            for _, m in ipairs(to) do
+                                offered[id][m.guid] = true
+                                names[#names + 1] = UnitName(m.unit)
+                                units[#units + 1] = m.unit
+                            end
+                            waiting = { id = id, units = units, till = now + ANSWER }
+                            ns.say(L.QT_SHARED_WITH:format(table.concat(names, ", "), e.info and e.info.title or ("#" .. id)))
+                            return
+                        end
+                    end
+                end
+            end
+        end
+
+        local z = CreateFrame("Frame")
+        for _, name in ipairs({ "QUEST_DETAIL", "QUEST_ACCEPTED", "GROUP_ROSTER_UPDATE" }) do
+            pcall(z.RegisterEvent, z, name)
+        end
+        z:SetScript("OnEvent", function(_, event, arg1, arg2)
+            if event == "QUEST_DETAIL" then
+                local id = GetQuestID and GetQuestID()
+                if id and id ~= 0 then fromParty[id] = UnitIsPlayer and UnitIsPlayer("questnpc") or nil end
+            elseif event == "QUEST_ACCEPTED" then
+                local id = type(arg2) == "number" and arg2 or (type(arg1) == "number" and arg1 or nil)
+                if not id then return end
+                if fromParty[id] then
+                    -- Shared to us: those here got the same offer. Whoever joins later still gets it from us.
+                    fromParty[id] = nil
+                    offered[id] = offered[id] or {}
+                    for guid, unit in pairs(partyGuids()) do
+                        if close(unit) then offered[id][guid] = true end
+                    end
+                else
+                    fresh[id] = GetTime() + FRESH
+                end
+            else
+                -- Who left is offered everything again when back.
+                local here = partyGuids()
+                for _, guids in pairs(offered) do
+                    for guid in pairs(guids) do
+                        if not here[guid] then guids[guid] = nil end
+                    end
+                end
+            end
+        end)
+        if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(TICK, tick) end
     end
 
     local f = CreateFrame("Frame")
