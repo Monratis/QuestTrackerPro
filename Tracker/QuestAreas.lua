@@ -20,7 +20,6 @@ function C.setupMapAreas()
     local PAD = 0.015       -- room around an area's outer points
     local MIN_R, MAX_R = 0.02, 0.16
     local RED = { 1, 0.15, 0.1 }
-    local GREEN = { 0.2, 0.95, 0.35 } -- quests the party has too (all at once, no right-click needed)
     local AREA_ALPHA = 0.35  -- the areas' opacity (Media\Area.tga: a light fill, a clear rim)
     local ROUTE = 0.008      -- a patrol route's width (share of the map width)
     local MAX_SEGMENTS = 3000
@@ -76,10 +75,6 @@ function C.setupMapAreas()
                     if text then GameTooltip:AddLine("  " .. text, 1, 1, 1) end
                 end
                 any = true
-                if c.party and not seen[key .. ":p"] then
-                    seen[key .. ":p"] = true
-                    GameTooltip:AddLine("  " .. L.QT_AREA_SHARED:format(c.party), 0.5, 1, 0.6)
-                end
             end
         end
         if any then GameTooltip:Show() else GameTooltip:Hide() end
@@ -173,6 +168,7 @@ function C.setupMapAreas()
         local l = lines[linesUsed]
         if not l then
             l = routeFrame():CreateLine(nil, "ARTWORK")
+            l:SetColorTexture(RED[1], RED[2], RED[3], 1)
             lines[linesUsed] = l
         end
         return l
@@ -316,40 +312,10 @@ function C.setupMapAreas()
         return out
     end
 
-    -- The quests shared with the party (in our log and in a connected member's): { { id, party = "names" } }.
-    local function sharedQuests()
-        local out = {}
-        local P = ns.PartyProgress
-        if not (settings().sharedAreas ~= false and IsInGroup() and not IsInRaid() and P and P.All) then return out end
-        local all = P.All()
-        if not all then return out end
-        for id, members in pairs(all) do
-            if C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(id) then
-                local names = {}
-                for name in pairs(members) do
-                    if UnitIsConnected(name) then
-                        local _, class = UnitClass(name)
-                        local col = class and ((CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[class])
-                            or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]))
-                        local short = name:match("^[^%-]+") or name
-                        names[#names + 1] = col and ("|cff%02x%02x%02x%s|r"):format(col.r * 255, col.g * 255, col.b * 255, short)
-                            or short
-                    end
-                end
-                if #names > 0 then
-                    table.sort(names)
-                    out[#out + 1] = { id = id, party = table.concat(names, ", ") }
-                end
-            end
-        end
-        table.sort(out, function(x, y) return x.id < y.id end)
-        return out
-    end
-
     local function draw()
         pending = nil
         local focus = C.mapFocus
-        if dbError or not settings().mapAreas or not map:IsShown() then
+        if dbError or not focus or not settings().mapAreas or not map:IsShown() then
             clear()
             return
         end
@@ -366,23 +332,12 @@ function C.setupMapAreas()
             return
         end
         retries = 0
-        local titles = {}
+        local title
         for i = 1, C_QuestLog.GetNumQuestLogEntries() do
             local info = C_QuestLog.GetInfo(i)
-            if info and not info.isHeader and info.questID then titles[info.questID] = info.title or ("#" .. info.questID) end
+            if info and not info.isHeader and info.questID == focus then title = info.title or ("#" .. focus) end
         end
-        -- What to draw: the quest picked in the tracker (red) and the quests the party shares (green).
-        local items = {}
-        local shared = sharedQuests()
-        local partyOf = {}
-        for _, q in ipairs(shared) do partyOf[q.id] = q.party end
-        if focus and titles[focus] then items[#items + 1] = { id = focus, color = RED, party = partyOf[focus] } end
-        for _, q in ipairs(shared) do
-            if q.id ~= focus and titles[q.id] then
-                items[#items + 1] = { id = q.id, color = GREEN, party = q.party }
-            end
-        end
-        if #items == 0 then
+        if not title then
             clear()
             return
         end
@@ -393,60 +348,50 @@ function C.setupMapAreas()
             local ok, top = pcall(api.ArtTopLevel)
             if ok and type(top) == "number" then level = math.max(level, top + 1) end
         end
-        local parts = {}
-        for _, it in ipairs(items) do
-            parts[#parts + 1] = questState(it.id) .. (it.color == RED and "r" or "g") .. (it.party or "")
-        end
-        local lkeyBase = table.concat({ mapID, ("%.1f:%.1f"):format(w, h), api and "s" or "" }, "|")
-        local key = table.concat({ table.concat(parts, ";"), lkeyBase, level, InCombatLockdown() and "c" or "" }, "|")
+        local lkey = table.concat({ questState(focus), mapID, ("%.1f:%.1f"):format(w, h), api and "s" or "" }, "|")
+        local key = table.concat({ lkey, level, InCombatLockdown() and "c" or "" }, "|")
         if key == drawnKey then return end
         clear()
         drawnKey = key
+        local lay = layouts[lkey]
+        if not lay then
+            if layoutCount >= LAYOUTS then
+                wipe(layouts)
+                layoutCount = 0
+            end
+            lay = layout(focus, mapID, w, h, api)
+            -- (nothing found may be the quest data still loading: worked out again next time)
+            if #lay.circles > 0 or #lay.segments > 0 then
+                layouts[lkey] = lay
+                layoutCount = layoutCount + 1
+            end
+        end
         local rf = routeFrame()
         if not InCombatLockdown() then rf:SetFrameLevel(level) end
         rf:SetAlpha(0.45)
-        for _, it in ipairs(items) do
-            local lkey = questState(it.id) .. "|" .. lkeyBase
-            local lay = layouts[lkey]
-            if not lay then
-                if layoutCount >= LAYOUTS then
-                    wipe(layouts)
-                    layoutCount = 0
-                end
-                lay = layout(it.id, mapID, w, h, api)
-                -- (nothing found may be the quest data still loading: worked out again next time)
-                if #lay.circles > 0 or #lay.segments > 0 then
-                    layouts[lkey] = lay
-                    layoutCount = layoutCount + 1
-                end
-            end
-            local complete = lay.complete
-            local color = it.color
-            local title = titles[it.id]
-            for _, c in ipairs(lay.circles) do
-                local f = circle()
-                f:ClearAllPoints()
-                f:SetPoint("CENTER", canvas, "TOPLEFT", c.x, -c.y)
-                f:SetSize(2 * c.r, 2 * c.r)
-                -- (a frame level on the map cannot change in combat)
-                if not InCombatLockdown() then f:SetFrameLevel(level) end
-                f.tex:SetVertexColor(color[1], color[2], color[3], AREA_ALPHA)
-                f:Show()
-                shown[#shown + 1] = { x = c.x, y = c.y, r = c.r, questID = it.id, title = title, label = c.label,
-                    turnin = complete, party = it.party }
-            end
-            local width = lay.width
-            for _, s in ipairs(lay.segments) do
-                local l = line()
-                l:SetColorTexture(color[1], color[2], color[3], 1)
-                l:SetStartPoint("TOPLEFT", canvas, s[1], -s[2])
-                l:SetEndPoint("TOPLEFT", canvas, s[3], -s[4])
-                l:SetThickness(width)
-                l:Show()
-                shown[#shown + 1] = { x = s[1], y = s[2], x2 = s[3], y2 = s[4], r = width / 2 + 2, questID = it.id,
-                    title = title, label = s[5], turnin = complete, party = it.party }
-                hasRoutes = true
-            end
+        local complete = lay.complete
+        for _, c in ipairs(lay.circles) do
+            local f = circle()
+            f:ClearAllPoints()
+            f:SetPoint("CENTER", canvas, "TOPLEFT", c.x, -c.y)
+            f:SetSize(2 * c.r, 2 * c.r)
+            -- (a frame level on the map cannot change in combat)
+            if not InCombatLockdown() then f:SetFrameLevel(level) end
+            f.tex:SetVertexColor(RED[1], RED[2], RED[3], AREA_ALPHA)
+            f:Show()
+            shown[#shown + 1] = { x = c.x, y = c.y, r = c.r, questID = focus, title = title, label = c.label,
+                turnin = complete }
+        end
+        local width = lay.width
+        for _, s in ipairs(lay.segments) do
+            local l = line()
+            l:SetStartPoint("TOPLEFT", canvas, s[1], -s[2])
+            l:SetEndPoint("TOPLEFT", canvas, s[3], -s[4])
+            l:SetThickness(width)
+            l:Show()
+            shown[#shown + 1] = { x = s[1], y = s[2], x2 = s[3], y2 = s[4], r = width / 2 + 2, questID = focus,
+                title = title, label = s[5], turnin = complete }
+            hasRoutes = true
         end
     end
 

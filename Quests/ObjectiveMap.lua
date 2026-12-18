@@ -166,6 +166,20 @@ local function makeMark(parent)
     return f
 end
 
+-- Whether a connected party member has one of the mark's quests too (the quests to do together).
+local function together(p)
+    local P = ns.PartyProgress
+    if not (settings().sharedMarks ~= false and IsInGroup() and not IsInRaid() and P and P.Get) then return false end
+    for _, e in ipairs(p.entries) do
+        for _, m in ipairs(P.Get(e.questID) or {}) do
+            if UnitIsConnected(m.name) then return true end
+        end
+    end
+    return false
+end
+
+local TOGETHER = { 0.35, 1, 0.45 } -- the dots of quests the party shares: one clear colour, nothing added
+
 local function setMark(f, p)
     f.pin = p
     local turnin = p.kind == "t"
@@ -173,6 +187,10 @@ local function setMark(f, p)
     f.ring:SetShown(not turnin)
     f.dot:SetShown(not turnin)
     if turnin then return end
+    if together(p) then
+        ns.MapDot.set(f, DOT * 1.25, TOGETHER[1], TOGETHER[2], TOGETHER[3], 0.9)
+        return
+    end
     local c = COLORS[(p.entries[1].questID % #COLORS) + 1]
     ns.MapDot.set(f, DOT, c[1], c[2], c[3], ALPHA)
 end
