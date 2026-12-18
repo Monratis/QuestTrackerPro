@@ -119,6 +119,7 @@ local function makeFrame(ftype, name, parent, template)
         if self._hooks[ev] then for _, fn in ipairs(self._hooks[ev]) do fn(self, ...) end end
     end
     function f:SetFrameStrata() end
+    function f:GetFrameStrata() return "HIGH" end
     function f:SetFrameLevel(l) self._level = l end
     function f:GetFrameLevel() return self._level or 1 end
     function f:SetClampedToScreen() end

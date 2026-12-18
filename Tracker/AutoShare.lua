@@ -342,7 +342,12 @@ function C.setupAutoShare()
                     and not (C_QuestLog.IsComplete and C_QuestLog.IsComplete(id)) then
                     local to = {}
                     for _, m in ipairs(members) do
-                        if not (offered[id] and offered[id][m.guid]) and lacks(m.unit, id) and canTake(m.unit, id) then
+                        -- A member seen on the quest earlier who is not on it now has done it: not offered again.
+                        local ok, on = pcall(C_QuestLog.IsUnitOnQuest, m.unit, id)
+                        if not ok then on = nil end
+                        local finished = ns.Together and ns.Together.Finished(id, UnitName(m.unit), on)
+                        if not finished and not (offered[id] and offered[id][m.guid]) and lacks(m.unit, id)
+                            and canTake(m.unit, id) then
                             to[#to + 1] = m
                         end
                     end
@@ -358,6 +363,7 @@ function C.setupAutoShare()
                                 units[#units + 1] = m.unit
                             end
                             waiting = { id = id, units = units, till = now + ANSWER }
+                            if ns.Together then ns.Together.Pushed(id) end
                             ns.say(L.QT_SHARED_WITH:format(table.concat(names, ", "), e.info and e.info.title or ("#" .. id)))
                             return
                         end

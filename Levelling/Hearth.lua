@@ -332,7 +332,8 @@ local function there(o, all, mine, pos, skip)
     end
     local need = open > 0 and BUSY_QUESTS or MIN_QUESTS
     if #quests < need and not (levelUp and open == 0) then return nil end
-    return { name = o.place, spell = o.spell, quests = quests, xp = xp, levelUp = levelUp, cost = o.cost }
+    return { name = o.place, spell = o.spell, quests = quests, xp = xp, levelUp = levelUp, cost = o.cost,
+        key = o.key, itemID = o.itemID, spellID = o.spellID, spellName = o.spellName }
 end
 
 -- skip: quest IDs already in the turn-in advice (they are turned in here).

@@ -291,6 +291,56 @@ function makeAlert()
     end)
     f:Hide()
     C.alertFrame = f
+
+    -- "Use <item> here": the alert's icon is a secure button, so a click on it uses the item. The rest of the
+    -- alert stays click-through. A secure button is armed and shown out of combat only; in a fight it keeps the
+    -- item it had, and goes invisible (alpha) when that is not the alert's.
+    local function syncAlertBtn(b)
+        local a = C.alertFrame
+        local want = a and a:IsShown() and a.useItemID and a.iconFrame:IsShown() or false
+        if InCombatLockdown() then
+            b:SetAlpha(want and b.armedID == a.useItemID and a:GetAlpha() or 0)
+            return
+        end
+        if not want then
+            if b:IsShown() then b:Hide() end
+            return
+        end
+        if b.armedID ~= a.useItemID then
+            b.armedID = a.useItemID
+            b:SetAttribute("type", "item")
+            b:SetAttribute("item", "item:" .. a.useItemID)
+        end
+        b:SetFrameStrata(a:GetFrameStrata())
+        b:SetFrameLevel(a:GetFrameLevel() + 10)
+        b:SetAlpha(a:GetAlpha())
+        if not b:IsShown() then b:Show() end
+    end
+    C.syncAlertBtn = syncAlertBtn
+    function C.ensureAlertBtn()
+        local b = C.alertBtn
+        if b then return b end
+        if InCombatLockdown() then return nil end
+        b = CreateFrame("Button", "QuestTrackerProAlertUse", UIParent, "SecureActionButtonTemplate")
+        b:SetSize(42, 42)
+        b:SetPoint("CENTER", f.iconFrame, "CENTER")
+        b:RegisterForClicks("AnyUp", "AnyDown")
+        b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+        b:SetScript("OnEnter", function(self)
+            if not self.armedID then return end
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:SetItemByID(self.armedID)
+            GameTooltip:AddLine(L.QT_ITEM_TIP, 0.4, 1, 0.4, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", ns.HideTooltip)
+        b:SetScript("OnUpdate", syncAlertBtn)
+        b:Hide()
+        C.alertBtn = b
+        return b
+    end
+    C.ensureAlertBtn()
+
     function C.skinAlert()
         if not C.alertFrame then return end
         local c = C.alertFrame.questID and C.done or C.accent
@@ -381,6 +431,7 @@ function showAlert(msg, icon, pinned, sub, questID, dist, click)
     f.sub:SetPoint("TOPLEFT", f.text, "BOTTOMLEFT", 0, -4)
 
     f.questID = questID
+    f.useItemID = nil
     f.shownAt = GetTime()
     f.hideAt = GetTime() + ALERT_HOLD
     f.pinned = pinned
@@ -405,6 +456,12 @@ function alertNow(w, mob, dist)
     end
     local sub = (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(w.questID)) or ("#" .. w.questID)
     showAlert(msg, w.item.tex or (getIcon and getIcon(w.item.itemID)), false, sub, w.questID, dist)
+    -- (the icon is clickable: it uses the item)
+    if C.alertFrame then
+        C.alertFrame.useItemID = w.item.itemID
+        local b = C.ensureAlertBtn()
+        if b then C.syncAlertBtn(b) end
+    end
 end
 end -- (alert scope)
 

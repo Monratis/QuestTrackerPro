@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.186
+
+- Party quests: a member who already finished a quest you still have is no longer offered it (learned from seeing them on it
+  and from the game's "already completed" answer to a share).
+- Clicking the "use item" alert icon uses the item; the hearth and quest-jump alerts can be clicked to use the hearthstone / item.
+
 ## 1.0.0.185
 
 - Without Questie enabled, quests that do not exist on WoW Forever (removed, duplicate, event and later-phase ones)

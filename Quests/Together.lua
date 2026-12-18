@@ -73,6 +73,59 @@ local function unitOnQuest(unit, questID)
     return nil
 end
 
+-- Members who already did a quest we still have. The game cannot tell what another player has completed, so it is
+-- learned: a member seen on a quest and no longer on it handed it in (or dropped it), and a share answered with
+-- "has already completed that quest" says it outright. Neither is offered the quest again.
+local seen = {} -- questID -> { [first name] = true }: seen on the quest
+local done = {} -- questID -> { [first name] = true }: finished it
+
+local function firstName(name)
+    return name and (name:match("^[^%-%s]+") or name)
+end
+
+-- Notes whether the member is on the quest (nil: unknown) and tells whether they are known to be done with it.
+function T.Finished(id, name, on)
+    name = firstName(name)
+    if not (id and name) then return false end
+    if on then
+        seen[id] = seen[id] or {}
+        seen[id][name] = true
+        if done[id] then done[id][name] = nil end -- took it again
+        return false
+    end
+    if done[id] and done[id][name] then return true end
+    if on == false and seen[id] and seen[id][name] then
+        done[id] = done[id] or {}
+        done[id][name] = true
+        return true
+    end
+    return false
+end
+
+local lastPush -- questID of the quest shared last (answers come as system messages)
+
+function T.Pushed(id)
+    lastPush = id
+end
+
+-- "Ann has already completed that quest." as this client words it.
+local function alreadyDonePattern()
+    local text = _G.ERR_QUEST_PUSH_ALREADY_DONE_S
+    if type(text) ~= "string" then return nil end
+    return "^" .. text:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("%%%%s", "(.+)") .. "$"
+end
+
+function T.OnSystemMessage(msg)
+    local pattern = alreadyDonePattern()
+    local who = pattern and lastPush and type(msg) == "string" and msg:match(pattern)
+    if who then
+        who = firstName(who)
+        done[lastPush] = done[lastPush] or {}
+        done[lastPush][who] = true
+        if ns.QT_Refresh then ns.QT_Refresh() end
+    end
+end
+
 local function open(o)
     return not (o.fin or (o.req > 0 and o.ful >= o.req))
 end
@@ -89,7 +142,10 @@ function T.Mark(list, near)
             local names, who, helps, needed = {}, {}, nil, false
             for _, m in ipairs(near) do
                 local objectives = data[m.name]
-                if objectives or unitOnQuest(m.unit, e.id) then
+                local on = unitOnQuest(m.unit, e.id)
+                if objectives then on = true end
+                T.Finished(e.id, m.name, on)
+                if on then
                     names[#names + 1] = m.label
                     who[#who + 1] = m.name
                     for _, o in pairs(objectives or {}) do
@@ -143,7 +199,8 @@ function T.Shares(list, near)
         if not e.complete then
             local names = {}
             for _, m in ipairs(near) do
-                if unitOnQuest(m.unit, e.id) == false then names[#names + 1] = m.label end
+                local on = unitOnQuest(m.unit, e.id)
+                if on == false and not T.Finished(e.id, m.name, false) then names[#names + 1] = m.label end
             end
             if names[1] then
                 local ok, pushable = pcall(Q.IsPushableQuest, e.id)
@@ -222,3 +279,19 @@ function T.Check()
 end
 
 if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(CHECK, T.Check) end
+
+if CreateFrame then
+    local f = CreateFrame("Frame")
+    if pcall(f.RegisterEvent, f, "CHAT_MSG_SYSTEM") then
+        f:SetScript("OnEvent", function(_, _, msg) T.OnSystemMessage(msg) end)
+    end
+end
+-- A share done by hand counts as the last one too.
+if hooksecurefunc and _G.QuestLogPushQuest then
+    hooksecurefunc("QuestLogPushQuest", function()
+        local index = GetQuestLogSelection and GetQuestLogSelection()
+        local id = index and index > 0 and C_QuestLog and C_QuestLog.GetQuestIDForLogIndex
+            and C_QuestLog.GetQuestIDForLogIndex(index)
+        if id then lastPush = id end
+    end)
+end
