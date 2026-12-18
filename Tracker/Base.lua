@@ -10,18 +10,18 @@
 local _, ns = ...
 local L = ns.L
 
-local CONTRACT = 5          -- the QuestieDB contract this file was written against (Questie 12.16 uses 5 too)
+local CONTRACT = 5          -- the contract asked of a QuestieDB from before 1.1.12 (newer ones: see Core.lua)
 -- C.WIDTH, C.MAX_HEIGHT: 300, 460 by default; resized values are saved in settings().width / maxHeight
 local MIN_BODY_H = 160 -- the list area never gets smaller than this (a few quests stay readable)
 -- C.HEADER_H, C.PAD, C.LINE_GAP, C.OBJ_INDENT: 22, 4, 1, 12 until the theme's layout sets them (applyFonts)
 local ITEM_SIZE, BIG_SIZE = 20, 44
 local TOO_HARD = 4          -- quest levels above the player: too hard to do yet (take it, do it later)
 
-local QDB = _G.LibQuestieDB
+local QDB = ns.LibQuestieDB
 local dbError
 if type(QDB) ~= "table" or type(QDB.Quest) ~= "table" then
-    dbError = "QuestieDB is not loaded."
-elseif type(QDB.RequireContract) == "function" then
+    dbError = ns.LibQuestieDBError or "QuestieDB is not loaded."
+elseif not _G.GetLibQuestieDB and type(QDB.RequireContract) == "function" then
     local ok, msg = QDB.RequireContract(CONTRACT)
     if not ok then dbError = msg end
 end

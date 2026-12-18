@@ -365,7 +365,7 @@ end
 local TYPE_SLOT = { monster = 1, object = 2, item = 3 } -- QuestieDB objectives: creatures, objects, items
 
 local function dbField(entity, id, key)
-    local QDB = _G.LibQuestieDB
+    local QDB = ns.LibQuestieDB
     if not (QDB and QDB[entity] and id) then return nil end
     local ok, v = pcall(QDB[entity].Get, id, key)
     if entity == "Quest" then return ns.FixQuestField(id, key, ok and v or nil) end
