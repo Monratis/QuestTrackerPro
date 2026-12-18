@@ -261,6 +261,9 @@ local function refreshSoon()
         rebuild()
         if drawMap then drawMap() end
         if drawMini then drawMini(true) end
+        -- (the quests the party shares are green areas on the map: Tracker/QuestAreas.lua)
+        local C = ns.TrackerShare and ns.TrackerShare.C
+        if C and C.redrawMapAreas then C.redrawMapAreas() end
     end)
 end
 

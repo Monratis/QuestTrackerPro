@@ -277,7 +277,12 @@ function C.setupAutoShare()
         local offered = {}   -- questID -> { [GUID] = true }: offered already (or they were there when we got it)
         local fresh = {}     -- questID -> GetTime() from which it may be shared
         local fromParty = {} -- questID -> true: its window was opened by a player's share
-        local waiting        -- { id, units, till }: the last share, not answered yet
+        local waiting        -- { id, units, guids, till }: the last share, not answered yet
+        local GAP = 30       -- seconds between two shares, whoever they go to (no pop-up after pop-up)
+        local MUTE = 300     -- seconds a member who ignored two shares in a row is left alone
+        local lastShare = 0
+        local ignored = {}   -- GUID -> shares in a row they let pass
+        local mutedTill = {} -- GUID -> GetTime() until which they get none
 
         local function active()
             return not dbError and settings().autoShareZone and QuestLogPushQuest and IsInGroup() and not IsInRaid()
@@ -318,24 +323,62 @@ function C.setupAutoShare()
                 and allows(field(QDB.Quest, id, "requiredClasses"), classID and 2 ^ (classID - 1))
         end
 
+        -- A quest too low for the member to be worth anything (grey for them): not pushed to them.
+        local function trivial(unit, id)
+            local ql, level = field(QDB.Quest, id, "questLevel"), UnitLevel(unit)
+            if type(ql) ~= "number" or ql <= 0 or not level or level <= 0 then return false end
+            local grey = (GetQuestGreenRange and GetQuestGreenRange("player")) or 8
+            return level - ql > grey
+        end
+
+        -- The member is on (or has the log entry of) a quest that excludes this one (a rival quest or its other
+        -- half of an exclusive pair): taking this would be refused or cost them the other.
+        local function excluded(unit, id)
+            local list = field(QDB.Quest, id, "exclusiveTo")
+            if type(list) ~= "table" then return false end
+            for _, other in ipairs(list) do
+                local ok, on = pcall(C_QuestLog.IsUnitOnQuest, unit, other)
+                if ok and on == true then return true end
+            end
+            return false
+        end
+
         local function tick()
             if not active() or InCombatLockdown() or UnitIsDeadOrGhost("player") or C.onTaxi() then return end
             local members = {}
             for guid, unit in pairs(partyGuids()) do
-                if close(unit) then members[#members + 1] = { guid = guid, unit = unit } end
+                if close(unit) and GetTime() >= (mutedTill[guid] or 0) then
+                    members[#members + 1] = { guid = guid, unit = unit }
+                end
             end
-            if not members[1] then return end
-            table.sort(members, function(x, y) return x.unit < y.unit end)
             local now = GetTime()
             if waiting then
-                if now < waiting.till then
-                    for _, unit in ipairs(waiting.units) do
-                        if lacks(unit, waiting.id) then return end
+                local open
+                for _, unit in ipairs(waiting.units) do
+                    if lacks(unit, waiting.id) then open = true end
+                end
+                if open and now < waiting.till then return end
+                -- Whoever still lacks it let it pass; whoever took it is answered. Two in a row and they are left alone.
+                for i, unit in ipairs(waiting.units) do
+                    local guid = waiting.guids[i]
+                    if UnitExists(unit) and UnitGUID(unit) == guid and lacks(unit, waiting.id) then
+                        ignored[guid] = (ignored[guid] or 0) + 1
+                        if ignored[guid] >= 2 then
+                            mutedTill[guid] = now + MUTE
+                            ignored[guid] = nil
+                        end
+                    else
+                        ignored[guid] = nil
                     end
                 end
                 waiting = nil
             end
+            if not members[1] or now - lastShare < GAP then return end
+            table.sort(members, function(x, y) return x.unit < y.unit end)
             readHere()
+            -- Of everything a member lacks, the quest most of them lack goes first, then the one closest to the
+            -- members' levels (one quest at a time, so the order matters).
+            local best
             for _, e in ipairs(readLog()) do
                 local id = e.id
                 if id and now >= (fresh[id] or 0)
@@ -347,28 +390,39 @@ function C.setupAutoShare()
                         if not ok then on = nil end
                         local finished = ns.Together and ns.Together.Finished(id, UnitName(m.unit), on)
                         if not finished and not (offered[id] and offered[id][m.guid]) and lacks(m.unit, id)
-                            and canTake(m.unit, id) then
+                            and canTake(m.unit, id) and not trivial(m.unit, id) and not excluded(m.unit, id) then
                             to[#to + 1] = m
                         end
                     end
                     if to[1] then
                         e.complete = false
                         local idx = questLogIndex(id)
-                        if logQuestHere(e) and idx and idx > 0 and isPushable(id, idx) and pushQuest(id, idx) then
-                            offered[id] = offered[id] or {}
-                            local names, units = {}, {}
-                            for _, m in ipairs(to) do
-                                offered[id][m.guid] = true
-                                names[#names + 1] = UnitName(m.unit)
-                                units[#units + 1] = m.unit
+                        if logQuestHere(e) and idx and idx > 0 and isPushable(id, idx) then
+                            local ql = field(QDB.Quest, id, "questLevel")
+                            local gap = 0
+                            if type(ql) == "number" and ql > 0 then
+                                for _, m in ipairs(to) do gap = gap + math.abs((UnitLevel(m.unit) or ql) - ql) end
                             end
-                            waiting = { id = id, units = units, till = now + ANSWER }
-                            if ns.Together then ns.Together.Pushed(id) end
-                            ns.say(L.QT_SHARED_WITH:format(table.concat(names, ", "), e.info and e.info.title or ("#" .. id)))
-                            return
+                            local better = not best or #to > #best.to or (#to == #best.to and gap < best.gap)
+                            if better then best = { id = id, to = to, idx = idx, e = e, gap = gap } end
                         end
                     end
                 end
+            end
+            if best and pushQuest(best.id, best.idx) then
+                local id, e = best.id, best.e
+                offered[id] = offered[id] or {}
+                local names, units, guids = {}, {}, {}
+                for _, m in ipairs(best.to) do
+                    offered[id][m.guid] = true
+                    names[#names + 1] = UnitName(m.unit)
+                    units[#units + 1] = m.unit
+                    guids[#guids + 1] = m.guid
+                end
+                lastShare = now
+                waiting = { id = id, units = units, guids = guids, till = now + ANSWER }
+                if ns.Together then ns.Together.Pushed(id) end
+                ns.say(L.QT_SHARED_WITH:format(table.concat(names, ", "), e.info and e.info.title or ("#" .. id)))
             end
         end
 

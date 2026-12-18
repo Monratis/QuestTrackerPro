@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.188
+
+- World map (M): quests you share with your party get a green area (like the red quest areas), always shown; hovering names the party members on it.
+- Smarter zone sharing: skips quests that are grey for a member, skips quests excluded by one they are on, and shares first the quest most members lack.
+- Zone sharing no longer spams: at least 30 seconds between shares, and a member who ignores two in a row is left alone for 5 minutes.
+
 ## 1.0.0.187
 
 - Fixed the "use item" alert error ("Cannot anchor protected frames to regions"): the clickable icon now anchors to the alert's frame.
