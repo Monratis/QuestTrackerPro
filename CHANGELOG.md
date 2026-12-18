@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.182
+
+- Gets QuestieDB the new way (`GetLibQuestieDB`, QuestieDB 1.1.12+), so it keeps working when QuestieDB drops its old global. Older QuestieDB still works.
+
 ## 1.0.0.181
 
 - Calmer route in towns: taking or handing in quests no longer switches your target for a small gain. Something right on your way still comes first.

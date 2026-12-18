@@ -68,7 +68,7 @@ function C.rareSpotter()
     end
 
     local function spotTick()
-        if settings().rareAlert == false or not next(QDB) or C.onTaxi() then return end
+        if settings().rareAlert == false or not QDB or C.onTaxi() then return end
         -- Built again when the quest log moved (C.spotDirty, set by the tracker's events), else once a minute.
         if C.spotDirty or GetTime() - wantedAt > WANTED_TTL then
             C.spotDirty = nil

@@ -55,7 +55,7 @@ end
 local GROUPS = {
     { header = "INT_HDR_QUESTS", icon = "Interface\\GossipFrame\\AvailableQuestIcon", entries = {
         { name = "QuestieDB", folder = "QuestieDB", feature = "INT_FEAT_QUESTIEDB",
-            active = Global("LibQuestieDB"), url = CURSE .. "questiedb" },
+            active = function() return ns.LibQuestieDB ~= nil end, url = CURSE .. "questiedb" },
         { name = "Questie", folder = "Questie", feature = "INT_FEAT_QUESTIE",
             active = function() return AnyGlobal("Questie", "QuestieLoader")() or AddonLoaded("Questie") end,
             url = CURSE .. "questie" },

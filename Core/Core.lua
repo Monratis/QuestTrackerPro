@@ -4,6 +4,14 @@ local L = ns.L
 
 ns.ADDON = ADDON
 
+-- QuestieDB, asked for once by name and contract (6); every file reads it from ns. Nil when QuestieDB refuses the
+-- contract (it tells the player why itself). Before 1.1.12 there is only the global.
+if GetLibQuestieDB then
+    ns.LibQuestieDB, ns.LibQuestieDBError = GetLibQuestieDB(6, ADDON)
+else
+    ns.LibQuestieDB = _G.LibQuestieDB
+end
+
 -- fn, measured by /qtp perf under key while it runs (ns.Perf comes with Tracker/Render.lua; off, one flag test).
 function ns.Measured(key, fn)
     return function(...)
@@ -79,7 +87,7 @@ ns.ExtraQuestIDs = { 84185 }
 local questFixCache = {}
 
 local function rawQuestField(questID, key)
-    local QDB = _G.LibQuestieDB
+    local QDB = ns.LibQuestieDB
     if not (QDB and QDB.Quest and QDB.Quest.Get) then return nil end
     local ok, v = pcall(QDB.Quest.Get, questID, key)
     if ok then return v end

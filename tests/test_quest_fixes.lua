@@ -51,7 +51,7 @@ local QUESTS = {
     [84193] = { name = "Anthion's Parting Words", finishedBy = { { 230317 } }, requiredClasses = 256,
         objectives = { [3] = { { 16704 }, { 16699 }, { 16701 } } } },
 }
-_G.LibQuestieDB = { Quest = { Get = function(id, key)
+ns.LibQuestieDB = { Quest = { Get = function(id, key)
     if not QUESTS[id] then error("unknown quest " .. id) end
     return QUESTS[id][key]
 end } }
