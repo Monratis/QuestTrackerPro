@@ -708,8 +708,17 @@ local function build()
             S.Pace()
         end
     end)
+    -- (the game's own "Level Up" banner says the same, right under the card: it gives way)
+    local function quietBanner()
+        local b = _G.LevelUpDisplay
+        if b and b.IsShown and b:IsShown() and frame:IsShown() then b:Hide() end
+    end
+    if _G.LevelUpDisplay and _G.LevelUpDisplay.HookScript then
+        _G.LevelUpDisplay:HookScript("OnShow", quietBanner)
+    end
     frame:SetScript("OnShow", function(self)
         for _, group in ipairs(self.loops) do group:Play() end
+        quietBanner()
     end)
     frame:SetScript("OnEvent", function(self, event, unit)
         if event == "UNIT_PORTRAIT_UPDATE" then

@@ -195,7 +195,8 @@ local function doable(id, level, isDoable, hidden, events, assume)
         if ok then return yes and true or false end
     end
     -- Without Questie: profession quests are not guessed.
-    return not field(Q, id, "requiredSkill")
+    local spec = field(Q, id, "requiredSpecialization")
+    return not (field(Q, id, "requiredSkill") or field(Q, id, "requiredRanks") or (type(spec) == "number" and spec > 0))
 end
 
 -- An NPC that is friendly only to the other faction hands out nothing.
@@ -486,12 +487,12 @@ local function work()
         if lastRep == nil then lastRep = repState() end
     end
     local level = UnitLevel("player") or 1
-    local hidden = QT.hidden()
+    local hidden, live = QT.hidden()
     -- Questie builds its list of hidden quests (removed, event, "not on the map") a while after login: until then,
     -- look again every few seconds.
     local isLoaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
     local hasQuestie = _G.QuestieLoader ~= nil and (not isLoaded or isLoaded("Questie"))
-    waitHidden = hidden == nil and hasQuestie
+    waitHidden = not live and hasQuestie
     local green = greenRange()
     local showLow = settings().questGiversLow
     local showRepeat = settings().questGiversRepeat ~= false

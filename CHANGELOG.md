@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.185
+
+- Without Questie enabled, quests that do not exist on WoW Forever (removed, duplicate, event and later-phase ones)
+  are no longer offered to pick up.
+- Without Questie, profession rank and specialization quests are no longer offered either.
+- The level-up card no longer overlaps the game's own "Level Up" banner: the banner is hidden while the card is up.
+
 ## 1.0.0.184
 
 - Smart quest sharing: a party member standing next to you who lacks a quest of this zone that you still work on gets it shared automatically. One at a time, once per quest, only quests their level, race and class allow, not in combat. Turn it off with "Share zone quests".
