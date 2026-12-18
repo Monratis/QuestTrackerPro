@@ -795,7 +795,7 @@ local WIRE = {
     "checkcol", "donetext", "donecol", "hidedone",
 }
 local WIRE_SECTIONS = { "weekly", "important", "turnin", "missable", "log", "pickup", "next", "dungeons", "tracked",
-    "shop" }
+    "shop", "together" }
 Looks.WIRE = WIRE
 local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 

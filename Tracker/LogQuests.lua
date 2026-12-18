@@ -95,7 +95,7 @@ function C.logQuestBody(y, e)
     end
     -- Party members on it too: their names in class colours (hover the quest: their progress).
     local with = C.partyWith(id, party)
-    if with then sub(("|T%s:11:11|t %s"):format(C.partyIcon, with), C.dim) end
+    if with then sub(("|T%s:11:11|t %s"):format(C.partyIcon, with), e.together and C.text or C.dim) end
     -- A quest item left in the bank: the quest cannot be finished with it there.
     local inBank = not e.complete and bankNeeds(id)
     if inBank then sub(L.QB_IN_BANK:format(bankText(inBank, true)), C.warn, { icon = C.dot, iconSize = 5, iconColor = C.warn }) end
@@ -156,6 +156,8 @@ function C.logQuestBody(y, e)
         sub(L.QT_COMPLETE .. (who ~= "" and ("  |cff8f949e" .. who .. "|r") or "") .. tail,
             C.poi and C.dim or C.done, C.poi and { markW = 8 } or { icon = C.check })
         if at and not C.loc.after then sub(at, C.loc.color, { icon = C.arrow, iconSize = 9, iconColor = C.loc.color }) end
+        -- (done for the player, not for a member here: what they still need)
+        if e.together and e.together.helps and party then C.partyLeft(id, party, e.together.helps, sub) end
         return C.addTimerLine(y, ind, id, info.title, addLine)
     end
     if t0 then t0 = C.perfLap("card/journal, step", t0) end
@@ -258,7 +260,7 @@ function C.logQuestBody(y, e)
                 end
             end
             local others = party and C.partyText(party, i)
-            if others then sub(others, C.dim, { icon = C.partyIcon, iconSize = 11 }) end
+            if others then sub(others, e.together and C.info or C.dim, { icon = C.partyIcon, iconSize = 11 }) end
         end
     end
     if t0 then C.perfLap("card/objectives", t0) end
@@ -448,6 +450,25 @@ local function partyObjectiveName(o, i, mine)
     local ent = (o.typ == "m" and QDB.Npc) or (o.typ == "i" and QDB.Item) or (o.typ == "o" and QDB.Object)
     local n = ent and o.id and field(ent, o.id, "name")
     return type(n) == "string" and n or ("#" .. i)
+end
+
+-- A line for each objective a member here still needs ("Ann: Kobold slain 3/8"). helps: by protocol name.
+function C.partyLeft(questID, party, helps, sub)
+    local mine = C_QuestLog.GetQuestObjectives(questID) or {}
+    for _, p in ipairs(party) do
+        local idx = {}
+        for i, o in pairs(p.objectives) do
+            if o.typ and o.id and helps[o.typ .. ":" .. o.id] and not (o.fin or (o.req > 0 and o.ful >= o.req)) then
+                idx[#idx + 1] = i
+            end
+        end
+        table.sort(idx)
+        for _, i in ipairs(idx) do
+            local o = p.objectives[i]
+            sub(("%s: %s %d/%d"):format(p.name:match("^[^%-]+") or p.name, partyObjectiveName(o, i, mine), o.ful, o.req),
+                C.info, { icon = C.partyIcon, iconSize = 11 })
+        end
+    end
 end
 
 -- The tooltip: each party member - has it or not, and their objectives when their addon shares them. Every

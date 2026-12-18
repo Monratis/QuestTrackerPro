@@ -128,6 +128,7 @@ local function paintRow(r, step, current)
             sub = sub .. "  |cff" .. hex(kindColor("turnin")) .. kindWord("turnin") .. "|r " .. tn
         end
     end
+    if step.with then sub = L.ARROW_WITH:format(sub, step.with) end
     r.sub:SetText(sub)
     local t = step.skipped and C.dim or (current and (C.questTitle or C.title) or C.text)
     r.name:SetTextColor(t[1], t[2], t[3])
@@ -211,6 +212,7 @@ local function makeRow(i)
                 GameTooltip:AddLine(questName(q), 1, 1, 1)
             end
         end
+        if step.with then GameTooltip:AddLine(L.PANEL_WITH:format(step.with), 0.55, 0.76, 1) end
         if step.skipped then GameTooltip:AddLine(L.PANEL_SKIPPED, 0.6, 0.6, 0.6) end
         GameTooltip:AddLine(L.PANEL_ROW_HINT, 0.6, 0.8, 1, true)
         GameTooltip:Show()

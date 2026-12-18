@@ -877,7 +877,14 @@ local function namesOf(list)
     return name
 end
 
+local plainTitle
+-- (a step shared with the party here says with whom)
 local function stepTitle(nx)
+    local title = plainTitle(nx)
+    return nx.with and L.ARROW_WITH:format(title, nx.with) or title
+end
+
+function plainTitle(nx)
     if nx.kind == "repair" then return L.ARROW_REPAIR:format(nx.label or "?") end
     if nx.kind == "take" then return L.ARROW_TAKE:format(namesOf(nx.quests), nx.label or "?") end
     if nx.kind == "turnin" then

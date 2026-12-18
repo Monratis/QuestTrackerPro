@@ -40,7 +40,7 @@ end
 
 -- The tracker's sections, in their default order. The player may reorder and hide them (sectionOrder,
 -- sectionHidden); an order saved before a section existed gets it at its default place.
-C.SECTIONS = { "weekly", "important", "turnin", "missable", "log", "pickup", "next", "dungeons", "tracked", "shop" }
+C.SECTIONS = { "weekly", "important", "together", "turnin", "missable", "log", "pickup", "next", "dungeons", "tracked", "shop" }
 
 -- Attunements and keys pinned among the important quests (the Onyxia chain is found by C.chainGroup): Attunement to
 -- the Core, Blackhand's Command, Seal of Ascension, The Dread Citadel - Naxxramas.
@@ -826,7 +826,8 @@ function C.sectionOrder()
 end
 function C.sectionLabel(key)
     local labels = { important = L.QT_IMPORTANT, weekly = L.QT_WEEKLY, turnin = L.QT_TURNIN, missable = L.QT_MISSABLE, log = L.QT_IN_LOG,
-        dungeons = L.QT_SEC_DUNGEONS, tracked = L.QT_TRACKED, shop = L.QT_SHOP, pickup = L.QT_SEC_PICKUP, next = L.QT_SEC_NEXT }
+        dungeons = L.QT_SEC_DUNGEONS, tracked = L.QT_TRACKED, shop = L.QT_SHOP, pickup = L.QT_SEC_PICKUP, next = L.QT_SEC_NEXT,
+        together = L.QT_SEC_TOGETHER }
     return ((labels[key] or key):gsub("%s*%(%%d%)", ""))
 end
 

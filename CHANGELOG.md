@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0.183
+
+- Party in your zone: a new "Together with your party" tracker section with the quests you share, the ones only they have, and the ones you can share with them (click).
+- The route goes to shared quests sooner, and also to objectives a party member still needs after you are done.
+- A quest you finished but they did not shows what they still need, and you are not told to run off and hand it in.
+- The arrow and its panel say with whom a step is done.
+- `/qtp party` prints who counts as here and what is shared.
+- A toast tells you when there is something new to do together. Turn it all off with "Party quests together".
+
 ## 1.0.0.182
 
 - Gets QuestieDB the new way (`GetLibQuestieDB`, QuestieDB 1.1.12+), so it keeps working when QuestieDB drops its old global. Older QuestieDB still works.

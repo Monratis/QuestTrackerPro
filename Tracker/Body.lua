@@ -99,7 +99,19 @@ function C.renderBody()
         e.complete = C_QuestLog.IsComplete(e.id) and true or false
         e.buys = needShop and not e.complete and not here.inInstance and buysHere(e.id) or nil
         buys[e.id] = e.buys
-        if logQuestHere(e) then
+    end
+    -- What the party here shares (Together.lua); quests done in a dungeon are not done on the way.
+    local near = {}
+    if ns.Together then
+        near = ns.Together.Mark(all)
+        for _, e in ipairs(all) do
+            local z = e.together and questZone(e.id)
+            if z and S.zone.dungeons[z] then e.together = nil end
+        end
+    end
+    for _, e in ipairs(all) do
+        -- (a finished quest a member still works on here counts as of this place)
+        if logQuestHere(e) or (e.together and e.together.helps and here.area and questZone(e.id) == here.area) then
             mine[#mine + 1] = e
         elseif not s.collapsed then
             if isTracked(e) or C.hasTimer(e.id) then
@@ -109,6 +121,16 @@ function C.renderBody()
                 -- A quest of somewhere else that needs something sold here.
                 others[#others + 1] = e
             end
+        end
+    end
+    -- (something new to do together here: said once)
+    if near[1] and s.lootToast then
+        local news = ns.Together.News(mine)
+        if news[1] then
+            local titles = {}
+            for i = 1, math.min(3, #news) do titles[i] = news[i].info.title or ("#" .. news[i].id) end
+            toast("turnin", { title = L.QT_TOAST_TOGETHER:format(table.concat(news[1].together.names, ", ")),
+                sub = table.concat(titles, ", "), color = C.info })
         end
     end
     do
@@ -197,7 +219,12 @@ function C.renderBody()
         return a.order < b.order
     end)
     -- Finished quests worth turning in before going on (a note once per new advice).
-    local advice = s.turnInAdvice and C.turnInAdvice(all, mine, pos) or nil
+    -- (a finished quest a member here still works on is not one to hurry off with)
+    local handIn = {}
+    for _, e in ipairs(all) do
+        if not (e.complete and e.together and e.together.helps) then handIn[#handIn + 1] = e end
+    end
+    local advice = s.turnInAdvice and C.turnInAdvice(handIn, mine, pos) or nil
     C.adviceTold = C.adviceTold or {}
     if advice and not C.adviceTold[advice.key] and s.lootToast then
         C.adviceTold[advice.key] = true
@@ -221,7 +248,7 @@ function C.renderBody()
         hearthSkip = {}
         for _, q in ipairs(advice.quests) do hearthSkip[q.id] = true end
     end
-    local hearth = s.hearthHint ~= false and ns.Hearth and ns.Hearth.Advice(all, mine, pos, hearthSkip) or nil
+    local hearth = s.hearthHint ~= false and ns.Hearth and ns.Hearth.Advice(handIn, mine, pos, hearthSkip) or nil
     local function drawHearth()
         local l
         y = C.blockBegin(y)
@@ -436,6 +463,16 @@ function C.renderBody()
             end
             mine, tracked = unpin(mine), unpin(tracked)
         end
+    end
+    -- Shared with the party here: a section of their own (unless the player hid it).
+    local together = {}
+    if near[1] and not (s.sectionHidden or {}).together then
+        local keep = {}
+        for _, e in ipairs(mine) do
+            local into = e.together and together or keep
+            into[#into + 1] = e
+        end
+        mine = keep
     end
     local hereList = here.dungeon and mine or pullDungeon(mine)
     tracked = pullDungeon(tracked)
@@ -757,6 +794,43 @@ function C.renderBody()
     R.important = function()
         if #importantLog == 0 then return false end
         questSection("important", L.QT_IMPORTANT, importantLog)
+        return true
+    end
+    R.together = function()
+        if not near[1] or C.demo then return false end
+        local offers = ns.Together.Offers(near, function(id)
+            return here.area ~= nil and questZone(id) == here.area
+        end)
+        local shares = ns.Together.Shares(mine, near)
+        local count = #together + #offers + #shares
+        if count == 0 then return false end
+        y, closed = addSection(y, "together", L.QT_SEC_TOGETHER, count)
+        if closed then
+            offerItems(together)
+            return true
+        end
+        for i, e in ipairs(together) do y = addLogQuest(y, e) + (i < #together and C.lay.questGap or 0) end
+        -- A quest only they have (click: where to take it), and one of ours they lack (click: share it).
+        local function row(kind, id, name, icon, text, take)
+            local l
+            y = C.blockBegin(y)
+            y, l = addLine(y, 0, name, FONT_TEXT, C.text, { icon = icon, iconSize = 13 })
+            l.kind, l.questID, l.title, l.take = kind, id, name, take
+            y, l = addLine(y, C.markW, text, FONT_TEXT, C.dim, { icon = C.arrow, iconSize = 9, iconColor = C.dim })
+            l.kind, l.questID, l.title, l.take = kind, id, name, take
+            y = C.blockEnd(y)
+        end
+        for _, o in ipairs(offers) do
+            local name = field(QDB.Quest, o.id, "name") or ("#" .. o.id)
+            local level = field(QDB.Quest, o.id, "questLevel")
+            row("avail", o.id, name, C.avail, L.QT_TOGETHER_THEIRS:format(table.concat(o.names, ", ")),
+                { id = o.id, name = name, level = level })
+        end
+        for _, sh in ipairs(shares) do
+            local e = sh.entry
+            row("share", e.id, e.info.title or ("#" .. e.id), C.partyIcon,
+                L.QT_TOGETHER_SHARE:format(table.concat(sh.names, ", ")))
+        end
         return true
     end
     R.tracked = function()
