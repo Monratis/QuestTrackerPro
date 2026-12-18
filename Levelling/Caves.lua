@@ -122,14 +122,29 @@ end
 -- The player's place, each arrow tick while it has a target. Going in: the game says indoors while the player is
 -- in a cave's rooms (the hill above is outdoors); from then on the player stays in it while in its rooms (a mouth or
 -- a big hall can be flagged outdoors). Not ticked for STALE seconds (the arrow off): forgotten.
+-- The client hides heights, so "on the hill above" can only be told by the game's indoors flag: a player who stays
+-- flagged outdoors for OUT_GRACE seconds is no longer in the cave (a way up the slope, or out of a back exit), even
+-- while their place is still over its rooms. (A hall flagged outdoors is crossed well within that.)
 local STALE = 2
+local OUT_GRACE = 8
 local tracked = 0
+local outSince, hereX, hereY
 function Caves.Track(cont, x, y)
     local now = GetTime and GetTime() or 0
+    hereX, hereY = x, y
     if now - tracked > STALE then entered = nil end
     tracked = now
     local indoors = IsIndoors and IsIndoors()
     if entered and not (entered.cont == cont and inRooms(entered, x, y)) then entered = nil end
+    if entered then
+        if indoors then
+            outSince = nil
+        else
+            outSince = outSince or now
+            if now - outSince > OUT_GRACE then entered = nil end
+        end
+    end
+    if not entered then outSince = nil end
     -- (a cave under a mesa's top: the tents up there are indoors too - in it only while indoors)
     if entered and entered.under and not indoors then entered = nil end
     if not entered and indoors then
@@ -155,7 +170,12 @@ function Caves.PlayerIn(cont, x, y)
     return top and top.open and top or nil
 end
 
+-- Whether (x, y) is where the player was at the last Track (a walk from the player, not between two other places).
+function Caves.IsPlayerAt(x, y)
+    return hereX ~= nil and GetTime and GetTime() - tracked <= STALE and (x - hereX) ^ 2 + (y - hereY) ^ 2 < 36
+end
+
 -- (tests)
 Caves._reset = function()
-    buckets, entered, tracked = nil, nil, 0
+    buckets, entered, tracked, outSince, hereX, hereY = nil, nil, 0, nil, nil, nil
 end

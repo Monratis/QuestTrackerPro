@@ -415,8 +415,21 @@ local function linksOf(cont, t, pause)
 end
 
 -- The levels to start from: the one at the height of the way last followed here, else all of them.
-local function prefer(t, polys, height)
-    if not height or #polys == 1 then return polys end
+local function prefer(t, polys, height, level)
+    if #polys == 1 then return polys end
+    if not height and level then
+        -- (no height known - the client hides it: outdoors the player stands on the top level, in a cave on the lowest)
+        local top, low = -huge, huge
+        for _, p in ipairs(polys) do
+            top, low = max(top, t.ch[p]), min(low, t.ch[p])
+        end
+        local want, near = level == "up" and top or low, {}
+        for _, p in ipairs(polys) do
+            if abs(t.ch[p] - want) < 3 then near[#near + 1] = p end
+        end
+        return #near > 0 and near or polys
+    end
+    if not height then return polys end
     local near = {}
     for _, p in ipairs(polys) do
         if abs(t.ch[p] - height) < 3 then near[#near + 1] = p end
@@ -427,7 +440,7 @@ end
 local ID = 65536 -- node = tile key * ID + polygon
 
 -- A* from (x, y) to (tx, ty): the crossings from start to goal, or nil.
-local function astar(cont, x, y, tx, ty, height, pause)
+local function astar(cont, x, y, tx, ty, height, pause, level)
     local goals, goalTile = locate(cont, tx, ty, SNAP_GOAL, pause)
     if not goals then return nil end
     local starts, startTile = locate(cont, x, y, SNAP, pause)
@@ -437,7 +450,7 @@ local function astar(cont, x, y, tx, ty, height, pause)
     local g, atX, atY, from, done = {}, {}, {}, {}, {}
     local pa, pb, pc, pd, pn = {}, {}, {}, {}, {} -- the crossing into a node: its two ends, a link's name
     local heap, keys = {}, {}
-    for _, p in ipairs(prefer(startTile, starts, height)) do
+    for _, p in ipairs(prefer(startTile, starts, height, level)) do
         local n = startTile.key * ID + p
         g[n], atX[n], atY[n] = 0, x, y
         push(heap, keys, n, sqrt((tx - x) ^ 2 + (ty - y) ^ 2) * AIM)
@@ -622,9 +635,9 @@ local function heightAt(cont, x, y)
 end
 
 -- The way as points { x, y, z, link } or nil. pause(): called often, may yield.
-local function find(cont, x, y, tx, ty, pause)
+local function find(cont, x, y, tx, ty, pause, level)
     trim()
-    local way, startH, goalH = astar(cont, x, y, tx, ty, heightAt(cont, x, y), pause)
+    local way, startH, goalH = astar(cont, x, y, tx, ty, heightAt(cont, x, y), pause, level)
     if not way then
         trim()
         return nil
@@ -677,7 +690,7 @@ local function tick()
         else
             job.co = job.co or coroutine.create(find)
             local began = debugprofilestop()
-            local ok, result = coroutine.resume(job.co, job.cont, job.x, job.y, job.tx, job.ty, pause)
+            local ok, result = coroutine.resume(job.co, job.cont, job.x, job.y, job.tx, job.ty, pause, job.level)
             job.ms, job.frames = (job.ms or 0) + debugprofilestop() - began, (job.frames or 0) + 1
             if not ok then
                 if decoding then tiles[decoding], decoding = false, nil end
@@ -712,13 +725,20 @@ end
 local measured
 -- done(points) later: the way from (x, y) to (tx, ty) on continent cont, nil when the mesh has none.
 function Mesh.Path(cont, x, y, tx, ty, done, live)
-    queue[#queue + 1] = { cont = cont, x = x, y = y, tx = tx, ty = ty, done = done, live = live }
+    -- (which level the player stands on, when the place has several: the game's indoors flag and the caves say)
+    local level
+    if IsIndoors and ns.Caves and ns.Caves.IsPlayerAt and ns.Caves.IsPlayerAt(x, y) then
+        local ok, cave = pcall(ns.Caves.PlayerIn, cont, x, y)
+        if ok then level = cave and "down" or (not IsIndoors() and "up" or nil) end
+    end
+    queue[#queue + 1] = { cont = cont, x = x, y = y, tx = tx, ty = ty, done = done, live = live, level = level }
     measured = measured or (ns.Measured and ns.Measured("mesh search", tick) or tick)
     if not runner then runner = CreateFrame("Frame") end
     runner:SetScript("OnUpdate", measured)
 end
 
 Mesh._test = {
+    prefer = prefer,
     reset = function() tiles, order, asked, queue, followed, decoding, failed = {}, {}, {}, {}, nil, nil, {} end,
     tiles = function() return tiles end,
     keyOf = keyOf,

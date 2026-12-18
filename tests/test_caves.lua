@@ -82,6 +82,25 @@ Caves.Track(1, 1060, 20)   -- a hall flagged outdoors
 check(Caves.PlayerIn(1, 1060, 20) == cave, "went in: inside, even where not flagged indoors")
 Caves.Track(1, 900, 20)    -- out again
 check(Caves.PlayerIn(1, 1050, 20) == nil, "left the mine: no longer inside")
+-- Climbed out of the mine onto the hill above it (still over its rooms, flagged outdoors): inside only for a grace.
+local clock = 100
+_G.GetTime = function() return clock end
+Caves._reset()
+cave = Caves.At(1, 1050, 20)
+indoors = true
+Caves.Track(1, 1030, 20)
+indoors = false
+for _ = 1, 4 do clock = clock + 1; Caves.Track(1, 1060, 20) end
+check(Caves.PlayerIn(1, 1060, 20) == cave, "outdoors for a few seconds (a hall): still inside")
+for _ = 1, 8 do clock = clock + 1; Caves.Track(1, 1060, 20) end
+check(Caves.PlayerIn(1, 1060, 20) == nil, "outdoors for a long while over the rooms: on the hill, not inside")
+indoors = true
+clock = clock + 1
+Caves.Track(1, 1060, 20)
+check(Caves.PlayerIn(1, 1060, 20) == cave, "indoors again: inside")
+indoors = false
+_G.GetTime = function() return 100 end
+Caves._reset()
 -- Forgotten once not ticked (the arrow off) for a while.
 indoors = true
 Caves.Track(1, 1030, 20)
@@ -169,6 +188,18 @@ got = nil
 Walk.Path({ cont = 1, x = 3050, y = 100 }, { cont = 1, x = 2800, y = 100 }, function(pts) got = pts end)
 check(got and #got == 6 and got[2].y == 107 and got[3].x == 3010 and got[3].link == "The lift" and got[4].x == 2980,
     "the mesh's way to the lift's top, the ride, then on: " .. tostring(got and #got))
+ns.Mesh = nil
+
+-- Mesh picks the player's level when a place has several (no height from the client): outdoors the top, in a cave the
+-- lowest.
+ns.Mesh = nil
+assert(addonfile("Mesh.lua"))("QuestTrackerPro", ns)
+local t = { ch = { 10, 40, 41 } }
+local up = ns.Mesh._test.prefer(t, { 1, 2, 3 }, nil, "up")
+local down = ns.Mesh._test.prefer(t, { 1, 2, 3 }, nil, "down")
+check(#up == 2 and up[1] == 2, "outdoors: the polygons on the top level")
+check(#down == 1 and down[1] == 1, "in a cave: the lowest level")
+check(#ns.Mesh._test.prefer(t, { 1, 2, 3 }, nil, nil) == 3, "no level known: all kept")
 ns.Mesh = nil
 
 print(("Cave Tests finished: %d passed, %d failed"):format(passed, failed))

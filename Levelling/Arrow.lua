@@ -1085,6 +1085,24 @@ function A.Follow(now)
     end)
 end
 
+-- The player drops a pin on the map (the game's own waypoint: Ctrl-click on the world map): the arrow leads there along
+-- real paths, as to any waypoint. Our own waypoints set the pin too (Tracker/Waypoint.lua): that echo is left alone.
+function A.OnUserWaypoint()
+    local M = C_Map
+    if not (M and M.HasUserWaypoint and M.GetUserWaypoint and M.HasUserWaypoint()) then return end
+    local CF = ns.Conflicts
+    if CF and CF.Yields and CF.Yields("waypointArrow") then return end
+    local ok, pt = pcall(M.GetUserWaypoint)
+    local pos = ok and pt and pt.position
+    if not (pos and pt.uiMapID and pos.x and pos.y) then return end
+    local x, y = pos.x * 100, pos.y * 100
+    if target and not target.auto and target.map == pt.uiMapID and math.abs(target.mx - x) < 0.05
+        and math.abs(target.my - y) < 0.05 then
+        return
+    end
+    A.Set(pt.uiMapID, x, y)
+end
+
 -- The player picks a quest in the game (the quest log, the map, the objective tracker): the arrow goes to it at once;
 -- once it is done, back to the route. A waypoint of the player's gives way to the newer pick.
 if CreateFrame then
@@ -1097,7 +1115,12 @@ if CreateFrame then
     pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_DISABLED")
     pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_ENABLED")
     pcall(ev.RegisterEvent, ev, "UNIT_SPELLCAST_SUCCEEDED")
+    pcall(ev.RegisterEvent, ev, "USER_WAYPOINT_UPDATED")
     ev:SetScript("OnEvent", function(_, event, unit)
+        if event == "USER_WAYPOINT_UPDATED" then
+            A.OnUserWaypoint()
+            return
+        end
         if event == "PLAYER_REGEN_DISABLED" then
             if jumpUI then jumpUI.combat() end
             return
