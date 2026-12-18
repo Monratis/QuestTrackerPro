@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.189
+
+- World map (M): the green quest areas of shared party quests are gone. Instead, the dots of quests you share with a party member turn green (and a bit larger), so you see at a glance what you can do together.
+
 ## 1.0.0.188
 
 - World map (M): quests you share with your party get a green area (like the red quest areas), always shown; hovering names the party members on it.
