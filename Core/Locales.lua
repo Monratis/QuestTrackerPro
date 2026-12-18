@@ -446,6 +446,7 @@ local strings = {
         QT_GO_POINT = "Waypoint: %s",
         QT_PARTY_HEAD = "Party",
         QT_PARTY_HAS = "has it",
+        QT_AREA_SHARED = "Party on it: %s",
         QT_PARTY_NO = "does not have it",
         QT_PARTY_UNKNOWN = "unknown",
         QT_SEC_TOGETHER = "Together with your party (%d)",

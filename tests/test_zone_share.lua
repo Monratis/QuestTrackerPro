@@ -94,6 +94,9 @@ check(#pushed == 1, "the next one waits for an answer")
 onQuest.party1[1] = true
 now = now + 4
 tick()
+check(#pushed == 1, "no second pop-up within the gap")
+now = now + 30
+tick()
 check(#pushed == 2 and pushed[2] == 2, "taken: the next quest follows")
 now = now + 30
 tick()
@@ -114,6 +117,7 @@ visible.party1 = false
 tick()
 check(#pushed == 2, "nobody next to us: nothing")
 visible.party1 = true
+now = now + 30
 tick()
 check(#pushed == 3 and pushed[3] == 4, "then it is shared")
 
