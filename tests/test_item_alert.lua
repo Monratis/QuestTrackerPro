@@ -100,6 +100,16 @@ local function makeFrame(ftype, name, parent, template)
     f._lines = {}
     f._width, f._height = 300, 200
     if name then _G[name] = f end
+    -- (the game: a protected frame cannot be anchored to a region - a texture or a font string)
+    if template and template:find("Secure") then
+        local plain = f.SetPoint
+        function f:SetPoint(point, rel, ...)
+            if type(rel) == "table" and (rel._kind == "Texture" or rel._kind == "FontString") then
+                error("Cannot anchor protected frames to regions", 2)
+            end
+            return plain(self, point, rel, ...)
+        end
+    end
     function f:RegisterEvent(ev)
         self._events[ev] = true
         eventFrames[ev] = eventFrames[ev] or {}
@@ -892,6 +902,7 @@ for _, t in ipairs(pending) do t.fn() end -- the render the alert asked for, whi
 check(big:IsShown() and big.itemID == 22115, "talk item: big button carries the item")
 -- With the item's effect already on, it is not asked for again.
 _G.C_UnitAuras = { GetAuraDataBySpellName = function(unit, name) if unit == "player" and name == "Ghost Sight" then return {} end end }
+check(_G.QuestTrackerProAlertUse ~= nil, "the use-item button is made without anchoring to a texture")
 resetAlert()
 state.time = state.time + 60
 runCheckNow()

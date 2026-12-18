@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.187
+
+- Fixed the "use item" alert error ("Cannot anchor protected frames to regions"): the clickable icon now anchors to the alert's frame.
+- The arrow no longer thinks you are inside a cave while you stand on the hill above it: outdoors for 8 seconds over a cave's rooms ends "inside".
+- Routes from your position pick the level you stand on when a place has several (outdoors the top one, in a cave the lowest).
+- A pin you drop on the map (Ctrl-click) is followed by the arrow along real paths.
+
 ## 1.0.0.186
 
 - Party quests: a member who already finished a quest you still have is no longer offered it (learned from seeing them on it

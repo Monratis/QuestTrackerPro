@@ -317,13 +317,20 @@ function makeAlert()
         if not b:IsShown() then b:Show() end
     end
     C.syncAlertBtn = syncAlertBtn
+    -- (a secure button cannot anchor to a region - the icon is a texture: it anchors to the alert's frame, at the
+    -- icon's place)
+    local function placeAlertBtn(b, hi)
+        b:ClearAllPoints()
+        b:SetPoint("CENTER", f, "LEFT", 10 + (hi or 1) + 21, 0)
+    end
+    C.placeAlertBtn = placeAlertBtn
     function C.ensureAlertBtn()
         local b = C.alertBtn
         if b then return b end
         if InCombatLockdown() then return nil end
         b = CreateFrame("Button", "QuestTrackerProAlertUse", UIParent, "SecureActionButtonTemplate")
         b:SetSize(42, 42)
-        b:SetPoint("CENTER", f.iconFrame, "CENTER")
+        placeAlertBtn(b, C.backdrop and C.backdrop.headerInset)
         b:RegisterForClicks("AnyUp", "AnyDown")
         b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
         b:SetScript("OnEnter", function(self)
@@ -357,6 +364,7 @@ function makeAlert()
         C.alertFrame.iconFrame:ClearAllPoints()
         C.alertFrame.iconFrame:SetPoint("LEFT", 10 + hi, 0)
         C.alertFrame.iconFrame:SetColorTexture(c[1], c[2], c[3], 0.85)
+        if C.alertBtn and not InCombatLockdown() then C.placeAlertBtn(C.alertBtn, hi) end
         C.alertFrame.badgeBg:ClearAllPoints()
         C.alertFrame.badgeBg:SetPoint("TOPRIGHT", -(9 + hi), -(8 + hi))
         C.alertFrame.badgeBg:SetColorTexture(C.done[1], C.done[2], C.done[3], 0.16)
