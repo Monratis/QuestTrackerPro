@@ -6,7 +6,7 @@ editor with the Markdown format selected.
 
 # Summary
 
-Smart quest tracker & levelling assistant for WoW Forever — real-road routing, turn-in advice, gear upgrades, class spells, party sync and dungeon GPS.
+Quest tracker and levelling guide for WoW Forever: what to do next, road-following arrow, gear upgrades, class spells and dungeon GPS.
 
 # Description
 
@@ -14,48 +14,51 @@ Smart quest tracker & levelling assistant for WoW Forever — real-road routing,
 
 ![Quest Tracker Pro](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/01-hero.png)
 
-A smart, movable quest tracker and levelling guide for **WoW Forever**, powered by **QuestieDB**. It replaces the default tracker while enabled and tells you what to do next — from quest routing and turn-ins to gear upgrades and class spells.
+A movable quest tracker and levelling guide for **WoW Forever**, powered by **QuestieDB**. Type **`/qtp`** for settings, **`/mqt`** to turn the tracker on or off.
 
-Type **`/qtp`** (or right-click the header) for settings, and **`/mqt`** to toggle the tracker.
+### What to do next
 
-### What it does
+Quests of your zone or dungeon with progress, drop rates and quest item buttons, plus advice when handing in first is faster.
 
-- **Smart Zone Tracker & Turn-In Advice:** Quests for your current zone or dungeon sorted by route, with progress bars, drop rates, `USE NOW` quest item buttons, levelling pace footer, and a `Turn in first` card when handing in saves time.
-- **Real-Road Waypoint Arrow & Route Trail:** Built-in terrain & road navigation leads you with a waypoint arrow, a Next Step panel (flight paths, Hearthstone/teleports, repair stops, corpse runs), and a dotted trail on both maps.
-- **World Map & Minimap:** Shows `!` quest givers you can take now, objective circles, NPC patrol routes, herbs/ore nodes, and quest marks on wanted/rare mob nameplates.
-- **Gear Upgrades, Class Spells & Level-Up Screen:** Finds upgrades from the Auction House (net cost & direct buy), quests and dungeons (`/qtp up`), tracks all trainable class spells (`/qtp spells`), and shows a summary screen on level up (`/qtp levelup`).
-- **Clean Alerts & Bag Helpers:** Loot progress & turn-in toasts (replacing Blizzard's yellow text), rare mob alerts, bank/vendor reminders, and quest item clean-up (`/qtp clean`).
-- **Dungeons & Party Sync:** Live party progress (compatible with Questie), mob/item tooltips, `[Level] [Quest]` chat links, missable dungeon quests, and **Dungeon Map GPS** (`/dm`) with boss order and tank routes.
-- **Fits Your UI:** Auto class-colour and Minimal themes, automatic styling for ElvUI, EllesmereUI, Tukui, NDui and GW2 UI, plus an automatic **Who does what** conflict picker.
+![What to do next](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/02-what-next.png)
 
-### Screenshots
+### Arrow and map
 
-![Always know what to do next](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/02-what-next.png)
+A waypoint arrow that follows roads (flight paths, Hearthstone, teleports), quest givers, objective areas and gathering nodes on your maps.
 
-![Your quests on the map](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/03-map.png)
+![Quests on the map](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/03-map.png)
+
+### Gear, spells and level-ups
+
+The best upgrades from the auction house, quests and dungeons, every class spell with its price, and a summary screen on level up.
+
+### Alerts
+
+Loot and turn-in toasts, rare mob alerts, bank and vendor reminders, quest item clean-up.
 
 ![Notifications](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/04-alerts.png)
+
+### Dungeons and party
+
+Easy-to-miss dungeon quests, Dungeon Map GPS (`/dm`), party progress (works with Questie), tooltips and quest links in chat.
 
 ![Dungeons](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/05-dungeons.png)
 
 ![Quest with your party](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/06-party.png)
 
-![Themes: Auto class colour & Minimal](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/07-themes.png)
+### Fits your UI
+
+Class colour or Minimal theme, automatic styling for popular UI packs, and a **Who does what** picker for overlapping addons.
+
+![Themes](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/07-themes.png)
 
 ### Requirements
 
 - **Required:** QuestieDB
 - **Optional:** Monra Bag System, Who Won That, Pawn, GearQuestForever, GatherMate2_Data, Auctionator
 
-### Commands
+### Credits
 
-- `/qtp` (or `/bqt`) — open settings (`/qtp up`, `/qtp spells`, `/qtp levelup`, `/qtp route`, `/qtp clean`, `/qtp setup`)
-- `/mqt` — toggle the tracker (`/mqt clean` for quest item clean-up)
-- `/dm` — Dungeon Map GPS inside dungeons
+Forever dungeon maps by **Santiago Reyes** ([Atlas de Azeroth: Forever](https://sreyesmaps.com)), used with permission (not covered by MIT). Source and bug reports: [GitHub](https://github.com/Monratis/QuestTrackerPro).
 
-### Credits & Source
-
-- Dungeon maps in Dungeon Map (EasyTank) by **Santiago Reyes** ([Atlas de Azeroth: Forever](https://sreyesmaps.com)), used with permission (not covered by MIT).
-- Source code & bug reports (MIT): https://github.com/Monratis/QuestTrackerPro
-
-*Quest Tracker Pro is a fan-made addon and is not affiliated with Blizzard Entertainment or the WoW Forever team.*
+*Fan-made addon, not affiliated with Blizzard Entertainment or the WoW Forever team.*

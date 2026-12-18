@@ -601,13 +601,20 @@ local function onQuest(id)
     return C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(id) or false
 end
 
--- Questie's blacklist (removed, event and unavailable quests), when Questie is loaded.
-local function questieHidden()
+-- Quests nobody can take (removed, event, later phase): Questie's blacklist, or our copy of it
+-- (Data/ForeverHiddenQuests.lua) without Questie or before its list is built. Second: true when it is Questie's.
+local function questieList()
     local loader = _G.QuestieLoader
     if type(loader) ~= "table" or type(loader.ImportModule) ~= "function" then return nil end
     local ok, corrections = pcall(loader.ImportModule, loader, "QuestieCorrections")
     local hidden = ok and type(corrections) == "table" and corrections.hiddenQuests
     return type(hidden) == "table" and next(hidden) and hidden or nil
+end
+
+local function questieHidden()
+    local live = questieList()
+    if live then return live, true end
+    return ns.HiddenQuests, false
 end
 
 -- Too hard for the player yet: done once readyAt(questLevel) is reached.
