@@ -249,12 +249,14 @@ function C.renderBody()
         for _, q in ipairs(advice.quests) do hearthSkip[q.id] = true end
     end
     local hearth = s.hearthHint ~= false and ns.Hearth and ns.Hearth.Advice(handIn, mine, pos, hearthSkip) or nil
+    C.hearthLine = nil
     local function drawHearth()
         local l
         y = C.blockBegin(y)
         y, l = addLine(y, 0, hearth.spell or L.QT_HEARTH:format(hearth.name), FONT_TITLE, C.done,
             { icon = C.hearthIcon, iconSize = 13 })
         l.kind, l.hearth = "hearth", hearth
+        C.hearthLine = l
         local why = L.QT_HEARTH_SUB:format(#hearth.quests)
         if hearth.levelUp then why = why .. "  ·  " .. L.QT_HEARTH_LEVEL end
         y, l = addLine(y, C.markW, why, FONT_TEXT, C.dim, { icon = C.arrow, iconSize = 9, iconColor = C.dim })

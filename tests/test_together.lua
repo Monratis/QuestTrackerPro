@@ -86,6 +86,25 @@ T.Mark(list)
 check(list[1].together == nil and #T.Near() == 0, "switched off: nothing shared")
 settings.partyTogether = nil
 
+-- A member who finished (handed in) a quest we still have is not offered it again.
+_G.ERR_QUEST_PUSH_ALREADY_DONE_S = "%s has already completed that quest."
+onQuest.party1 = { [2] = true }
+local l2 = { { id = 2 } }
+T.Mark(l2)
+onQuest.party1 = { [2] = false }
+check(#T.Shares(l2, near) == 0, "seen on the quest and gone now: done, not offered")
+onQuest.party1 = { [2] = true }
+T.Mark(l2)
+check(l2[1].together, "took it again: shared once more")
+
+onQuest.party1 = { [7] = false }
+local l7 = { { id = 7 } }
+check(#T.Shares(l7, near) == 1, "never seen on it: can be shared")
+T.Pushed(7)
+T.OnSystemMessage("Ann has already completed that quest.")
+check(#T.Shares(l7, near) == 0, "'already completed' answer: not offered again")
+check(T.Finished(7, "Ann-Realm", nil), "names with a realm match")
+
 -- The route: an objective the player finished but a member needs gets a stop; a shared camp goes first.
 local function place(x) return { { cont = 1, wx = x, wy = 0 } } end
 local objectives = { [1] = { { "Kobold", "m:11", 900 } }, [4] = { { "Boar", "m:44", -800 } }, [5] = { { "Wolf", "m:55", 900 } } }

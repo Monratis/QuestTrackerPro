@@ -528,13 +528,80 @@ function C.fadeStaleItems()
     end
 end
 
+-- "Use your Hearthstone" (or a teleport) in the tracker: a secure button laid over its title line, so a click uses it.
+-- Out of combat only (a secure button cannot be moved or re-armed in combat).
+function C.syncHearthBtn()
+    local l = C.hearthLine
+    local h = l and l.hearth
+    local b = C.hearthBtn
+    local top, bottom = C.scroll and C.scroll:GetTop(), C.scroll and C.scroll:GetBottom()
+    local lt, ll, lh = l and l:IsVisible() and l:GetTop(), l and l:GetLeft(), l and l:GetHeight()
+    local ok = h and (h.itemID or h.spellID) and C.frame and C.frame:IsShown() and C.scroll:IsShown() and not C.demo
+        and top and lt and ll and lh and lh > 0 and lt <= top + 0.5 and lt - lh >= bottom - 0.5 and l.kind == "hearth"
+    if not ok then
+        if b then
+            if b:IsShown() then b:Hide() end
+            b.armedKey = nil
+        end
+        return
+    end
+    if not b then
+        b = CreateFrame("Button", "QuestTrackerProHearthNow", UIParent, "SecureActionButtonTemplate")
+        b:RegisterForClicks("AnyUp", "AnyDown")
+        b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+        b:SetScript("OnEnter", function(self)
+            local line = C.hearthLine
+            local f = line and line:GetScript("OnEnter")
+            if f then f(line) end
+        end)
+        b:SetScript("OnLeave", function()
+            local line = C.hearthLine
+            local f = line and line:GetScript("OnLeave")
+            if f then f(line) end
+        end)
+        b:EnableMouseWheel(true)
+        b:SetScript("OnMouseWheel", function(_, delta)
+            local f = C.scroll and C.scroll:GetScript("OnMouseWheel")
+            if f then f(C.scroll, delta) end
+        end)
+        C.hearthBtn = b
+    end
+    local key = tostring(h.key)
+    if b.armedKey ~= key then
+        b.armedKey = key
+        if h.itemID then
+            b:SetAttribute("type", "item")
+            b:SetAttribute("item", "item:" .. h.itemID)
+            b:SetAttribute("spell", nil)
+        else
+            b:SetAttribute("type", "spell")
+            b:SetAttribute("spell", h.spellName or h.spell or h.spellID)
+            b:SetAttribute("item", nil)
+        end
+    end
+    local s = l:GetEffectiveScale() / b:GetEffectiveScale()
+    local px, py, w, hh = ll * s, lt * s, l:GetWidth() * s, lh * s
+    if b.px ~= px or b.py ~= py or b.pw ~= w or b.ph ~= hh or not b:IsShown() then
+        b.px, b.py, b.pw, b.ph = px, py, w, hh
+        b:SetSize(w, hh)
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", px, py)
+    end
+    b:SetFrameStrata(C.frame:GetFrameStrata())
+    b:SetFrameLevel(C.frame:GetFrameLevel() + 20)
+    b:SetAlpha(1)
+    if not b:IsShown() then b:Show() end
+end
+
 function syncItems(moveOnly)
     if moveOnly ~= true then moveOnly = false end
     if InCombatLockdown() then
         C.syncPending = true
         C.fadeStaleItems()
+        if C.hearthBtn then C.hearthBtn:SetAlpha(0) end
         return
     end
+    C.syncHearthBtn()
     C.syncPending = false
     local n = 0
     if C.frame and C.frame:IsShown() and C.scroll:IsShown() then
