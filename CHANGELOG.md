@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.181
+
+- Calmer route in towns: taking or handing in quests no longer switches your target for a small gain. Something right on your way still comes first.
+
 ## 1.0.0.180
 
 - Finished objectives are yours to style: hide them, pick their mark and its color, their text color, cross them out.
