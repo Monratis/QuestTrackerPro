@@ -89,7 +89,7 @@ check(list[2].routeStep == 1 and list[1].routeStep == 2, "turn-in on the way com
 -- other way, it is handed in first (the XP and the next quests come sooner); a single hand-in there would not be.
 do
     local function run(n)
-        R.Forget()
+        R._test.reset() -- (a scene of its own: no target held from the one before)
         local l = { { id = 60 } }
         quest(60, { { "Kobold", { { 600, 0 } } } }, { { 600, 10 } })
         for k = 1, n do
@@ -103,6 +103,30 @@ do
     check(l[2].routeStep == 1 and l[1].routeStep == 2, "five hand-ins at one stop: handed in first")
     l = run(1)
     check(l[1].routeStep == 1 and l[2].routeStep == 2, "one hand-in the other way: the nearer camp first")
+end
+
+--- The target: a new quest makes another stop a little cheaper - the arrow stays; one on the way is taken.
+do
+    R._test.reset()
+    quest(70, { { "Gnoll", { { 500, 0 } } } }, { { 500, 2000 } })
+    quest(71, { { "Murloc", { { -300, 0 } } } }, { { -300, 2000 } })
+    local function first(l, p)
+        local st, o = R.Order(l, p, 40)
+        return st[o[1]].members[1].q
+    end
+    check(first({ { id = 70 } }, pos) == 70, "one quest: its camp is the target")
+    check(first({ { id = 70 }, { id = 71 } }, pos) == 70, "a nearer camp taken on: the target stays")
+    -- One right on the way there: done first.
+    quest(73, { { "Imp", { { 250, 0 } } } }, { { 250, 2000 } })
+    check(first({ { id = 70 }, { id = 71 }, { id = 73 } }, { cont = 1, wx = 100, wy = 0 }) == 73, "on the way: taken")
+    R._test.reset()
+    check(first({ { id = 70 } }, pos) == 70, "the target again")
+    -- Walked away from it: the nearer one now.
+    quest(72, { { "Ogre", { { 500, 3000 } } } }, { { 500, 3500 } })
+    check(first({ { id = 70 }, { id = 71 }, { id = 72 } }, { cont = 1, wx = -250, wy = 0 }) == 71, "walked away: given up")
+    -- The target done: the next one.
+    check(first({ { id = 70 } }, pos) == 70, "done: the next stop")
+    R._test.reset()
 end
 
 -- Quests too hard yet and quests elsewhere get no step.

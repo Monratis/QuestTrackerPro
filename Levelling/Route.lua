@@ -15,6 +15,8 @@
 -- Cost: the plan is kept until the quest log, the zone or the list of quests changes (Route.Forget), so the tracker's
 -- frequent redraws only read it. Walking far from where it was made (REPLAN yards, at most once per REPLAN_SECONDS)
 -- plans again, and the new order is taken only when it is clearly shorter (KEEP), so the numbers do not jump.
+-- The first stop - where the arrow leads - is kept too when quests are taken or handed in, unless the other one is
+-- on the way or clearly better (keepHead).
 local _, ns = ...
 
 local Route = {}
@@ -818,6 +820,68 @@ end
 local kept -- { key, sig, stops, order, origin = { x, y }, at = GetTime(), dirty }
 local planId = 0 -- goes up whenever the kept plan or its order changes ("On the way" is kept per plan)
 
+-- The first stop is the player's target, and a new order does not switch it for every small gain (in a town quests
+-- are taken and handed in every few steps). The other order's first stop is taken:
+--   * when it is on the way (at most ON_WAY yards more to go there first),
+--   * once the player walked HOLD_AWAY yards back from the closest they got to the target,
+--   * else when it is shorter by enough: more asked once the player is on the way there (HEADING yards closer
+--     than where they set off) than before they set off.
+-- A target done (no stop with its quests left there) holds nothing.
+local ON_WAY, HOLD_AWAY, HOLD_SAME, HEADING = 80, 150, 300, 30
+local SOFT, SOFT_GAIN = 0.85, 100 -- not set off yet: the share of the cost, and the yards, the other order must save
+local HARD, HARD_GAIN = 0.7, 250  -- heading there
+local head -- { cont, x, y, marks = { [questID .. kind] = true }, from, near: the distance at the start, the least }
+
+local function noteHead(s, here)
+    if not s then return end
+    local d = apart(here, s)
+    local same = head and head.cont == here.cont and apart(head, s) <= HOLD_SAME
+    if same then
+        same = false
+        for _, m in ipairs(s.members) do
+            if head.marks[m.q .. m.kind] then
+                same = true
+                break
+            end
+        end
+    end
+    local marks = {}
+    for _, m in ipairs(s.members) do marks[m.q .. m.kind] = true end
+    head = { cont = here.cont, x = s.x, y = s.y, marks = marks, from = same and head.from or d,
+        near = same and math.min(head.near, d) or d }
+end
+
+-- `order`, or the same with the target put first when switching from it is not worth it.
+local function keepHead(stops, order, here)
+    if not (head and head.cont == here.cont) then return order end
+    local at, atD
+    for _, i in ipairs(order) do
+        local st = stops[i]
+        local d = apart(head, st)
+        if d <= HOLD_SAME and (not atD or d < atD) then
+            for _, m in ipairs(st.members) do
+                if head.marks[m.q .. m.kind] then
+                    at, atD = i, d
+                    break
+                end
+            end
+        end
+    end
+    if not at or order[1] == at then return order end
+    local target, other = stops[at], stops[order[1]]
+    local d = apart(here, target)
+    if d > head.near + HOLD_AWAY or apart(here, other) + apart(other, target) - d <= ON_WAY then return order end
+    local mine = { at }
+    for _, i in ipairs(order) do
+        if i ~= at then mine[#mine + 1] = i end
+    end
+    if not feasible(mine, stops) then return order end
+    local new, old = pathCost(order, stops, here), pathCost(mine, stops, here)
+    local heading = head.from - head.near >= HEADING
+    if new < (heading and HARD or SOFT) * old and old - new > (heading and HARD_GAIN or SOFT_GAIN) then return order end
+    return mine
+end
+
 -- The quest log, the level or the zone changed. The stops are looked at again on the next call; a kill that finished
 -- no objective changes none, and the order stays.
 function Route.Forget()
@@ -1097,6 +1161,7 @@ local function planRoute(list, pos, area)
             W = matrix(kept.stops, kept.originRow, here)
             kept.W = W
             local order = plan(kept.stops, here)
+            if order then order = keepHead(kept.stops, order, here) end
             if order and not sameOrder(order, kept.order) and (kept.straight
                 or pathCost(order, kept.stops, here) < KEEP * pathCost(kept.order, kept.stops, here)) then
                 kept.order = order
@@ -1104,10 +1169,12 @@ local function planRoute(list, pos, area)
             end
             kept.straight = nil
             assign(list, kept.stops, kept.order)
+            noteHead(kept.stops[kept.order[1]], here)
             return kept.stops, kept.order
         end
         local moved = apart(here, kept.origin)
         if moved < REPLAN or now - kept.at < REPLAN_SECONDS then
+            if not kept.straight then noteHead(kept.stops[kept.order[1]], here) end
             assign(list, kept.stops, kept.order)
             return kept.stops, kept.order
         end
@@ -1122,9 +1189,10 @@ local function planRoute(list, pos, area)
         W = kept.W
         local order = plan(kept.stops, here)
         if order and pathCost(order, kept.stops, here) < KEEP * pathCost(kept.order, kept.stops, here) then
-            kept.order = order
+            kept.order = keepHead(kept.stops, order, here)
             planId = planId + 1
         end
+        noteHead(kept.stops[kept.order[1]], here)
         kept.origin, kept.at = here, now
         assign(list, kept.stops, kept.order)
         return kept.stops, kept.order
@@ -1166,9 +1234,12 @@ local function planRoute(list, pos, area)
             order = together(carried, stops)
         end
     end
+    order = keepHead(stops, order, here)
     kept = { key = key, sig = sig, stops = stops, order = order, origin = here, at = now, W = W, originRow = originRow }
     planId = planId + 1
     walkPlan(kept, here)
+    -- (an order made over straight lines is a guess: the target is taken from it once the walks are in)
+    if not kept.straight then noteHead(stops[order[1]], here) end
     assign(list, stops, order)
     return stops, order
 end
@@ -1686,7 +1757,7 @@ end
 -- No route now (the option off, inside an instance): the plan goes, and so do its marks.
 function Route.Clear()
     if not kept then return end
-    kept, picked = nil, nil
+    kept, picked, head = nil, nil, nil
     planId = planId + 1
     if Route.onChange then pcall(Route.onChange) end
     if ns.Arrow then ns.Arrow.Follow() end
@@ -1704,4 +1775,5 @@ end
 -- Tests reach the internals.
 Route._test = { addJumps = addJumps, cluster = cluster, clusters = clusters, exact = exact, heuristic = heuristic, buildStops = buildStops,
     pathCost = pathCost, feasible = feasible, detour = detour, inArea = inArea, localSpot = localSpot,
-    stopStep = stopStep, together = together, reset = function() kept, picked = nil, nil end }
+    stopStep = stopStep, together = together, keepHead = keepHead, noteHead = noteHead,
+    reset = function() kept, picked, head = nil, nil, nil end }
