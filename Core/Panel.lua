@@ -21,7 +21,7 @@ local DEFAULTS = {
     autoRepair = true, autoSellJunk = true,
     questGivers = true, questGiversMinimap = true, questGiversLow = false, questGiversRepeat = true,
     questGiversProf = true, escortAlert = true, rareAlert = true,
-    autoAccept = true, autoTurnIn = true, autoShareDungeon = true,
+    autoAccept = true, autoTurnIn = true, autoShareDungeon = true, autoShareZone = true,
     partyProgress = true, partyTogether = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
     linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true, questMarker = "square", lootReminder = true,
     lootReminderParty = true, weeklyHideDone = true, ahUpgrades = true, upgradeWindow = true, trainerList = true, trainerAnnounce = true, levelUpScreen = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
@@ -453,6 +453,7 @@ function ns.RegisterPanel()
         AddBool(auto, "autoAccept", L.OPT_AUTO_ACCEPT, L.QT_AUTO_ACCEPT)
         AddBool(auto, "autoTurnIn", L.OPT_AUTO_TURNIN, L.QT_AUTO_TURNIN)
         AddBool(auto, "autoShareDungeon", L.OPT_AUTO_SHARE, L.QT_AUTO_SHARE_DUNGEON)
+        AddBool(auto, "autoShareZone", L.OPT_AUTO_SHARE_ZONE, L.QT_AUTO_SHARE_ZONE)
 
         -- ===== Party and chat =====
         local group = Page(L.SU_GROUP_TITLE)
