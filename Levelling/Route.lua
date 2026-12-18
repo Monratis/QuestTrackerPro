@@ -306,6 +306,7 @@ end
 -- The stops: { x, y, label, members = { { q, kind = "obj" | "turnin" } }, pre = { stop indices before it } }
 ---------------------------------------------------------------------------
 local STAY = 0.7
+local TOGETHER_W = 1 -- a stop with a quest the party here shares counts this much more (done sooner)
 local FOLLOW_MAX, FOLLOW_SPOTS, FOLLOW_FAR = 2, 4, 1200
 local ANCHOR_SHARE = 0.6 -- of the walk from the player a place beside another place of the route still costs
 local THIN_MAX = 1.6     -- a thin camp counts as at most this much farther than a busy one
@@ -325,11 +326,14 @@ local function buildStops(list, pos)
     -- against everything else chosen.
     local objOf, entries = {}, {}
     for _, e in ipairs(list) do
-        if not e.later and not e.complete then
+        -- (objectives a party member here still needs are gone to as well, the player's own done or not)
+        local helps = e.together and e.together.helps
+        if not e.later and (not e.complete or helps) then
             local mine = {}
             for _, g in ipairs(QT.groups(e.id, "objective")) do
                 -- (a place to use an item: not before the player has it - made or bought first)
-                if not (g.key and QT.objectiveDone(e.id, g.key)) and not (g.item and QT.owned and not QT.owned(g.item)) then
+                local open = not e.complete and not (g.key and QT.objectiveDone(e.id, g.key))
+                if (open or (helps and g.match and helps[g.match])) and not (g.item and QT.owned and not QT.owned(g.item)) then
                     local cands = clusters(g, pos.cont)
                     if cands and cands[1] then
                         local en = { cands = cands, spot = cands[1], ck = e.id .. ":" .. tostring(g.key or g.label), g = g }
@@ -580,15 +584,31 @@ local function buildStops(list, pos)
             end
         end
     end
+    local together = {}
+    for _, e in ipairs(list) do
+        if e.together then together[e.id] = e.together end
+    end
     for i, st in ipairs(stops) do
         st.i = i
         -- (how much the stop waits: a hand-in of several quests counts more - their XP, the level and the next
         -- quests come when they are handed in)
-        local tin = 0
+        local tin, shared = 0, 0
+        local who, seen = {}, {}
         for _, m in ipairs(st.members) do
             if m.kind == "turnin" then tin = tin + 1 end
+            if together[m.q] then
+                shared = TOGETHER_W
+                for _, name in ipairs(together[m.q].who or {}) do
+                    if not seen[name] then
+                        seen[name] = true
+                        who[#who + 1] = name
+                    end
+                end
+            end
         end
-        st.wt = 1 + math.min(TURNIN_MAX, TURNIN_W * tin)
+        -- (whom it is done with: the arrow and its panel say so)
+        st.with = who[1] and table.concat(who, ", ") or nil
+        st.wt = 1 + math.min(TURNIN_MAX, TURNIN_W * tin) + shared
         -- (where Walk.lua measures walks to and from it)
         st.place = { cont = pos.cont, x = st.x, y = st.y }
     end
@@ -1085,7 +1105,14 @@ end
 local function listKey(list, pos, area)
     local t = {}
     for _, e in ipairs(list) do
-        t[#t + 1] = e.id .. (e.complete and "c" or "") .. (e.later and "l" or "")
+        local party = ""
+        if e.together then
+            local helps = {}
+            for match in pairs(e.together.helps or {}) do helps[#helps + 1] = match end
+            table.sort(helps)
+            party = "p" .. table.concat(e.together.who or {}, "+") .. ":" .. table.concat(helps, "+")
+        end
+        t[#t + 1] = e.id .. (e.complete and "c" or "") .. (e.later and "l" or "") .. party
     end
     -- (the Hearthstone used or ready again: the route is priced anew)
     local ways = ns.Hearth and ns.Hearth.Options and ns.Hearth.Options()
@@ -1596,7 +1623,7 @@ local function stopStep(s)
     return { key = s.map .. ":" .. floor(s.mx * 10) .. ":" .. floor(s.my * 10) .. (s.virtual and ":f" or ""),
         map = s.map, x = s.mx, y = s.my, kind = kind, label = s.label, quests = quests, turnins = turnins,
         handIns = handIns, hearth = s.hearth,
-        areas = areas, doing = seenObj, takes = takes, followUp = s.virtual, after = after }
+        areas = areas, doing = seenObj, takes = takes, followUp = s.virtual, after = after, with = s.with }
 end
 
 -- Whether (x, y) on cont is inside the area of one of the step's objectives (Arrow.lua: there already, wherever

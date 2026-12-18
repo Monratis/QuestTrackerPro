@@ -22,7 +22,7 @@ local DEFAULTS = {
     questGivers = true, questGiversMinimap = true, questGiversLow = false, questGiversRepeat = true,
     questGiversProf = true, escortAlert = true, rareAlert = true,
     autoAccept = true, autoTurnIn = true, autoShareDungeon = true,
-    partyProgress = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
+    partyProgress = true, partyTogether = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
     linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true, questMarker = "square", lootReminder = true,
     lootReminderParty = true, weeklyHideDone = true, ahUpgrades = true, upgradeWindow = true, trainerList = true, trainerAnnounce = true, levelUpScreen = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
 }
@@ -388,7 +388,8 @@ function ns.RegisterPanel()
         AddBool(tracker, "mapAreas", L.OPT_MAP_AREAS, L.QT_MAP_AREAS)
         -- Sections that come and go (important quests, weekly): a switch each, the same as the sections window's.
         for _, sec in ipairs({ { "important", L.OPT_HIDE_IMPORTANT, L.QT_HIDE_IMPORTANT },
-            { "weekly", L.OPT_HIDE_WEEKLY, L.QT_HIDE_WEEKLY } }) do
+            { "weekly", L.OPT_HIDE_WEEKLY, L.QT_HIDE_WEEKLY },
+            { "together", L.OPT_HIDE_TOGETHER, L.QT_HIDE_TOGETHER } }) do
             local ok, setting = pcall(Settings.RegisterAddOnSetting, tracker, "QTP_HIDE_" .. sec[1]:upper(), sec[1],
                 S().sectionHidden, Settings.VarType.Boolean, sec[2], false)
             if ok and setting then
@@ -456,6 +457,7 @@ function ns.RegisterPanel()
         -- ===== Party and chat =====
         local group = Page(L.SU_GROUP_TITLE)
         local party = AddBool(group, "partyProgress", L.OPT_PARTY, L.QT_PARTY_OPT)
+        AddSub(group, party, "partyProgress", "partyTogether", L.OPT_PARTY_TOGETHER, L.QT_TOGETHER_OPT)
         local partyMap = AddSub(group, party, "partyProgress", "partyMap", L.OPT_PARTY_MAP, L.QT_PARTY_MAP)
         local partyMini = AddBool(group, "partyMapMinimap", L.OPT_GIVERS_MINIMAP, L.QT_GIVERS_MINIMAP)
         if partyMini and partyMini.SetParentInitializer and partyMap then

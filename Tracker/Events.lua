@@ -323,6 +323,12 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
         C.explainHere()
     elseif word == "route" then
         C.explainRoute()
+    elseif word == "party" then
+        if not dbError and ns.Together then
+            local log = readLog()
+            for _, e in ipairs(log) do e.complete = C_QuestLog.IsComplete(e.id) and true or false end
+            ns.Together.Explain(log, function(line) print("|cff66ccffQTP party|r " .. line) end)
+        end
     elseif word == "perf" then
         C.perfToggle()
     elseif word == "xp" then

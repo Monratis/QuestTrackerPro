@@ -221,6 +221,7 @@ function ns.InitDB()
     if q.hideBlizzMsgs == nil then q.hideBlizzMsgs = true end
     if q.partyProgress == nil then q.partyProgress = true end
     if q.partyMap == nil then q.partyMap = true end
+    if q.partyTogether == nil then q.partyTogether = true end
     if q.partyMapMinimap == nil then q.partyMapMinimap = true end
     if q.announceProgress == nil then q.announceProgress = true end
     if q.questTooltips == nil then q.questTooltips = true end

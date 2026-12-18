@@ -197,6 +197,11 @@ local function lineEnter(self)
     end
     C.addPartyTooltip(GameTooltip, id)
     GameTooltip:AddLine(" ")
+    if self.kind == "share" then
+        GameTooltip:AddLine(L.QT_TOGETHER_SHARE_CLICK, 0.4, 1, 0.4)
+        GameTooltip:Show()
+        return
+    end
     GameTooltip:AddLine(L.QT_CLICK_DETAILS, 0.4, 1, 0.4)
     GameTooltip:AddLine(self.kind == "avail" and L.QT_CLICK_GO_GIVER or L.QT_CLICK_GO, 0.4, 1, 0.4)
     if self.kind ~= "avail" then
@@ -275,6 +280,10 @@ local function lineClick(self, mouse)
     end
     local id = self.questID
     if not id then return end
+    if self.kind == "share" and mouse ~= "RightButton" and not IsShiftKeyDown() then
+        C.shareQuest(id)
+        return
+    end
     -- A dungeon quest still to be taken: where to get it.
     if self.take and mouse ~= "RightButton" and not IsShiftKeyDown() and not IsControlKeyDown() then
         -- Inside the dungeon already, a drop is looted here: its journal page tells from whom.
