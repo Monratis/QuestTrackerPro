@@ -421,7 +421,7 @@ local function notice()
     local n = frame.notice
     if scanning then
         n.Say(L.AU_SCANNING, L.AU_SCAN_WAIT, scanned)
-    elseif job then
+    elseif job and not (found and #slotItems > 0) then
         local scoring = job.scoring and job.total > 0
         n.Say(L.AU_SEARCH_TITLE, scoring and L.AU_SEARCHING:format(job.done, job.total) or L.AU_READING,
             scoring and job.done / job.total or 0)
@@ -692,12 +692,15 @@ local function clickItem(item)
     local _, link = ((C_Item and C_Item.GetItemInfo) or GetItemInfo)(item.shownLink)
     if link and IsModifiedClick and IsModifiedClick() and HandleModifiedItemClick then
         HandleModifiedItemClick(link)
-    -- (ammo and quivers are not gear: stacks and other searches, bought in Auctionator)
-    elseif openBuy and not item.extra and C_AuctionHouse and C_AuctionHouse.SendSellSearchQuery
-        and C_AuctionHouse.MakeItemKey then
-        openBuy(item)
-    elseif not A.Search(item) then
-        ns.say(L.AU_SEARCH_FAILED)
+    -- (bought in Auctionator, whose API has no purchase of its own: the player clicks Buy there)
+    elseif not A.OpenInAuctionator(item) then
+        -- (without Auctionator, or while it does not know the name: the dialog of our own)
+        if openBuy and not item.extra and C_AuctionHouse and C_AuctionHouse.SendBrowseQuery
+            and C_AuctionHouse.SendSearchQuery then
+            openBuy(item)
+        else
+            ns.say(L.AU_SEARCH_FAILED)
+        end
     end
 end
 
@@ -818,7 +821,7 @@ local function makeDetailRow(parent, i)
         if GameTooltip_ShowCompareItem then GameTooltip_ShowCompareItem(GameTooltip) end
         local real = A.RealCostText(self.item, wornFor(self.item), worn)
         if real then GameTooltip:AddLine(real, 1, 0.82, 0, true) end
-        GameTooltip:AddLine(L.AU_ROW_HINT, 0.6, 0.8, 1, true)
+        GameTooltip:AddLine(A.HasAuctionator() and L.AU_ROW_HINT or L.AU_ROW_HINT_OWN, 0.6, 0.8, 1, true)
         GameTooltip:Show()
     end)
     row:SetScript("OnLeave", function()
@@ -964,28 +967,29 @@ local function buildBuy(list)
     end
     overlay.Close = close
 
-    -- Gear is searched as Auctionator searches it: the sell search finds every level and suffix of an item ID. The
-    -- server drops a search while throttled or while the item's key is not loaded, so it is asked again a few times.
-    local function queryLive(tries)
-        local tag, AH = state, C_AuctionHouse
-        if not tag.itemKey or not AH then return end
-        tries = tries or 1
-        local ready = not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady()
-        local known = not AH.GetItemKeyInfo or AH.GetItemKeyInfo(tag.itemKey) ~= nil
-        tag.answered = false
-        if ready and known then
-            local sortOrder = (Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Buyout) or 4
-            AH.SendSellSearchQuery(tag.itemKey, { { sortOrder = sortOrder, reverseSort = false } }, true)
-        end
-        C_Timer.After(ready and known and 3 or 0.5, function()
-            if state ~= tag or tag.answered or tag.buying or tag.confirmed or not overlay:IsShown() then return end
-            if tries < 8 then
-                queryLive(ready and tries + 1 or tries)
-            else
+    local function queryLive()
+        local tag = state
+        if not tag.item or not C_AuctionHouse then return end
+        tag.ask = A.AskAuctions(tag.item, {
+            alive = function(ask)
+                return state == tag and tag.ask == ask and not tag.buying and not tag.confirmed and overlay:IsShown()
+            end,
+            results = function(key) return tag.read(key) end,
+            none = function(other)
+                local reason = other > 0 and L.AU_BUY_OTHER:format(other) or L.AU_BUY_NONE
+                setColor(function(...) info:SetTextColor(...) end, T.text, 1)
+                info:SetText(reason)
+                price:SetText("")
+                setBuyState(false, L.AU_BUY, reason)
+                tell(reason)
+            end,
+            giveUp = function(why)
                 warn(L.AU_BUY_NO_ANSWER)
                 setBuyState(false, L.AU_BUY, L.AU_BUY_NO_ANSWER)
-            end
-        end)
+                -- (what stood in the way, for a bug report)
+                ns.say(why)
+            end,
+        })
     end
 
     local function confirmSuccess()
@@ -1076,7 +1080,7 @@ local function buildBuy(list)
     openBtn = button(card, 150, function()
         local item = state.item
         close()
-        if item and not A.Search(item) then ns.say(L.AU_SEARCH_FAILED) end
+        if item and not A.OpenInAuctionator(item) then ns.say(L.AU_SEARCH_FAILED) end
     end)
     openBtn.label:SetText(L.AU_BUY_IN_AUCTIONATOR)
     openBtn:SetShown(A.HasAuctionator())
@@ -1130,82 +1134,79 @@ local function buildBuy(list)
                 end
             end
             return
-        elseif (event == "ITEM_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_ADDED") and state.itemKey
-            and not state.confirmed then
-            local key = arg1
-            if not key or key.itemID ~= state.itemKey.itemID then return end
-            state.answered = true
-            local count = C_AuctionHouse.GetNumItemSearchResults(key) or 0
-            local bestID, bestPrice, matches, ownOnly, bidOnly = nil, nil, 0, false, false
-            for i = 1, count do
-                local r = C_AuctionHouse.GetItemSearchResultInfo(key, i)
-                if r then
-                    -- (the search finds every suffix of the item: only the one that was scored will do)
-                    local rName = r.itemLink and r.itemLink:match("%[(.-)%]")
-                    -- (a link the client has not loaded yet carries no name; an item without a suffix has only the one
-                    -- kind, so that is no reason to leave its auctions out)
-                    if rName == state.item.name or (not state.item.suffix and (rName or "") == "") then
-                        if (r.buyoutAmount or 0) <= 0 then
-                            bidOnly = true
-                        elseif r.containsOwnerItem then
-                            ownOnly = true
-                        else
-                            matches = matches + 1
-                            if not bestPrice or r.buyoutAmount < bestPrice then
-                                bestPrice, bestID = r.buyoutAmount, r.auctionID
-                            end
+        elseif state.ask and not state.confirmed then
+            state.ask.event(event, arg1)
+        end
+    end)
+
+    -- Lists what is on sale of the clicked item. False while more pages of it are on their way.
+    local function read(key)
+        local count = C_AuctionHouse.GetNumItemSearchResults(key) or 0
+        local bestID, bestPrice, matches, ownOnly, bidOnly = nil, nil, 0, false, false
+        for i = 1, count do
+            local r = C_AuctionHouse.GetItemSearchResultInfo(key, i)
+            if r then
+                -- (the search finds every suffix of the item: only the one that was scored will do)
+                local rName = r.itemLink and r.itemLink:match("%[(.-)%]")
+                -- (a link the client has not loaded yet carries no name; an item without a suffix has only the one
+                -- kind, so that is no reason to leave its auctions out)
+                if rName == state.item.name or (not state.item.suffix and (rName or "") == "") then
+                    if (r.buyoutAmount or 0) <= 0 then
+                        bidOnly = true
+                    elseif r.containsOwnerItem then
+                        ownOnly = true
+                    else
+                        matches = matches + 1
+                        if not bestPrice or r.buyoutAmount < bestPrice then
+                            bestPrice, bestID = r.buyoutAmount, r.auctionID
                         end
                     end
                 end
             end
-            -- (the wanted suffix may stand behind the first page of results)
-            if not bestID and C_AuctionHouse.HasFullItemSearchResults and C_AuctionHouse.RequestMoreItemSearchResults
-                and not C_AuctionHouse.HasFullItemSearchResults(key) then
-                C_AuctionHouse.RequestMoreItemSearchResults(key)
-                return
-            end
-            state.auctionID, state.price, state.sure = bestID, bestPrice, false
-            setColor(function(...) info:SetTextColor(...) end, T.text, 1)
-            if bestID then
-                info:SetText(matches > 1 and L.AU_BUY_FOUND:format(matches) or L.AU_BUY_ONE)
-                price:SetText(money(bestPrice))
-                local afford = bestPrice <= GetMoney()
-                setColor(function(...) price:SetTextColor(...) end, afford and T.title or T.warn, 1)
-                setBuyState(afford, L.AU_BUY)
-                local limit = options().maxPrice
-                local doubt = bought[state.item.link] and L.AU_BUY_AGAIN
-                    or (bestPrice > state.item.price * 1.5 or (limit and bestPrice > limit)) and L.AU_BUY_DEARER
-                state.doubt = doubt ~= nil and doubt ~= false
-                if state.doubt then
-                    setColor(function(...) info:SetTextColor(...) end, T.warn, 1)
-                    info:SetText(doubt)
-                    setColor(function(...) price:SetTextColor(...) end, T.warn, 1)
-                end
-                if not afford then
-                    info:SetText(L.AU_BUY_NO_MONEY)
-                    setBuyState(false, L.AU_BUY, L.AU_BUY_NO_MONEY)
-                    tell(L.AU_BUY_NO_MONEY)
-                end
-            else
-                local reason = ownOnly and L.AU_BUY_OWN or bidOnly and L.AU_BUY_BIDONLY
-                    or count > 0 and L.AU_BUY_OTHER:format(count) or L.AU_BUY_NONE
-                info:SetText(reason)
-                price:SetText("")
-                setBuyState(false, L.AU_BUY, reason)
-                tell(reason)
-            end
         end
-    end)
+        -- (the wanted suffix may stand behind the first page of results)
+        if not bestID and C_AuctionHouse.HasFullItemSearchResults and C_AuctionHouse.RequestMoreItemSearchResults
+            and not C_AuctionHouse.HasFullItemSearchResults(key) then
+            C_AuctionHouse.RequestMoreItemSearchResults(key)
+            return false
+        end
+        state.auctionID, state.price, state.sure = bestID, bestPrice, false
+        setColor(function(...) info:SetTextColor(...) end, T.text, 1)
+        if bestID then
+            info:SetText(matches > 1 and L.AU_BUY_FOUND:format(matches) or L.AU_BUY_ONE)
+            price:SetText(money(bestPrice))
+            local afford = bestPrice <= GetMoney()
+            setColor(function(...) price:SetTextColor(...) end, afford and T.title or T.warn, 1)
+            setBuyState(afford, L.AU_BUY)
+            local limit = options().maxPrice
+            local doubt = bought[state.item.link] and L.AU_BUY_AGAIN
+                or (bestPrice > state.item.price * 1.5 or (limit and bestPrice > limit)) and L.AU_BUY_DEARER
+            state.doubt = doubt ~= nil and doubt ~= false
+            if state.doubt then
+                setColor(function(...) info:SetTextColor(...) end, T.warn, 1)
+                info:SetText(doubt)
+                setColor(function(...) price:SetTextColor(...) end, T.warn, 1)
+            end
+            if not afford then
+                info:SetText(L.AU_BUY_NO_MONEY)
+                setBuyState(false, L.AU_BUY, L.AU_BUY_NO_MONEY)
+                tell(L.AU_BUY_NO_MONEY)
+            end
+        else
+            local reason = ownOnly and L.AU_BUY_OWN or bidOnly and L.AU_BUY_BIDONLY
+                or count > 0 and L.AU_BUY_OTHER:format(count) or L.AU_BUY_NONE
+            info:SetText(reason)
+            price:SetText("")
+            setBuyState(false, L.AU_BUY, reason)
+            tell(reason)
+        end
+        return true
+    end
 
     function overlay.Open(item)
         close()
         resetButtons()
-        local ok, itemKey = pcall(C_AuctionHouse.MakeItemKey, item.itemID)
-        if not ok or not itemKey then
-            ns.say(L.AU_BUY_SAY:format(item.shownLink, L.AU_BUY_FAILED .. " " .. tostring(itemKey)))
-            return
-        end
-        state = { item = item, itemKey = itemKey, said = {} }
+        state = { item = item, said = {}, read = read }
         local r, g, b = qualityRGB(item.quality)
         rim:SetVertexColor(r, g, b)
         icon:SetTexture(item.icon)
@@ -1219,7 +1220,9 @@ local function buildBuy(list)
         setBuyState(false, L.AU_BUY, L.AU_BUY_CHECKING)
         for _, ev in ipairs({ "ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED", "PLAYER_MONEY",
             "UI_ERROR_MESSAGE", "CHAT_MSG_SYSTEM", "AUCTION_HOUSE_CLOSED", "AUCTION_HOUSE_SHOW_ERROR",
-            "AUCTION_HOUSE_PURCHASE_COMPLETED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
+            "AUCTION_HOUSE_PURCHASE_COMPLETED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
+            "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED",
+            "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "AUCTION_HOUSE_BROWSE_FAILURE" }) do
             overlay:RegisterEvent(ev)
         end
         overlay:Show()

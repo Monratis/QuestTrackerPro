@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0.190
+
+- Upgrades: clicking an item now opens its buy page in Auctionator (the cheapest of exactly that item), so only Buy is left to click. The dialog with its own auction lookup only appears without Auctionator.
+- Upgrades: buying from the list no longer gives up with "The auction house did not answer" while the item is still loading. It waits for the server as Auctionator does and searches again when a search is dropped.
+- Upgrades: browsing the auction house (other tabs, Auctionator searches) no longer makes the whole list be compared again; it only takes the new prices. The list also stays on screen while it is compared again.
+- Upgrades: faster search. The list shows as soon as the first pass ends, and items above your level are remembered instead of being loaded again after every login.
+- The level-up card no longer has other things drawn across it: EllesmereUI's own "Level Up" toast is now in "Who does what" (pick Quest Tracker Pro to switch it off), the game's banner is ended, and tracker notifications wait until the card closes.
+
 ## 1.0.0.189
 
 - World map (M): the green quest areas of shared party quests are gone. Instead, the dots of quests you share with a party member turn green (and a bit larger), so you see at a glance what you can do together.

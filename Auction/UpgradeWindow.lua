@@ -257,7 +257,7 @@ local function rowClick(self, button)
         HandleModifiedItemClick(link)
     elseif item.questID then
         if ns.QT_ShowDetails then ns.QT_ShowDetails(item.questID) end
-    elseif not A.Search(item) then
+    elseif not (A.OpenInAuctionator or A.Search)(item) then
         ns.say(L.AU_SEARCH_FAILED)
     end
 end
