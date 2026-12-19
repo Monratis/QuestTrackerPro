@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.195
+
+- Auto share is much less pushy. With 4 or more players it no longer hands out your quests by itself; in a dungeon only a quest you pick up inside is shared.
+- Auto share in dungeons skips quests everyone already has and waits 8 seconds between two quests.
+- Auto share in the open world waits 90 seconds between two quests, and leaves a player alone for 10 minutes after they pass one up.
+- The Share button and Ctrl-right-click work as before.
+
 ## 1.0.0.194
 
 - Upgrades window, Dungeons: boss drops that are upgrades for you are now listed with the boss's name (needs Forever Dungeon Journal).

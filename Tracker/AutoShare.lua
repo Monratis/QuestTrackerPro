@@ -15,6 +15,15 @@ local QDB, field = S.QDB, S.field
 -- pushable quests in the log that are to be done in this dungeon.
 ---------------------------------------------------------------------------
 
+-- From this many players the addon no longer hands out the whole log by itself (a pop-up per quest and member).
+local BIG_PARTY = 4
+-- Seconds between two dungeon quests shared, so each window can be answered before the next one.
+local DUNGEON_GAP = 8
+
+local function bigParty()
+    return (GetNumGroupMembers() or 0) >= BIG_PARTY
+end
+
 function C.setupAutoShare()
     local currentDungeonKey
     local shared = {}
@@ -83,22 +92,44 @@ function C.setupAutoShare()
         end)
     end
 
+    local function partyGuids()
+        local out = {}
+        for i = 1, 4 do
+            local unit = "party" .. i
+            local guid = UnitExists(unit) and UnitGUID(unit)
+            if guid then out[guid] = unit end
+        end
+        return out
+    end
+
+    -- Someone in the party is not on the quest (true when the game cannot tell).
+    local function someoneLacks(questID)
+        if not (C_QuestLog and C_QuestLog.IsUnitOnQuest) then return true end
+        for _, unit in pairs(partyGuids()) do
+            local ok, on = pcall(C_QuestLog.IsUnitOnQuest, unit, questID)
+            if not ok or on ~= true then return true end
+        end
+        return false
+    end
+
     local function collectQuests()
         readHere()
         local a = here.area
         local fdj = journal()
         local cur = C.currentJournalDungeon and C.currentJournalDungeon()
         local list = {}
+        -- In a big party only the quests just picked up inside go out, never the whole log.
+        local all = pendingAll and not bigParty()
         for _, e in ipairs(readLog()) do
             local id = e.id
-            if id and not shared[id] and (pendingAll or pendingIds[id]) then
+            if id and not shared[id] and (all or pendingIds[id]) then
                 e.complete = C_QuestLog.IsComplete and C_QuestLog.IsComplete(id) and true or false
                 local entry = cur and journalQuest(id)
                 local turnInInside = entry and entry.dungeon == cur and fdj and fdj.TurnInInsideDungeon
                     and fdj.TurnInInsideDungeon(entry.q.turnin, entry.dungeon)
                 -- Only quests with work left in this dungeon (open objectives, or turn-in inside).
                 local doHere = not e.complete or (a and finisherAreas(id)[a]) or turnInInside
-                if doHere and logQuestHere(e) and isPushable(id, e.index) then
+                if doHere and logQuestHere(e) and isPushable(id, e.index) and someoneLacks(id) then
                     list[#list + 1] = { id = id, title = e.info and e.info.title or ("#" .. id) }
                 end
             end
@@ -156,7 +187,7 @@ function C.setupAutoShare()
             end
             pendingIds[q.id] = nil
             if i < #list then
-                C_Timer.After(0.8, function() step(i + 1) end)
+                C_Timer.After(DUNGEON_GAP, function() step(i + 1) end)
             else
                 pendingAll = false
                 wipe(pendingIds)
@@ -178,16 +209,6 @@ function C.setupAutoShare()
             if token ~= runToken then return end
             runShare()
         end)
-    end
-
-    local function partyGuids()
-        local out = {}
-        for i = 1, 4 do
-            local unit = "party" .. i
-            local guid = UnitExists(unit) and UnitGUID(unit)
-            if guid then out[guid] = unit end
-        end
-        return out
     end
 
     local function checkArrivals()
@@ -278,15 +299,14 @@ function C.setupAutoShare()
         local fresh = {}     -- questID -> GetTime() from which it may be shared
         local fromParty = {} -- questID -> true: its window was opened by a player's share
         local waiting        -- { id, units, guids, till }: the last share, not answered yet
-        local GAP = 30       -- seconds between two shares, whoever they go to (no pop-up after pop-up)
-        local MUTE = 300     -- seconds a member who ignored two shares in a row is left alone
+        local GAP = 90       -- seconds between two shares, whoever they go to (no pop-up after pop-up)
+        local MUTE = 600     -- seconds a member who let a share pass is left alone
         local lastShare = 0
-        local ignored = {}   -- GUID -> shares in a row they let pass
-        local mutedTill = {} -- GUID -> GetTime() until which they get none
+                local mutedTill = {} -- GUID -> GetTime() until which they get none
 
         local function active()
             return not dbError and settings().autoShareZone and QuestLogPushQuest and IsInGroup() and not IsInRaid()
-                and GetNumGroupMembers() <= 5 and not IsInInstance()
+                and not bigParty() and not IsInInstance()
         end
 
         -- A member close enough to get a share: in sight and, when the game says, in range.
@@ -358,17 +378,11 @@ function C.setupAutoShare()
                     if lacks(unit, waiting.id) then open = true end
                 end
                 if open and now < waiting.till then return end
-                -- Whoever still lacks it let it pass; whoever took it is answered. Two in a row and they are left alone.
+                -- Whoever still lacks it let it pass (declined or ignored): they are left alone for a while.
                 for i, unit in ipairs(waiting.units) do
                     local guid = waiting.guids[i]
                     if UnitExists(unit) and UnitGUID(unit) == guid and lacks(unit, waiting.id) then
-                        ignored[guid] = (ignored[guid] or 0) + 1
-                        if ignored[guid] >= 2 then
-                            mutedTill[guid] = now + MUTE
-                            ignored[guid] = nil
-                        end
-                    else
-                        ignored[guid] = nil
+                        mutedTill[guid] = now + MUTE
                     end
                 end
                 waiting = nil

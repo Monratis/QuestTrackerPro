@@ -29,8 +29,10 @@ _G.GetTime = function() return now end
 _G.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 _G.IsInGroup = function() return true end
 _G.IsInRaid = function() return false end
-_G.GetNumGroupMembers = function() return 3 end
-_G.IsInInstance = function() return false end
+local size, inside = 3, false
+_G.GetNumGroupMembers = function() return size end
+_G.IsInInstance = function() return inside, inside and "party" or "none" end
+_G.GetInstanceInfo = function() return "Dungeon", "party", 1, "", 5, 0, false, 33 end
 _G.InCombatLockdown = function() return combat end
 _G.UnitExists = function(u) return units[u] ~= nil end
 _G.UnitGUID = function(u) return units[u] and units[u].guid end
@@ -52,7 +54,8 @@ _G.C_QuestLog = {
     SetSelectedQuest = function() end,
     GetSelectedQuest = function() return 0 end,
 }
-_G.C_Timer = { After = function() end, NewTicker = function(_, fn) tick = fn end }
+local timers = {}
+_G.C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end, NewTicker = function(_, fn) tick = fn end }
 _G.CreateFrame = function()
     local f = { RegisterEvent = function() end }
     function f:SetScript(_, fn) self.handler = fn end
@@ -76,9 +79,12 @@ local S = {
     QDB = { Quest = {}, Enum = {} },
     field = function(_, id, key) if key == "requiredLevel" then return 10 end end,
     here = {},
+    journal = function() end,
+    areaName = function() return "Dungeon" end,
+    finisherAreas = function() return {} end,
 }
 local ns = {
-    L = { QT_SHARED_WITH = "%s|%s" },
+    L = { QT_SHARED_WITH = "%s|%s", QT_SHARED_DUNGEON = "%s|%s" },
     TrackerShare = S,
     say = function(line) said[#said + 1] = line end,
 }
@@ -95,10 +101,10 @@ onQuest.party1[1] = true
 now = now + 4
 tick()
 check(#pushed == 1, "no second pop-up within the gap")
-now = now + 30
+now = now + 90
 tick()
 check(#pushed == 2 and pushed[2] == 2, "taken: the next quest follows")
-now = now + 30
+now = now + 90
 tick()
 check(#pushed == 2, "never offered twice (declined)")
 
@@ -108,7 +114,10 @@ log[#log + 1] = { id = 4, info = { title = "Four" } }
 fire("QUEST_ACCEPTED", 4)
 tick()
 check(#pushed == 2, "a fresh quest waits")
-now = now + 13
+now = now + 100
+tick()
+check(#pushed == 2, "a member who let one pass is left alone")
+now = now + 600
 combat = true
 tick()
 check(#pushed == 2, "nothing in combat")
@@ -117,7 +126,7 @@ visible.party1 = false
 tick()
 check(#pushed == 2, "nobody next to us: nothing")
 visible.party1 = true
-now = now + 30
+now = now + 90
 tick()
 check(#pushed == 3 and pushed[3] == 4, "then it is shared")
 
@@ -134,6 +143,39 @@ settings.autoShareZone = false
 log[#log + 1] = { id = 5, info = { title = "Five" } }
 tick()
 check(#pushed == 3, "off: nothing")
+
+-- A big party: the zone's quests are not handed out.
+settings.autoShareZone = true
+size = 4
+now = now + 30
+tick()
+check(#pushed == 3, "4 players: no zone share")
+
+-- Dungeon: a small party gets the whole log on entering; a big one only what is picked up inside.
+local function run()
+    while timers[1] do table.remove(timers, 1)() end
+end
+settings.autoShareZone, settings.autoShareDungeon = false, true
+inside = true
+pushed = {}
+fire("PLAYER_ENTERING_WORLD", false, false)
+run()
+check(#pushed == 0, "4 players: the log is not dumped on entering")
+log[#log + 1] = { id = 6, info = { title = "Six" } }
+fire("QUEST_ACCEPTED", 6)
+run()
+check(#pushed == 1 and pushed[1] == 6, "4 players: a quest picked up inside is shared")
+size, pushed = 3, {}
+fire("PLAYER_ENTERING_WORLD", false, false)
+run()
+check(#pushed == #log - 1, "3 players: the rest of the log is shared on entering")
+for _, e in ipairs(log) do onQuest.party1[e.id], onQuest.party2[e.id] = true, true end
+pushed, inside = {}, false
+fire("PLAYER_ENTERING_WORLD", false, false)
+inside = true
+fire("PLAYER_ENTERING_WORLD", false, false)
+run()
+check(#pushed == 0, "quests everyone already has are not offered")
 
 print(("Zone Share Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
