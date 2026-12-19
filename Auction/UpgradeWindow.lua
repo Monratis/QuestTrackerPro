@@ -259,6 +259,9 @@ local function rowClick(self, button)
         HandleModifiedItemClick(link)
     elseif item.questID then
         if ns.QT_ShowDetails then ns.QT_ShowDetails(item.questID) end
+    elseif A.Shared.scanning then
+        -- (a search sent now would cut Auctionator's scan short)
+        ns.say(L.UP_WAIT_SCAN)
     elseif not (A.OpenInAuctionator or A.Search)(item) then
         ns.say(L.AU_SEARCH_FAILED)
     end
@@ -488,8 +491,9 @@ local function scanParts()
     button:SetShown(shown)
     if shown then
         button.text:SetText(L.AU_REFRESH)
-        color(button.text, C.text)
-        fill(button.bg, C.accent, 0.18)
+        local open = A.HouseOpen()
+        color(button.text, open and C.text or C.dim)
+        fill(button.bg, open and C.accent or C.dim, 0.18)
         button:SetSize(math.ceil(button.text:GetStringWidth()) + 16, math.ceil(fontSize()) + 8)
     end
     frame.age:ClearAllPoints()
@@ -921,18 +925,19 @@ local function build()
     refresh.text = label(refresh, QT.fonts.text, "CENTER")
     refresh.text:SetPoint("CENTER")
     refresh:SetScript("OnEnter", function(self)
-        fill(self.bg, look().accent, 0.4)
+        if A.HouseOpen() then fill(self.bg, look().accent, 0.4) end
         GameTooltip:SetOwner(self, tipAnchor())
         GameTooltip:SetText(L.AU_REFRESH)
         GameTooltip:AddLine(L.AU_REFRESH_TIP, 1, 1, 1, true)
+        if not A.HouseOpen() then GameTooltip:AddLine(L.UP_SCAN_CLOSED, 1, 0.5, 0.3, true) end
         GameTooltip:Show()
     end)
     refresh:SetScript("OnLeave", function(self)
-        fill(self.bg, look().accent, 0.18)
+        fill(self.bg, A.HouseOpen() and look().accent or look().dim, 0.18)
         GameTooltip:Hide()
     end)
     refresh:SetScript("OnClick", function()
-        if not A.Refresh() then ns.say(L.AU_REFRESH_FAILED) end
+        if not A.Refresh() then ns.say(A.HouseOpen() and L.AU_REFRESH_FAILED or L.UP_SCAN_CLOSED) end
         GameTooltip:Hide()
     end)
     refresh:Hide()
@@ -944,6 +949,9 @@ local function build()
 
     frame:SetScript("OnShow", function(self)
         self:RegisterEvent("PLAYER_MONEY")
+        -- (the scan button follows the auction house)
+        self:RegisterEvent("AUCTION_HOUSE_SHOW")
+        self:RegisterEvent("AUCTION_HOUSE_CLOSED")
         if W.GearEnabled() and page() ~= "trainer" then A.Shared.Open() end
         paint()
     end)

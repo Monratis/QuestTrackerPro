@@ -142,6 +142,23 @@ advance(5)
 check(searches == before, "the price report of a finished scan starts no second search")
 finish()
 
+-- Browsing the house while the first search runs does not start it over
+S.found, S.job = nil, nil
+S.Invalidate(0)
+advance(0)
+before = searches
+prices()
+advance(5)
+prices()
+advance(5)
+check(searches == before, "new prices wait for the running search")
+finish()
+S.found = nil
+advance(5)
+advance(5)
+check(searches == before + 1, "and are taken after it")
+finish()
+
 -- The live auctions of one item (the buy dialog): browse by name, then search the key the browse returned
 local ready, sent, has, count, full, more = true, {}, false, 0, true, false
 local names = {}
@@ -206,6 +223,32 @@ a = ask({ itemID = 7, name = "Boar Belt" })
 a.event("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", {})
 run(1)
 check(none == 0, "nothing on sale")
+
+-- Nothing is asked of the server while Auctionator scans
+S.scanning = true
+local waiting = ask(suffixed)
+run(40)
+check(#sent == 0 and not gave, "the lookup waits for the scan")
+S.scanning = false
+run(1)
+check(sent[1] == "browse Boar Belt", "and goes on after it")
+waiting.answered = true
+
+-- A scan that starts in the middle of a lookup: it begins again afterwards
+more = true
+local cut = ask(suffixed)
+cut.event("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { owl })
+run(1)
+S.scanning = true
+run(1)
+local asked = #sent
+cut.event("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { boar })
+run(1)
+check(#sent == asked, "the scan's results are not taken for the answer")
+S.scanning, more = false, false
+run(1)
+check(sent[#sent] == "browse Boar Belt" and not gave, "and the lookup starts over")
+cut.answered = true
 
 ready = false
 a = ask(suffixed)

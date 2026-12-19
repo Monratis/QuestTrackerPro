@@ -49,13 +49,17 @@ local function today()
     return math.floor((time() - zero) / 86400)
 end
 
+function A.HouseOpen()
+    local house = _G.AuctionHouseFrame or _G.AuctionFrame
+    return house ~= nil and house:IsShown() and true or false
+end
+
 -- Asks Auctionator for a new scan, as its own scan button does. False when it cannot right now.
 function A.Refresh()
     local a = auctionator()
     if not a or type(a.State) ~= "table" then return false end
     -- (with the auction house closed Auctionator would start a scan that never ends)
-    local house = _G.AuctionHouseFrame or _G.AuctionFrame
-    if not (house and house:IsShown()) then return false end
+    if not A.HouseOpen() then return false end
     local ok, started = pcall(function()
         local replicate = a.Config and a.Config.Get(a.Config.Options.REPLICATE_SCAN)
         local frame = replicate and a.State.FullScanFrameRef or a.State.IncrementalScanFrameRef

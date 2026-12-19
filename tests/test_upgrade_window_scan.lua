@@ -23,6 +23,7 @@ local function widget()
         if key:match("^Get") then
             return function()
                 if key == "GetFont" then return "font", 12 end
+                if key == "GetStringHeight" then return 12 end
                 return 100
             end
         end
@@ -47,6 +48,7 @@ local asked, said = 0, nil
 local A = {
     CanScore = function() return true end,
     HasAuctionator = function() return true end,
+    HouseOpen = function() return false end,
     HasPriceSource = function() return true end,
     Refresh = function() asked = asked + 1; return false end,
     Scale = function() return nil end,
@@ -78,13 +80,40 @@ end
 check(window.refresh and window.refresh.shown, "the footer offers a scan")
 check(window.progress and not window.progress.shown, "and no progress bar while nothing is scanned")
 window.refresh.scripts.OnClick(window.refresh)
-check(asked == 1 and said == "AU_REFRESH_FAILED", "a scan that cannot start is said")
+check(asked == 1 and said == "UP_SCAN_CLOSED", "with the auction house closed it says to open it")
+A.HouseOpen = function() return true end
+window.refresh.scripts.OnClick(window.refresh)
+check(said == "AU_REFRESH_FAILED", "a scan that cannot start is said")
 
 A.Shared.scanning, A.Shared.scanned = true, 0.45
 W.Restyle()
 check(not window.refresh.shown and window.progress.shown, "while scanning: the bar instead of the button")
 check(window.age.value == "AU_SCANNING 45%", "the footer says how far the scan is")
 check(window.message.value == "AU_SCANNING\n45%", "so does the empty list")
+
+-- A row clicked during a scan sends no search into it.
+local opened = 0
+A.OpenInAuctionator = function() opened = opened + 1; return true end
+_G.GetItemInfo = function() return "Belt", "item:1" end
+ns.FormatMoney = function(v) return tostring(v) end
+local item = { itemID = 1, shownLink = "item:1", name = "Belt", icon = 1, price = 5, delta = 3, pct = 0.1,
+    invType = "INVTYPE_WAIST" }
+A.Picks = function() return { { group = "INVTYPE_WAIST", best = item } } end
+A.WornFor = function() return nil end
+A.Group = function() return "INVTYPE_WAIST" end
+A.Shared.found = {}
+W.Restyle()
+local row
+for _, f in ipairs(made) do
+    if f.item then row = f end
+end
+check(row ~= nil, "the pick has its row")
+said = nil
+if row then row.scripts.OnClick(row, "LeftButton") end
+check(opened == 0 and said == "UP_WAIT_SCAN", "a click during a scan waits for its end")
+A.Shared.scanning = false
+if row then row.scripts.OnClick(row, "LeftButton") end
+check(opened == 1, "and opens the item after it")
 
 -- The auction house closed: Auctionator is not asked to scan.
 A = {}

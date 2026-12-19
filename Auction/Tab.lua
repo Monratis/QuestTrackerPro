@@ -693,6 +693,8 @@ local function clickItem(item)
     if link and IsModifiedClick and IsModifiedClick() and HandleModifiedItemClick then
         HandleModifiedItemClick(link)
     -- (bought in Auctionator, whose API has no purchase of its own: the player clicks Buy there)
+    elseif A.Shared.scanning then
+        ns.say(L.UP_WAIT_SCAN)
     elseif not A.OpenInAuctionator(item) then
         -- (without Auctionator, or while it does not know the name: the dialog of our own)
         if openBuy and not item.extra and C_AuctionHouse and C_AuctionHouse.SendBrowseQuery
@@ -1080,7 +1082,12 @@ local function buildBuy(list)
     openBtn = button(card, 150, function()
         local item = state.item
         close()
-        if item and not A.OpenInAuctionator(item) then ns.say(L.AU_SEARCH_FAILED) end
+        if not item then return end
+        if A.Shared.scanning then
+            ns.say(L.UP_WAIT_SCAN)
+        elseif not A.OpenInAuctionator(item) then
+            ns.say(L.AU_SEARCH_FAILED)
+        end
     end)
     openBtn.label:SetText(L.AU_BUY_IN_AUCTIONATOR)
     openBtn:SetShown(A.HasAuctionator())

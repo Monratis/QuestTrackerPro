@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.192
+
+- Upgrades: clicking an item while Auctionator is scanning no longer cuts the scan short; you are asked to wait for it.
+- Upgrades: browsing the auction house no longer starts the first search over again and again.
+- Upgrades window: the "Refresh prices" button is greyed out while the auction house is closed.
+- Upgrades: the buy dialog waits out a scan and then looks the item up again.
+
 ## 1.0.0.191
 
 - Upgrades window: a new "Refresh prices" button starts an Auctionator scan, and the window shows how far the scan is.

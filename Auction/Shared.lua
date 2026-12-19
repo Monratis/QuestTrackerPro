@@ -219,6 +219,8 @@ local function newPrices()
             tell("done")
             return
         end
+        -- (a running search is not started over, or browsing the house would keep it from ever ending: later)
+        if S.job then return newPrices() end
         scans = scans + 1
         aheadSoon(10)
         A.Forget()
@@ -426,6 +428,13 @@ function A.AskAuctions(item, opts)
         if ask.answered or not opts.alive(ask) then return end
         local time = GetTime()
         local ready = not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady() and true or false
+        -- (a request of ours during Auctionator's scan would cut it short: the lookup waits it out)
+        -- (and starts over then: the browse it had begun is gone, and the scan's results are not its answer)
+        if S.scanning then
+            ready = false
+            move("browse")
+            found, seen = {}, {}
+        end
         if ask.step == "pick" then pick() end
         -- (results can be there without an event, when the client already had them)
         if ask.step == "search" and ask.sentAt and time - ask.sentAt >= 2 and AH.HasSearchResults
@@ -511,6 +520,8 @@ function A.OpenInAuctionator(item)
 
     local function tick()
         if opening ~= this then return end
+        -- (a scan started meanwhile: what comes in now are its results, not the search's)
+        if S.scanning then return stop() end
         local best, info
         for _, entry in ipairs(this.found) do
             local known = AH.GetItemKeyInfo(entry.itemKey)
