@@ -151,31 +151,15 @@ now = now + 30
 tick()
 check(#pushed == 3, "4 players: no zone share")
 
--- Dungeon: a small party gets the whole log on entering; a big one only what is picked up inside.
+-- Dungeon: the party size does not matter there.
 local function run()
     while timers[1] do table.remove(timers, 1)() end
 end
 settings.autoShareZone, settings.autoShareDungeon = false, true
-inside = true
-pushed = {}
+inside, size, pushed = true, 5, {}
 fire("PLAYER_ENTERING_WORLD", false, false)
 run()
-check(#pushed == 0, "4 players: the log is not dumped on entering")
-log[#log + 1] = { id = 6, info = { title = "Six" } }
-fire("QUEST_ACCEPTED", 6)
-run()
-check(#pushed == 1 and pushed[1] == 6, "4 players: a quest picked up inside is shared")
-size, pushed = 3, {}
-fire("PLAYER_ENTERING_WORLD", false, false)
-run()
-check(#pushed == #log - 1, "3 players: the rest of the log is shared on entering")
-for _, e in ipairs(log) do onQuest.party1[e.id], onQuest.party2[e.id] = true, true end
-pushed, inside = {}, false
-fire("PLAYER_ENTERING_WORLD", false, false)
-inside = true
-fire("PLAYER_ENTERING_WORLD", false, false)
-run()
-check(#pushed == 0, "quests everyone already has are not offered")
+check(#pushed == #log, "5 players: the dungeon quests are shared on entering")
 
 print(("Zone Share Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

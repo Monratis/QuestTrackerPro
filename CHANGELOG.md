@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.196
+
+- Auto share in dungeons works as it did before 1.0.0.195, for any party size.
+- Auto share in the open world stays off with 4 or more players.
+
 ## 1.0.0.195
 
 - Auto share is much less pushy. With 4 or more players it no longer hands out your quests by itself; in a dungeon only a quest you pick up inside is shared.
