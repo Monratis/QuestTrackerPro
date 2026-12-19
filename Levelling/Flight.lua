@@ -29,11 +29,17 @@ local function refresh()
     savedFor, sideFor, known, byCont, times = saved, side, {}, {}, {}
     if not (side and type(saved) == "table" and ns.FlightNodes) then return end
     for _, s in ipairs(saved) do
-        local best, bestD
-        for id, n in pairs(ns.FlightNodes) do
-            if n[1] == s.cont and (n[4] == side or n[4] == 3) then
-                local dd = sqdist(n[2], n[3], s.wx, s.wy)
-                if dd < NEAR * NEAR and (not bestD or dd < bestD) then best, bestD = id, dd end
+        local best
+        local direct = s.nodeID and ns.FlightNodes[s.nodeID]
+        if direct and direct[1] == s.cont and (direct[4] == side or direct[4] == 3) then
+            best = s.nodeID
+        else
+            local bestD
+            for id, n in pairs(ns.FlightNodes) do
+                if n[1] == s.cont and (n[4] == side or n[4] == 3) then
+                    local dd = sqdist(n[2], n[3], s.wx, s.wy)
+                    if dd < NEAR * NEAR and (not bestD or dd < bestD) then best, bestD = id, dd end
+                end
             end
         end
         if best and not known[best] then

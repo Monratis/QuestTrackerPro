@@ -105,10 +105,11 @@ end
 -- { id, name, level, inside (picked up in the dungeon: from a giver there or an item that drops there), leads
 -- (the dungeon quest a chain step opens) }. nil without the journal.
 local journalOwner, planCacheKey, planCache
-function C.forgetPlan()
+function C.forgetPlan(keepRoute)
     planCacheKey, planCache = nil, nil
-    -- (called on every quest log, level and zone change: the route through the quests here is made again too)
-    if ns.Route then ns.Route.Forget() end
+    -- (called on quest log and level changes: the route through the quests here is made again too; zone border
+    -- crossings on the same continent pass keepRoute=true so the route stays stable)
+    if not keepRoute and ns.Route then ns.Route.Forget() end
     if ns.Pace then ns.Pace.LogChanged() end
 end
 function C.dungeonPlan(level)

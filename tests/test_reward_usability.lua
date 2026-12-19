@@ -780,6 +780,20 @@ do
     for _, t in ipairs(timers) do t.fn() end
     tick()
     check(count() == 0, "a flight point saved from the flight map: nothing said")
+    -- Regression #6: a node with state == nil and no slotIndex is NOT saved as known.
+    saved = nil
+    setupEnv()
+    _G.bit = { band = band }
+    _G.IsInInstance = function() return false end
+    _G.QuestTrackerProDB = nil
+    _G.C_TaxiMap = { GetTaxiNodesForMap = function() return {} end,
+        GetAllTaxiNodes = function() return { { nodeID = 9, position = { x = 0.5, y = 0.5 }, state = nil } } end }
+    _G.GetTaxiMapID = function() return 1415 end
+    _G.UnitGUID = function(u) if u == "npc" then return "Creature-0-1-2-3-999-0000" end end
+    loadAddon()
+    fireEvent("TAXIMAP_OPENED")
+    check(not (_G.QuestTrackerProDB.flightNodes and _G.QuestTrackerProDB.flightNodes[1]),
+        "a node with state == nil is not saved as known")
 end
 
 print(("Reward Usability Tests finished: %d passed, %d failed"):format(passed, failed))

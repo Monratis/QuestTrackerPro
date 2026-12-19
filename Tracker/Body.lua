@@ -469,16 +469,28 @@ function C.renderBody()
         end
     end
     -- Shared with the party here: a section of their own (unless the player hid it).
-    local together = {}
+    local together, mineOrder = {}, {}
     if near[1] and not (s.sectionHidden or {}).together then
         local keep = {}
-        for _, e in ipairs(mine) do
+        for i, e in ipairs(mine) do
+            mineOrder[e] = i
             local into = e.together and together or keep
             into[#into + 1] = e
         end
         mine = keep
     end
     local hereList = here.dungeon and mine or pullDungeon(mine)
+    -- In a party "Quests here" is not a category of its own: its quests join the shared ones, nearest first.
+    if near[1] and not (s.sectionHidden or {}).together then
+        local listed = {}
+        for _, e in ipairs(together) do listed[e] = true end
+        for _, e in ipairs(hereList) do listed[e] = true end
+        together, hereList = {}, {}
+        for _, e in ipairs(all) do
+            if listed[e] then together[#together + 1] = e end
+        end
+        table.sort(together, function(a, b) return (mineOrder[a] or 1e9) < (mineOrder[b] or 1e9) end)
+    end
     tracked = pullDungeon(tracked)
     -- Inside a dungeon only what can be done here: quests of the open world and of other dungeons are left out
     -- (a timed quest stays, so its clock is still seen). Quests of this dungeon are in hereList already.
@@ -840,14 +852,20 @@ function C.renderBody()
             return here.area ~= nil and questZone(id) == here.area
         end)
         local shares = ns.Together.Shares(mine, near)
-        local count = #together + #offers + #shares
+        local shareIds = {}
+        for _, sh in ipairs(shares) do shareIds[sh.entry.id] = true end
+        local shownTogether = {}
+        for _, e in ipairs(together) do
+            if not shareIds[e.id] then shownTogether[#shownTogether + 1] = e end
+        end
+        local count = #shownTogether + #offers + #shares
         if count == 0 then return false end
         y, closed = addSection(y, "together", L.QT_SEC_TOGETHER, count)
         if closed then
             offerItems(together)
             return true
         end
-        for i, e in ipairs(together) do y = addLogQuest(y, e) + (i < #together and C.lay.questGap or 0) end
+        for i, e in ipairs(shownTogether) do y = addLogQuest(y, e) + (i < #shownTogether and C.lay.questGap or 0) end
         -- A quest only they have (click: where to take it), and one of ours they lack (click: share it).
         local function row(kind, id, name, icon, text, take)
             local l

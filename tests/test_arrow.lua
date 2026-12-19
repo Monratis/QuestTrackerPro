@@ -244,5 +244,19 @@ do
     A2._test.setJump(nil)
     check(not btn:IsShown() and btn._attrs.type1 == nil, "clearing jump hides and disarms button")
 end
+-- Passing waypoints smoothly without flipping backwards, including stale async paths and sharp corners.
+do
+    local road = { { x = 0, y = 0 }, { x = 30, y = 0 }, { x = 80, y = 0 }, { x = 140, y = 0 } }
+    check(T.advancePath(road, 34, 10, false) == 3, "past road waypoint 10 yd to the side: aims forward at 3")
+    local async = { { x = 0, y = 0, z = 1 }, { x = 8, y = 0, z = 1 }, { x = 22, y = 0, z = 1 }, { x = 80, y = 0, z = 1 } }
+    check(T.advancePath(async, 25, 4, false) == 4, "async path arriving after moving forward: skips stale points")
+    local hairpin = { { x = 0, y = 0 }, { x = 50, y = 0 }, { x = 0, y = 10 } }
+    check(T.advancePath(hairpin, 35, 3, false) == 2, "hairpin corner: does not cut back before reaching corner")
+    local cave = { { x = 0, y = 0 }, { x = 20, y = 0 }, { x = 25, y = 0, cave = true } }
+    check(T.advancePath(cave, 22, 0, false) == 2, "cave point outside: not skipped from outside")
+    local meshBend = { { x = 0, y = 0, z = 1 }, { x = 30, y = 0, z = 1 }, { x = 60, y = 20, z = 1 } }
+    check(T.advancePath(meshBend, 35, 14, false) == 2, "mesh gentle bend far from next leg: does not cut corner")
+    check(T.advancePath(meshBend, 35, 4, false) == 3, "mesh gentle bend close to next leg: advances smoothly")
+end
 print(("Arrow Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

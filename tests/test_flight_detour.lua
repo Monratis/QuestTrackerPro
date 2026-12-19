@@ -24,4 +24,8 @@ db.flightKnown = { [1] = true }
 assert(C.flightDetour(1, 0, 0, 200, 0) == nil and C.flightLearned(1), "learned")
 db.flightKnown, db.flightNodes = {}, {}
 assert(C.flightDetour(1, 0, 0, 200, 0) == nil, "the flight map never seen: only the reminder")
+db.flightNodes = { { cont = 2, wx = 0, wy = 0 } }
+assert(C.flightDetour(1, 0, 0, 200, 0) == nil, "flight map seen only on another continent: no false detour")
+db.flightNodes = { { cont = 1, wx = 100, wy = 50, nodeID = 77 } }
+assert(C.flightLearned(1), "flightLearned recognizes flight master via saved flightNodes")
 print("Flight Detour Tests finished: 1 passed, 0 failed")

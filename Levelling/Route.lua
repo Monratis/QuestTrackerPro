@@ -29,9 +29,10 @@ local TURNIN_W = 0.5       -- a stop's weight in the order: 1, and this much mor
 local TURNIN_MAX = 3       -- ...up to this much more
 local TURNIN_NEAR = 2000   -- yards: quests ready to hand in this near are handed in before any other stop
 local LIMIT = 24           -- stops routed at all (the nearest ones)
-local REPLAN = 200         -- yards walked from where the plan was made before planning again
-local REPLAN_SECONDS = 20
-local KEEP = 0.85          -- a new plan replaces the old one only when this much shorter or better
+local REPLAN = 400         -- yards walked from where the plan was made before planning again
+local ORIGIN_REUSE = 150   -- yards: closer than this, the last plan's origin walking distances are reused
+local REPLAN_SECONDS = 45
+local KEEP = 0.80          -- a new plan replaces the old one only when this much shorter or better
 
 local floor, sqrt, huge = math.floor, math.sqrt, math.huge
 
@@ -1129,7 +1130,7 @@ local function sameOrder(a, b)
     return true
 end
 
-local function listKey(list, pos, area)
+local function listKey(list, pos)
     local t = {}
     for _, e in ipairs(list) do
         local party = ""
@@ -1147,7 +1148,8 @@ local function listKey(list, pos, area)
         if o.long then t[#t + 1] = "h" .. tostring(o.key) end
     end
     table.sort(t) -- (the list comes sorted by the last plan's steps)
-    return tostring(area) .. "/" .. tostring(pos.cont) .. "/" .. table.concat(t, ",")
+    -- (continent, not zone/subzone: crossing a zone border keeps the plan and its order)
+    return tostring(pos.cont) .. "/" .. table.concat(t, ",")
 end
 
 -- The step of each quest: the first stop (in route order) where it has something to do.
@@ -1206,7 +1208,7 @@ local function planRoute(list, pos, area)
     end
     if not (pos and pos.cont and pos.wx and ns.QT and ns.QT.groups) then return nil end
     local here = { x = pos.wx, y = pos.wy, cont = pos.cont }
-    local key = listKey(list, pos, area)
+    local key = listKey(list, pos)
     local now = GetTime()
     if kept and kept.key == key and not kept.dirty then
         if kept.rewalk then
@@ -1266,7 +1268,7 @@ local function planRoute(list, pos, area)
     -- (the walks already known between these places; from here, the last plan's walks from the player when it was
     -- made close by, for the places both have)
     local originRow
-    if kept and kept.originRow and apart(here, kept.origin) < REPLAN and ns.Walk then
+    if kept and kept.originRow and apart(here, kept.origin) < ORIGIN_REUSE and ns.Walk then
         local byKey = {}
         for i, v in pairs(kept.originRow) do
             local st = kept.stops[i]

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0.200
+
+- Much calmer and lighter route planning and waypoint arrow pathfinding: crossing a zone border keeps your route, off-path checks and shortcut probes no longer spam recalculations, and failed mesh searches no longer run twice.
+- Fixed the waypoint arrow randomly flipping backwards at road waypoints, sharp corners, and when paths finish calculating while moving.
+- Improved flight master detection: saves and matches flight node IDs, reads `TaxiNodeGetType` when available, merges newly opened taxi maps instead of overwriting a continent, checks the same continent before detouring, and caches taxi map queries.
+- Auto share never pushes quests that are grey for a visible party member who lacks them and could take them (open world and dungeons), and halves the open-world share distance from 400 to 200 yards.
+- In a party, "Quests here" now merges into the shared party section sorted nearest-first.
+- Centered the text vertically inside the "Max price" gold and silver inputs on the Auction House Upgrades tab.
+
 ## 1.0.0.199
 
 - An item in your bags that starts a new quest now shows that quest in the tracker, greyed out, with the item to click. An alert tells you to use it.

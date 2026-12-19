@@ -92,5 +92,14 @@ QuestTrackerProDB.flightNodes = {}
 out, plans = ask(goal)
 check(plans[1] and #plans[1] == 0, "no flight point known: on foot")
 
+-- Direct nodeID match works even when saved coordinates are far from FlightNodes.
+QuestTrackerProDB.flightNodes = {
+    { nodeID = 1, cont = 1, wx = 9999, wy = 9999 },
+    { nodeID = 2, cont = 1, wx = -9999, wy = -9999 },
+    { nodeID = 3, cont = 1, wx = -9999, wy = -9999 },
+}
+local directTrip = ns.Flight.Trip(here, goal, 7)
+check(directTrip and directTrip.from.id == 1 and directTrip.to.id == 3, "direct nodeID matching ignores stale coords")
+
 print(("Flight Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

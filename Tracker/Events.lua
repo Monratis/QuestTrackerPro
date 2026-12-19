@@ -250,7 +250,7 @@ function C.onTrackerEvent(self, event, arg1)
             return
         end
     elseif event == "ZONE_CHANGED_NEW_AREA" then
-        if C.forgetPlan then C.forgetPlan() end
+        if C.forgetPlan then C.forgetPlan(true) end
     end
     if event == "QUEST_LOG_UPDATE" or event == "QUEST_WATCH_UPDATE" or event == "QUEST_ACCEPTED"
         or event == "PLAYER_ENTERING_WORLD" then

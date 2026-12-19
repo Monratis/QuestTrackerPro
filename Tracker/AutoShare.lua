@@ -19,7 +19,7 @@ local QDB, field, playerPos = S.QDB, S.field, S.playerPos
 local BIG_PARTY = 4
 -- Yards: in the open world only a quest with something left to do this close is shared. A dungeon quest counts from
 -- its entrance, so it goes out only next to the dungeon.
-local NEARBY = 400
+local NEARBY = 200
 
 function C.setupAutoShare()
     local currentDungeonKey
@@ -89,6 +89,86 @@ function C.setupAutoShare()
         end)
     end
 
+    local function greenRange(unit, level)
+        if UnitQuestTrivialLevelRange then
+            local ok, r = pcall(UnitQuestTrivialLevelRange, unit)
+            if ok and type(r) == "number" and not (issecretvalue and issecretvalue(r)) then return r end
+        end
+        local pl = UnitLevel and UnitLevel("player")
+        if issecretvalue and issecretvalue(pl) then pl = nil end
+        if type(pl) == "number" and pl > 0 and math.abs(pl - level) <= 2 then
+            return (ns.QuestTrivialRange and ns.QuestTrivialRange())
+                or (GetQuestGreenRange and GetQuestGreenRange()) or 8
+        end
+        if level <= 5 then return 5 end
+        if level <= 39 then return 5 + math.floor(level / 10) end
+        return math.min(12, 1 + math.floor(level / 5))
+    end
+
+    -- A quest too low for the member to be worth anything (grey for them): never auto-shared to them.
+    local function trivial(unit, id, info)
+        local ql = field(QDB.Quest, id, "questLevel")
+        if type(ql) ~= "number" or ql <= 0 then
+            ql = info and (info.level or info.difficultyLevel)
+        end
+        local level = UnitLevel(unit)
+        if issecretvalue and (issecretvalue(level) or issecretvalue(ql)) then return false end
+        if type(ql) ~= "number" or ql <= 0 or type(level) ~= "number" or level <= 0 then return false end
+        return level - ql > greenRange(unit, level)
+    end
+
+    local function allows(mask, n)
+        if type(mask) ~= "number" or mask == 0 or not n then return true end
+        return mask % (2 * n) >= n
+    end
+
+    -- Level, race and class as the database has them (what else they still need, the game tells).
+    local function canTake(unit, id)
+        local minLevel, level = field(QDB.Quest, id, "requiredLevel"), UnitLevel(unit)
+        if issecretvalue and (issecretvalue(level) or issecretvalue(minLevel)) then return false end
+        if type(minLevel) == "number" and type(level) == "number" and level > 0 and level < minLevel then return false end
+        local raceID = UnitRace and select(3, UnitRace(unit))
+        local classID = select(3, UnitClass(unit))
+        local raceMask = raceID and ((QDB.Enum and QDB.Enum.raceMaskById and QDB.Enum.raceMaskById[raceID])
+            or 2 ^ (raceID - 1))
+        return allows(field(QDB.Quest, id, "requiredRaces"), raceMask)
+            and allows(field(QDB.Quest, id, "requiredClasses"), classID and 2 ^ (classID - 1))
+    end
+
+    -- The member is on (or has the log entry of) a quest that excludes this one (a rival quest or its other
+    -- half of an exclusive pair): taking this would be refused or cost them the other.
+    local function excluded(unit, id)
+        local list = field(QDB.Quest, id, "exclusiveTo")
+        if type(list) ~= "table" then return false end
+        for _, other in ipairs(list) do
+            local ok, on = pcall(C_QuestLog.IsUnitOnQuest, unit, other)
+            if ok and on == true then return true end
+        end
+        return false
+    end
+
+    -- True when any visible connected party member who lacks the quest and could take it would see it as grey.
+    local function greyForParty(id, info)
+        local canCheck = C_QuestLog and C_QuestLog.IsUnitOnQuest
+        for i = 1, 4 do
+            local unit = "party" .. i
+            if UnitExists(unit) and UnitIsConnected(unit) and UnitIsVisible(unit) then
+                local on
+                if canCheck then
+                    local ok, v = pcall(C_QuestLog.IsUnitOnQuest, unit, id)
+                    if ok then on = v end
+                end
+                if on ~= true then
+                    local finished = ns.Together and ns.Together.Finished(id, UnitName(unit), on)
+                    if not finished and canTake(unit, id) and not excluded(unit, id) and trivial(unit, id, info) then
+                        return true
+                    end
+                end
+            end
+        end
+        return false
+    end
+
     local function collectQuests()
         readHere()
         local a = here.area
@@ -104,7 +184,7 @@ function C.setupAutoShare()
                     and fdj.TurnInInsideDungeon(entry.q.turnin, entry.dungeon)
                 -- Only quests with work left in this dungeon (open objectives, or turn-in inside).
                 local doHere = not e.complete or (a and finisherAreas(id)[a]) or turnInInside
-                if doHere and logQuestHere(e) and isPushable(id, e.index) then
+                if doHere and logQuestHere(e) and isPushable(id, e.index) and not greyForParty(id, e.info) then
                     list[#list + 1] = { id = id, title = e.info and e.info.title or ("#" .. id) }
                 end
             end
@@ -311,43 +391,6 @@ function C.setupAutoShare()
             return ok and on == false
         end
 
-        local function allows(mask, n)
-            if type(mask) ~= "number" or mask == 0 or not n then return true end
-            return mask % (2 * n) >= n
-        end
-
-        -- Level, race and class as the database has them (what else they still need, the game tells).
-        local function canTake(unit, id)
-            local minLevel, level = field(QDB.Quest, id, "requiredLevel"), UnitLevel(unit)
-            if type(minLevel) == "number" and level and level > 0 and level < minLevel then return false end
-            local raceID = UnitRace and select(3, UnitRace(unit))
-            local classID = select(3, UnitClass(unit))
-            local raceMask = raceID and ((QDB.Enum and QDB.Enum.raceMaskById and QDB.Enum.raceMaskById[raceID])
-                or 2 ^ (raceID - 1))
-            return allows(field(QDB.Quest, id, "requiredRaces"), raceMask)
-                and allows(field(QDB.Quest, id, "requiredClasses"), classID and 2 ^ (classID - 1))
-        end
-
-        -- A quest too low for the member to be worth anything (grey for them): not pushed to them.
-        local function trivial(unit, id)
-            local ql, level = field(QDB.Quest, id, "questLevel"), UnitLevel(unit)
-            if type(ql) ~= "number" or ql <= 0 or not level or level <= 0 then return false end
-            local grey = (GetQuestGreenRange and GetQuestGreenRange("player")) or 8
-            return level - ql > grey
-        end
-
-        -- The member is on (or has the log entry of) a quest that excludes this one (a rival quest or its other
-        -- half of an exclusive pair): taking this would be refused or cost them the other.
-        local function excluded(unit, id)
-            local list = field(QDB.Quest, id, "exclusiveTo")
-            if type(list) ~= "table" then return false end
-            for _, other in ipairs(list) do
-                local ok, on = pcall(C_QuestLog.IsUnitOnQuest, unit, other)
-                if ok and on == true then return true end
-            end
-            return false
-        end
-
         local function nearby(id, pos)
             local d = pos and C.questDistance and C.questDistance(id, "objective", pos)
             return d ~= nil and d <= NEARBY
@@ -388,15 +431,29 @@ function C.setupAutoShare()
                 local id = e.id
                 if id and now >= (fresh[id] or 0)
                     and not (C_QuestLog.IsComplete and C_QuestLog.IsComplete(id)) then
-                    local to = {}
-                    for _, m in ipairs(members) do
-                        -- A member seen on the quest earlier who is not on it now has done it: not offered again.
-                        local ok, on = pcall(C_QuestLog.IsUnitOnQuest, m.unit, id)
-                        if not ok then on = nil end
-                        local finished = ns.Together and ns.Together.Finished(id, UnitName(m.unit), on)
-                        if not finished and not (offered[id] and offered[id][m.guid]) and lacks(m.unit, id)
-                            and canTake(m.unit, id) and not trivial(m.unit, id) and not excluded(m.unit, id) then
-                            to[#to + 1] = m
+                    local to, anyGrey = {}, false
+                    -- QuestLogPushQuest pushes to every nearby member: skip if grey for any visible member lacking it.
+                    for _, unit in pairs(partyGuids()) do
+                        -- Only call Together.Finished after lacks() confirms IsUnitOnQuest == false.
+                        if close(unit) and lacks(unit, id) and canTake(unit, id) and not excluded(unit, id)
+                            and trivial(unit, id, e.info) then
+                            local finished = ns.Together and ns.Together.Finished(id, UnitName(unit), false)
+                            if not finished then
+                                anyGrey = true
+                                break
+                            end
+                        end
+                    end
+                    if not anyGrey then
+                        for _, m in ipairs(members) do
+                            -- A member seen on the quest earlier who is not on it now has done it: not offered again.
+                            local ok, on = pcall(C_QuestLog.IsUnitOnQuest, m.unit, id)
+                            if not ok then on = nil end
+                            local finished = ns.Together and ns.Together.Finished(id, UnitName(m.unit), on)
+                            if not finished and not (offered[id] and offered[id][m.guid]) and lacks(m.unit, id)
+                                and canTake(m.unit, id) and not trivial(m.unit, id, e.info) and not excluded(m.unit, id) then
+                                to[#to + 1] = m
+                            end
                         end
                     end
                     if to[1] then

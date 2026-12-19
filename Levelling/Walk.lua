@@ -278,9 +278,10 @@ function Walk.Path(from, to, done, live)
     if same(fc, tc) then return known() end
     -- A long way: the graph finds it, the mesh shapes its first stretch (the arrow asks again near that stretch's
     -- end, see Arrow.lua).
-    local function long()
+    local function long(skipMesh)
         nav.Path(from.cont, a.x, a.y, b.x, b.y, function(coarse, yards)
             if not coarse then return finish(nil) end
+            if skipMesh then return finish(coarse, yards) end
             local cut = ahead(coarse, MESH_AHEAD)
             if not cut then return finish(coarse, yards) end
             local c = coarse[cut]
@@ -300,10 +301,10 @@ function Walk.Path(from, to, done, live)
         end, live)
     end
     if distance(a, b) > MESH_REACH then return long() end
-    -- (near as the crow flies can still be far round a canyon: then the long way's manner)
+    -- (near as the crow flies can still be far round a canyon: then the graph's way, without running the mesh again)
     Mesh.Path(from.cont, a.x, a.y, b.x, b.y, function(pts)
         if pts then return finish(pts) end
-        long()
+        long(true)
     end, live)
 end
 

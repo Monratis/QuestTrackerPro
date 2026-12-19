@@ -25,12 +25,17 @@ local TICK = 0.2
 local NEAR = 18        -- yards: a path point this close is passed
 local TURN = 8         -- yards: a turn not yet gone past is passed this close (nearer corners are not cut)
 local ARRIVE = 10      -- yards from the goal: there
-local OFF_PATH = 20    -- yards from the path's leg: a new path
-local PROBE = 3        -- seconds between looks for a shorter way from where the player is (while walking)
-local BETTER = 0.85    -- a way from here this much shorter than what is left of the path followed: taken
-local REPATH = 4       -- seconds between new paths at most (the next stretch, a ride)
-local STRAYED = 1.5    -- seconds: the same once the player is off the path, so the arrow follows soon
-local LOOK = 120       -- yards of path looked ahead for a shortcut the player took (the points of a road lie close)
+local CFG = {
+    offPath = 45,        -- yards from the path's leg: a new path (smaller values repath around mobs/nodes)
+    probe = 12,          -- seconds between looks for a shorter way from where the player is (while walking)
+    probeMove = 60,      -- yards walked since the last probe before checking for a shortcut again
+    probeMinLeft = 150,  -- yards left to the goal below which probing is skipped
+    better = 0.85,       -- a way from here this much shorter than what is left of the path followed: taken
+    repath = 6,          -- seconds between new paths at most (the next stretch, a ride)
+    strayed = 4,         -- seconds: the same once the player is off the path, so the arrow follows without spamming
+    strayMove = 20,      -- yards moved since the last path before an off-path state triggers another repath
+    look = 120,          -- yards of path looked ahead for a shortcut the player took (the points of a road lie close)
+}
 local RUN, MOUNT = 7, 11
 
 local sqrt, atan2, floor, min, pi, abs = math.sqrt, math.atan2 or math.atan, math.floor, math.min, math.pi, math.abs
@@ -48,7 +53,7 @@ local goal             -- where the path goes now: the target, or the dock of th
 local ride             -- the first ride when the way starts with one: { from, to, sec }
 local path, idx, rest  -- world points, the point aimed at, rest[i] = yards from point i to the end
 local token = 0        -- the path asked for last (older answers are dropped)
-local lastPath = -1e9
+local last = { path = -1e9, probe = -1e9 }
 local lastCont
 local px, py           -- the player, last tick
 local moving = false   -- the player moved since the last tick
@@ -129,15 +134,49 @@ end
 -- Whether point i of the path is behind the player: right at it, or near it and already on along the next leg. (Going by
 -- the distance alone would aim past a corner long before it, across the wall or the drop the way goes round. A link's
 -- start - a lift, a tram - is taken from NEAR yards: there is no walking along it.)
-local function passed(x, y, i)
+local function passed(x, y, i, inCave)
     local a, b = path[i], path[i + 1]
+    if b.cave and not inCave then return false end
     local d = dist(x, y, a.x, a.y)
     if d >= NEAR then return false end
     -- (a way shaped by the mesh - its points carry a height - has corners close together: stairs, doorways. None is
     -- passed from further than half the leg after it)
     local turn = a.z and math.max(3, math.min(TURN, dist(a.x, a.y, b.x, b.y) / 2)) or TURN
     if d < turn or a.link then return true end
-    return (x - a.x) * (b.x - a.x) + (y - a.y) * (b.y - a.y) > 0 and toLeg(x, y, a, b) < turn
+    local bx, by = b.x - a.x, b.y - a.y
+    local ux, uy = x - a.x, y - a.y
+    if ux * bx + uy * by <= 0 then return false end
+    local nextD = toLeg(x, y, a, b)
+    local prev = path[i - 1]
+    if prev and not prev.link then
+        local px1, py1 = a.x - prev.x, a.y - prev.y
+        -- (on a road or bend up to 90 deg: once past a and closer to the next leg, move forward instead of flipping back;
+        -- on a hairpin corner, wait until actually at a so the arrow does not flip through the wall)
+        if px1 * bx + py1 * by >= 0 then
+            if nextD < turn or (nextD <= toLeg(x, y, prev, a) and (not a.z or nextD < TURN)) then return true end
+        end
+        return false
+    end
+    return nextD < turn
+end
+
+-- Advance idx past points behind the player (used both on each tick and when an async path arrives after moving).
+local function advance(x, y, inCave)
+    if not (path and idx and x and y) then return end
+    local n = #path
+    if idx >= n then return end
+    local best, bestD = idx, dist(x, y, path[idx].x, path[idx].y)
+    for j = idx + 1, n do
+        -- (a place in a cave is no shortcut from the hill above it)
+        if path[j].cave and not inCave then break end
+        if j > idx + 1 and (rest[idx] or 0) - (rest[j] or 0) > CFG.look then break end
+        -- (nor the far end of a lift from below it)
+        if path[j - 1].link then break end
+        local d = dist(x, y, path[j].x, path[j].y)
+        if d < bestD then best, bestD = j, d end
+    end
+    idx = best
+    while idx < n and passed(x, y, idx, inCave) do idx = idx + 1 end
 end
 
 -- A way the mesh shaped only the first stretch of (Walk.lua): whether the player is near that stretch's end, so the
@@ -314,6 +353,7 @@ local function build()
         local diff = cur and (want - cur + pi) % (2 * pi) - pi or 1
         if diff > 0.002 or diff < -0.002 then
             cur = cur and cur + diff * min(1, dt * 10) or want
+            cur = (cur + pi) % (2 * pi) - pi
             tex:SetRotation(cur)
             local off = abs((cur + pi) % (2 * pi) - pi) / pi -- 0 ahead .. 1 behind
             local r, g, b
@@ -339,8 +379,11 @@ local function usePath(pts)
     for i = n - 1, 1, -1 do
         rest[i] = rest[i + 1] + (pts[i].link and 0 or dist(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y))
     end
-    -- (the first point is where the player stood: aim past it)
-    if n > 1 then idx = 2 end
+    -- (the first point is where the player stood: aim past it, and skip any points already passed while waiting)
+    if n > 1 then
+        idx = 2
+        if px and py then advance(px, py, target and target.cave and playerCave == target.cave or false) end
+    end
 end
 
 -- The cave a target is in: its point in one, and for a step done over a wide area most of the step's mobs in it too
@@ -390,22 +433,26 @@ end
 -- Now and then, while walking: the way from where the player is now. Taken when clearly shorter than what is left of
 -- the one followed (the player took another road, a shortcut): the arrow keeps up with the player, not with where
 -- the path was made.
-local probing, lastProbe = false, -1e9
+local probing = false
 local function probe()
     local Walk = ns.Walk
     -- (an answer never came - a search given up: looked again after a while)
-    if probing and GetTime() - lastProbe < PROBE * 2 then return end
+    if probing and GetTime() - last.probe < CFG.probe * 2 then return end
+    if inFlight or (UnitAffectingCombat and UnitAffectingCombat("player")) then return end
     if not (Walk and Walk.Path and target and goal and path and px) or goal.cont ~= lastCont then return end
+    if last.pbx and dist(px, py, last.pbx, last.pby) < CFG.probeMove then return end
+    local leftNow = dist(px, py, path[idx].x, path[idx].y) + (rest[idx] or 0)
+    if leftNow < CFG.probeMinLeft then return end
     local my = token
-    probing, lastProbe = true, GetTime()
+    probing, last.probe, last.pbx, last.pby = true, GetTime(), px, py
     Walk.Path({ cont = lastCont, x = px, y = py }, wayTo(), function(pts)
         probing = false
         if my ~= token or not (pts and #pts >= 2 and path) then return end
         local left = dist(px, py, path[idx].x, path[idx].y) + (rest[idx] or 0)
         -- (a straight guess is always the shortest: never over a real way)
-        if (path.straight or not pts.straight) and lengthOf(pts) < BETTER * left then
+        if (path.straight or not pts.straight) and lengthOf(pts) < CFG.better * left then
             usePath(pts)
-            lastPath = GetTime()
+            last.path, last.px, last.py = GetTime(), px, py
         end
     end, function() return my == token end)
 end
@@ -458,17 +505,20 @@ function repath(fromPlan)
     jump = newJump
     if jump then
         goal, ride, atDock, path, inFlight = target, nil, false, nil, false
-        lastPath = GetTime()
+        last.path, last.px, last.py = GetTime(), px, py
         token = token + 1
         if not same then notify() end
         return
     end
     if hadJump then notify() end
-    if fromPlan and same and newGoal == goal and path then return end
-    local sameGoal = goal and newGoal and goal.cont == newGoal.cont and goal.x == newGoal.x and goal.y == newGoal.y
-    goal, ride, atDock = newGoal, newRide, false
+    local sameGoal = goal and newGoal and goal.cont == newGoal.cont
+        and abs(goal.x - newGoal.x) < 1 and abs(goal.y - newGoal.y) < 1
+    if fromPlan and same and sameGoal and path then return end
+    local wasAtDock = sameGoal and newRide and atDock or false
+    goal, ride, atDock = newGoal, newRide, wasAtDock
     inFlight = false
-    lastPath = GetTime()
+    last.path, last.px, last.py = GetTime(), px, py
+    last.pbx, last.pby = px, py
     token = token + 1
     local my = token
     if pending or goal.cont ~= here.cont then
@@ -550,7 +600,7 @@ local function tick()
     end
     if goal and goal.flight and QT.flightLearned and QT.flightLearned(goal.npc) then repath() end
     if jump then
-        if p.cont ~= jump.cont or dist(px, py, jump.x, jump.y) > JUMPED or GetTime() - lastPath > 5 then
+        if p.cont ~= jump.cont or dist(px, py, jump.x, jump.y) > JUMPED or GetTime() - last.path > 5 then
             -- (there, walked off, or on cooldown now: asked again)
             repath()
         end
@@ -577,18 +627,7 @@ local function tick()
     if mode == "arrow" then tex:SetAlpha(1) end
     -- Passed points; a shortcut the player took (a later point nearer than the one aimed at).
     local n = #path
-    local best, bestD = idx, dist(px, py, path[idx].x, path[idx].y)
-    for j = idx + 1, n do
-        -- (a place in a cave is no shortcut from the hill above it)
-        if path[j].cave and not inCave then break end
-        if j > idx + 1 and (rest[idx] or 0) - (rest[j] or 0) > LOOK then break end
-        -- (nor the far end of a lift from below it)
-        if path[j - 1].link then break end
-        local d = dist(px, py, path[j].x, path[j].y)
-        if d < bestD then best, bestD = j, d end
-    end
-    idx = best
-    while idx < n and passed(px, py, idx) do idx = idx + 1 end
+    advance(px, py, inCave)
     local aim = path[idx]
     local d = dist(px, py, aim.x, aim.y)
     local back = path[idx - 1]
@@ -601,21 +640,23 @@ local function tick()
             and moving
         -- (a flight's line runs over land: walking away from the flight master is not taking it)
         if ride.fly then left = moving and dist(px, py, ride.from.x, ride.from.y) > 120 end
-        if (there or left) and GetTime() - lastPath > REPATH then
+        if (there or left) and GetTime() - last.path > CFG.repath then
             repath()
             return
         end
     elseif not inside and not playerCave and not inFlight and not ride and pastShaped(d)
-        and GetTime() - lastPath > REPATH then
+        and GetTime() - last.path > CFG.repath then
         -- (near the end of the stretch the mesh shaped: the next one)
         repath()
         return
-    elseif not inside and not playerCave and not inFlight and not (UnitOnTaxi and UnitOnTaxi("player")) and back and not back.link and offPath(px, py) > OFF_PATH and GetTime() - lastPath > STRAYED then
-        -- Off the path: a new one (not too often).
+    elseif not inside and not playerCave and not inFlight and not (UnitOnTaxi and UnitOnTaxi("player")) and back and not back.link
+        and (last.px == nil or dist(px, py, last.px, last.py) > CFG.strayMove)
+        and offPath(px, py) > CFG.offPath and GetTime() - last.path > CFG.strayed then
+        -- Off the path while moving: a new one (not while standing still in combat or too often).
         repath()
         return
     elseif not inside and not playerCave and not inFlight and not ride and back and not back.link
-        and GetTime() - lastProbe > PROBE and moving
+        and GetTime() - last.probe > CFG.probe and moving
         and not (UnitOnTaxi and UnitOnTaxi("player")) then
         probe()
     end
@@ -715,6 +756,7 @@ local function set(map, x, y, title, key, step)
     target = { map = map, mx = x, my = y, cont = cont, x = wx, y = wy, title = title, auto = key ~= nil, key = key,
         step = step }
     path, goal, ride, done, lastCont, inside, jump = nil, nil, nil, nil, nil, false, nil
+    last.px, last.py, last.pbx, last.pby = nil, nil, nil, nil
     setMode("arrow")
     tex:SetAlpha(1)
     token = token + 1
@@ -1558,6 +1600,12 @@ end
 A._test = {
     angle = function(fx, fy, tx, ty, facing) return atan2(ty - fy, tx - fx) - facing end,
     toLeg = toLeg,
+    advancePath = function(pts, x, y, inCave)
+        px, py = x, y
+        usePath(pts)
+        advance(x, y, inCave)
+        return idx
+    end,
     stepTitle = stepTitle,
     served = function(t) return served(t) end,
     progress = function(q, oi) return progress(q, oi) end,

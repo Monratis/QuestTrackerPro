@@ -70,6 +70,7 @@ end
 
 local settings = { autoShareZone = true }
 local log = { { id = 1, info = { title = "One" } }, { id = 2, info = { title = "Two" } } }
+local questLevels = {}
 local S = {
     C = { onTaxi = function() return false end },
     logQuestHere = function() return true end,
@@ -77,7 +78,10 @@ local S = {
     readLog = function() return log end,
     settings = function() return settings end,
     QDB = { Quest = {}, Enum = {} },
-    field = function(_, id, key) if key == "requiredLevel" then return 10 end end,
+    field = function(_, id, key)
+        if key == "requiredLevel" then return 10 end
+        if key == "questLevel" then return questLevels[id] end
+    end,
     here = {},
     playerPos = function() return {} end,
     journal = function() end,
@@ -96,7 +100,10 @@ S.C.setupAutoShare()
 far[1], far[2] = 900, 900
 tick()
 check(#pushed == 0, "nothing to do nearby: nothing is shared")
-far[1], far[2] = nil, nil
+far[1], far[2] = 300, 300
+tick()
+check(#pushed == 0, "300 yd is now too far (halved from 400 to 200)")
+far[1], far[2] = 150, 150
 
 tick()
 check(#pushed == 1 and pushed[1] == 1, "the first quest is shared")
@@ -167,6 +174,100 @@ inside, size, pushed = true, 5, {}
 fire("PLAYER_ENTERING_WORLD", false, false)
 run()
 check(#pushed == #log, "5 players: the dungeon quests are shared on entering")
+
+-- Grey quest check: never auto-shared in open world or dungeon when grey for a party member who lacks it.
+_G.UnitQuestTrivialLevelRange = function(u)
+    if u == "party1" then return 7 end
+    if u == "party2" then return 5 end
+    return 10
+end
+-- Open world: party1 is lvl 20 (range 7 -> <= 12 grey), quest 6 is lvl 12.
+settings.autoShareZone, settings.autoShareDungeon = true, false
+inside, size, pushed = false, 3, {}
+log = { { id = 6, info = { title = "GreySix" } } }
+questLevels[6] = 12
+onQuest.party1[6], onQuest.party2[6] = false, false
+now = now + 700
+tick()
+check(#pushed == 0, "open world: grey quest for party1 is never shared")
+-- Open world: quest 7 is lvl 14 (not grey for party1 lvl 20), but party2 is lvl 30 (range 5 -> grey).
+units.party2.level = 30
+log = { { id = 7, info = { title = "MixedSeven" } } }
+questLevels[7] = 14
+onQuest.party1[7], onQuest.party2[7] = false, false
+now = now + 700
+tick()
+check(#pushed == 0, "open world: grey quest for party2 is never shared even if party1 could use it")
+-- Dungeon: skips quest grey for a party member who lacks it.
+settings.autoShareZone, settings.autoShareDungeon = false, true
+inside, size, pushed = true, 3, {}
+log = { { id = 8, info = { title = "DungeonGrey" } }, { id = 9, info = { title = "DungeonGood" } } }
+questLevels[8], questLevels[9] = 12, 20
+onQuest.party1[8], onQuest.party1[9] = false, false
+onQuest.party2[8], onQuest.party2[9] = true, false
+units.party2.level = 20
+fire("PLAYER_ENTERING_WORLD", false, false)
+run()
+check(#pushed == 1 and pushed[1] == 9, "dungeon: skips grey quest, shares appropriate one")
+
+-- Regression #1: anyGrey must NOT mark a member who already has the quest as finished in ns.Together.
+do
+    local calls = {}
+    ns.Together = { Finished = function(id, name, on) calls[#calls + 1] = { id = id, name = name, on = on } return false end }
+    settings.autoShareZone, settings.autoShareDungeon = true, false
+    inside, size, pushed = false, 3, {}
+    log = { { id = 10, info = { title = "HeldTen", level = 12 } } }
+    questLevels[10] = nil -- also tests info.level fallback
+    units.party1.level, units.party2.level = 20, 20
+    onQuest.party1[10], onQuest.party2[10] = true, false
+    now = now + 700
+    tick()
+    local badCall = false
+    for _, c in ipairs(calls) do
+        if c.name == "Ann" and c.on == false then badCall = true end
+    end
+    check(not badCall, "anyGrey never calls Together.Finished(false) for a member who already has the quest")
+    check(#pushed == 0, "info.level fallback recognizes grey quest for party2")
+    ns.Together = nil
+end
+
+-- Regression #2: secret values from UnitQuestTrivialLevelRange / UnitLevel never error.
+do
+    local secret = setmetatable({}, { __name = "secret" })
+    _G.issecretvalue = function(v) return v == secret end
+    _G.UnitQuestTrivialLevelRange = function() return secret end
+    settings.autoShareZone, settings.autoShareDungeon = true, false
+    inside, size, pushed = false, 3, {}
+    log = { { id = 11, info = { title = "SecretEleven" } } }
+    questLevels[11] = 11 -- 20 - 11 = 9 > fallback 8
+    onQuest.party1[11], onQuest.party2[11] = false, false
+    now = now + 700
+    local ok, err = pcall(tick)
+    check(ok, "secret trivial range does not error: " .. tostring(err))
+    check(#pushed == 0, "secret range falls back cleanly and blocks grey quest")
+    _G.issecretvalue = nil
+    _G.UnitQuestTrivialLevelRange = function(u)
+        if u == "party1" then return 7 end
+        if u == "party2" then return 5 end
+        return 10
+    end
+end
+
+-- Regression #8: dungeon greyForParty ignores a non-visible high-level member outside the dungeon.
+do
+    settings.autoShareZone, settings.autoShareDungeon = false, true
+    inside, size, pushed = true, 3, {}
+    log = { { id = 12, info = { title = "DungeonVis" } } }
+    questLevels[12] = 12
+    units.party1.level, units.party2.level = 20, 30
+    onQuest.party1[12], onQuest.party2[12] = false, false
+    visible.party1, visible.party2 = true, false
+    units.party1.level = 18 -- 18 - 12 = 6 <= 7 (not grey for party1)
+    fire("PLAYER_ENTERING_WORLD", false, false)
+    run()
+    check(#pushed == 1 and pushed[1] == 12, "dungeon: non-visible high-level member does not block share")
+    visible.party2 = true
+end
 
 print(("Zone Share Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
