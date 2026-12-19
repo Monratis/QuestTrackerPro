@@ -60,6 +60,28 @@ local function playerBags()
     return list
 end
 
+-- Items in the bags that start a quest the player can take now (not on it, not done): { { questID, itemID, name, icon } }.
+function C.bagStarters()
+    local out, seen = {}, {}
+    local level = UnitLevel("player") or 1
+    for _, bag in ipairs(playerBags()) do
+        for slot = 1, getNumSlots and getNumSlots(bag) or 0 do
+            local id, _, _, icon = slotInfo(bag, slot)
+            if id then
+                local q, active = slotQuest(bag, slot)
+                if not (q and q > 0) then q = field(QDB.Item, id, "startQuest") end
+                if type(q) == "number" and q > 0 and not active and not seen[q] and not onQuest(q) and not done(q)
+                    and C.fitsPlayer(q) and (field(QDB.Quest, q, "requiredLevel") or 0) <= level then
+                    seen[q] = true
+                    out[#out + 1] = { questID = q, itemID = id, icon = icon,
+                        name = field(QDB.Quest, q, "name") or ("#" .. q) }
+                end
+            end
+        end
+    end
+    return out
+end
+
 -- Whether the bags' contents moved since the last call: each slot's item and count (an empty slot too, for the "bags
 -- full" reminder). BAG_UPDATE_DELAYED also comes for a lock, a cooldown or a durability change, and every looted
 -- grey item redrew the whole tracker. The same table is written over each time.
@@ -1002,7 +1024,6 @@ local function fitsPlayer(questID)
     return C.ownSide(questID)
 end
 C.fitsPlayer = fitsPlayer
-
 local function questUsesItem(questID, itemID)
     if field(QDB.Quest, questID, "sourceItemId") == itemID then return true end
     for _, id in ipairs(field(QDB.Quest, questID, "requiredSourceItems") or {}) do

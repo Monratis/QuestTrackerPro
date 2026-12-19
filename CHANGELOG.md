@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.199
+
+- An item in your bags that starts a new quest now shows that quest in the tracker, greyed out, with the item to click. An alert tells you to use it.
+
 ## 1.0.0.198
 
 - The route now hands in finished quests nearby before anything else. Turn-ins far away (for example in another zone) do not pull you off your current quests.

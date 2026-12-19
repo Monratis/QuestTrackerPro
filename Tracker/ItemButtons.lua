@@ -699,7 +699,10 @@ do
             wipe(seenBuf)
             for _, w in ipairs(wants) do
                 seenBuf[w.questID] = true
-                local now, mob, dist = isNow(w, getNpcs, getPos)
+                -- (an item that only starts a quest has no place to be used at)
+                local now, mob, dist
+                if not w.starter then now, mob, dist = isNow(w, getNpcs, getPos) end
+                now = now or false
                 if now ~= (nowState[w.questID] == true) then
                     nowState[w.questID] = now or nil
                     changed = true

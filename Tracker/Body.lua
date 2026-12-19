@@ -12,6 +12,8 @@ local finisherAreas, here, isTracked, journalItem, journalText, lines = S.finish
 local logQuestHere, names, playerPos, questItem, questZone, readHere = S.logQuestHere, S.names, S.playerPos, S.questItem, S.questZone, S.readHere
 local readLog, setBlizzardMuted, settings, shopReminders, syncItems, toast = S.readLog, S.setBlizzardMuted, S.settings, S.shopReminders, S.syncItems, S.toast
 local tooHard, updateScrollBar, wants = S.tooHard, S.updateScrollBar, S.wants
+local showAlert = S.showAlert
+local toldStarter = {} -- quest item -> true: the "use it" alert came, once per session
 
 
 
@@ -700,11 +702,44 @@ function C.renderBody()
         card:Show()
         return true
     end
+    -- A quest waiting in the bags (an item that starts it): a greyed entry with the item to click.
+    local starters = C.bagStarters and C.bagStarters() or {}
+    local function starterText(r)
+        return L.QT_HAVE_ITEM:format(C.itemNameOf(r.itemID) or ("#" .. r.itemID), r.name)
+    end
+    if s.reminders and not (C.onTaxi and C.onTaxi()) then
+        for _, r in ipairs(starters) do
+            if not toldStarter[r.itemID] then
+                toldStarter[r.itemID] = true
+                showAlert(starterText(r), r.icon)
+                -- (the alert's icon uses the item, as "use it here" does)
+                if C.alertFrame and C.ensureAlertBtn then
+                    C.alertFrame.useItemID = r.itemID
+                    local b = C.ensureAlertBtn()
+                    if b then C.syncAlertBtn(b) end
+                end
+                break -- (one alert at a time)
+            end
+        end
+    end
+    local function drawStarter(r)
+        local l
+        y = C.blockBegin(y)
+        local top = y
+        y, l = addLine(y, ITEM_SIZE + 3, r.name, FONT_TITLE, C.dim)
+        l.kind, l.questID, l.title = "avail", r.questID, r.name
+        wants[#wants + 1] = { questID = r.questID, line = l, starter = true,
+            item = { itemID = r.itemID, tex = r.icon } }
+        y, l = addLine(y, ITEM_SIZE + 3, starterText(r), FONT_TEXT, C.dim)
+        l.kind, l.questID, l.title = "avail", r.questID, r.name
+        y = C.blockEnd(math.max(y, top + ITEM_SIZE + C.LINE_GAP))
+    end
     R.log = function()
         -- Nothing here to show: no header with a zero.
-        if #hereList + #takeHere == 0 then return false end
+        local count = #hereList + #takeHere + #starters
+        if count == 0 then return false end
         local label = here.dungeon and (C.currentJournalDungeon() or areaName(here.area)) or L.QT_IN_LOG
-        y, closed = addSection(y, "log", label, #hereList + #takeHere)
+        y, closed = addSection(y, "log", label, count)
         if closed then
             offerItems(hereList)
         else
@@ -712,6 +747,7 @@ function C.renderBody()
                 y = addLogQuest(y, e) + ((i < #hereList or #takeHere > 0) and C.lay.questGap or 0)
             end
             for _, r in ipairs(takeHere) do drawTake(r) end
+            for _, r in ipairs(starters) do drawStarter(r) end
         end
         return true
     end

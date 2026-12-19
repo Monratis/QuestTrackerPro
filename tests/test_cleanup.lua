@@ -663,5 +663,15 @@ if cf and cf.tabQuests then
     end
 end
 
+-- An item in the bags that starts a quest not taken yet is listed as a starter; on the quest, it is not.
+state.bags = { [0] = { { id = 3001, slotQuest = { id = 555, active = false } } } }
+state.items[3001] = { name = "Torn Note", classID = 12, sellPrice = 0, bindType = 1 }
+state.quests[555] = { name = "A Torn Note" }
+state.questLog, state.activeQuests = {}, {}
+local starters = ns.TrackerShare.C.bagStarters()
+check(#starters == 1 and starters[1].questID == 555 and starters[1].itemID == 3001, "a quest starter in the bags")
+state.activeQuests[555] = true
+check(#ns.TrackerShare.C.bagStarters() == 0, "no starter once the quest is taken")
+
 print(("Cleanup Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
