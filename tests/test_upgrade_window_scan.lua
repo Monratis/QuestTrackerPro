@@ -24,6 +24,7 @@ local function widget()
             return function()
                 if key == "GetFont" then return "font", 12 end
                 if key == "GetStringHeight" then return 12 end
+                if key == "GetHeight" then return 5000 end
                 return 100
             end
         end
@@ -114,6 +115,28 @@ check(opened == 0 and said == "UP_WAIT_SCAN", "a click during a scan waits for i
 A.Shared.scanning = false
 if row then row.scripts.OnClick(row, "LeftButton") end
 check(opened == 1, "and opens the item after it")
+
+-- A slot with nothing to offer still shows: its heading, what is worn and that nothing was found.
+A.Picks = function() return {} end
+A.Shared.worn = { [16] = { link = "|h[Old Sword]|h", itemID = 9, invType = "INVTYPE_2HWEAPON" } }
+_G.GetItemIcon = function() return 9 end
+W.Restyle()
+local weapon, rows, offhand = nil, 0, false
+for _, f in ipairs(made) do
+    if f.none and f.shown then
+        rows = rows + 1
+        if f.none.empty == "MAINHANDSLOT" then weapon = f end
+        if f.none.empty == "SECONDARYHANDSLOT" then offhand = true end
+    end
+end
+check(rows == 14, "every slot without a pick has its row")
+check(weapon and weapon.shown, "the weapon shows though nothing was found for it")
+check(not offhand, "no off hand beside a two-hander")
+
+-- An item the client could not give is left out quietly: the footer says the prices' age as usual.
+A.Shared.unread, A.Shared.age = 1, 0
+W.Restyle()
+check(window.age.value == "AU_AGE_TODAY", "nothing about what could not be read")
 
 -- The auction house closed: Auctionator is not asked to scan.
 A = {}

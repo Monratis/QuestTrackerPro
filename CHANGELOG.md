@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.194
+
+- Upgrades window, Dungeons: boss drops that are upgrades for you are now listed with the boss's name (needs Forever Dungeon Journal).
+- Upgrades window, Dungeons: dungeon quests are no longer hidden for being 4 or more levels above you.
+- Upgrades window: every gear slot is shown; one without an upgrade shows what you wear and "No upgrade found".
+- Upgrades window: removed the "items could not be read" message.
+
 ## 1.0.0.193
 
 - Class spells: the Spells page now also shows on its own, pinned to the right of the spellbook. Switch it off under /qtp, Class spells.

@@ -33,7 +33,6 @@ local scanning, moneyQueued = false, false
 local scanned = 0 -- how far Auctionator's scan is, 0..1
 local PROGRESS_EVERY = 0.25 -- seconds between two pictures of how far the search is
 local painted = 0
-local unread = 0
 local offset = 0
 local skinned = false
 local search = "" -- the trainer page's search, lower case
@@ -106,7 +105,7 @@ end
 local function sync()
     local S = A.Shared
     found, questFound, worn, age, problem = S.found, S.questFound, S.worn, S.age, S.problem
-    job, scanning, unread = S.job, S.scanning or false, S.unread or 0
+    job, scanning = S.job, S.scanning or false
     scanned = S.scanned or 0
     noPrices = found ~= nil and (not A.HasPriceSource() or S.empty)
 end
@@ -146,16 +145,55 @@ local function folded()
     return q.upgradeFolded
 end
 
+-- Every gear slot, in the order of the character sheet, and the paper doll's name of its empty square.
+local GEAR = {
+    { "INVTYPE_HEAD", 1, "HEADSLOT" }, { "INVTYPE_NECK", 2, "NECKSLOT" }, { "INVTYPE_SHOULDER", 3, "SHOULDERSLOT" },
+    { "INVTYPE_CHEST", 5, "CHESTSLOT" }, { "INVTYPE_WAIST", 6, "WAISTSLOT" }, { "INVTYPE_LEGS", 7, "LEGSSLOT" },
+    { "INVTYPE_FEET", 8, "FEETSLOT" }, { "INVTYPE_WRIST", 9, "WRISTSLOT" }, { "INVTYPE_HAND", 10, "HANDSSLOT" },
+    { "INVTYPE_FINGER", 11, "FINGER0SLOT" }, { "INVTYPE_TRINKET", 13, "TRINKET0SLOT" },
+    { "INVTYPE_CLOAK", 15, "BACKSLOT" }, { "INVTYPE_WEAPON", 16, "MAINHANDSLOT" },
+    { "INVTYPE_WEAPONOFFHAND", 17, "SECONDARYHANDSLOT" }, { "INVTYPE_RANGED", 18, "RANGEDSLOT" },
+}
+
+-- The picks of every gear slot; a slot without any says what is worn there. Ammo and bags follow, only with picks.
+local function allSlots()
+    local picks, byGroup, out = A.Picks(found or {}, questFound or {}, filters()), {}, {}
+    for _, slot in ipairs(picks) do byGroup[slot.group] = slot end
+    for _, gear in ipairs(GEAR) do
+        local group, id, empty = gear[1], gear[2], gear[3]
+        local slot = byGroup[group]
+        byGroup[group] = nil
+        local main = worn and worn[16]
+        -- (a two-hander leaves no off hand to fill)
+        if not slot and not (id == 17 and main and main.invType == "INVTYPE_2HWEAPON") then
+            local have
+            -- (of two rings or trinkets the weaker one, as the picks are measured against)
+            if id == 11 or id == 13 then
+                have = A.WornFor({ invType = group }, worn)
+            else
+                have = worn and worn[id]
+            end
+            slot = { group = group, none = { have = have, empty = empty } }
+        end
+        out[#out + 1] = slot
+    end
+    for _, slot in ipairs(picks) do
+        if byGroup[slot.group] then out[#out + 1] = slot end
+    end
+    return out
+end
+
 -- A heading per slot, then its picks.
 local function slotLines()
     local out = {}
-    for _, slot in ipairs(A.Picks(found or {}, questFound or {}, filters())) do
+    for _, slot in ipairs(allSlots()) do
         local first = slot.best or slot.quest
-        local have = wornFor(first)
+        local have = first and wornFor(first)
         local name = have and have.link and have.link:match("%[(.-)%]")
         local shut = folded()[slot.group]
         out[#out + 1] = { head = slotName(slot.group), key = slot.group, folded = shut,
-            note = first.extra and "" or name and L.UP_WORN:format(name) or L.UP_WORN_NOTHING }
+            note = (not first or first.extra) and "" or name and L.UP_WORN:format(name) or L.UP_WORN_NOTHING }
+        if slot.none and not shut then out[#out + 1] = { none = slot.none } end
         local function add(item, kind)
             if shut then return end
             out[#out + 1] = { item = item, kind = kind }
@@ -176,7 +214,7 @@ local function dungeonLines(dungeons)
     for _, dungeon in ipairs(dungeons) do
         local shut = folded()[dungeon.name]
         out[#out + 1] = { head = dungeon.name, key = dungeon.name, folded = shut,
-            note = L.UP_QUESTS:format(#dungeon.items) }
+            note = L.UP_ITEMS:format(#dungeon.items) }
         for _, item in ipairs(shut and {} or dungeon.items) do
             out[#out + 1] = { item = item, kind = "slot" }
         end
@@ -209,6 +247,11 @@ local function rowEnter(self)
         return ns.TrainerPage.Tooltip(self, self.spell, tipAnchor())
     end
     if not item then
+        if self.none and self.none.have then
+            GameTooltip:SetOwner(self, tipAnchor())
+            GameTooltip:SetHyperlink(self.none.have.link)
+            GameTooltip:Show()
+        end
         if self.group then ns.TrainerPage.HeadTooltip(self, self.group, tipAnchor()) end
         if self.fold then self.hl:Show() end
         return
@@ -221,9 +264,10 @@ local function rowEnter(self)
         local note = questNote(item)
         if note then GameTooltip:AddLine(note, 1, 1, 1, true) end
     end
+    if item.boss then GameTooltip:AddLine(item.dungeon .. ": " .. L.UP_DROP:format(item.boss), 1, 0.82, 0, true) end
     local real = A.RealCostText(item, wornFor(item), worn)
     if real then GameTooltip:AddLine(real, 1, 0.82, 0, true) end
-    if item.questID or A.HasAuctionator() then
+    if item.questID or (not item.boss and A.HasAuctionator()) then
         GameTooltip:AddLine(item.questID and L.UP_HINT_QUEST or L.UP_HINT_AH, 0.6, 0.8, 1, true)
     end
     GameTooltip:Show()
@@ -259,6 +303,8 @@ local function rowClick(self, button)
         HandleModifiedItemClick(link)
     elseif item.questID then
         if ns.QT_ShowDetails then ns.QT_ShowDetails(item.questID) end
+    elseif item.boss then
+        return -- (nothing to open for a drop)
     elseif A.Shared.scanning then
         -- (a search sent now would cut Auctionator's scan short)
         ns.say(L.UP_WAIT_SCAN)
@@ -352,6 +398,9 @@ local function paintItem(r, line)
         end
         r.sub:SetText(text)
         color(r.sub, C.text, 0.85)
+    elseif item.boss then
+        r.sub:SetText(L.UP_DROP:format(item.boss))
+        color(r.sub, C.text, 0.85)
     else
         r.sub:SetText(ns.FormatMoney(math.floor(item.price + 0.5)) .. "  " .. L.UP_AH)
         color(r.sub, item.price > GetMoney() and C.warn or C.text, 0.85)
@@ -368,6 +417,33 @@ local function paintItem(r, line)
     fill(r.chip, c, 0.18)
     r.card:SetColorTexture(1, 1, 1, 0.035)
     fill(r.hl, C.hover, math.max(0.10, C.hover[4] or 0.06))
+end
+
+-- A slot with nothing to offer: what is worn there (or the empty square) and that no upgrade was found.
+local function paintNone(r, line)
+    local C = look()
+    local have = line.none.have
+    local name, quality_, icon
+    if have then
+        local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        local _, _, q = getInfo(have.link)
+        name, quality_ = have.link:match("%[(.-)%]"), q
+        icon = ((C_Item and C_Item.GetItemIconByID) or GetItemIcon)(have.itemID)
+    else
+        icon = GetInventorySlotInfo and select(2, GetInventorySlotInfo(line.none.empty))
+    end
+    r.icon:SetTexture(icon)
+    local red, green, blue = quality(quality_ or 0)
+    r.rim:SetColorTexture(red, green, blue, 0.5)
+    r.name:SetText(name or L.UP_WORN_NOTHING)
+    color(r.name, C.text, 0.8)
+    r.name:SetWidth(width - TEXT_X - 2 * PAD - 8)
+    r.sub:SetText(L.UP_SLOT_NONE)
+    color(r.sub, C.dim)
+    r.sub:SetWidth(width - TEXT_X - 2 * PAD - 8)
+    r.card:SetColorTexture(1, 1, 1, 0.02)
+    fill(r.hl, C.hover, math.max(0.10, C.hover[4] or 0.06))
+    for _, part in ipairs({ r.stripe, r.gain, r.tag, r.chip }) do part:Hide() end
 end
 
 local function paintHead(r, line)
@@ -425,7 +501,7 @@ fillRows = function()
         if line.y + line.h >= first then
             used = used + 1
             local r = rows[used] or makeRow(used)
-            local what = line.item or line.spell or line.key
+            local what = line.item or line.spell or line.key or line.none
             local moved = r.what ~= what
             r.what = what
             r:SetHeight(line.h)
@@ -434,9 +510,10 @@ fillRows = function()
             r:SetPoint("TOPRIGHT", content, "TOPRIGHT", -6, -line.y)
             r.item, r.fold, r.shut = line.item, line.key, line.folded and true or false
             r.spell, r.group = line.spell, line.group and line or nil
+            r.none = line.none
             if line.spell then ns.TrainerPage.Parts(r, QT.fonts.text, PAD) end
             for _, part in ipairs(r.headParts) do part:SetShown(line.head ~= nil) end
-            for _, part in ipairs(r.parts) do part:SetShown(line.item ~= nil) end
+            for _, part in ipairs(r.parts) do part:SetShown((line.item or line.none) ~= nil) end
             for _, part in ipairs(r.spellParts or {}) do part:SetShown(line.spell ~= nil) end
             if moved then
                 r.hl:Hide()
@@ -445,6 +522,8 @@ fillRows = function()
             end
             if line.item then
                 paintItem(r, line)
+            elseif line.none then
+                paintNone(r, line)
             elseif line.spell then
                 fill(r.hl, C.hover, math.max(0.10, C.hover[4] or 0.06))
                 ns.TrainerPage.Paint(r, line, C, math.ceil(fontSize() * 1.8), math.ceil(fontSize() * 7.5), width)
@@ -458,7 +537,7 @@ fillRows = function()
     for i = used + 1, #rows do
         local r = rows[i]
         r:Hide()
-        r.what, r.item, r.fold, r.spell, r.group = nil, nil, nil, nil, nil
+        r.what, r.item, r.fold, r.spell, r.group, r.none = nil, nil, nil, nil, nil, nil
     end
 end
 
@@ -476,8 +555,6 @@ local function message()
         return L.AU_SEARCH_TITLE
     end
     if problem then return L["AU_ERR_" .. problem:upper()] end
-    -- (not "nothing better" while some items could not be looked at)
-    if unread > 0 then return L.AU_UNREAD:format(unread) end
     if page() == "dungeons" then return L.UP_NONE_DUNGEON end
     return #A.Dungeons(questFound or {}, filters()) > 0 and L.UP_NONE_SLOTS or L.UP_NONE
 end
@@ -523,8 +600,6 @@ local function footer()
         text = L.AU_SCANNING .. " " .. ("%d%%"):format(math.floor(scanned * 100))
     elseif job and job.scoring and job.total > 0 then
         text = L.UP_SEARCHING:format(math.floor(job.done / job.total * 100))
-    elseif unread > 0 then
-        text = L.AU_UNREAD:format(unread)
     elseif not A.HasPriceSource() then
         text = L.UP_NEED_AUCTIONATOR
     elseif noPrices then
@@ -533,7 +608,7 @@ local function footer()
         text = age == 0 and L.AU_AGE_TODAY or L.AU_AGE_DAYS:format(age)
     end
     frame.age:SetText(text)
-    color(frame.age, (unread > 0 or noPrices or not A.HasPriceSource() or (age and age > 1)) and C.warn or C.dim)
+    color(frame.age, (noPrices or not A.HasPriceSource() or (age and age > 1)) and C.warn or C.dim)
 end
 
 paint = function()

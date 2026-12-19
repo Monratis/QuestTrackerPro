@@ -135,7 +135,8 @@ local function upgrades(data)
     end
     -- (a quest handed in since the list was made rewards nothing any more)
     for _, item in ipairs(result.questFound or {}) do
-        if not (QT.done and QT.done(item.questID)) then add(item) end
+        -- (boss drops are the upgrade window's: nothing to say about them here)
+        if not item.boss and not (QT.done and QT.done(item.questID)) then add(item) end
     end
     local out = {}
     for _, group in ipairs(A.Rows(all, { minGain = 0, topN = 0 })) do out[#out + 1] = group.items[1] end

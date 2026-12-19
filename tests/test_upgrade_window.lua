@@ -85,6 +85,19 @@ check(got[1300] and got[1300].steps == 2, "both quests of a group are counted")
 check(not got[1500], "a group with a quest out of reach is left out")
 check(got[1600] and got[1600].dungeon == nil, "a battleground is not a dungeon")
 
+-- Boss drops of the journal's dungeons within reach, under the same name as the dungeon's quests.
+journalData.DB["Deadmines"] = { level = "18-26", quests = { { id = 2 } }, bosses = { { name = "Rhahk",
+    loot = { { 9001 }, { 9002 }, { 200 } } } } }
+journalData.DB["Far Away"] = { level = "50-55", bosses = { { name = "Late", loot = { { 9003 } } } } }
+S.field = S.field
+got = {}
+for _, g in ipairs(C.questGear(20, function() end)) do got[g.itemID] = g end
+check(got[9001] and got[9001].boss == "Rhahk" and not got[9001].questID and got[9001].dungeon == "The Deadmines",
+    "a boss drop is listed under its dungeon")
+check(got[200] and got[200].questID == 2, "a quest reward stays a quest reward")
+check(not got[9003], "a dungeon far above is left out")
+journalData.DB["Deadmines"], journalData.DB["Far Away"] = nil, nil
+
 -- Picks per slot
 local A = { Settings = function() end }
 ns.Auction = A
@@ -122,6 +135,10 @@ local dungeons = A.Dungeons(q, { hands = "any" })
 check(#dungeons == 2 and dungeons[1].name == "A" and dungeons[1].gain == 11, "the dungeon that brings the most first")
 check(#dungeons[1].items == 2 and dungeons[1].items[1].itemID == 11 and dungeons[1].items[2].itemID == 14,
     "one reward per quest, the best")
+
+local d1, d2 = item(20, "INVTYPE_HEAD", 3, 0), item(21, "INVTYPE_FEET", 2, 0)
+d1.boss, d1.dungeon, d2.boss, d2.dungeon = "B1", "C", "B2", "C"
+check(#A.Dungeons({ d1, d2 }, { hands = "any" })[1].items == 2, "every boss drop is listed")
 
 print(("Upgrade Window Tests finished: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

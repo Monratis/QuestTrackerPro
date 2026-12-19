@@ -56,10 +56,10 @@ local function open(id, level, hidden, need, path, depth)
 end
 
 -- How many quests have to be done before `id` can be picked up (0: now, or it is in the log), or nil when it cannot
--- be had at this level.
-local function stepsTo(id, level, hidden)
+-- be had at this level. `anyLevel`: a quest far above the player counts too (dungeons are done in a group).
+local function stepsTo(id, level, hidden, anyLevel)
     if onQuest(id) then return 0 end
-    if tooHard(field(QDB.Quest, id, "questLevel"), level) then return nil end
+    if not anyLevel and tooHard(field(QDB.Quest, id, "questLevel"), level) then return nil end
     local need = {}
     if not open(id, level, hidden, need, { [id] = true }, 0) then return nil end
     local steps = 0
@@ -119,6 +119,44 @@ local function dungeonOf(questID)
     return fdj and fdj.LocalizeDungeonName and fdj.LocalizeDungeonName(key) or key
 end
 
+local DUNGEON_AHEAD = 3 -- a dungeon whose lowest level is this far above the player is already listed
+
+-- What the bosses of the dungeons within reach drop, by the Dungeon Journal's loot lists (none without the journal):
+-- { itemID, boss, dungeon }, added to `out` for items not in `byItem`.
+local function bossDrops(level, pause, byItem, out)
+    local fdj = journal()
+    if not fdj then return end
+    local keys = {}
+    for key, d in pairs(fdj.DB) do
+        if type(d) == "table" and type(d.bosses) == "table" then keys[#keys + 1] = key end
+    end
+    table.sort(keys)
+    for i, key in ipairs(keys) do
+        local d = fdj.DB[key]
+        local low = tonumber(tostring(d.level or ""):match("%d+"))
+        local area = areaOfJournal(key)
+        if low and low <= level + DUNGEON_AHEAD and not (area and (RAIDS[area]
+            or (C.BATTLEGROUNDS and C.BATTLEGROUNDS[area]))) then
+            -- (under the same name as the dungeon's quests)
+            local name = area and areaName(area)
+                or (fdj.LocalizeDungeonName and fdj.LocalizeDungeonName(key)) or key
+            for _, boss in ipairs(d.bosses) do
+                for _, drop in ipairs(type(boss.loot) == "table" and boss.loot or {}) do
+                    local itemID = type(drop) == "table" and drop[1]
+                    if itemID and not byItem[itemID] and byItem[itemID] ~= false then
+                        local wear = field(QDB.Item, itemID, "requiredLevel")
+                        if not (wear and wear > level) then
+                            byItem[itemID] = true
+                            out[#out + 1] = { itemID = itemID, boss = boss.name or "?", dungeon = name }
+                        end
+                    end
+                end
+            end
+        end
+        pause(i, #keys)
+    end
+end
+
 -- Every piece of gear a quest within reach rewards: { itemID, questID, steps, inLog, dungeon }, one quest per item (one
 -- in the log first, else the one with the fewest steps). Runs inside a search's coroutine: `pause` hands the frame
 -- back.
@@ -133,10 +171,10 @@ function C.questGear(level, pause)
     local hidden = questieHidden()
     local byItem, out = {}, {}
     for i, questID in ipairs(quests) do
-        local steps = stepsTo(questID, level, hidden)
+        local dungeon = dungeonOf(questID)
+        local steps = stepsTo(questID, level, hidden, dungeon)
         if steps then
             local inLog = onQuest(questID) and true or false
-            local dungeon = dungeonOf(questID)
             for _, itemID in ipairs(dungeon == false and {} or rewardsOf[questID]) do
                 local have = byItem[itemID]
                 -- (a reward this level cannot wear is not worth asking the server about)
@@ -156,5 +194,6 @@ function C.questGear(level, pause)
         end
         pause(i, #quests) -- (yields only once the slice is used up)
     end
+    bossDrops(level, pause, byItem, out)
     return out
 end

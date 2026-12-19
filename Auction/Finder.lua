@@ -564,7 +564,7 @@ local function run(job, pause)
             if kind and not kind.extra and not never(kind) then
                 candidates[#candidates + 1] = { itemID = q.itemID, link = "item:" .. q.itemID, price = 0,
                     invType = kind.invType, classID = kind.classID, subClassID = kind.subClassID,
-                    questID = q.questID, steps = q.steps, dungeon = q.dungeon }
+                    questID = q.questID, steps = q.steps, dungeon = q.dungeon, boss = q.boss }
             end
         end
     end
@@ -709,7 +709,7 @@ local function run(job, pause)
                                     item.pct = baseScore > 0 and delta / baseScore or nil
                                     item.name, item.quality, item.icon, item.required = name, quality, icon, required
                                     item.shownLink = item.suffix and item.link or link
-                                    local into = item.questID and job.questFound or job.found
+                                    local into = (item.questID or item.boss) and job.questFound or job.found
                                     into[#into + 1] = item
                                 end
                                 maybePause()
@@ -929,7 +929,7 @@ end
 -- What an auction item really costs once the gear it replaces (`have`, and the off hand a two-hander takes off) is
 -- sold or disenchanted: that price, what comes back and how ("vendor" or "disenchant"). Nil when nothing comes back.
 function A.RealCost(item, have, worn)
-    if item.questID or item.extra or not item.price or not have then return nil end
+    if item.questID or item.boss or item.extra or not item.price or not have then return nil end
     local back, source = ns.SalvageValue(have.link)
     local off = item.invType == "INVTYPE_2HWEAPON" and worn and worn[17]
     if off and off ~= have then
@@ -989,8 +989,10 @@ function A.Dungeons(questFound, opts)
     local byQuest, byName, out = {}, {}, {}
     for _, item in ipairs(questFound) do
         if item.dungeon and passes(item, { minGain = 0, hands = opts.hands, armorOnly = opts.armorOnly }) then
-            local have = byQuest[item.questID]
-            if not have or better(item, have) then byQuest[item.questID] = item end
+            -- (one reward per quest; every boss drop counts)
+            local key = item.questID or ("drop" .. item.itemID)
+            local have = byQuest[key]
+            if not have or better(item, have) then byQuest[key] = item end
         end
     end
     for _, item in pairs(byQuest) do
