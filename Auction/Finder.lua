@@ -53,6 +53,9 @@ end
 function A.Refresh()
     local a = auctionator()
     if not a or type(a.State) ~= "table" then return false end
+    -- (with the auction house closed Auctionator would start a scan that never ends)
+    local house = _G.AuctionHouseFrame or _G.AuctionFrame
+    if not (house and house:IsShown()) then return false end
     local ok, started = pcall(function()
         local replicate = a.Config and a.Config.Get(a.Config.Options.REPLICATE_SCAN)
         local frame = replicate and a.State.FullScanFrameRef or a.State.IncrementalScanFrameRef

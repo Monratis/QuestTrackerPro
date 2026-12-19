@@ -203,8 +203,12 @@ end
 -- them. A list from Auctionator only takes the new prices; comparing everything again waits for a change of gear or
 -- the next scan.
 local pricesQueued = false
+local scanEnded -- when the last scan was completed
 local function newPrices()
     if pricesQueued or S.scanning then return end
+    -- (Auctionator reports a scan's prices right after its end: already handled there, and a second search would
+    -- start the running one over)
+    if scanEnded and GetTime() - scanEnded < 1 then return end
     pricesQueued = true
     C_Timer.After(PRICES_AFTER, function()
         pricesQueued = false
@@ -241,6 +245,7 @@ function watchScans()
             return
         end
         if completed then
+            scanEnded = GetTime()
             scans = scans + 1
             aheadSoon(30) -- (new prices: the list made ahead is made again)
             A.Forget()

@@ -30,6 +30,7 @@ local frame, head, body, content, rows = nil, nil, nil, nil, {}
 -- (copies of the shared search, taken before drawing: see Shared.lua)
 local found, questFound, worn, age, noPrices, problem, job
 local scanning, moneyQueued = false, false
+local scanned = 0 -- how far Auctionator's scan is, 0..1
 local PROGRESS_EVERY = 0.25 -- seconds between two pictures of how far the search is
 local painted = 0
 local unread = 0
@@ -106,6 +107,7 @@ local function sync()
     local S = A.Shared
     found, questFound, worn, age, problem = S.found, S.questFound, S.worn, S.age, S.problem
     job, scanning, unread = S.job, S.scanning or false, S.unread or 0
+    scanned = S.scanned or 0
     noPrices = found ~= nil and (not A.HasPriceSource() or S.empty)
 end
 
@@ -460,7 +462,7 @@ end
 -- Why there is nothing to list, or how far the search is.
 local function message()
     if page() == "trainer" then return search ~= "" and L.TR_NO_MATCH or L.TR_NONE end
-    if scanning then return L.AU_SCANNING end
+    if scanning then return L.AU_SCANNING .. "\n" .. ("%d%%"):format(math.floor(scanned * 100)) end
     -- (waiting for its turn)
     if not job and not found and not problem then return L.AU_SEARCH_TITLE end
     if job then
@@ -477,15 +479,45 @@ local function message()
     return #A.Dungeons(questFound or {}, filters()) > 0 and L.UP_NONE_SLOTS or L.UP_NONE
 end
 
+-- The footer's left end: the button that asks Auctionator for a scan, and while one runs, how far it is.
+local function scanParts()
+    local C = look()
+    local gear = page() ~= "trainer" and A.CanScore()
+    local button = frame.refresh
+    local shown = gear and not scanning and A.HasAuctionator() and true or false
+    button:SetShown(shown)
+    if shown then
+        button.text:SetText(L.AU_REFRESH)
+        color(button.text, C.text)
+        fill(button.bg, C.accent, 0.18)
+        button:SetSize(math.ceil(button.text:GetStringWidth()) + 16, math.ceil(fontSize()) + 8)
+    end
+    frame.age:ClearAllPoints()
+    frame.age:SetPoint("BOTTOMRIGHT", -PAD, 9)
+    if shown then
+        frame.age:SetPoint("BOTTOMLEFT", button, "BOTTOMRIGHT", 8, 3)
+    else
+        frame.age:SetPoint("BOTTOMLEFT", PAD, 9)
+    end
+    frame.progress:SetShown(gear and scanning)
+    if gear and scanning then
+        fill(frame.progress, C.accent, 0.9)
+        frame.progress:SetWidth(math.max(1, (width - 2 * PAD) * scanned))
+    end
+end
+
 local function footer()
     local C = look()
     local text = ""
+    scanParts()
     if page() ~= "trainer" and not A.CanScore() then return frame.age:SetText("") end
     if page() == "trainer" then
         frame.age:SetText(ns.Trainer.Scanned() and L.TR_FOOT_TRAINER or L.TR_FOOT_BASE)
         return color(frame.age, C.dim)
     end
-    if job and job.scoring and job.total > 0 then
+    if scanning then
+        text = L.AU_SCANNING .. " " .. ("%d%%"):format(math.floor(scanned * 100))
+    elseif job and job.scoring and job.total > 0 then
         text = L.UP_SEARCHING:format(math.floor(job.done / job.total * 100))
     elseif unread > 0 then
         text = L.AU_UNREAD:format(unread)
@@ -882,6 +914,33 @@ local function build()
     frame.age = label(frame, QT.fonts.text, "RIGHT")
     frame.age:SetPoint("BOTTOMRIGHT", -PAD, 9)
     frame.age:SetPoint("BOTTOMLEFT", PAD, 9)
+    local refresh = CreateFrame("Button", nil, frame)
+    refresh:SetPoint("BOTTOMLEFT", PAD, 6)
+    refresh.bg = refresh:CreateTexture(nil, "BACKGROUND")
+    refresh.bg:SetAllPoints()
+    refresh.text = label(refresh, QT.fonts.text, "CENTER")
+    refresh.text:SetPoint("CENTER")
+    refresh:SetScript("OnEnter", function(self)
+        fill(self.bg, look().accent, 0.4)
+        GameTooltip:SetOwner(self, tipAnchor())
+        GameTooltip:SetText(L.AU_REFRESH)
+        GameTooltip:AddLine(L.AU_REFRESH_TIP, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    refresh:SetScript("OnLeave", function(self)
+        fill(self.bg, look().accent, 0.18)
+        GameTooltip:Hide()
+    end)
+    refresh:SetScript("OnClick", function()
+        if not A.Refresh() then ns.say(L.AU_REFRESH_FAILED) end
+        GameTooltip:Hide()
+    end)
+    refresh:Hide()
+    frame.refresh = refresh
+    frame.progress = frame:CreateTexture(nil, "OVERLAY")
+    frame.progress:SetPoint("BOTTOMLEFT", PAD, 3)
+    frame.progress:SetHeight(2)
+    frame.progress:Hide()
 
     frame:SetScript("OnShow", function(self)
         self:RegisterEvent("PLAYER_MONEY")

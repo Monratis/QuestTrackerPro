@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.191
+
+- Upgrades window: a new "Refresh prices" button starts an Auctionator scan, and the window shows how far the scan is.
+- Upgrades: asking for a scan with the auction house closed no longer leaves "Scanning the auction house..." stuck.
+- Upgrades: a finished scan no longer starts the search over a few seconds later.
+
 ## 1.0.0.190
 
 - Upgrades: clicking an item now opens its buy page in Auctionator (the cheapest of exactly that item), so only Buy is left to click. The dialog with its own auction lookup only appears without Auctionator.

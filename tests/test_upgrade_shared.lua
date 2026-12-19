@@ -129,6 +129,19 @@ check(searches == before and repriced == 1, "new prices reprice the list without
 S.Open()
 check(searches == before, "and coming back to the list searches nothing")
 
+-- A completed scan reports its prices too, right after its end: one search, not a second one over it
+scanListener(0)
+before = searches
+scanListener(nil, true)
+A.Reprice, A.HasAuctionator = nil, function() return false end
+prices()
+advance(5)
+check(searches == before + 1, "the scan's end is followed by one search")
+before = searches
+advance(5)
+check(searches == before, "the price report of a finished scan starts no second search")
+finish()
+
 -- The live auctions of one item (the buy dialog): browse by name, then search the key the browse returned
 local ready, sent, has, count, full, more = true, {}, false, 0, true, false
 local names = {}

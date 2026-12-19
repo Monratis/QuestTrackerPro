@@ -1,0 +1,102 @@
+-- The upgrade window around Auctionator's scan: the footer's scan button, how far the scan is, and no scan asked for
+-- with the auction house closed (Auctionator would never end it).
+local ROOT = (debug.getinfo(1, "S").source:match("^@(.*)[/\\]tests[/\\][^/\\]*$")) or "."
+local addonfile = dofile(ROOT .. "/tests/files.lua")(ROOT)
+
+local passed, failed = 0, 0
+local function check(cond, label)
+    if cond then passed = passed + 1 else failed = failed + 1; print("FAIL: " .. label) end
+end
+
+-- A frame, texture or font string that takes anything and remembers its text, visibility and scripts.
+local function widget()
+    local w = { shown = true, scripts = {} }
+    return setmetatable(w, { __index = function(_, key)
+        if key == "SetText" then return function(self, t) self.value = t end end
+        if key == "GetText" then return function(self) return self.value end end
+        if key == "Show" then return function(self) self.shown = true end end
+        if key == "Hide" then return function(self) self.shown = false end end
+        if key == "SetShown" then return function(self, v) self.shown = v and true or false end end
+        if key == "IsShown" then return function(self) return self.shown end end
+        if key == "SetScript" then return function(self, name, fn) self.scripts[name] = fn end end
+        if key == "CreateTexture" or key == "CreateFontString" then return function() return widget() end end
+        if key:match("^Get") then
+            return function()
+                if key == "GetFont" then return "font", 12 end
+                return 100
+            end
+        end
+        if key:match("^%u") then return function() end end
+        return nil
+    end })
+end
+
+local made = {}
+_G.CreateFrame = function()
+    local w = widget()
+    made[#made + 1] = w
+    return w
+end
+_G.UIParent = widget()
+_G.GameTooltip = widget()
+_G.GetTime = function() return 100 end
+_G.GetMoney = function() return 0 end
+_G.C_Timer = { After = function() end }
+
+local asked, said = 0, nil
+local A = {
+    CanScore = function() return true end,
+    HasAuctionator = function() return true end,
+    HasPriceSource = function() return true end,
+    Refresh = function() asked = asked + 1; return false end,
+    Scale = function() return nil end,
+    Picks = function() return {} end,
+    Dungeons = function() return {} end,
+    CloseDropdown = function() end,
+    Shared = { Watch = function() end, Open = function() end, Pace = function() end, Update = function() end },
+}
+local color = { 1, 1, 1, 1 }
+local look = { accent = color, text = color, dim = color, title = color, bg = color, hover = color, warn = color,
+    done = color }
+local L = setmetatable({}, { __index = function(_, k) return k end })
+local ns = {
+    L = L, Auction = A, say = function(text) said = text end,
+    InitDB = function() return { quests = { upgradeWindow = true } } end,
+    QT = { look = function() return look end, fonts = { text = "t", title = "h", head = "d" },
+        headerHeight = function() return 24 end, skin = function() end, sideFor = function() return "right" end },
+    Theme = { OnChange = function() end },
+    AddonNotice = function() return widget() end,
+}
+assert(addonfile("UpgradeWindow.lua"))("QuestTrackerPro", ns)
+local W = ns.UpgradeWindow
+
+W.Toggle()
+local window = made[#made]
+for _, f in ipairs(made) do
+    if f.refresh then window = f end
+end
+check(window.refresh and window.refresh.shown, "the footer offers a scan")
+check(window.progress and not window.progress.shown, "and no progress bar while nothing is scanned")
+window.refresh.scripts.OnClick(window.refresh)
+check(asked == 1 and said == "AU_REFRESH_FAILED", "a scan that cannot start is said")
+
+A.Shared.scanning, A.Shared.scanned = true, 0.45
+W.Restyle()
+check(not window.refresh.shown and window.progress.shown, "while scanning: the bar instead of the button")
+check(window.age.value == "AU_SCANNING 45%", "the footer says how far the scan is")
+check(window.message.value == "AU_SCANNING\n45%", "so does the empty list")
+
+-- The auction house closed: Auctionator is not asked to scan.
+A = {}
+ns.Auction = A
+assert(addonfile("Score.lua"))("QuestTrackerPro", ns)
+assert(addonfile("Finder.lua"))("QuestTrackerPro", ns)
+A = ns.Auction
+local scans = 0
+_G.Auctionator = { State = { IncrementalScanFrameRef = { InitiateScan = function() scans = scans + 1 end } } }
+check(not A.Refresh() and scans == 0, "no scan with the auction house closed")
+_G.AuctionHouseFrame = widget()
+check(A.Refresh() and scans == 1, "a scan with it open")
+
+print(("Upgrade Window Scan Tests finished: %d passed, %d failed"):format(passed, failed))
+os.exit(failed == 0 and 0 or 1)
