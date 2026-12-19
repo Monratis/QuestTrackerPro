@@ -636,6 +636,28 @@ local function setFace()
     end
 end
 
+-- On this client "Level Up" is one of the event toasts. It is ended the way EllesmereUI ends it: its own hide
+-- animation from its last hundredth of a second, so Blizzard's code finishes it and moves its queue on (no taint).
+local function endLevelToast()
+    local kind = Enum and Enum.EventToastEventType and Enum.EventToastEventType.LevelUp
+    local current = _G.TopBannerMgr and _G.TopBannerMgr.currentBanner
+    local f = current and current.frame
+    if not (kind and f and f:GetParent() == _G.EventToastManagerFrame and f.hideAutomatically) then return end
+    if f.ShouldSuppressAnimOut and f:ShouldSuppressAnimOut() then return end
+    if not (f.toastInfo and f.toastInfo.eventType == kind) then return end
+    local hide, shows = f.hideAnim, f.showAnim
+    if not hide or hide:IsPlaying() then return end
+    if shows then shows:Stop() end
+    local duration = hide:GetDuration() or 0
+    hide:Play(false, duration > 0.02 and duration - 0.01 or 0)
+end
+
+-- The tracker's notifications share the top of the screen: they wait while the card is up.
+local function holdToasts(hold)
+    local C = ns.TrackerShare and ns.TrackerShare.C
+    if C and C.holdToasts then C.holdToasts(hold) end
+end
+
 local function build()
     if frame then return end
     frame = CreateFrame("Frame", "QuestTrackerProLevelUp", UIParent)
@@ -701,6 +723,7 @@ local function build()
     frame:SetScript("OnHide", function(self)
         self:UnregisterAllEvents()
         for _, group in ipairs(self.loops) do group:Stop() end
+        if not self:IsShown() then holdToasts(false) end
         -- (closed: the gear search stops again unless the upgrade window or the auction tab has it on)
         local S = ns.Auction and ns.Auction.Shared
         if S and not self:IsShown() then
@@ -710,14 +733,22 @@ local function build()
     end)
     -- (the game's own "Level Up" banner says the same, right under the card: it gives way)
     local function quietBanner()
+        if not frame:IsShown() then return end
         local b = _G.LevelUpDisplay
-        if b and b.IsShown and b:IsShown() and frame:IsShown() then b:Hide() end
+        if b and b.IsShown and b:IsShown() then b:Hide() end
+        endLevelToast()
     end
     if _G.LevelUpDisplay and _G.LevelUpDisplay.HookScript then
         _G.LevelUpDisplay:HookScript("OnShow", quietBanner)
     end
+    if hooksecurefunc then
+        for _, name in ipairs({ "TopBannerManager_Show", "TopBannerManager_BannerFinished" }) do
+            if type(_G[name]) == "function" then hooksecurefunc(name, quietBanner) end
+        end
+    end
     frame:SetScript("OnShow", function(self)
         for _, group in ipairs(self.loops) do group:Play() end
+        holdToasts(true)
         quietBanner()
     end)
     frame:SetScript("OnEvent", function(self, event, unit)

@@ -182,5 +182,27 @@ clock = clock + 3
 luFrame._scripts.OnUpdate(luFrame)
 check(not luFrame:IsShown(), "closes by itself")
 
+-- The game's level-up toast ends under the card, and the tracker's notifications wait for it to close.
+local held, played = {}, 0
+ns.TrackerShare = { C = { holdToasts = function(on) held[#held + 1] = on end } }
+_G.Enum = { EventToastEventType = { LevelUp = 7 } }
+_G.EventToastManagerFrame = {}
+_G.TopBannerMgr = { currentBanner = { frame = {
+    hideAutomatically = true, toastInfo = { eventType = 7 },
+    GetParent = function() return _G.EventToastManagerFrame end,
+    hideAnim = { IsPlaying = function() return false end, GetDuration = function() return 1 end,
+        Play = function() played = played + 1 end },
+} } }
+ns.LevelUp.Preview()
+luFrame._scripts.OnShow(luFrame)
+check(played == 1 and held[#held] == true, "card up: banner ended, notifications held")
+luFrame:Hide()
+luFrame._scripts.OnHide(luFrame)
+check(held[#held] == false, "card gone: notifications released")
+_G.TopBannerMgr.currentBanner.frame.toastInfo.eventType = 1
+ns.LevelUp.Preview()
+luFrame._scripts.OnShow(luFrame)
+check(played == 1, "other banners are left alone")
+
 print(("LevelUp Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

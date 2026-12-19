@@ -6,12 +6,12 @@ local A = ns.Auction
 local CALLER_ID = "QuestTrackerPro"
 -- Work per frame: full while the player waits for it (the auction tab, the open upgrade window), little for a search
 -- nobody is looking at (opts.background), least in combat - where a background search does not run at all.
-local BUDGET_MS = { full = 6, background = 1, combat = 1 }
+local BUDGET_MS = { full = 10, background = 1, combat = 1 }
 -- Items the client does not have yet, looked up per frame: each look-up asks the server, and thousands at once
 -- stall the game (every addon also hears about every answer).
 local ASKS_PER_FRAME = 10
 local ASKS_BACKGROUND = 3
-local WAIT_FOR_ITEM = 8 -- seconds an item is waited for before it is left out
+local WAIT_FOR_ITEM = 5 -- seconds an item is waited for before it is left out
 local RETRY_WAIT = 0.2 -- seconds between sweeps over items still waiting for the server
 local SILENT_AFTER = 2 -- searches an item may be waited for in vain before later ones leave it out at once
 
@@ -213,6 +213,32 @@ function A.Forget()
     kinds, scanDay = {}, nil
     scores, scoresFor = {}, nil
     if A.ForgetOther then A.ForgetOther() end
+end
+
+-- Single searches added prices: the list on the screen takes them over, and what was kept for the next search is
+-- dropped, so that new auctions are in it. The classification of keys and the scores stay.
+function A.Reprice(list)
+    pool, forgotten = nil, forgotten + 1
+    local db = database()
+    if not db then return end
+    for _, item in ipairs(list or {}) do
+        local entry = item.key and db[item.key]
+        if entry and (entry.m or 0) > 0 then item.price = entry.m end
+    end
+end
+
+-- itemID -> required level, kept between sessions: an item too high for the character is not asked for again (it
+-- never changes within one game build).
+local function requiredLevels()
+    local q = ns.InitDB and ns.InitDB().quests
+    if not q then return {} end
+    local build = GetBuildInfo and select(2, GetBuildInfo()) or "?"
+    local store = q.upgradeLevels
+    if type(store) ~= "table" or store.build ~= build or type(store.items) ~= "table" then
+        store = { build = build, items = {} }
+        q.upgradeLevels = store
+    end
+    return store.items
 end
 
 -- The weights of a scale changed: what was scored by them is scored again.
@@ -558,6 +584,7 @@ local function run(job, pause)
     local misses = 0
     local baseState = {} -- itemID -> true (wearable at level) | false (unwearable) | "silent"
     local lost = 0 -- candidates left out because their item never answers
+    local levels = requiredLevels()
     local askedID = {} -- itemID -> true once RequestLoadItemDataByID has been sent
     local nextRetry = 0
     local function maybePause(forceWait)
@@ -592,6 +619,10 @@ local function run(job, pause)
                 else
                     local id = item.itemID
                     local base = baseState[id]
+                    if base == nil and (levels[id] or 0) > level then
+                        base = false
+                        baseState[id] = base
+                    end
                     if base == nil and (silent[id] or 0) >= SILENT_AFTER and isCached and not isCached(id) then
                         base = "silent"
                         baseState[id] = base
@@ -622,6 +653,7 @@ local function run(job, pause)
                                 end
                                 misses = misses + 1
                             else
+                                levels[id] = required
                                 local usable, training = true, nil
                                 if canUse and not item.extra then usable, training = canUse(id, level) end
                                 base = (required or 0) <= level and usable and not training

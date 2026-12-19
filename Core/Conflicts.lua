@@ -445,6 +445,19 @@ local LIST = {
         set = function(p, v) p.enabled = v and true or false end,
     },
     {
+        -- EllesmereUI Quality of Life: its own "Level Up" toast (on unless switched off), drawn right across our card.
+        key = "levelUp_euiqol", feature = "levelUp", addon = "EllesmereUIQoL", name = "EllesmereUI", profile = euiDB,
+        label = "CF_LEVELUP", ours = "levelUpScreen", needs = "levelUpScreen", undecided = "both",
+        get = function(p) return p.levelUpToast ~= false end,
+        set = function(p, v)
+            if v then p.levelUpToast = nil else p.levelUpToast = false end -- (only Off is saved there)
+        end,
+        refresh = function()
+            local E = _G.EllesmereUI
+            if E and E._applyLevelUpToast then E._applyLevelUpToast() end
+        end,
+    },
+    {
         -- ElvUI: General > Vendor Grays and Auto Repair (who pays: kept when given back).
         key = "autoSell_elvui", feature = "autoSell", addon = "ElvUI", name = "ElvUI", profile = elvGeneral,
         label = "CF_AUTO_SELL", ours = "autoSellJunk", undecided = "both",

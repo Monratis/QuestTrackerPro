@@ -25,6 +25,7 @@ local TOAST_GAIN_W = 30     -- room kept for the "+N" left of the count
 local SLIDE, FADE, BAR_TWEEN, GAIN_TIME = 0.22, 0.9, 0.45, 1.8
 local toastFrame
 local toasts = {} -- newest first: { key, title, sub, right, frac, icon, color, at, flash, hold, gain, fromFrac }
+local held   -- the ones waiting for the level-up card to close, oldest first (nil: nothing holds them)
 
 local function holdOf(e) return e.hold or TOAST_HOLD end
 
@@ -351,6 +352,14 @@ end
 -- key: a toast with the same key is updated in place and flashes (several pick-ups make one card).
 function toast(key, e)
     if not toastFrame or (not e.pinned and C.onTaxi()) then return end
+    if held and not e.pinned then
+        for i = #held, 1, -1 do
+            if held[i].key == key then table.remove(held, i) end
+        end
+        e.key = key
+        held[#held + 1] = e
+        return
+    end
     local t = GetTime()
     local old
     for i = #toasts, 1, -1 do
@@ -370,6 +379,28 @@ function toast(key, e)
     if not settings().toastPos then placeToasts() end
     toastFrame:Show()
     layoutToasts()
+end
+
+-- While the level-up card is up (it stands where the notifications do) they wait, and show once it has gone.
+-- Moved elsewhere by the player, they carry on.
+function C.holdToasts(hold)
+    if not toastFrame then return end
+    if hold then
+        if held or settings().toastPos then return end
+        held = {}
+        for i = #toasts, 1, -1 do
+            local e = table.remove(toasts, i)
+            if not e.pinned then held[#held + 1] = e end
+        end
+        toastFrame:Hide()
+        return
+    end
+    local waiting = held
+    held = nil
+    for _, e in ipairs(waiting or {}) do
+        e.flash, e.gain, e.fromFrac = nil, nil, nil
+        toast(e.key, e)
+    end
 end
 
 -- Shows a sample card that stays until right-clicked, to drag the notifications where they should appear.

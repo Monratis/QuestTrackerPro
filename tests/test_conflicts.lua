@@ -683,7 +683,7 @@ ns = setupAddon({ setupDone = true })
 api = _G.QuestTrackerProAPI
 check(ns.Conflicts.Yields("autoSell") == false and ns.Conflicts.Yields("autoRepair") == false,
     "EllesmereUI QoL undecided: we do not yield")
-check(ns.Conflicts.Undecided() == 2, "EllesmereUI QoL: two features to ask about")
+check(ns.Conflicts.Undecided() == 3, "EllesmereUI QoL: three features to ask about")
 check(#api.GetHandledConflicts() == 0, "Undecided: no entry (nothing handled yet)")
 check(_G.EllesmereUIDB.autoSellJunk == nil, "Undecided: their setting untouched")
 fillBags()
@@ -712,10 +712,22 @@ check(repair and repair.owner == "QuestTrackerPro" and repair.off == "EllesmereU
 ns.Conflicts.Choose("autoRepair_euiqol", "other", true)
 check(_G.EllesmereUIDB.autoRepair == true, "Picked them again: their switch is back on")
 
+-- 4c2. Its own level-up toast: picking us switches it off (and takes it down at once), picking them gives it back.
+local applied = 0
+_G.EllesmereUI = { _applyLevelUpToast = function() applied = applied + 1 end }
+ns.Conflicts.Choose("levelUp_euiqol", "monra", true)
+check(_G.EllesmereUIDB.levelUpToast == false and applied == 1, "Picked us: EllesmereUI's level-up toast off")
+check(ns.Conflicts.Yields("levelUp") == false, "Picked us: our card shows")
+ns.Conflicts.Choose("levelUp_euiqol", "other", true)
+check(_G.EllesmereUIDB.levelUpToast == nil and applied == 2, "Picked them: their toast is back")
+check(ns.Conflicts.Yields("levelUp") == true, "Picked them: our card stays away")
+_G.EllesmereUI = nil
+
 -- 4d. Monra Bag System sells junk: no question about EllesmereUI's auto sell (MBS settles it).
 _G.MonraBagSystemAPI = mbsApi(true, false)
 ns.InitDB().conflicts = {}
 ns.InitDB().quests.autoSellJunk, ns.InitDB().quests.autoRepair = true, true
+ns.InitDB().quests.levelUpScreen = false
 check(ns.Conflicts.Undecided() == 1, "MBS sells junk: only the repair question is left")
 _G.MonraBagSystemAPI = nil
 
