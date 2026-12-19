@@ -198,6 +198,7 @@ function ns.InitDB()
         if not (db.conflicts and db.conflicts.levelUp_gnomelevelup == "other") then q.levelUpScreen = true end
     end
     if q.trainerAnnounce == nil then q.trainerAnnounce = true end
+    if q.spellBookPanel == nil then q.spellBookPanel = true end
     if q.autoRepair == nil then q.autoRepair = true end
     if q.autoSellJunk == nil then q.autoSellJunk = true end
     if q.autoAccept == nil then q.autoAccept = true end

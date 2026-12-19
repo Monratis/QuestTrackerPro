@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.193
+
+- Class spells: the Spells page now also shows on its own, pinned to the right of the spellbook. Switch it off under /qtp, Class spells.
+
 ## 1.0.0.192
 
 - Upgrades: clicking an item while Auctionator is scanning no longer cuts the scan short; you are asked to wait for it.

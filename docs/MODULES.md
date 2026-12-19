@@ -143,6 +143,7 @@ Every runtime `.lua` file is listed in `QuestTrackerPro.toc` order within its fo
 | `Auction/UpgradeWindow.lua` | `ns.UpgradeWindow`. Standalone 3-tab window (`slots`, `dungeons`, `trainer`) opened via the tracker title-bar arrow (`UpArrow`) or `QuestTrackerProUpgradeToggle` keybind. |
 | `Trainer/TrainerSpells.lua` | `ns.Trainer`. Merges `Data/TrainerData.lua` with live trainer scans (`db.trainer.services`) and player spellbook. |
 | `Trainer/TrainerPage.lua` | `ns.TrainerPage`. Renders rows, tooltips, and click handlers for the Upgrade Window's Trainer tab. |
+| `Trainer/SpellBookPanel.lua` | `ns.SpellBookPanel`. The Spells page on its own, pinned to the right of the game's spellbook (`quests.spellBookPanel`). |
 
 ---
 

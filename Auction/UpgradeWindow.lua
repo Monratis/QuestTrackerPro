@@ -1026,6 +1026,7 @@ end
 
 -- What the trainer's page shows changed: repainted once, a moment later (spell events come in bursts).
 function W.TrainerChanged()
+    if ns.SpellBookPanel then ns.SpellBookPanel.Changed() end
     if trainerQueued or not W.IsShown() or page() ~= "trainer" then return end
     trainerQueued = true
     C_Timer.After(0.2, function()
@@ -1042,12 +1043,14 @@ function W.Update()
     if frame and not W.Enabled() then frame:Hide() end
     A.Shared.Update()
     show()
+    if ns.SpellBookPanel then ns.SpellBookPanel.Update() end
     ns.QT_Refresh()
 end
 
 -- The tracker's look changed (theme, font size).
 function W.Restyle()
     skinned = false
+    if ns.SpellBookPanel then ns.SpellBookPanel.Restyle() end
     if not W.IsShown() then return end
     place()
     paint()

@@ -24,7 +24,7 @@ local DEFAULTS = {
     autoAccept = true, autoTurnIn = true, autoShareDungeon = true, autoShareZone = true,
     partyProgress = true, partyTogether = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
     linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true, questMarker = "square", lootReminder = true,
-    lootReminderParty = true, weeklyHideDone = true, ahUpgrades = true, upgradeWindow = true, trainerList = true, trainerAnnounce = true, levelUpScreen = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
+    lootReminderParty = true, weeklyHideDone = true, ahUpgrades = true, upgradeWindow = true, trainerList = true, trainerAnnounce = true, spellBookPanel = true, levelUpScreen = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
 }
 
 -- A toggle changed in the panel: what depends on it follows (conflicts with Questie, the tracker, the maps). The
@@ -266,8 +266,8 @@ function ns.RegisterPanel()
         end
 
         -- A switch that only means something while its parent is on: shown under it, greyed out with it off.
-        local function AddSub(category, parentInit, parentKey, key, label, tooltip)
-            local init = AddBool(category, key, label, tooltip)
+        local function AddSub(category, parentInit, parentKey, key, label, tooltip, onChange)
+            local init = AddBool(category, key, label, tooltip, onChange)
             if init and init.SetParentInitializer and parentInit then
                 init:SetParentInitializer(parentInit, function() return S()[parentKey] and true or false end)
             end
@@ -294,6 +294,9 @@ function ns.RegisterPanel()
                 if ns.UpgradeWindow then ns.UpgradeWindow.Update() end
             end)
             AddSub(main, trainer, "trainerList", "trainerAnnounce", L.OPT_TRAINER_ANNOUNCE, L.QT_TRAINER_ANNOUNCE)
+            AddSub(main, trainer, "trainerList", "spellBookPanel", L.OPT_SPELLBOOK_PANEL, L.QT_SPELLBOOK_PANEL, function()
+                if ns.SpellBookPanel then ns.SpellBookPanel.Update() end
+            end)
         end
         AddBool(main, "levelUpScreen", L.OPT_LEVELUP, L.QT_LEVELUP, function()
             if not ns.Conflicts then return end
