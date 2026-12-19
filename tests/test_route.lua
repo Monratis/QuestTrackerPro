@@ -85,8 +85,8 @@ list = { { id = 1 }, { id = 3, complete = true } }
 R.Order(list, pos, 40)
 check(list[2].routeStep == 1 and list[1].routeStep == 2, "turn-in on the way comes first")
 
--- Five quests handed in at one stop count more than one camp: with the hand-in a little farther than the camp the
--- other way, it is handed in first (the XP and the next quests come sooner); a single hand-in there would not be.
+-- Quests ready to hand in come before a camp nearer the other way, five at one stop or one (the XP and the next
+-- quests come sooner).
 do
     local function run(n)
         R._test.reset() -- (a scene of its own: no target held from the one before)
@@ -102,7 +102,23 @@ do
     local l = run(5)
     check(l[2].routeStep == 1 and l[1].routeStep == 2, "five hand-ins at one stop: handed in first")
     l = run(1)
-    check(l[1].routeStep == 1 and l[2].routeStep == 2, "one hand-in the other way: the nearer camp first")
+    check(l[2].routeStep == 1 and l[1].routeStep == 2, "one hand-in the other way: still handed in first")
+end
+
+-- A quest ready to hand in nearby comes before any objective, even a much closer one; one far off does not.
+do
+    local function run(id, x)
+        R._test.reset()
+        quest(80, { { "Kobold", { { 200, 0 } } } }, { { 200, 10 } })
+        quest(id, nil, { { -x, 0 } })
+        local l = { { id = 80 }, { id = id, complete = true } }
+        R.Order(l, pos, 40)
+        return l
+    end
+    local l = run(81, 1500)
+    check(l[2].routeStep == 1 and l[1].routeStep == 2, "ready hand-in nearby: first, before the near camp")
+    l = run(82, 4000)
+    check(l[1].routeStep == 1 and l[2].routeStep == 2, "ready hand-in far off: the near camp first")
 end
 
 --- The target: a new quest makes another stop a little cheaper - the arrow stays; one on the way is taken.

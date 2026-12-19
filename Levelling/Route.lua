@@ -27,6 +27,7 @@ local MERGE = 150          -- yards: stops this close are one
 local EXACT = 9            -- stops ordered exactly
 local TURNIN_W = 0.5       -- a stop's weight in the order: 1, and this much more for each quest handed in there...
 local TURNIN_MAX = 3       -- ...up to this much more
+local TURNIN_NEAR = 2000   -- yards: quests ready to hand in this near are handed in before any other stop
 local LIMIT = 24           -- stops routed at all (the nearest ones)
 local REPLAN = 200         -- yards walked from where the plan was made before planning again
 local REPLAN_SECONDS = 20
@@ -303,6 +304,31 @@ local function ordered(stops)
 end
 
 ---------------------------------------------------------------------------
+-- Ready hand-ins come first: every other stop waits for the stops within TURNIN_NEAR where a quest can be handed in
+-- right now. Farther ones are only weighted (buildStops), so a delivery zones away does not pull the player off.
+local function handInsFirst(stops, list, pos)
+    local first, isFirst, done = {}, {}, {}
+    for _, e in ipairs(list) do
+        if e.complete then done[e.id] = true end
+    end
+    for i, s in ipairs(stops) do
+        if #s.pre == 0 and apart(pos, s) <= TURNIN_NEAR then
+            for _, m in ipairs(s.members) do
+                if m.kind == "turnin" and done[m.q] then
+                    first[#first + 1] = i
+                    isFirst[i] = true
+                    break
+                end
+            end
+        end
+    end
+    for i, s in ipairs(stops) do
+        if not isFirst[i] then
+            for _, j in ipairs(first) do s.pre[#s.pre + 1] = j end
+        end
+    end
+end
+
 -- The stops: { x, y, label, members = { { q, kind = "obj" | "turnin" } }, pre = { stop indices before it } }
 ---------------------------------------------------------------------------
 local STAY = 0.7
@@ -612,6 +638,7 @@ local function buildStops(list, pos)
         -- (where Walk.lua measures walks to and from it)
         st.place = { cont = pos.cont, x = st.x, y = st.y }
     end
+    handInsFirst(stops, list, pos)
     return stops
 end
 

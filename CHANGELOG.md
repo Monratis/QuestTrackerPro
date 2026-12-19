@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.198
+
+- The route now hands in finished quests nearby before anything else. Turn-ins far away (for example in another zone) do not pull you off your current quests.
+
 ## 1.0.0.197
 
 - Auto share in the open world only offers quests you can do nearby. Dungeon quests are offered there only next to the dungeon.
