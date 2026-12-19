@@ -79,6 +79,7 @@ local S = {
     QDB = { Quest = {}, Enum = {} },
     field = function(_, id, key) if key == "requiredLevel" then return 10 end end,
     here = {},
+    playerPos = function() return {} end,
     journal = function() end,
     areaName = function() return "Dungeon" end,
     finisherAreas = function() return {} end,
@@ -89,7 +90,13 @@ local ns = {
     say = function(line) said[#said + 1] = line end,
 }
 assert(addonfile("AutoShare.lua"))("QuestTrackerPro", ns)
+local far = {}
+S.C.questDistance = function(id) return far[id] or 50 end
 S.C.setupAutoShare()
+far[1], far[2] = 900, 900
+tick()
+check(#pushed == 0, "nothing to do nearby: nothing is shared")
+far[1], far[2] = nil, nil
 
 tick()
 check(#pushed == 1 and pushed[1] == 1, "the first quest is shared")

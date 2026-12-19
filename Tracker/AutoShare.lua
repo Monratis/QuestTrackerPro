@@ -8,7 +8,7 @@ local S = ns.TrackerShare
 local C = S.C
 local areaName, dbError, finisherAreas, here, journal, journalQuest = S.areaName, S.dbError, S.finisherAreas, S.here, S.journal, S.journalQuest
 local logQuestHere, readHere, readLog, settings = S.logQuestHere, S.readHere, S.readLog, S.settings
-local QDB, field = S.QDB, S.field
+local QDB, field, playerPos = S.QDB, S.field, S.playerPos
 
 ---------------------------------------------------------------------------
 -- Auto share dungeon quests: on entering a dungeon in a party, shares the
@@ -17,6 +17,9 @@ local QDB, field = S.QDB, S.field
 
 -- From this many players the zone's quests are not handed out (a pop-up per quest and member).
 local BIG_PARTY = 4
+-- Yards: in the open world only a quest with something left to do this close is shared. A dungeon quest counts from
+-- its entrance, so it goes out only next to the dungeon.
+local NEARBY = 400
 
 function C.setupAutoShare()
     local currentDungeonKey
@@ -345,6 +348,11 @@ function C.setupAutoShare()
             return false
         end
 
+        local function nearby(id, pos)
+            local d = pos and C.questDistance and C.questDistance(id, "objective", pos)
+            return d ~= nil and d <= NEARBY
+        end
+
         local function tick()
             if not active() or InCombatLockdown() or UnitIsDeadOrGhost("player") or C.onTaxi() then return end
             local members = {}
@@ -372,6 +380,7 @@ function C.setupAutoShare()
             if not members[1] or now - lastShare < GAP then return end
             table.sort(members, function(x, y) return x.unit < y.unit end)
             readHere()
+            local pos = playerPos()
             -- Of everything a member lacks, the quest most of them lack goes first, then the one closest to the
             -- members' levels (one quest at a time, so the order matters).
             local best
@@ -393,7 +402,7 @@ function C.setupAutoShare()
                     if to[1] then
                         e.complete = false
                         local idx = questLogIndex(id)
-                        if logQuestHere(e) and idx and idx > 0 and isPushable(id, idx) then
+                        if idx and idx > 0 and isPushable(id, idx) and nearby(id, pos) then
                             local ql = field(QDB.Quest, id, "questLevel")
                             local gap = 0
                             if type(ql) == "number" and ql > 0 then

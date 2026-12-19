@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.197
+
+- Auto share in the open world only offers quests you can do nearby. Dungeon quests are offered there only next to the dungeon.
+
 ## 1.0.0.196
 
 - Auto share in dungeons works as it did before 1.0.0.195, for any party size.
