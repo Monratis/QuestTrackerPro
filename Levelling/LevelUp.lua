@@ -101,6 +101,10 @@ local function wornNow(before)
             end
         end
     end
+    -- (the better item the search found in the bags is still the one to beat)
+    for slot, had in pairs(before or {}) do
+        if had.bag and (not worn[slot] or had.score > worn[slot].score) then worn[slot] = had end
+    end
     return worn
 end
 
@@ -122,7 +126,13 @@ local function upgrades(data)
     local all = {}
     local function add(item)
         -- (still an upgrade over what is worn, and wearable now that the level is there)
-        if not item.extra then
+        -- (a set keeps the gain it was found with: neither half says it alone)
+        -- (a set of a later level, from a list made with "Levels ahead", is not for now)
+        if item.partner then
+            local level = UnitLevel("player")
+            if (item.required or 0) > level or (item.partner.required or 0) > level then return end
+        end
+        if not item.extra and not item.partner then
             local delta, base = A.Compare(item, worn, dual)
             if not delta or delta <= 0.001 then return end
             item.delta, item.pct = delta, base > 0 and delta / base or nil
@@ -131,7 +141,7 @@ local function upgrades(data)
         all[#all + 1] = item
     end
     for _, item in ipairs(result.found or {}) do
-        if (item.price or 0) <= money then add(item) end
+        if A.Cost(item) <= money then add(item) end
     end
     -- (a quest handed in since the list was made rewards nothing any more)
     for _, item in ipairs(result.questFound or {}) do
@@ -148,7 +158,7 @@ local function upgrades(data)
 end
 
 local function sourceText(item)
-    if not item.questID then return L.LU_AUCTION:format(ns.FormatMoney(item.price)), "shop" end
+    if not item.questID then return L.LU_AUCTION:format(ns.FormatMoney(ns.Auction.Cost(item))), "shop" end
     if item.dungeon then return L.LU_DUNGEON_SOURCE:format(item.dungeon), "purple" end
     local name = QT.field and QT.db and QT.field(QT.db.Quest, item.questID, "name")
     return L.LU_QUEST:format(name or ("#" .. item.questID)), "info"

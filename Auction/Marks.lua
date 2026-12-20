@@ -1,0 +1,261 @@
+-- Quest Tracker Pro, upgrade marks: with our own weights in use, an item's tooltip says its score and how much of an
+-- upgrade it is, and the bags - the game's own or any bag addon's - put an arrow on upgrades (Pawn and GearQuest
+-- show their own).
+local _, ns = ...
+
+local A = ns.Auction
+local L = ns.L
+
+local M = {}
+A.Marks = M
+
+-- link -> what was said about it; worn = the equipment compared against, scored. Both until Forget.
+local known, worn, scorer = {}, nil, nil
+local listeners = {} -- bag addons that draw the arrows themselves
+
+local function secret(v)
+    return issecretvalue and issecretvalue(v) or false
+end
+
+local function instant(link)
+    local get = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    return get(link)
+end
+
+-- Are our weights the ones scoring? Second: are they to be shown on items?
+function M.Active()
+    local engine = A.Engine()
+    local ours = engine ~= nil and engine.id == "qtp"
+    return ours, ours and ns.InitDB().quests.scoreMarks ~= false
+end
+
+-- What is worn, scored; nil while some of it cannot be read yet.
+local function equipped()
+    if worn then return worn end
+    local out = {}
+    for slot = 1, 18 do
+        local link = slot ~= 4 and GetInventoryItemLink("player", slot) -- (4: the shirt)
+        if link then
+            local itemID, _, _, invType, _, classID, subClassID = instant(link)
+            -- (a fishing pole in hand is not the weapon to beat)
+            if not (slot == 16 and classID == 2 and subClassID == 20) then
+                local score = scorer(link)
+                if not score then return nil end
+                out[slot] = { score = score, itemID = itemID, invType = invType, link = link }
+            end
+        end
+    end
+    worn = out
+    return out
+end
+
+-- { score, pct (of an upgrade), empty, level (when it can only be worn later) } for an item of gear this character
+-- can use; false for anything else; nil while it cannot be read yet.
+function M.Check(link)
+    if type(link) ~= "string" or secret(link) or not M.Active() then return false end
+    local said = known[link]
+    if said ~= nil then return said end
+    scorer = scorer or A.Scorer()
+    if not scorer then return false end
+    local itemID, _, _, invType = instant(link)
+    if not (itemID and invType and A.SLOTS[invType] and A.SLOTS[invType][1] <= 18) then
+        known[link] = false
+        return false
+    end
+    local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local name, _, _, _, reqLevel = getInfo(link)
+    if not name then return nil end
+    local level = UnitLevel("player")
+    reqLevel = tonumber(reqLevel) or 0
+    local C = ns.TrackerShare and ns.TrackerShare.C
+    if C and C.canUse and not C.canUse(itemID, math.max(level, reqLevel)) then
+        known[link] = false
+        return false
+    end
+    local score, now = scorer(link), equipped()
+    if not score or not now then return nil end
+    said = { score = score, level = reqLevel > level and reqLevel or nil }
+    local isWorn = false
+    for _, have in pairs(now) do
+        if have.link == link then isWorn = true end
+    end
+    if score > 0 and not isWorn then
+        local delta, base = A.Compare({ itemID = itemID, invType = invType, link = link, score = score }, now,
+            CanDualWield and CanDualWield())
+        if delta and delta > 0.001 then
+            if base > 0 then said.pct = delta / base else said.empty = true end
+        end
+    end
+    known[link] = said
+    return said
+end
+
+local scaleUsed -- the scale the lists were compared with when talents last changed
+
+-- Gear, level, talents or the choice of scoring changed.
+function M.Forget()
+    wipe(known)
+    worn, scorer = nil, nil
+    for _, listener in ipairs(listeners) do pcall(listener) end
+end
+
+function M.OnChanged(listener)
+    listeners[#listeners + 1] = listener
+end
+
+---------------------------------------------------------------------------
+-- Tooltips
+---------------------------------------------------------------------------
+function M.AddLines(tip, link)
+    if not select(2, M.Active()) then return end
+    local said = M.Check(link)
+    if not said or said.score <= 0 then return end
+    local verdict = ""
+    if said.empty then
+        verdict = "  |cff40ff40" .. L.MARK_EMPTY .. "|r"
+    elseif said.pct then
+        verdict = "  |cff40ff40" .. L.MARK_UPGRADE:format(math.floor(said.pct * 100 + 0.5)) .. "|r"
+    end
+    if verdict ~= "" and said.level then verdict = verdict .. " " .. L.MARK_LEVEL:format(said.level) end
+    tip:AddLine(L.MARK_SCORE:format(said.score) .. verdict, 0.55, 0.85, 1)
+    tip:Show()
+end
+
+local function ours(tip)
+    return tip == GameTooltip or tip == ItemRefTooltip or tip == ShoppingTooltip1 or tip == ShoppingTooltip2
+end
+
+local function onItem(tip)
+    if not (tip and ours(tip)) then return end
+    local link
+    if TooltipUtil and TooltipUtil.GetDisplayedItem then
+        link = select(2, TooltipUtil.GetDisplayedItem(tip))
+    elseif tip.GetItem then
+        link = select(2, tip:GetItem())
+    end
+    if link and not secret(link) then M.AddLines(tip, link) end
+end
+
+if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
+    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, onItem)
+elseif GameTooltip and GameTooltip.HookScript then
+    GameTooltip:HookScript("OnTooltipSetItem", onItem)
+    if ItemRefTooltip then ItemRefTooltip:HookScript("OnTooltipSetItem", onItem) end
+end
+
+---------------------------------------------------------------------------
+-- Bags: the game's and any addon's
+---------------------------------------------------------------------------
+-- A bag addon cannot let an item be used without the game's own item button, so those are what is looked for, a few
+-- frames at a time (there is no list of them, and no event when one is made).
+local PER_TICK, REST, PAINT_EVERY = 1000, 20, 3
+local buttons = setmetatable({}, { __mode = "k" })
+-- (our own table: nothing is written on the game's buttons)
+local arrows = setmetatable({}, { __mode = "k" })
+local cursor, resting, ticks, drawn = nil, 0, 0, false
+
+local function isItemButton(frame)
+    if frame.IsForbidden and frame:IsForbidden() then return false end
+    -- (a bag addon that draws our arrow itself marks its buttons)
+    if frame.QTPArrowOwned or type(frame.GetBagID) ~= "function" then return false end
+    return (frame.UpdateNewItem or frame.UpdateJunkItem or frame.UpdateExtended) ~= nil
+end
+
+local function look()
+    if resting > 0 then
+        resting = resting - 1
+        return
+    end
+    for _ = 1, PER_TICK do
+        cursor = EnumerateFrames(cursor)
+        if not cursor then
+            resting = REST
+            return
+        end
+        if isItemButton(cursor) then buttons[cursor] = true end
+    end
+end
+
+-- The item the button shows. A button away from a bag frame (another character's view, a kept bank) may name a slot
+-- that holds something else: the icons then differ.
+local function shownLink(button)
+    local ok, bag = pcall(button.GetBagID, button)
+    if not ok or type(bag) ~= "number" then return nil end
+    local slot = button:GetID()
+    local got, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+    if not got or type(info) ~= "table" then return nil end
+    local name = button.GetName and button:GetName()
+    local icon = button.icon or button.Icon or (name and _G[name .. "IconTexture"])
+    local shown = icon and icon.GetTexture and icon:GetTexture()
+    if type(shown) == "number" and type(info.iconFileID) == "number" and not secret(shown)
+        and shown ~= info.iconFileID then
+        return nil
+    end
+    return info.hyperlink
+end
+
+local function paintButton(button)
+    local link = shownLink(button)
+    local said = link and M.Check(link)
+    local show = said and (said.pct or said.empty) and not said.level
+    local arrow = arrows[button]
+    if show and not arrow then
+        arrow = button:CreateTexture(nil, "OVERLAY", nil, 7)
+        arrow:SetAtlas("bags-greenarrow", true)
+        arrow:SetPoint("TOPLEFT", 1, -1)
+        arrows[button] = arrow
+    end
+    if arrow then arrow:SetShown(show and true or false) end
+    -- (Pawn lights the game's own arrow by its weights: ours are the ones chosen)
+    if button.UpgradeIcon then button.UpgradeIcon:Hide() end
+end
+
+function M.Tick()
+    if not (EnumerateFrames and C_Container and C_Container.GetContainerItemInfo) then return end
+    if not select(2, M.Active()) then
+        if drawn then
+            for _, arrow in pairs(arrows) do arrow:Hide() end
+            drawn = false
+        end
+        return
+    end
+    look()
+    ticks = ticks + 1
+    if ticks < PAINT_EVERY then return end
+    ticks, drawn = 0, true
+    for button in pairs(buttons) do
+        if button:IsVisible() then paintButton(button) end
+    end
+end
+
+if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(0.1, M.Tick) end
+
+---------------------------------------------------------------------------
+local watcher = CreateFrame and CreateFrame("Frame")
+if watcher then
+    for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "CHARACTER_POINTS_CHANGED" }) do
+        pcall(watcher.RegisterEvent, watcher, event)
+    end
+    -- (after the other files have heard it too: a new level is then the level read)
+    watcher:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_LOGIN" then
+            local function remember()
+                local scale = M.Active() and A.Scale()
+                scaleUsed = scale and scale.id
+            end
+            if C_Timer and C_Timer.After then C_Timer.After(5, remember) end
+            return
+        end
+        local function forget()
+            -- (talents pick our spec: then the lists and the quest rewards are compared again too)
+            local scale = event == "CHARACTER_POINTS_CHANGED" and M.Active() and A.Scale()
+            if scale and scale.id ~= scaleUsed then
+                scaleUsed = scale.id
+                A.EngineChanged()
+            else
+                M.Forget()
+            end
+        end
+        if C_Timer and C_Timer.After then C_Timer.After(0, forget) else forget() end
+    end)
+end

@@ -1083,6 +1083,22 @@ do
         setup:Go(i)
         check(setup.pages[i]:IsShown(), ("Setup step %d shows cleanly"):format(i))
     end
+
+    -- With a scoring addon there, the guide asks which one to use.
+    local picked, before = "pawn", ns.Auction
+    ns.Auction = {
+        HasScoringAddon = function() return true end,
+        Engines = function() return { { id = "pawn", name = "Pawn" }, { id = "qtp", name = "QTP" } } end,
+        Engine = function() return { id = picked } end,
+        SetEngine = function(id) picked = id end,
+    }
+    assert(addonfile("Setup.lua"))("QuestTrackerPro", ns)
+    ns.ShowSetup()
+    local asked = _G["QuestTrackerProSetup"]
+    checkEq(#asked.pages, 10, "Setup guide adds the scoring page with a scoring addon")
+    asked:Go(5)
+    check(asked.pages[5]:IsShown(), "the scoring page shows cleanly")
+    ns.Auction = before
     setup:Go(2)
 
     -- QuestTrackerProAPI GetTheme & OnThemeChanged

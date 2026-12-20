@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.0.202
+
+- QTP Upgrades: Buy now buys right in the list (live price, then one click), also with Auctionator installed. "Open in Auctionator" is still there.
+- Upgrades window: clicking an auction item opens that buy dialog at the auction house.
+- No auction addon (or it has no prices)? Upgrades now scans the auction house itself (once every 15 minutes). With Auctioneer or TradeSkillMaster, "Refresh prices" runs this scan too.
+- Better gear already in your bags counts: nothing worse than what you carry is suggested.
+- The own scan waits for the whole answer from the auction house (it takes about a minute) instead of giving up early or reading only a part, and leaves your own auctions out.
+- The first search shows upgrades as they are found instead of only a progress bar.
+- New scoring of our own, "QTP" (per class and spec, follows your talents): used when you have neither Pawn nor GearQuest, or pick it under "Score by". Quest rewards use it too.
+- The QTP scale counts hit only up to what misses against Onyxia (8% for attacks, 16% for spells).
+- QTP scale, healers: spell power counts as healing (also where the game reports it as spell damage only).
+- QTP scale: items with separate spell damage and healing numbers count each as it is.
+- With Pawn or GearQuest installed, the first-start guide asks which scoring to use, and /qtp has a "Gear scoring" option. Quest rewards follow the choice.
+- QTP scale: item tooltips show the score and how big an upgrade it is; upgrades in the bags (the game's own or a bag addon's) get a green arrow (switch: "QTP scores on items" in /qtp).
+- "Levels ahead" (QTP Upgrades tab): list what you can wear up to 10 levels from now.
+- A slot with nothing to show says why: the level its next upgrade needs, or that it is over your max price.
+- Wielding a two-hander: a one-hander with a shield or off hand that beats it together is now suggested ("with ..."), even when neither would alone. The price and your max price count both; a shield or weapon already in your bags is used for free.
+- While you hold a fishing pole, upgrades are compared with the weapons in your bags, not with the pole.
+- Rogues with Backstab, Ambush or Mutilate: a weapon that would replace a needed dagger is marked "No dagger".
+
 ## 1.0.0.201
 
 - Fixed a Lua error from system messages that the game hides from addons (the party quest section, "attempt to index local 'msg' (a secret string value)").

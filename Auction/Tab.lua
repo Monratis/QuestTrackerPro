@@ -1,5 +1,5 @@
 -- Quest Tracker Pro, auction upgrades: the "QTP Upgrades" tab of the auction window. Off unless switched on in the
--- options; while off, or without Auctionator and a scoring addon, nothing here is created or listens.
+-- options; while off, or without a price source and a scoring addon, nothing here is created or listens.
 local _, ns = ...
 local L = ns.L
 local A = ns.Auction
@@ -24,6 +24,8 @@ local found, worn, job
 local requested = false -- a scan was asked for because there were no prices at all
 local age, problem
 local made -- the result the list was made from: a new one starts at the top
+local partial = false -- the list shows what the first search has found so far
+local drawnAt = 0
 local scanning = false -- Auctionator is scanning: nothing of ours runs until it is done
 local scanned = 0 -- how far the running scan is, 0..1
 local slotItems, selectedSlot, slotOffset = {}, nil, 0
@@ -390,8 +392,11 @@ local function sync()
     scanning, scanned = S.scanning or false, S.scanned or 0
     job, worn, age, problem = S.job, S.worn, S.age, S.problem
     found = S.found
+    -- (the first search: what it has found so far is shown while it goes on)
+    partial = (not found or S.empty) and job ~= nil and job.found ~= nil and #job.found > 0
+    if partial then found, worn, age = job.found, job.worn, job.age end
     -- (no prices at all is not "nothing better")
-    if found and S.empty then found, problem = nil, "no_source" end
+    if found and S.empty and not partial then found, problem = nil, "no_source" end
 end
 
 local function itemVisual(link, itemID)
@@ -488,7 +493,7 @@ draw = function()
                     row.rim:SetVertexColor(r, g, b, 0.9)
                     row.icon:SetTexture(icon)
                 else
-                    local slots = A.SLOTS[entry.items[1].invType]
+                    local slots = A.SLOTS[entry.group or entry.items[1].invType]
                     local art = slots and SLOT_ART[slots[1]]
                     local texture = art and GetInventorySlotInfo and select(2, GetInventorySlotInfo(art))
                     row.rim:SetVertexColor(T.text[1], T.text[2], T.text[3], 0.14)
@@ -506,7 +511,7 @@ draw = function()
             end
             row.title:SetText(entry.head)
             setColor(function(...) row.title:SetTextColor(...) end, selected and T.accent or T.title, 1)
-            row.gain:SetText(entry.best and gainLabel(entry.best) or "")
+            row.gain:SetText(entry.best and gainLabel(entry.best) or entry.short or "")
         end
     end
     updateTrack(frame.slotTrack, #slotItems, SLOT_ROWS, slotOffset)
@@ -530,6 +535,7 @@ draw = function()
         else
             eb.rim:Show()
             eb.sub:Hide()
+            eb.prefix:SetText(active.worn and active.worn.bag and L.AU_IN_BAG or L.AU_EQUIPPED)
             eb.prefix:Show()
             eb.name:ClearAllPoints()
             eb.name:SetPoint("LEFT", eb.prefix, "RIGHT", 6, 0)
@@ -550,7 +556,7 @@ draw = function()
                 setColor(function(...) eb.name:SetTextColor(...) end, T.warn, 1)
                 eb.link = nil
             end
-            eb.offers:SetText(#active.items == 1 and L.AU_OFFER_ONE or L.AU_OFFERS:format(#active.items))
+            eb.offers:SetText(active.hint or #active.items == 1 and L.AU_OFFER_ONE or L.AU_OFFERS:format(#active.items))
         end
     else
         eb.link = nil
@@ -596,10 +602,11 @@ draw = function()
                 row.pick:SetPoint("TOPLEFT", leftAnchor, "BOTTOMLEFT", xOff, -3)
                 xOff = xOff + row.pick:GetWidth() + 5
             end
-            if item.note == "offhand" then
+            local remark = A.NoteText(item)
+            if remark then
                 row.note:ClearAllPoints()
                 row.note:SetPoint("TOPLEFT", leftAnchor, "BOTTOMLEFT", xOff, -3)
-                row.note.Set(L.AU_OFFHAND_EMPTY, "warn")
+                row.note.Set(remark, "warn")
                 xOff = xOff + row.note:GetWidth() + 5
             end
             if not line.slotLabel and (item.required or 0) > 1 then
@@ -612,7 +619,7 @@ draw = function()
             row.buy.label:SetText(bought[item.link] and L.AU_BOUGHT or L.AU_BUY)
             row.gain:SetText(gainLabel(item))
             row.meter:SetWidth(math.max(3, 60 * line.share))
-            row.price:SetText(money(item.price))
+            row.price:SetText(money(A.Cost(item)))
             local net = A.RealCost(item, wornFor(item), worn)
             row.price:SetPoint("RIGHT", row, "RIGHT", PRICE_RIGHT, net and 7 or 0)
             row.net:SetText(not net and "" or net <= 0 and L.AU_NET_FREE or L.AU_NET:format(money(net)))
@@ -621,7 +628,11 @@ draw = function()
     updateTrack(frame.track, #lines, ROWS, offset)
 
     notice()
-    frame.age:SetText(not age and "" or age == 0 and L.AU_AGE_TODAY or L.AU_AGE_DAYS:format(age))
+    if partial and job.total > 0 then
+        frame.age:SetText(L.UP_SEARCHING:format(math.floor(job.done / job.total * 100)))
+    else
+        frame.age:SetText(not age and "" or age == 0 and L.AU_AGE_TODAY or L.AU_AGE_DAYS:format(age))
+    end
     local tone = T[age and age > 1 and "warn" or "dim"]
     frame.age:SetTextColor(tone[1], tone[2], tone[3])
 end
@@ -652,7 +663,7 @@ rebuild = function()
                 local ap, bp = a.pct or math.huge, b.pct or math.huge
                 if ap ~= bp then return ap > bp end
                 if a.delta ~= b.delta then return a.delta > b.delta end
-                return a.price < b.price
+                return A.Cost(a) < A.Cost(b)
             end)
             slotItems[#slotItems + 1] = { key = "ALL", head = L.AU_ALL_SLOTS, items = bestItems, count = #groups,
                 best = topItem }
@@ -667,6 +678,17 @@ rebuild = function()
                 best = g.items[1],
             }
         end
+        -- (slots with nothing to list say why, after the ones with something)
+        local hints, order = A.Hints(found, A.Shared.later, options()), {}
+        for group in pairs(hints) do order[#order + 1] = group end
+        table.sort(order, function(a, b) return (A.SLOTS[a][1]) < (A.SLOTS[b][1]) end)
+        for _, group in ipairs(order) do
+            local hint = hints[group]
+            slotItems[#slotItems + 1] = { key = group, head = slotName(group), items = {}, count = 0, group = group,
+                worn = A.WornFor({ invType = group }, worn),
+                short = hint.level and L.AU_HINT_LEVEL_SHORT:format(hint.level) or L.AU_HINT_FROM_SHORT,
+                hint = hint.level and L.AU_HINT_LEVEL:format(hint.level) or L.AU_HINT_FROM:format(money(hint.from)) }
+        end
     end
     draw()
 end
@@ -676,7 +698,12 @@ local function changed(what)
     if not frame or not frame:IsVisible() then return end
     sync()
     if what == "progress" then
-        notice()
+        if partial and GetTime() - drawnAt >= 0.5 then
+            drawnAt = GetTime()
+            rebuild()
+        else
+            notice()
+        end
         return
     end
     rebuild()
@@ -687,22 +714,23 @@ local function changed(what)
     end
 end
 
+-- Ammo is a commodity, bought by the stack: not something our dialog (one auction, one bid) can do.
+local function canBuyHere(item)
+    return item.extra ~= "ammo" and C_AuctionHouse ~= nil and C_AuctionHouse.PlaceBid ~= nil
+        and C_AuctionHouse.SendBrowseQuery ~= nil and C_AuctionHouse.SendSearchQuery ~= nil
+end
+
 local function clickItem(item)
     if not item then return end
     local _, link = ((C_Item and C_Item.GetItemInfo) or GetItemInfo)(item.shownLink)
     if link and IsModifiedClick and IsModifiedClick() and HandleModifiedItemClick then
         HandleModifiedItemClick(link)
-    -- (bought in Auctionator, whose API has no purchase of its own: the player clicks Buy there)
-    elseif A.Shared.scanning then
+    elseif A.Shared.Busy() then
         ns.say(L.UP_WAIT_SCAN)
+    elseif openBuy and canBuyHere(item) then
+        openBuy(item)
     elseif not A.OpenInAuctionator(item) then
-        -- (without Auctionator, or while it does not know the name: the dialog of our own)
-        if openBuy and not item.extra and C_AuctionHouse and C_AuctionHouse.SendBrowseQuery
-            and C_AuctionHouse.SendSearchQuery then
-            openBuy(item)
-        else
-            ns.say(L.AU_SEARCH_FAILED)
-        end
+        ns.say(A.WhyNotBuy(item))
     end
 end
 
@@ -821,9 +849,11 @@ local function makeDetailRow(parent, i)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetHyperlink(self.item.shownLink)
         if GameTooltip_ShowCompareItem then GameTooltip_ShowCompareItem(GameTooltip) end
+        local set = A.SetText(self.item)
+        if set then GameTooltip:AddLine(set, 1, 0.82, 0, true) end
         local real = A.RealCostText(self.item, wornFor(self.item), worn)
         if real then GameTooltip:AddLine(real, 1, 0.82, 0, true) end
-        GameTooltip:AddLine(A.HasAuctionator() and L.AU_ROW_HINT or L.AU_ROW_HINT_OWN, 0.6, 0.8, 1, true)
+        GameTooltip:AddLine(canBuyHere(self.item) and L.AU_ROW_HINT_OWN or L.AU_ROW_HINT, 0.6, 0.8, 1, true)
         GameTooltip:Show()
     end)
     row:SetScript("OnLeave", function()
@@ -1084,7 +1114,7 @@ local function buildBuy(list)
         local item = state.item
         close()
         if not item then return end
-        if A.Shared.scanning then
+        if A.Shared.Busy() then
             ns.say(L.UP_WAIT_SCAN)
         elseif not A.OpenInAuctionator(item) then
             ns.say(L.AU_SEARCH_FAILED)
@@ -1096,7 +1126,7 @@ local function buildBuy(list)
     closeBtn.label:SetText(L.AU_BUY_CLOSE)
 
     local function resetButtons()
-        openBtn:Show()
+        openBtn:SetShown(A.HasAuctionator())
         closeBtn:Show()
         openBtn.SetOn(true)
         closeBtn.SetOn(true)
@@ -1159,7 +1189,8 @@ local function buildBuy(list)
                 local rName = r.itemLink and r.itemLink:match("%[(.-)%]")
                 -- (a link the client has not loaded yet carries no name; an item without a suffix has only the one
                 -- kind, so that is no reason to leave its auctions out)
-                if rName == state.item.name or (not state.item.suffix and (rName or "") == "") then
+                if (rName == state.item.name or (not state.item.suffix and (rName or "") == ""))
+                    and not (state.item.suffix and A.Scan and not A.Scan.SameVariant(state.item.link, r.itemLink)) then
                     if (r.buyoutAmount or 0) <= 0 then
                         bidOnly = true
                     elseif r.containsOwnerItem then
@@ -1212,6 +1243,11 @@ local function buildBuy(list)
         return true
     end
 
+    -- A purchase is waiting for its answer: nothing may take its place.
+    function overlay.Busy()
+        return state.buying == true
+    end
+
     function overlay.Open(item)
         close()
         resetButtons()
@@ -1244,7 +1280,7 @@ end
 
 refreshPrices = function()
     if scanning or A.Refresh() then return end
-    ns.say(L.AU_REFRESH_FAILED)
+    ns.say(A.RefreshProblem())
 end
 
 ---------------------------------------------------------------------------
@@ -1317,8 +1353,7 @@ local function build()
     refresh.label:SetText(L.AU_REFRESH)
     refresh:SetWidth(math.ceil(refresh.label:GetStringWidth()) + 24)
     refresh.tipTitle, refresh.tip = L.AU_REFRESH, L.AU_REFRESH_TIP
-    -- (only Auctionator can be asked to scan)
-    refresh:SetShown(A.HasAuctionator())
+    refresh:SetShown(A.CanScan())
 
     -- Who scores, and by which scale.
     local engine = chooser(frame, 190, L.AU_ENGINE, function()
@@ -1331,9 +1366,8 @@ local function build()
     end, function(value)
         local current = A.Engine()
         if current and current.id == value then return end
-        s.engine = value
+        A.SetEngine(value)
         refreshControls()
-        A.Shared.Invalidate(0)
     end)
     engine:SetPoint("TOPLEFT", 10, -9)
     local scale = chooser(frame, 220, L.AU_SCALE, function()
@@ -1348,7 +1382,7 @@ local function build()
         local current, _, e = A.Scale()
         if current and current.id == value then return end
         if e then s.scale[e.id] = value end
-        A.Shared.Invalidate(0)
+        A.EngineChanged()
     end)
 
     local function filter(key, value)
@@ -1368,6 +1402,18 @@ local function build()
         refreshControls()
     end)
     show:SetPoint("LEFT", top, "RIGHT", 4, 0)
+    -- Lists what can be worn a few levels from now.
+    local ahead = chooser(frame, 120, L.AU_AHEAD, function()
+        local out = {}
+        for _, n in ipairs({ 0, 1, 2, 3, 5, 10 }) do out[#out + 1] = { n, "+" .. n } end
+        return out
+    end, function() return A.Ahead() end, function(v)
+        if v == A.Ahead() then return end
+        s.ahead = v
+        refreshControls()
+        A.Shared.Invalidate(0)
+    end)
+    ahead:SetPoint("LEFT", show, "RIGHT", 4, 0)
     -- (the count per slot says nothing about a list of marked items)
     local showText = top.Update
     function top.Update()
@@ -1651,6 +1697,31 @@ function A.Update()
         end
     end
     A.Shared.Update()
+end
+
+-- A buy from the upgrade window: the auction window turns to our tab and the buy dialog opens there. False when it
+-- cannot (auction house closed, tab switched off, ammo).
+function A.BuyHere(item)
+    if not (A.TabOn() and A.HouseOpen() and canBuyHere(item)) then return false end
+    addTab()
+    if not frame then return false end
+    -- (turning to the tab closes the dialog, and the answer to the bid would be lost)
+    if frame.buy.Busy() then
+        ns.say(L.AU_BUY_WAIT)
+        return true
+    end
+    if own then frame:Show() else lib:SetSelected(TAB_ID) end
+    if not frame:IsVisible() then return false end
+    openBuy(item)
+    return true
+end
+
+-- What to say when neither our dialog nor Auctionator could take the item.
+function A.WhyNotBuy(item)
+    if not A.HouseOpen() then return L.AU_SEARCH_FAILED end
+    if item.extra == "ammo" then return L.AU_BUY_AMMO end
+    if not A.TabOn() and not A.HasAuctionator() then return L.AU_BUY_NEED_TAB end
+    return L.AU_SEARCH_FAILED
 end
 
 -- The same drop-down for the upgrade window's choice of scale.

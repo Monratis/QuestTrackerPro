@@ -51,7 +51,9 @@ local A = {
     HasAuctionator = function() return true end,
     HouseOpen = function() return false end,
     HasPriceSource = function() return true end,
+    CanScan = function() return true end,
     Refresh = function() asked = asked + 1; return false end,
+    RefreshProblem = function() return "AU_REFRESH_FAILED" end,
     Scale = function() return nil end,
     Picks = function() return {} end,
     Dungeons = function() return {} end,
@@ -70,6 +72,7 @@ local ns = {
     Theme = { OnChange = function() end },
     AddonNotice = function() return widget() end,
 }
+A.Shared.Busy = function() return A.Shared.scanning and true or false end
 assert(addonfile("UpgradeWindow.lua"))("QuestTrackerPro", ns)
 local W = ns.UpgradeWindow
 
@@ -99,6 +102,7 @@ _G.GetItemInfo = function() return "Belt", "item:1" end
 ns.FormatMoney = function(v) return tostring(v) end
 local item = { itemID = 1, shownLink = "item:1", name = "Belt", icon = 1, price = 5, delta = 3, pct = 0.1,
     invType = "INVTYPE_WAIST" }
+A.Cost, A.NoteText, A.SetText = function(i) return i.price end, function() end, function() end
 A.Picks = function() return { { group = "INVTYPE_WAIST", best = item } } end
 A.WornFor = function() return nil end
 A.Group = function() return "INVTYPE_WAIST" end

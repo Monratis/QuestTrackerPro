@@ -1,12 +1,12 @@
--- Quest Tracker Pro, auction upgrades: who scores an item (Pawn or GearQuest, the player picks) and whether it
--- beats what is worn. Nothing is scored by weights of our own.
+-- Quest Tracker Pro, auction upgrades: who scores an item (Pawn, GearQuest or our own weights, Weights.lua; the player
+-- picks, ours is used when neither addon is there) and whether it beats what is worn.
 local _, ns = ...
 
 local A = {}
 ns.Auction = A
 
 local DEFAULTS = {
-    engine = "", scale = {}, maxGold = 0, maxSilver = 0, topN = 5, hideWorse = true,
+    engine = "", scale = {}, maxGold = 0, maxSilver = 0, topN = 5, hideWorse = true, ahead = 0,
 }
 
 -- The tab's settings, per character.
@@ -241,9 +241,203 @@ function GQ.scorer(scaleID)
 end
 
 ---------------------------------------------------------------------------
+-- Our own weights (Weights.lua)
+---------------------------------------------------------------------------
+local QTP = { id = "qtp", name = "QTP", folder = "QuestTrackerPro" }
+
+-- The spec of each talent tab, and the usual levelling spec for a character without talents.
+local TAB_SPECS = {
+    WARRIOR = { "ARMS", "FURY", "PROT" }, PALADIN = { "HOLY", "PROT", "RET" }, HUNTER = { "BM", "MM", "SV" },
+    ROGUE = { "ASSA", "COMBAT", "SUB" }, PRIEST = { "DISC", "HOLY", "SHADOW" }, SHAMAN = { "ELE", "ENH", "RESTO" },
+    MAGE = { "ARCANE", "FIRE", "FROST" }, WARLOCK = { "AFFLI", "DEMO", "DESTRO" },
+    DRUID = { "BALANCE", "CAT", "RESTO" },
+}
+local LEVELLING = { WARRIOR = "ARMS", PALADIN = "RET", HUNTER = "BM", ROGUE = "COMBAT", PRIEST = "SHADOW",
+    SHAMAN = "ENH", MAGE = "FROST", WARLOCK = "AFFLI", DRUID = "CAT" }
+-- Worth less below level 60, where a percent of them is a smaller share of what the character does.
+local BY_LEVEL = { "crit", "hit", "haste", "expertise", "dodge", "parry", "blockRating" }
+
+local function classSpecs()
+    local all = A.Weights
+    return all and all[playerClass() or ""]
+end
+
+function QTP.present()
+    return classSpecs() ~= nil
+end
+
+function QTP.scales()
+    local out = {}
+    for _, spec in ipairs(classSpecs() or {}) do out[#out + 1] = { id = spec.id, name = spec.name } end
+    return out
+end
+
+-- The talent tab with the most points, else the usual levelling spec.
+function QTP.default(scales)
+    local class = playerClass() or ""
+    local best, most = LEVELLING[class], 0
+    if GetTalentTabInfo then
+        for tab, id in ipairs(TAB_SPECS[class] or {}) do
+            local ok, a, _, c, _, e = pcall(GetTalentTabInfo, tab)
+            -- (name, icon, points, ... or id, name, description, icon, points, ...)
+            local points = ok and tonumber(type(a) == "number" and e or c) or 0
+            if points > most then best, most = id, points end
+        end
+    end
+    return best or (scales[1] and scales[1].id)
+end
+
+local function specOf(scaleID)
+    for _, spec in ipairs(classSpecs() or {}) do
+        if spec.id == scaleID then return spec end
+    end
+end
+
+-- (the weights are in it: scores kept from before a change of them must not be used)
+function QTP.stamp(scaleID)
+    local spec = specOf(scaleID)
+    local parts = {}
+    for key, value in pairs(spec and spec.w or {}) do parts[#parts + 1] = key .. "=" .. tostring(value) end
+    table.sort(parts)
+    -- (r2: how spell damage and healing are read)
+    return scaleID .. "/r2@" .. tostring(UnitLevel("player")) .. "," .. table.concat(parts, ",")
+end
+
+-- A spec's weights at a level.
+function A.LevelWeights(weights, level)
+    local factor = math.max(0.3, math.min(1, (level or 60) / 60))
+    local out = {}
+    for key, value in pairs(weights) do out[key] = value end
+    for _, key in ipairs(BY_LEVEL) do
+        if out[key] then out[key] = out[key] * factor end
+    end
+    return out
+end
+
+-- Spell damage and healing as the item's English "Equip:" lines say them; the game's stats do not always tell them
+-- apart. Returns healing and damage when a line gives healing its own number ("healing done by up to 10 and damage
+-- done by up to 4", in either order), true third when a line is spell damage without any healing, and true fourth
+-- when an English line was read at all.
+local function spellLines(link)
+    local data = C_TooltipInfo and C_TooltipInfo.GetHyperlink and C_TooltipInfo.GetHyperlink(link)
+    local healing, damage, damageAlone, read
+    local magic = 0 -- spell damage of every school on a line of its own
+    for _, line in ipairs(data and data.lines or {}) do
+        local text = line.leftText and line.leftText:lower()
+        if text and text:find("^equip:") then
+            read = true
+            local heal = text:match("healing[^%.]-by up to (%d+)")
+            if heal then
+                healing = (healing or 0) + tonumber(heal)
+                damage = (damage or 0) + (tonumber(text:match("damage[^%.]-by up to (%d+)")) or 0)
+            elseif text:find("spell") and text:find("damage") and not text:find("heal") then
+                damageAlone = true
+                if text:find("magical spells") then magic = magic + (tonumber(text:match("by up to (%d+)")) or 0) end
+            end
+        end
+    end
+    return healing, damage and damage + magic, damageAlone, read
+end
+
+local DAMAGE, HEALING, POWER = "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT", "ITEM_MOD_SPELL_HEALING_DONE_SHORT",
+    "ITEM_MOD_SPELL_POWER_SHORT"
+
+-- The item's stats with spell damage and healing put right.
+local function spellStats(stats, link)
+    if not (stats[DAMAGE] or stats[HEALING] or stats[POWER]) then return stats end
+    local healing, damage, damageAlone, read = spellLines(link)
+    -- (nothing read, another language: the game's numbers stand as they are)
+    if not healing and (not read or damageAlone or stats[HEALING] or stats[POWER] or not stats[DAMAGE]) then
+        return stats
+    end
+    local out = {}
+    for key, value in pairs(stats) do out[key] = value end
+    if healing then
+        out[POWER], out[HEALING], out[DAMAGE] = nil, healing, damage
+    else
+        -- ("damage and healing" reported as spell damage only: it heals as well)
+        out[HEALING] = out[DAMAGE]
+    end
+    return out
+end
+
+function QTP.scorer(scaleID)
+    local spec = specOf(scaleID)
+    if not spec then return nil end
+    local weights = A.LevelWeights(spec.w, UnitLevel("player"))
+    local getStats = (C_Item and C_Item.GetItemStats) or GetItemStats
+    local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    return function(link)
+        if not getInfo(link) then return nil end
+        local _, _, _, invType, _, classID, subClassID = getInstant(link)
+        local stats = getStats(link)
+        if type(stats) ~= "table" then return 0, true end
+        -- (every weapon is scored as in the main hand; A.Compare takes off what the off hand loses)
+        stats = spellStats(stats, link)
+        return A.WeighStats(stats, { invType = invType, classID = classID, subClassID = subClassID },
+            weights, weights.dps, weights.ranged or weights.dps)
+    end
+end
+
+---------------------------------------------------------------------------
+-- Our hit cap
+---------------------------------------------------------------------------
+-- Percent of hit on each item (10 rating points are 1%); an item's stats never change.
+local hitOfLink = {}
+local function hitOf(link)
+    if not link then return 0 end
+    local hit = hitOfLink[link]
+    if hit then return hit end
+    local getStats = (C_Item and C_Item.GetItemStats) or GetItemStats
+    local stats = getStats and getStats(link)
+    if type(stats) ~= "table" then return 0 end -- (not loaded yet: asked again)
+    hit = (stats.ITEM_MOD_HIT_RATING_SHORT or 0) / 10
+    hitOfLink[link] = hit
+    return hit
+end
+
+-- The spec of our own weights in use, or nil while another engine scores.
+local function ourSpec()
+    local engine = A.Engine()
+    if not engine or engine.id ~= "qtp" then return nil end
+    local scale = A.Scale()
+    return scale and specOf(scale.id)
+end
+
+-- What to take off the plain difference of two scores, so that hit counts only up to the cap: `item` (and `also`)
+-- take the place of `out1` and `out2` in `worn`. 0 unless our own weights are in use.
+function A.HitCorrection(item, worn, out1, out2, also)
+    if not item.link then return 0 end
+    local new = hitOf(item.link) + hitOf(also and also.link)
+    local old = hitOf(out1 and out1.link) + hitOf(out2 and out2.link)
+    if new == 0 and old == 0 then return 0 end
+    local spec = ourSpec()
+    if not (spec and spec.hitCap and spec.w.hit) then return 0 end
+    local now = 0
+    for _, have in pairs(worn) do now = now + hitOf(have.link) end
+    local cap = spec.hitCap
+    local useful = math.min(cap, now - old + new) - math.min(cap, now)
+    local weight = A.LevelWeights(spec.w, UnitLevel("player")).hit
+    return weight * (useful - (new - old))
+end
+
+-- What a weapon's score loses in the off hand, as a number to add (0 or less): its damage counts for less there.
+function A.OffHandLoss(link)
+    local spec = link and ourSpec()
+    if not (spec and spec.w.offhand) then return 0 end
+    local getStats = (C_Item and C_Item.GetItemStats) or GetItemStats
+    local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local _, _, _, _, _, classID = getInstant(link)
+    local stats = classID == 2 and getStats(link)
+    if type(stats) ~= "table" then return 0 end
+    return (stats[DPS] or 0) * (spec.w.offhand - (spec.w.dps or 0))
+end
+
+---------------------------------------------------------------------------
 -- Engines
 ---------------------------------------------------------------------------
-local ENGINES = { Pawn, GQ }
+local ENGINES = { Pawn, GQ, QTP } -- (ours last: the one used when there is no other)
 
 -- The scoring addons that are loaded, in a fixed order.
 function A.Engines()
@@ -262,6 +456,29 @@ function A.Engine()
         if engine.id == chosen then return engine end
     end
     return list[1]
+end
+
+-- Is there a scoring addon to choose instead of our own weights?
+function A.HasScoringAddon()
+    return (Pawn.present() or GQ.present()) and true or false
+end
+
+-- What was compared with the old choice is compared again: the lists and the quest rewards.
+function A.EngineChanged()
+    local C = ns.TrackerShare and ns.TrackerShare.C
+    if C then
+        if C.forgetUpgrades then C.forgetUpgrades() end
+        if C.queueRender then C.queueRender() end
+    end
+    if A.Shared and A.Shared.Invalidate then A.Shared.Invalidate(0) end
+    if ns.UpgradeWindow then ns.UpgradeWindow.Update() end
+    if A.Marks then A.Marks.Forget() end
+end
+
+-- The player's choice of who scores ("" = automatic: the first of Pawn, GearQuest, our own).
+function A.SetEngine(id)
+    A.Settings().engine = id
+    A.EngineChanged()
 end
 
 -- The scale in use, all scales of the engine, and the engine. The scale is nil when the engine has none.
@@ -289,7 +506,7 @@ end
 
 -- (asked by the tracker's title bar on every redraw: no list is built)
 function A.CanScore()
-    return (Pawn.present() or GQ.present()) and true or false
+    return (Pawn.present() or GQ.present() or QTP.present()) and true or false
 end
 
 ---------------------------------------------------------------------------
@@ -363,15 +580,16 @@ end
 
 -- worn[slot] = { score, itemID, invType } for what is equipped. Returns how much `item` (same fields) adds,
 -- the score it replaces and a note ("offhand": the off hand is left empty), or nil when it cannot go anywhere.
-function A.Compare(item, worn, dualWield)
+local function compare(item, worn, dualWield)
     local slots = SLOTS[item.invType]
     if not slots then return nil end
     local main = worn[16]
     local twoHanded = main and main.invType == "INVTYPE_2HWEAPON"
 
     if item.invType == "INVTYPE_2HWEAPON" then
-        local base = (main and main.score or 0) + (worn[17] and worn[17].score or 0)
-        return item.score - base, base
+        local off = worn[17]
+        local base = (main and main.score or 0) + (off and off.score + A.OffHandLoss(off.link) or 0)
+        return item.score - base, base, nil, main, worn[17]
     end
     local off = item.invType == "INVTYPE_WEAPONOFFHAND"
     if off and not dualWield then return nil end
@@ -379,23 +597,34 @@ function A.Compare(item, worn, dualWield)
     -- against the two-hander.
     if twoHanded then
         if slots[1] == 17 then return nil end
-        if slots[1] == 16 then return item.score - main.score, main.score, "offhand" end
+        if slots[1] == 16 then return item.score - main.score, main.score, "offhand", main end
     end
 
-    local base
+    local gain, base, replaced
     for i, slot in ipairs(slots) do
         if i == 1 or item.invType ~= "INVTYPE_WEAPON"
             or (dualWield and not (worn[slot] and A.HeldOnly(worn[slot]))) then
             local have = worn[slot]
+            local score = have and have.score or 0
+            local new = item.score
+            if slot == 17 then
+                new = new + A.OffHandLoss(item.link)
+                if have then score = score + A.OffHandLoss(have.link) end
+            end
             -- A second copy of the same ring, trinket or weapon can only replace the first one when it can never be
             -- had twice: a quest pays out once, and a unique item is worn once. One bought at auction may fill the
             -- other slot.
             if have and have.itemID == item.itemID and (item.questID or A.OneOnly(item.link)) then
-                return item.score - have.score, have.score
+                return new - score, score, nil, have
             end
-            local score = have and have.score or 0
-            if not base or score < base then base = score end
+            if not gain or new - score > gain then gain, base, replaced = new - score, score, have end
         end
     end
-    return item.score - base, base
+    return gain, base, nil, replaced
+end
+
+function A.Compare(item, worn, dualWield)
+    local delta, base, note, out1, out2 = compare(item, worn, dualWield)
+    if delta then delta = delta + A.HitCorrection(item, worn, out1, out2) end
+    return delta, base, note
 end

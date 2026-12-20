@@ -575,6 +575,26 @@ function C.setupWWTBridge()
             if dbError or type(npcID) ~= "number" then return false end
             return C.isNativeBoss(npcID)
         end,
+        -- For bag addons. Are Quest Tracker Pro's own weights the ones scoring? Second: is it to be shown on items?
+        UsesOwnScoring = function()
+            local marks = ns.Auction and ns.Auction.Marks
+            if not marks then return false, false end
+            return marks.Active()
+        end,
+        -- Is it an upgrade by those weights? To wear now, or with anyLevel also at a later level. true / false, or nil
+        -- when the item cannot be read yet. (An addon that draws the arrow sets `QTPArrowOwned` on its item buttons.)
+        IsUpgrade = function(link, anyLevel)
+            local marks = ns.Auction and ns.Auction.Marks
+            if not marks then return false end
+            local said = marks.Check(link)
+            if said == nil then return nil end
+            return (said and (said.pct or said.empty) and (anyLevel or not said.level)) and true or false
+        end,
+        -- Called when those answers may have changed (gear, level, talents, the choice of scoring).
+        OnUpgradesChanged = function(listener)
+            local marks = ns.Auction and ns.Auction.Marks
+            if marks and type(listener) == "function" then marks.OnChanged(listener) end
+        end,
         GetItemQuestInfo = getItemQuestInfo,
         GetDungeonQuests = getDungeonQuests,
         OpenQuestDetails = function(questID)

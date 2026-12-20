@@ -136,8 +136,11 @@ Every runtime `.lua` file is listed in `QuestTrackerPro.toc` order within its fo
 | `EasyTank/EasyTank.lua` | `ns.EasyTank`. Dungeon GPS frame, OpenMap/Blizzard dungeon map overlays, automatic boss kill tracking, click-to-edit route editor, `/dm` (`/dungeonmap`) command. |
 | `EasyTank/EasyTankShare.lua` | Shares learned dungeon quest NPC positions (`QTPSpot`) between party/guild members. |
 | `Auction/Score.lua` | `ns.Auction` (`A`). Adapter over `Pawn` and `GearQuestForever` scales (`WeighStats`, `Scorer`, `ScoreStore`). |
-| `Auction/Finder.lua` | Time-sliced AH item evaluator (full speed when UI visible, throttled in background, paused in combat). |
+| `Auction/Weights.lua` | `A.Weights`: stat weights per class and spec for the own "QTP" engine (`Score.lua`), the fallback without Pawn/GearQuest. |
+| `Auction/Marks.lua` | Score and upgrade % in item tooltips and arrows on the game's and bag addons' item buttons (`QuestTrackerProAPI` `IsUpgrade` for addons that draw their own), while the QTP scale is in use. |
+| `Auction/Finder.lua` | Time-sliced AH item evaluator (full speed when UI visible, throttled in background, paused in combat). Gear in the bags that can be worn raises the bar (`worn[slot].bag`); a fishing pole is no weapon to beat. With a two-hander worn, main hand + off hand sets are listed (`item.partner`, `A.Cost`), and rogue dagger conflicts are marked (`item.note`). |
 | `Auction/Sources.lua` | Adapts `AucAdvanced` (Auctioneer) and `TSM_API` into Auctionator-like database views when `Auctionator` is absent. |
+| `Auction/Scan.lua` | `A.Scan`. Own full scan (`ReplicateItems`, once per 15 min) for players without an auction addon or without prices; gear only, per realm and faction in `QuestTrackerProNodes.ahScan`. |
 | `Auction/Shared.lua` | `A.Shared`. Single background search job shared by `Tab.lua`, `UpgradeWindow.lua`, and `LevelUp.lua` (also pre-scans `level + 1` upgrades via `AheadFor`). |
 | `Auction/Tab.lua` | Adds the `"QTP Upgrades"` tab to the Auction House frame. |
 | `Auction/UpgradeWindow.lua` | `ns.UpgradeWindow`. Standalone 3-tab window (`slots`, `dungeons`, `trainer`) opened via the tracker title-bar arrow (`UpArrow`) or `QuestTrackerProUpgradeToggle` keybind. |

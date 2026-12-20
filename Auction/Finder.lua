@@ -1,5 +1,6 @@
 -- Quest Tracker Pro, auction upgrades: the search itself. Prices come from Auctionator's database, or without it from
--- Auctioneer or TradeSkillMaster (Sources.lua) - we never scan the auction house, at most we ask Auctionator to. The work runs in small slices and only while asked for.
+-- Auctioneer or TradeSkillMaster (Sources.lua), or from our own scan (Scan.lua) when none of them has any. The work runs
+-- in small slices and only while asked for.
 local _, ns = ...
 local A = ns.Auction
 
@@ -36,6 +37,12 @@ end
 
 function A.HasPriceSource()
     return A.HasAuctionator() or (A.OtherSource ~= nil and A.OtherSource() ~= nil)
+        or (A.Scan ~= nil and A.Scan.Supported())
+end
+
+-- A new scan can be asked for: Auctionator's, or our own without it.
+function A.CanScan()
+    return A.HasAuctionator() or (A.Scan ~= nil and A.Scan.Supported())
 end
 
 -- Auctionator counts its scan days from a fixed date.
@@ -43,7 +50,7 @@ local function today()
     local a = auctionator()
     local zero = a and a.Constants and a.Constants.SCAN_DAY_0
     if not zero then
-        if not database() and A.OtherSource and A.OtherSource() then return A.Day() end
+        if not database() and A.Day then return A.Day() end
         return nil
     end
     return math.floor((time() - zero) / 86400)
@@ -54,10 +61,12 @@ function A.HouseOpen()
     return house ~= nil and house:IsShown() and true or false
 end
 
--- Asks Auctionator for a new scan, as its own scan button does. False when it cannot right now.
+-- Asks Auctionator for a new scan, as its own scan button does; without it, scans ourselves. False when it cannot
+-- right now.
 function A.Refresh()
     local a = auctionator()
-    if not a or type(a.State) ~= "table" then return false end
+    if not a then return A.Scan ~= nil and A.HouseOpen() and A.Scan.Start() or false end
+    if type(a.State) ~= "table" then return false end
     -- (with the auction house closed Auctionator would start a scan that never ends)
     if not A.HouseOpen() then return false end
     local ok, started = pcall(function()
@@ -72,9 +81,17 @@ function A.Refresh()
     return ok and started or false
 end
 
--- Follows Auctionator's scan, whoever started it: listener(progress 0..1) while it runs, listener(nil) when it ends.
+-- What to say when Refresh said no with the auction house open.
+function A.RefreshProblem()
+    local wait = not auctionator() and A.Scan and A.Scan.Wait() or 0
+    if wait > 0 then return ns.L.AU_SCAN_SOON:format(math.ceil(wait / 60)) end
+    return ns.L.AU_REFRESH_FAILED
+end
+
+-- Follows Auctionator's scan (or our own), whoever started it: listener(progress 0..1) while it runs, listener(nil) when it ends.
 function A.WatchScan(listener)
     local a = auctionator()
+    if not a and A.Scan then A.Scan.Watch(listener) end
     local bus = a and a.EventBus
     if not bus then return end
     local events, names = {}, {}
@@ -203,6 +220,286 @@ local function scoreWorn(scorer, final)
 end
 
 ---------------------------------------------------------------------------
+-- What is already carried
+---------------------------------------------------------------------------
+-- The links of the gear in the bags.
+local function bagLinks()
+    local out = {}
+    local container = C_Container
+    if not (container and container.GetContainerNumSlots and container.GetContainerItemLink) then return out end
+    local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    for bag = 0, 4 do
+        for slot = 1, container.GetContainerNumSlots(bag) or 0 do
+            local link = container.GetContainerItemLink(bag, slot)
+            if link then
+                local _, _, _, invType = getInstant(link)
+                local slots = A.SLOTS[invType or ""]
+                if slots and slots[1] <= 18 then out[#out + 1] = link end
+            end
+        end
+    end
+    return out
+end
+
+-- Another value: gear came into or left the bags.
+function A.BagSignature()
+    local links = bagLinks()
+    table.sort(links) -- (only moved around is no change)
+    return table.concat(links, ",")
+end
+
+-- Puts a better item from the bags where it would be worn. A two-hander only takes the place of a two-hander, and a
+-- one-hander or off hand none while one is worn: the bags never change what kind of weapons the list is made for.
+local function place(best, item, worn, dual)
+    local slots = A.SLOTS[item.invType]
+    local twoHanded = worn[16] and worn[16].invType == "INVTYPE_2HWEAPON"
+    if slots[1] == 16 or slots[1] == 17 then
+        if (item.invType == "INVTYPE_2HWEAPON") ~= (twoHanded and true or false) then return end
+        if item.invType == "INVTYPE_WEAPONOFFHAND" and not dual then return end
+    end
+    local target, gain
+    for i, slot in ipairs(slots) do
+        local have = best[slot]
+        if i == 1 or item.invType ~= "INVTYPE_WEAPON" or (dual and not (have and A.HeldOnly(have))) then
+            -- (a unique item in the bags only ever replaces itself)
+            if have and have.itemID == item.itemID and A.OneOnly(item.link) then
+                target, gain = slot, item.score - have.score
+                break
+            end
+            local score, new = have and have.score or 0, item.score
+            if slot == 17 then
+                new = new + A.OffHandLoss(item.link)
+                if have then score = score + A.OffHandLoss(have.link) end
+            end
+            if not gain or new - score > gain then target, gain = slot, new - score end
+        end
+    end
+    if target and gain > 0 then best[target] = item end
+end
+
+-- What is worn, raised by the gear in the bags that could be worn at `level`: nothing worse than what is already
+-- carried is listed. An item from the bags has `.bag`.
+local function carriedGear(worn, scorer, level, pole)
+    local best, twoHander = {}, nil
+    for slot, have in pairs(worn) do best[slot] = have end
+    local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local canUse = ns.TrackerShare and ns.TrackerShare.C.canUse
+    local dual = dualWield()
+    for _, link in ipairs(bagLinks()) do
+        local itemID, _, _, invType = getInstant(link)
+        local name, _, _, _, required = getInfo(link)
+        if name and (required or 0) <= level then
+            local usable, training = true, nil
+            if canUse then usable, training = canUse(itemID, level) end
+            -- (searched ahead: the tooltip is red for the level alone)
+            if usable and not training and ((required or 0) > currentLevel() or A.Wearable(link)) then
+                local score = scorer(link)
+                if score and score > 0 then
+                    local item = { score = score, itemID = itemID, invType = invType, link = link, bag = true }
+                    -- (without the pole the hands are free: the carried two-hander is weighed against the pair below)
+                    if pole and invType == "INVTYPE_2HWEAPON" then
+                        if not twoHander or score > twoHander.score then twoHander = item end
+                    else
+                        place(best, item, worn, dual)
+                    end
+                end
+            end
+        end
+    end
+    if twoHander and twoHander.score > (best[16] and best[16].score or 0) + (best[17] and best[17].score or 0) then
+        best[16], best[17] = twoHander, nil
+    end
+    return best
+end
+
+local POLE_SUBCLASS, DAGGER_SUBCLASS = 20, 15
+
+local function weaponSubclass(link)
+    if not link then return nil end
+    local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local _, _, _, _, _, classID, subClassID = getInstant(link)
+    return classID == 2 and subClassID or nil
+end
+
+---------------------------------------------------------------------------
+-- A main hand and an off hand in place of a two-hander: neither may be worth it alone
+---------------------------------------------------------------------------
+local MAIN_HAND = { INVTYPE_WEAPON = true, INVTYPE_WEAPONMAINHAND = true }
+local OFF_HAND = { INVTYPE_SHIELD = true, INVTYPE_HOLDABLE = true, INVTYPE_WEAPONOFFHAND = true }
+local SHORTLIST = 12 -- of each hand, the strongest on sale (each one's tooltip is read)
+
+local function isMainHalf(invType) return MAIN_HAND[invType] == true end
+local function isOffHalf(invType, dual)
+    if invType == "INVTYPE_WEAPONOFFHAND" or invType == "INVTYPE_WEAPON" then return dual end
+    return OFF_HAND[invType] == true
+end
+
+-- What an item costs together with the other half of its set.
+function A.Cost(item)
+    return (item.price or 0) + (item.partner and item.partner.price or 0)
+end
+
+-- The sets that beat the two-hander (and any pair already in the bags): each is listed as the auction item that
+-- completes it, with `.partner`. halves = the one-hand and off-hand auctions that are no upgrade alone.
+local function addSets(job, halves, worn, scorer, level, dual, wearsIt)
+    local main = worn[16]
+    if not main or main.invType ~= "INVTYPE_2HWEAPON" then return end
+    local mains, offs, ownMain, ownOff = {}, {}, 0, 0
+    table.sort(halves, function(a, b)
+        if a.score ~= b.score then return a.score > b.score end
+        if a.price ~= b.price then return a.price < b.price end
+        return a.link < b.link
+    end)
+    local function take(list, item)
+        if #list < SHORTLIST and wearsIt(item) then list[#list + 1] = item end
+    end
+    for _, item in ipairs(halves) do
+        if isMainHalf(item.invType) then take(mains, item) end
+        if isOffHalf(item.invType, dual) then take(offs, item) end
+    end
+
+    -- (a weapon's score as it counts in the off hand)
+    local offScores = {}
+    local function asOff(half)
+        local score = offScores[half]
+        if not score then
+            score = half.score + A.OffHandLoss(half.link)
+            offScores[half] = score
+        end
+        return score
+    end
+
+    local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local canUse = ns.TrackerShare and ns.TrackerShare.C.canUse
+    local bagMains, bagOffs = {}, {}
+    for _, link in ipairs(bagLinks()) do
+        local itemID, _, _, invType = getInstant(link)
+        local name, _, quality, _, required, _, _, _, _, icon = getInfo(link)
+        if name and (required or 0) <= level and (isMainHalf(invType) or isOffHalf(invType, dual)) then
+            local usable, training = true, nil
+            if canUse then usable, training = canUse(itemID, level) end
+            local score = usable and not training and ((required or 0) > currentLevel() or A.Wearable(link))
+                and scorer(link)
+            if score and score > 0 then
+                local own = { itemID = itemID, invType = invType, link = link, shownLink = link, name = name,
+                    quality = quality, icon = icon, score = score, price = 0, bag = true, required = required }
+                if isMainHalf(invType) then
+                    bagMains[#bagMains + 1] = own
+                    ownMain = math.max(ownMain, score)
+                end
+                if isOffHalf(invType, dual) then
+                    bagOffs[#bagOffs + 1] = own
+                    ownOff = math.max(ownOff, asOff(own))
+                end
+            end
+        end
+    end
+    -- what there is to beat: the two-hander, or a pair that is already carried
+    local base = main.score
+    if ownMain > 0 and ownOff > 0 then base = math.max(base, ownMain + ownOff) end
+
+    local function fits(m, o)
+        if m.bag and o.bag then return false end
+        -- (one auction is one item, and a unique item is worn once)
+        if m.key and m.key == o.key then return false end
+        if m.itemID == o.itemID and A.OneOnly(m.link) then return false end
+        return m.score + asOff(o) - base > 0.001
+    end
+    local function record(item, other, off)
+        local set = {}
+        for k, v in pairs(item) do set[k] = v end
+        set.partner, set.note = other, "set"
+        set.delta = item.score + other.score - base + A.OffHandLoss(off.link)
+            + A.HitCorrection(item, worn, main, nil, other)
+        if set.delta <= 0.001 then return end
+        set.pct = base > 0 and set.delta / base or nil
+        job.found[#job.found + 1] = set
+    end
+    -- For each auction item: the partner that gains the most, and the cheapest one that still gains something.
+    local used = {}
+    local function pairUp(list, others, bagOthers, isMain)
+        for _, item in ipairs(list) do
+            local strongest, cheapest
+            local function consider(other)
+                local m, o = isMain and item or other, isMain and other or item
+                if not fits(m, o) then return end
+                local function worth(half) return isMain and asOff(half) or half.score end
+                if not strongest or worth(other) > worth(strongest)
+                    or (worth(other) == worth(strongest) and other.price < strongest.price) then strongest = other end
+                if not cheapest or other.price < cheapest.price
+                    or (other.price == cheapest.price and worth(other) > worth(cheapest)) then cheapest = other end
+            end
+            for _, other in ipairs(bagOthers) do consider(other) end
+            -- (a set of two auctions is listed once, under its main hand)
+            if isMain then for _, other in ipairs(others) do consider(other) end end
+            if strongest then
+                record(item, strongest, isMain and strongest or item)
+                used[item] = true
+                if cheapest ~= strongest then record(item, cheapest, isMain and cheapest or item) end
+            end
+        end
+    end
+    pairUp(mains, offs, bagOffs, true)
+    -- an off hand that completes a main hand already carried
+    local alone = {}
+    for _, item in ipairs(offs) do
+        if not used[item] then alone[#alone + 1] = item end
+    end
+    pairUp(alone, {}, bagMains, false)
+end
+
+---------------------------------------------------------------------------
+-- A rogue's strikes from behind need a dagger
+---------------------------------------------------------------------------
+local MUTILATE = { 399956, 1241582, 1241584 }
+local BACKSTAB_AMBUSH = { 53, 2589, 2590, 2591, 8721, 11279, 11280, 11281, 25300,
+    8676, 8724, 8725, 11267, 11268, 11269 }
+
+local function knowsAny(ids)
+    local known = (C_SpellBook and C_SpellBook.IsSpellKnown) or IsPlayerSpell
+    if not known then return false end
+    for _, id in ipairs(ids) do
+        local ok, yes = pcall(known, id)
+        if ok and yes == true then return true end
+    end
+    return false
+end
+
+-- Marks a weapon that would take a dagger out of a hand where an ability needs it. It stays listed.
+local function markDaggers(found, class, worn, dual)
+    if class ~= "ROGUE" or not worn[16] or weaponSubclass(worn[16].link) ~= DAGGER_SUBCLASS then return end
+    local mutilate = knowsAny(MUTILATE)
+    if not mutilate and not knowsAny(BACKSTAB_AMBUSH) then return end
+    for _, item in ipairs(found) do
+        local kind = weaponSubclass(item.link)
+        if kind and kind ~= DAGGER_SUBCLASS and (MAIN_HAND[item.invType] or item.invType == "INVTYPE_2HWEAPON"
+            or (mutilate and item.invType == "INVTYPE_WEAPONOFFHAND")) then
+            local off = item.invType == "INVTYPE_WEAPON" and dual and not mutilate
+                and A.WornFor(item, worn) ~= worn[16]
+            if not off and item.note ~= "set" then item.note = "dagger" end
+        end
+    end
+end
+
+-- What a row's warning or remark says, or nil.
+function A.NoteText(item)
+    if item.note == "offhand" then return ns.L.AU_OFFHAND_EMPTY end
+    if item.note == "dagger" then return ns.L.AU_NEEDS_DAGGER end
+    if item.note == "set" and item.partner then return ns.L.AU_SET:format(item.partner.name) end
+    return nil
+end
+
+-- The tooltip's line about the other half of a set.
+function A.SetText(item)
+    local other = item.partner
+    if not other then return nil end
+    if other.bag then return ns.L.AU_SET_TIP_BAG:format(other.name) end
+    return ns.L.AU_SET_TIP:format(other.name, ns.FormatMoney(math.floor(other.price + 0.5)))
+end
+
+---------------------------------------------------------------------------
 -- What is kept between searches
 ---------------------------------------------------------------------------
 -- The database holds everything that was ever on sale; only a small part of it can be worn. What each key is, is
@@ -229,8 +526,10 @@ function A.Reprice(list)
     local db = database()
     if not db then return end
     for _, item in ipairs(list or {}) do
-        local entry = item.key and db[item.key]
-        if entry and (entry.m or 0) > 0 then item.price = entry.m end
+        for _, half in ipairs({ item, item.partner }) do
+            local entry = half.key and db[half.key]
+            if entry and (entry.m or 0) > 0 then half.price = entry.m end
+        end
     end
 end
 
@@ -275,8 +574,16 @@ function A.Key()
     local scale, _, engine = A.Scale()
     if not scale then return "" end
     local weights = engine.stamp and engine.stamp(scale.id) or ""
-    return engine.id .. "/" .. scale.id .. "/" .. UnitLevel("player") .. "/" .. weights
+    return engine.id .. "/" .. scale.id .. "/" .. UnitLevel("player") .. "/" .. A.Ahead() .. "/" .. weights
 end
+
+-- How many levels ahead the player wants the lists for (0..10).
+function A.Ahead()
+    local n = math.floor(tonumber(A.Settings().ahead) or 0)
+    return math.max(0, math.min(10, n))
+end
+
+A.LOOK_AHEAD = 10 -- levels beyond the list's whose upgrades are still found, to say when a slot's next one comes
 
 local IC_WEAPON, IC_ARMOR, IC_PROJECTILE, IC_QUIVER = 2, 4, 6, 11
 -- Ranged weapon subclass -> the ammo it shoots (projectile subclass) and the quiver or pouch for it.
@@ -430,7 +737,7 @@ local function neverWearable(kind, class, level, heaviest, wields)
 end
 
 -- True when current gear or ammo type already rules out `item` without reading or scoring it.
-local function cannotEquipNow(item, class, have, dual, twoHanded)
+local function cannotEquipNow(item, class, have, dual)
     if item.extra then
         if item.extra == "quiver" then
             return class ~= "HUNTER" or not have.shoots or item.subClassID ~= have.shoots[2]
@@ -440,17 +747,34 @@ local function cannotEquipNow(item, class, have, dual, twoHanded)
         return false
     end
     if item.invType == "INVTYPE_WEAPONOFFHAND" and not dual then return true end
-    if twoHanded then
-        local slots = A.SLOTS[item.invType]
-        if slots and slots[1] == 17 then return true end
-    end
     return false
+end
+
+-- Auctionator's database; without it our own scan of the last day, else what another addon has, else our older scan.
+local lastSource -- whose prices the kept scan day and keys are from
+local function choose(pause)
+    local db = database()
+    if db then return db, "auctionator" end
+    local own, at
+    if A.Scan then own, at = A.Scan.Database() end
+    if own and time() - at < 86400 then return own, "own" end
+    local other = A.OtherDatabase and A.OtherDatabase(pause)
+    if other and next(other) then return other, "other" end
+    if own then return own, "own" end
+    -- (an empty table: no prices yet, which a scan of ours can change)
+    return other or (A.Scan and A.Scan.Supported() and {}) or nil, "none"
+end
+
+local function prices(pause)
+    local db, source = choose(pause)
+    if lastSource and lastSource ~= source then A.Forget() end
+    lastSource = source
+    return db
 end
 
 -- The job runs as a coroutine: `pause` hands the frame back once the slice is used up.
 local function run(job, pause)
-    local db = database()
-    if not db and A.OtherDatabase then db = A.OtherDatabase(pause) end
+    local db = prices(pause)
     if not db and not job.quests then return "no_source" end
     db = db or {}
     local scorer = A.Scorer()
@@ -514,7 +838,7 @@ local function run(job, pause)
                 and not never(kind) and (class == "HUNTER" or not hunterOnly) then
                 local link = "item:" .. id
                 if suffix then
-                    link = bonus[suffix] and (link .. "::::::::::::1:" .. bonus[suffix]) or nil
+                    link = entry.l or bonus[suffix] and (link .. "::::::::::::1:" .. bonus[suffix]) or nil
                 end
                 if link then
                     candidates[#candidates + 1] = { key = key, itemID = id, suffix = suffix, link = link, price = entry.m,
@@ -576,6 +900,10 @@ local function run(job, pause)
         if job.held then job.held, started = nil, GetTime() end
         worn = scoreWorn(scorer, GetTime() - started > WAIT_FOR_ITEM)
     end
+    -- (a fishing pole is no weapon to beat: the carried weapons are)
+    local pole = worn[16] and weaponSubclass(worn[16].link) == POLE_SUBCLASS
+    if pole then worn[16] = nil end
+    worn = carriedGear(worn, scorer, level, pole)
     job.worn = worn
     local have = carried(class)
 
@@ -586,7 +914,13 @@ local function run(job, pause)
     local twoHanded = worn[16] and worn[16].invType == "INVTYPE_2HWEAPON"
     local canUse = ns.TrackerShare and ns.TrackerShare.C.canUse
     job.scoring = true -- from here done and total say how far the search is
+    local horizon = math.min(level + A.LOOK_AHEAD, 60)
     local todo, total, done = candidates, #candidates, 0
+    local halves = {} -- while a two-hander is worn: what could be half of a set in its place
+    local function isHalf(item)
+        return twoHanded and not (item.questID or item.boss or item.extra)
+            and (isMainHalf(item.invType) or isOffHalf(item.invType, dual))
+    end
     local deadline -- counted from the last time an item arrived
     local misses = 0
     local baseState = {} -- itemID -> true (wearable at level) | false (unwearable) | "silent"
@@ -612,7 +946,7 @@ local function run(job, pause)
         local waiting, unready, steps = {}, {}, 0
         for _, item in ipairs(todo) do
             steps = steps + 1
-            if cannotEquipNow(item, class, have, dual, twoHanded) then
+            if cannotEquipNow(item, class, have, dual) then
                 done = done + 1
                 if steps % 32 == 0 then maybePause() end
             else
@@ -620,13 +954,13 @@ local function run(job, pause)
                 local known = not item.extra and scored[item.link]
                 item.score = known or nil
                 local gain = known and A.Compare(item, worn, dual)
-                if known and (not gain or gain <= 0.001) then
+                if known and (not gain or gain <= 0.001) and not isHalf(item) then
                     done = done + 1
                     if steps % 32 == 0 then maybePause() end
                 else
                     local id = item.itemID
                     local base = baseState[id]
-                    if base == nil and (levels[id] or 0) > level then
+                    if base == nil and (levels[id] or 0) > math.max(level, horizon) then
                         base = false
                         baseState[id] = base
                     end
@@ -662,8 +996,10 @@ local function run(job, pause)
                             else
                                 levels[id] = required
                                 local usable, training = true, nil
-                                if canUse and not item.extra then usable, training = canUse(id, level) end
-                                base = (required or 0) <= level and usable and not training
+                                if canUse and not item.extra then
+                                    usable, training = canUse(id, math.max(level, required or 0))
+                                end
+                                base = (required or 0) <= math.max(level, horizon) and usable and not training
                                 baseState[id] = base
                             end
                         end
@@ -710,7 +1046,13 @@ local function run(job, pause)
                                     item.name, item.quality, item.icon, item.required = name, quality, icon, required
                                     item.shownLink = item.suffix and item.link or link
                                     local into = (item.questID or item.boss) and job.questFound or job.found
+                                    -- (not yet wearable at the list's level: only says when the slot's next one comes)
+                                    if (required or 0) > level then into = job.later end
                                     into[#into + 1] = item
+                                elseif item.score and item.score > 0 and isHalf(item) and (required or 0) <= level then
+                                    item.name, item.quality, item.icon, item.required = name, quality, icon, required
+                                    item.shownLink = item.suffix and item.link or link
+                                    halves[#halves + 1] = item
                                 end
                                 maybePause()
                             end
@@ -732,6 +1074,12 @@ local function run(job, pause)
     for id in pairs(missed) do silent[id] = (silent[id] or 0) + 1 end
     -- (late: still worth waiting for; unread: everything that could not be looked at)
     job.late, job.unread = #todo, #todo + lost
+    if twoHanded then
+        addSets(job, halves, worn, scorer, level, dual, function(item)
+            return (item.required or 0) > currentLevel() or wears(item.link)
+        end)
+    end
+    markDaggers(job.found, class, worn, dual)
     return "done"
 end
 
@@ -778,7 +1126,7 @@ end
 -- combat; job.background = false hurries it up.
 function A.Find(onProgress, onDone, opts)
     A.Cancel()
-    local this = { found = {}, questFound = {}, level = opts and opts.level, quests = opts and opts.quests, reuse = opts and opts.reuse, done = 0, total = 0,
+    local this = { found = {}, questFound = {}, later = {}, level = opts and opts.level, quests = opts and opts.quests, reuse = opts and opts.reuse, done = 0, total = 0,
         onProgress = onProgress, onDone = onDone, slice = 0, background = opts and opts.background or nil }
     local function pause(done, total, wait)
         this.done, this.total = done, total
@@ -815,7 +1163,7 @@ local HANDS_ONE = { INVTYPE_WEAPON = true, INVTYPE_WEAPONMAINHAND = true, INVTYP
 local VALUE_MIN_SHARE = 0.25 -- "best value" must bring at least this share of the slot's biggest upgrade
 
 local function passes(item, opts)
-    if opts.maxPrice and item.price > opts.maxPrice then return false end
+    if opts.maxPrice and A.Cost(item) > opts.maxPrice then return false end
     -- An empty slot has no percentage and always counts.
     if opts.minGain and opts.minGain > 0 and item.pct and item.pct * 100 < opts.minGain then return false end
     if opts.armorOnly and item.classID == 4 and item.invType ~= "INVTYPE_CLOAK" and item.subClassID
@@ -829,7 +1177,7 @@ end
 
 local function better(a, b)
     if a.delta ~= b.delta then return a.delta > b.delta end
-    if a.price ~= b.price then return a.price < b.price end
+    if A.Cost(a) ~= A.Cost(b) then return A.Cost(a) < A.Cost(b) end
     return a.link < b.link
 end
 
@@ -861,9 +1209,9 @@ function A.Rows(found, opts)
             -- Sorted by gain: an item stays only if it is cheaper than everything that gains more.
             local kept, cheapest = {}, math.huge
             for _, item in ipairs(g.items) do
-                if item.price < cheapest then
+                if A.Cost(item) < cheapest then
                     kept[#kept + 1] = item
-                    cheapest = item.price
+                    cheapest = A.Cost(item)
                 end
             end
             g.items = kept
@@ -873,7 +1221,7 @@ function A.Rows(found, opts)
         local value
         for _, item in ipairs(g.items) do
             if item.delta >= best.delta * VALUE_MIN_SHARE
-                and (not value or item.price / item.delta < value.price / value.delta) then
+                and (not value or A.Cost(item) / item.delta < A.Cost(value) / value.delta) then
                 value = item
             end
         end
@@ -912,7 +1260,9 @@ function A.WornFor(item, worn)
     local slots = A.SLOTS[item.invType]
     -- (a two-hander is what a one-hand weapon is measured against: the empty off hand is not "nothing worn")
     local main = worn and worn[16]
-    if slots and slots[1] == 16 and main and main.invType == "INVTYPE_2HWEAPON" then return main end
+    if slots and (slots[1] == 16 or slots[1] == 17) and main and main.invType == "INVTYPE_2HWEAPON" then
+        return main
+    end
     local low
     for i, slot in ipairs(slots or {}) do
         if i == 1 or item.invType ~= "INVTYPE_WEAPON" or (CanDualWield and CanDualWield()) then
@@ -929,7 +1279,8 @@ end
 -- What an auction item really costs once the gear it replaces (`have`, and the off hand a two-hander takes off) is
 -- sold or disenchanted: that price, what comes back and how ("vendor" or "disenchant"). Nil when nothing comes back.
 function A.RealCost(item, have, worn)
-    if item.questID or item.boss or item.extra or not item.price or not have then return nil end
+    -- (an item from the bags is not the one a purchase would take off)
+    if item.questID or item.boss or item.extra or not item.price or not have or have.bag then return nil end
     local back, source = ns.SalvageValue(have.link)
     local off = item.invType == "INVTYPE_2HWEAPON" and worn and worn[17]
     if off and off ~= have then
@@ -937,7 +1288,7 @@ function A.RealCost(item, have, worn)
         if more then back, source = (back or 0) + more, source or how end
     end
     if not back then return nil end
-    return item.price - back, back, source
+    return A.Cost(item) - back, back, source
 end
 
 -- The line a tooltip says it with.
@@ -946,6 +1297,30 @@ function A.RealCostText(item, have, worn)
     if not net then return nil end
     local text = source == "disenchant" and ns.L.AU_NET_TIP_DE or ns.L.AU_NET_TIP_VENDOR
     return text:format(ns.FormatMoney(math.floor(back)), ns.FormatMoney(math.floor(math.max(0, net) + 0.5)))
+end
+
+-- For the slots with nothing to list: group -> { from = the cheapest price over the limit } or
+-- { level = the level the next upgrade needs }.
+function A.Hints(found, later, opts)
+    local listed, hints = {}, {}
+    for _, g in ipairs(A.Rows(found, opts)) do listed[g.group] = true end
+    for _, item in ipairs(found) do
+        local group = A.Group(item.invType)
+        if not listed[group] and opts.maxPrice and A.Cost(item) > opts.maxPrice then
+            local hint = hints[group] or {}
+            hints[group] = hint
+            if not hint.from or A.Cost(item) < hint.from then hint.from = A.Cost(item) end
+        end
+    end
+    for _, item in ipairs(later or {}) do
+        local group = A.Group(item.invType)
+        if not listed[group] and not (hints[group] and hints[group].from) and item.required then
+            local hint = hints[group] or {}
+            hints[group] = hint
+            if not hint.level or item.required < hint.level then hint.level = item.required end
+        end
+    end
+    return hints
 end
 
 -- The upgrade window's picture: per slot the auction's biggest upgrade, its best value (nil when the same item), the

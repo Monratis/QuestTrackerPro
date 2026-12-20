@@ -1,0 +1,308 @@
+-- Quest Tracker Pro, upgrades: a scan of our own, for players without an auction addon (or whose addon has no prices).
+-- The whole house comes in one answer (C_AuctionHouse.ReplicateItems, allowed once in 15 minutes) with the exact link
+-- of every auction, random suffixes included. Only gear, quivers and ammo are kept, the cheapest buyout each, per realm
+-- and faction, account wide (QuestTrackerProNodes.ahScan).
+--
+-- Cost: nothing until a scan is asked for; its answer is read a few milliseconds per frame.
+local _, ns = ...
+local A = ns.Auction
+
+local Scan = {}
+A.Scan = Scan
+
+local COOLDOWN = 15 * 60
+-- The answer comes in parts, over a minute or so on a full house, and its first event only after some 20 seconds: the
+-- rows are read once their count has stood still, at the latest MAX_RECEIVE seconds after the first one.
+local NO_ANSWER = 40    -- seconds the server is given to send its first rows
+local COUNT_EVERY = 1
+local SETTLED = 3       -- looks in a row with the same count
+local MAX_RECEIVE = 120
+local LOAD_WAIT = 8   -- seconds without a new item before the rest is left out
+local RETRY_EVERY = 0.2
+local BUDGET_MS = 8
+local ASKS_PER_FRAME = 20 -- items asked of the server per frame: thousands at once stall the game
+local KEEP_HOUSES = 30 * 86400 -- a realm and faction not scanned for this long is dropped
+local GEAR_CLASS = { [2] = true, [4] = true, [6] = true, [11] = true } -- weapon, armor, projectile, quiver
+
+local listeners = {}
+local run -- the scan in progress: { since, before, answered, first, look, count, same, n, i, p, items, pending, ... }
+local driver
+local built, builtFrom -- the database made last, and the saved scan it was made from
+
+function Scan.Supported()
+    local AH = C_AuctionHouse
+    return AH ~= nil and AH.ReplicateItems ~= nil and AH.GetNumReplicateItems ~= nil
+        and AH.GetReplicateItemInfo ~= nil and AH.GetReplicateItemLink ~= nil
+end
+
+local function account(create)
+    local db = rawget(_G, "QuestTrackerProNodes")
+    if type(db) ~= "table" then
+        if not create then return nil end
+        db = {}
+        QuestTrackerProNodes = db
+    end
+    if type(db.ahScan) ~= "table" then
+        if not create then return nil end
+        db.ahScan = {}
+    end
+    return db.ahScan
+end
+
+local function house()
+    return (GetRealmName and GetRealmName() or "?") .. "-" .. (UnitFactionGroup and UnitFactionGroup("player") or "?")
+end
+
+local function saved()
+    local all = account()
+    local mine = all and all[house()]
+    return type(mine) == "table" and type(mine.items) == "table" and type(mine.at) == "number" and mine or nil
+end
+
+-- The suffix and the bonus IDs a link carries, or nil without a link.
+local function variant(link)
+    local body = type(link) == "string" and link:match("item:([%-%d:]*)")
+    if not body then return nil end
+    local fields = {}
+    for field in (body .. ":"):gmatch("([^:]*):") do fields[#fields + 1] = field end
+    -- (1: the item, 7: the suffix, 13: how many bonus IDs, then the IDs)
+    local bonuses = {}
+    for i = 1, tonumber(fields[13]) or 0 do
+        local bonus = tonumber(fields[13 + i])
+        if bonus then bonuses[#bonuses + 1] = bonus end
+    end
+    return tonumber(fields[7]) or 0, bonuses
+end
+
+-- False when `live` (an auction's link) is another variant than `wanted` (the link that was scored): two suffixes can
+-- share a name ("of Intellect"). Every bonus of the wanted link has to be on the live one.
+function Scan.SameVariant(wanted, live)
+    local suffix, bonuses = variant(wanted)
+    local liveSuffix, liveBonuses = variant(live)
+    if not suffix or not liveSuffix then return true end
+    if suffix ~= liveSuffix then return false end
+    local has = {}
+    for _, bonus in ipairs(liveBonuses) do has[bonus] = true end
+    for _, bonus in ipairs(bonuses) do
+        if not has[bonus] then return false end
+    end
+    return true
+end
+
+-- The key an auction is kept under and the link it is scored by. "123" for a plain item, else
+-- "gr:123:v<suffixID>x<bonus>x<bonus>".
+function Scan.Key(link, itemID)
+    local suffix, bonuses = variant(link)
+    if not suffix then return tostring(itemID) end
+    local parts = { tostring(math.abs(suffix)) }
+    for i, bonus in ipairs(bonuses) do parts[i + 1] = tostring(bonus) end
+    if suffix == 0 and #parts == 1 then return tostring(itemID) end
+    -- (old suffixes are negative numbers: "n" marks one, a key holds letters and digits only)
+    return "gr:" .. itemID .. ":" .. (suffix < 0 and "n" or "v") .. table.concat(parts, "x")
+end
+
+function Scan.Link(itemID, token)
+    local sign, rest = token:match("^([nv])([%dx]+)$")
+    if not sign then return nil end
+    local numbers = {}
+    for n in rest:gmatch("%d+") do numbers[#numbers + 1] = n end
+    local fields = { tostring(itemID), "", "", "", "", "", "", "", "", "", "", "", "" }
+    if numbers[1] ~= "0" then fields[7] = (sign == "n" and "-" or "") .. numbers[1] end
+    fields[13] = tostring(#numbers - 1)
+    for i = 2, #numbers do fields[#fields + 1] = numbers[i] end
+    return "item:" .. table.concat(fields, ":")
+end
+
+-- The last scan in the shape of Auctionator's database (each entry also carries its link, .l), and its time.
+function Scan.Database()
+    local mine = saved()
+    if not mine then return nil end
+    if builtFrom ~= mine.items then
+        local db, history = {}, { [tostring(math.floor(mine.at / 86400))] = true }
+        for key, price in pairs(mine.items) do
+            local id, token = key:match("^gr:(%d+):(%w+)$")
+            db[key] = { m = price, h = history, l = id and Scan.Link(tonumber(id), token) or nil }
+        end
+        built, builtFrom = db, mine.items
+    end
+    return built, mine.at
+end
+
+-- Seconds until the server allows the next full scan.
+function Scan.Wait()
+    local all = account()
+    local tried = all and all.tried
+    if not tried then return 0 end
+    return math.max(0, tried + COOLDOWN - time())
+end
+
+-- The server's answer has been read; only item data is still loading, which a search or a buy does not disturb.
+function Scan.ServerDone()
+    return run ~= nil and run.left ~= nil
+end
+
+-- listener(progress 0..1) while a scan runs, listener(nil, completed) when it ends.
+function Scan.Watch(listener)
+    listeners[#listeners + 1] = listener
+end
+
+local function tell(progress, completed)
+    for _, listener in ipairs(listeners) do listener(progress, completed) end
+end
+
+local function finish(completed)
+    local this = run
+    if not this then return end
+    run = nil
+    driver:UnregisterAllEvents()
+    driver:Hide()
+    -- (an empty answer says nothing: the prices there were are kept)
+    completed = completed and this.found > 0
+    if completed then
+        local all, now = account(true), time()
+        for name, old in pairs(all) do
+            if type(old) == "table" and now - (old.at or 0) > KEEP_HOUSES then all[name] = nil end
+        end
+        all[house()] = { at = now, items = this.items }
+        built, builtFrom = nil, nil
+    end
+    tell(nil, completed)
+end
+
+local function keep(this, index, itemID, final)
+    local AH = C_AuctionHouse
+    local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, _, complete = AH.GetReplicateItemInfo(index)
+    local link = AH.GetReplicateItemLink(index)
+    -- (the list can change under us, when another addon asks for it again)
+    if not link or not buyout or buyout <= 0 or (not complete and not final) then return false end
+    local key = Scan.Key(link, itemID)
+    local each = math.floor(buyout / math.max(1, count or 1))
+    local have = this.items[key]
+    if not have or each < have then this.items[key] = each end
+    this.found = this.found + 1
+    return true
+end
+
+local function read(this, index)
+    local AH = C_AuctionHouse
+    local _, _, _, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, itemID = AH.GetReplicateItemInfo(index)
+    if not itemID or not buyout or buyout <= 0 then return end
+    -- (the player's own auctions are not something to buy)
+    if owner and UnitName and owner == UnitName("player") then return end
+    local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local classID = select(6, getInstant(itemID))
+    if not GEAR_CLASS[classID or -1] then return end
+    if keep(this, index, itemID) then return end
+    this.pending[#this.pending + 1] = { index, itemID }
+end
+
+-- One frame's share of the items the client did not have yet: each is asked for once, and swept until it is there.
+local function load(this, started)
+    if not this.left then this.left, this.p = {}, 1 end
+    if this.p == 1 then
+        if this.retry and GetTime() < this.retry then return end
+        this.late = GetTime() - this.since >= LOAD_WAIT
+    end
+    local asks = 0
+    while this.p <= #this.pending do
+        local wanted = this.pending[this.p]
+        local itemID = wanted[2]
+        if keep(this, wanted[1], itemID, this.late) then
+            if not this.late then this.since = GetTime() end
+        elseif not this.late then
+            this.left[#this.left + 1] = wanted
+            if not this.asked[itemID] and asks < ASKS_PER_FRAME and C_Item and C_Item.RequestLoadItemDataByID then
+                this.asked[itemID] = true
+                asks = asks + 1
+                C_Item.RequestLoadItemDataByID(itemID)
+                this.since = GetTime()
+            end
+        end
+        this.p = this.p + 1
+        if this.p % 50 == 0 and debugprofilestop() - started >= BUDGET_MS then return end
+    end
+    this.pending, this.left, this.p = this.left, {}, 1
+    this.retry = GetTime() + RETRY_EVERY
+    if #this.pending == 0 then finish(true) end
+end
+
+-- Waits for the whole answer: the rows count up while it comes.
+local function receive(this)
+    local now = GetTime()
+    if this.look and now < this.look then return end
+    this.look = now + COUNT_EVERY
+    local count = C_AuctionHouse.GetNumReplicateItems() or 0
+    -- (rows of an earlier scan the client still holds are no answer)
+    if count > 0 and (this.answered or count ~= this.before) then
+        if not this.first then
+            this.first = now
+            -- (only an answered request counts against the 15 minutes: an ignored one may be tried again)
+            account(true).tried = time()
+        end
+        this.same = count == this.count and this.same + 1 or 0
+        this.count = count
+        if this.same >= SETTLED or now - this.first >= MAX_RECEIVE then
+            this.n, this.i = count, 0
+        else
+            tell(math.min(0.1, (now - this.first) / 600))
+        end
+    elseif not this.first and now - this.since >= NO_ANSWER then
+        finish(false)
+    end
+end
+
+local function advance(this)
+    if not this.n then return receive(this) end
+    local started = debugprofilestop()
+    if this.i < this.n then
+        while this.i < this.n do
+            read(this, this.i)
+            this.i = this.i + 1
+            if this.i % 50 == 0 and debugprofilestop() - started >= BUDGET_MS then break end
+        end
+        this.since = GetTime()
+        tell(0.1 + 0.85 * this.i / this.n)
+        return
+    end
+    load(this, started)
+end
+
+local function step()
+    local this = run
+    if not this then return end
+    local ok, err = pcall(advance, this)
+    -- (never left "scanning" for good, nor failing every frame)
+    if not ok then
+        finish(false)
+        if geterrorhandler then geterrorhandler()(err) end
+    end
+end
+
+local function onEvent(_, event)
+    local this = run
+    if not this then return end
+    if event == "AUCTION_HOUSE_CLOSED" then
+        finish(false)
+    elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
+        this.answered = true
+    end
+end
+
+-- Starts a scan. False when it cannot now: no such API, one is running, or too soon after the last. The auction house
+-- has to be open (the caller checks).
+function Scan.Start()
+    if run or not Scan.Supported() or Scan.Wait() > 0 then return false end
+    if not driver then
+        driver = CreateFrame("Frame")
+        driver:SetScript("OnUpdate", step)
+        driver:SetScript("OnEvent", onEvent)
+    end
+    run = { since = GetTime(), before = C_AuctionHouse.GetNumReplicateItems() or 0, same = 0, items = {},
+        pending = {}, asked = {}, found = 0 }
+    driver:RegisterEvent("REPLICATE_ITEM_LIST_UPDATE")
+    driver:RegisterEvent("AUCTION_HOUSE_CLOSED")
+    driver:Show()
+    tell(0)
+    C_AuctionHouse.ReplicateItems()
+    return true
+end

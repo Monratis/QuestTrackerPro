@@ -337,6 +337,40 @@ do
         return nil
     end
 
+    -- Who scores (Auction/Score.lua): nil or "pawn" is Pawn's own upgrade check, else we compare by that scorer.
+    local function scoringEngine()
+        local A = ns.Auction
+        local engine = A and A.Engine and A.Engine()
+        return engine and engine.id or nil, engine and engine.name
+    end
+
+    -- An upgrade by GearQuest's or our own weights: pct, empty.
+    local function scoredUpgrade(link)
+        local A = ns.Auction
+        local scorer = A.Scorer()
+        local instant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+        if not (scorer and instant and GetInventoryItemLink) then return nil end
+        local itemID, _, _, invType = instant(link)
+        local score = scorer(link)
+        if not score or score <= 0 then return nil end
+        local worn = {}
+        for slot = 1, 18 do
+            local have = GetInventoryItemLink("player", slot)
+            local id, kind, classID, subClassID, _
+            if have then id, _, _, kind, _, classID, subClassID = instant(have) end
+            -- (a fishing pole in hand is not the weapon to beat)
+            if have and not (slot == 16 and classID == 2 and subClassID == 20) then
+                worn[slot] = { score = scorer(have) or 0, itemID = id, invType = kind, link = have }
+            end
+        end
+        local delta, base = A.Compare({ itemID = itemID, invType = invType, link = link, score = score,
+            questID = true }, worn, -- (a quest pays out once: a ring already worn is only replaced by itself)
+            CanDualWield and CanDualWield())
+        if not delta or delta <= 0.001 then return nil end
+        if base <= 0 then return nil, true end
+        return delta / base
+    end
+
     -- { pct = Pawn's best upgrade (0.15 = 15%), empty = fills an empty slot, gq = GearQuest marks it } or nil.
     function C.upgrade(itemID)
         local u = cache[itemID]
@@ -353,8 +387,12 @@ do
             cache[itemID] = false
             return nil
         end
-        local pct, empty, scale, existing
-        if PawnGetItemData and PawnIsItemAnUpgrade then
+        local pct, empty, scale, existing, by
+        local engine, engineName = scoringEngine()
+        if engine and engine ~= "pawn" then
+            pct, empty = scoredUpgrade(link)
+            by = engineName
+        elseif PawnGetItemData and PawnIsItemAnUpgrade then
             local item = call(PawnGetItemData, link)
             if item then
                 local info = call(PawnIsItemAnUpgrade, item)
@@ -371,13 +409,13 @@ do
             end
         end
         -- GearQuest's list: its top picks per slot from the hunt list, kept only while they beat what is worn.
-        local gq = _G.GearQuest
+        local gq = engine ~= "qtp" and _G.GearQuest -- (our own weights: GearQuest is not asked)
         local ind = type(gq) == "table" and gq.Indicator
         local gqKnown = ind and ind.IsUpgradeItem and type(ind.upgradeItems) == "table" and next(ind.upgradeItems) ~= nil
         local gqUp = gqKnown and call(ind.IsUpgradeItem, ind, itemID) == true or false
         local needsTrain = trainSubClass ~= nil
         u = (pct or empty or gqUp) and { pct = pct, empty = empty, gq = gqUp, gqKnown = gqKnown and true or false,
-            scale = scale, existing = existing, link = link,
+            scale = scale, existing = existing, link = link, by = by,
             needsTrain = needsTrain, trainSubClass = trainSubClass, trainSkill = trainSkill } or false
         cache[itemID] = u
         return u or nil
@@ -399,7 +437,7 @@ do
     local GQ_BADGE = " |cffffd100GQ|r"
     function C.upgradeText(u, plain)
         if not u then return nil end
-        local a = (not plain and PawnGetItemData) and ARROW_UP or ""
+        local a = (not plain and not u.by and PawnGetItemData) and ARROW_UP or ""
         local text
         if u.empty then
             text = a .. L.QT_UP_EMPTY
@@ -747,7 +785,7 @@ do
         local out = {}
         local own, r = C.bestUpgrade(id)
         if own then
-            local src = (own.pct or own.empty) and "Pawn" or (own.gq and "GearQuest" or "Pawn")
+            local src = (own.pct or own.empty) and (own.by or "Pawn") or (own.gq and "GearQuest" or "Pawn")
             out[#out + 1] = { L.QT_WORTH_REWARD:format(r.name or itemName(r.itemID), C.upgradeText(own), src),
                 own.needsTrain and C.shop or (C.upgradeBig(own) and C.done or C.text) }
             if own.needsTrain then

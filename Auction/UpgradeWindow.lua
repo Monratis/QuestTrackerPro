@@ -30,6 +30,7 @@ local frame, head, body, content, rows = nil, nil, nil, nil, {}
 -- (copies of the shared search, taken before drawing: see Shared.lua)
 local found, questFound, worn, age, noPrices, problem, job
 local scanning, moneyQueued = false, false
+local partial = false -- the list shows what the first search has found so far
 local scanned = 0 -- how far Auctionator's scan is, 0..1
 local PROGRESS_EVERY = 0.25 -- seconds between two pictures of how far the search is
 local painted = 0
@@ -107,7 +108,10 @@ local function sync()
     found, questFound, worn, age, problem = S.found, S.questFound, S.worn, S.age, S.problem
     job, scanning = S.job, S.scanning or false
     scanned = S.scanned or 0
-    noPrices = found ~= nil and (not A.HasPriceSource() or S.empty)
+    -- (the first search: what it has found so far is shown while it goes on)
+    partial = (not found or S.empty) and job ~= nil and job.found ~= nil and #job.found > 0
+    if partial then found, questFound, worn, age = job.found, job.questFound, job.worn, job.age end
+    noPrices = not partial and found ~= nil and (not A.HasPriceSource() or S.empty)
 end
 
 local function questName(id)
@@ -158,6 +162,7 @@ local GEAR = {
 -- The picks of every gear slot; a slot without any says what is worn there. Ammo and bags follow, only with picks.
 local function allSlots()
     local picks, byGroup, out = A.Picks(found or {}, questFound or {}, filters()), {}, {}
+    local hints = A.Hints and A.Hints(found or {}, A.Shared.later, filters()) or {}
     for _, slot in ipairs(picks) do byGroup[slot.group] = slot end
     for _, gear in ipairs(GEAR) do
         local group, id, empty = gear[1], gear[2], gear[3]
@@ -173,7 +178,7 @@ local function allSlots()
             else
                 have = worn and worn[id]
             end
-            slot = { group = group, none = { have = have, empty = empty } }
+            slot = { group = group, none = { have = have, empty = empty, next = hints[group] and hints[group].level } }
         end
         out[#out + 1] = slot
     end
@@ -192,7 +197,8 @@ local function slotLines()
         local name = have and have.link and have.link:match("%[(.-)%]")
         local shut = folded()[slot.group]
         out[#out + 1] = { head = slotName(slot.group), key = slot.group, folded = shut,
-            note = (not first or first.extra) and "" or name and L.UP_WORN:format(name) or L.UP_WORN_NOTHING }
+            note = (not first or first.extra) and ""
+                or name and (have.bag and L.UP_IN_BAG or L.UP_WORN):format(name) or L.UP_WORN_NOTHING }
         if slot.none and not shut then out[#out + 1] = { none = slot.none } end
         local function add(item, kind)
             if shut then return end
@@ -265,9 +271,12 @@ local function rowEnter(self)
         if note then GameTooltip:AddLine(note, 1, 1, 1, true) end
     end
     if item.boss then GameTooltip:AddLine(item.dungeon .. ": " .. L.UP_DROP:format(item.boss), 1, 0.82, 0, true) end
+    local set = A.SetText(item)
+    if set then GameTooltip:AddLine(set, 1, 0.82, 0, true) end
+    if item.note == "dagger" then GameTooltip:AddLine(L.AU_NEEDS_DAGGER, 1, 0.5, 0.25, true) end
     local real = A.RealCostText(item, wornFor(item), worn)
     if real then GameTooltip:AddLine(real, 1, 0.82, 0, true) end
-    if item.questID or (not item.boss and A.HasAuctionator()) then
+    if item.questID or not item.boss then
         GameTooltip:AddLine(item.questID and L.UP_HINT_QUEST or L.UP_HINT_AH, 0.6, 0.8, 1, true)
     end
     GameTooltip:Show()
@@ -305,11 +314,11 @@ local function rowClick(self, button)
         if ns.QT_ShowDetails then ns.QT_ShowDetails(item.questID) end
     elseif item.boss then
         return -- (nothing to open for a drop)
-    elseif A.Shared.scanning then
+    elseif A.Shared.Busy() then
         -- (a search sent now would cut Auctionator's scan short)
         ns.say(L.UP_WAIT_SCAN)
-    elseif not (A.OpenInAuctionator or A.Search)(item) then
-        ns.say(L.AU_SEARCH_FAILED)
+    elseif not (A.BuyHere and A.BuyHere(item)) and not (A.OpenInAuctionator or A.Search)(item) then
+        ns.say(A.WhyNotBuy and A.WhyNotBuy(item) or L.AU_SEARCH_FAILED)
     end
 end
 
@@ -402,8 +411,10 @@ local function paintItem(r, line)
         r.sub:SetText(L.UP_DROP:format(item.boss))
         color(r.sub, C.text, 0.85)
     else
-        r.sub:SetText(ns.FormatMoney(math.floor(item.price + 0.5)) .. "  " .. L.UP_AH)
-        color(r.sub, item.price > GetMoney() and C.warn or C.text, 0.85)
+        local cost = A.Cost(item)
+        local remark = A.NoteText(item)
+        r.sub:SetText(ns.FormatMoney(math.floor(cost + 0.5)) .. "  " .. (remark or L.UP_AH))
+        color(r.sub, cost > GetMoney() and C.warn or C.text, 0.85)
     end
     r.gain:SetText(gainText(item))
     color(r.gain, C.done)
@@ -438,7 +449,8 @@ local function paintNone(r, line)
     r.name:SetText(name or L.UP_WORN_NOTHING)
     color(r.name, C.text, 0.8)
     r.name:SetWidth(width - TEXT_X - 2 * PAD - 8)
-    r.sub:SetText(L.UP_SLOT_NONE)
+    r.sub:SetText(line.none.next and L.AU_HINT_LEVEL:format(line.none.next)
+        or have and have.bag and L.UP_SLOT_NONE_BAG or L.UP_SLOT_NONE)
     color(r.sub, C.dim)
     r.sub:SetWidth(width - TEXT_X - 2 * PAD - 8)
     r.card:SetColorTexture(1, 1, 1, 0.02)
@@ -564,7 +576,7 @@ local function scanParts()
     local C = look()
     local gear = page() ~= "trainer" and A.CanScore()
     local button = frame.refresh
-    local shown = gear and not scanning and A.HasAuctionator() and true or false
+    local shown = gear and not scanning and A.CanScan() and true or false
     button:SetShown(shown)
     if shown then
         button.text:SetText(L.AU_REFRESH)
@@ -667,7 +679,9 @@ paint = function()
         local _
         scale, _, engine = A.Scale()
     end
-    frame.scale.text:SetText(scale and L.UP_SCALE:format(scale.name, engine.name) or "")
+    local ahead = scale and A.Ahead and A.Ahead() or 0
+    frame.scale.text:SetText(scale and (L.UP_SCALE:format(scale.name, engine.name)
+        .. (ahead > 0 and ("  +" .. ahead) or "")) or "")
     color(frame.scale.text, C.dim)
     frame.scale.arrow:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
     frame.scale:SetShown(scale ~= nil)
@@ -790,7 +804,7 @@ local function changed(what)
     if GetTime() - painted < PROGRESS_EVERY then return end
     painted = GetTime()
     -- (with a list on the screen only the line under it moves)
-    if found then
+    if found and not partial then
         sync()
         footer()
     else
@@ -899,7 +913,7 @@ local function build()
         A.Dropdown(self, list, function() return current.id end, function(value)
             if value == current.id then return end
             A.Settings().scale[engine.id] = value
-            A.Shared.Invalidate(0)
+            A.EngineChanged()
             paint()
         end)
     end)
@@ -1012,7 +1026,7 @@ local function build()
         GameTooltip:Hide()
     end)
     refresh:SetScript("OnClick", function()
-        if not A.Refresh() then ns.say(A.HouseOpen() and L.AU_REFRESH_FAILED or L.UP_SCAN_CLOSED) end
+        if not A.Refresh() then ns.say(A.HouseOpen() and A.RefreshProblem() or L.UP_SCAN_CLOSED) end
         GameTooltip:Hide()
     end)
     refresh:Hide()

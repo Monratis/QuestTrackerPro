@@ -191,6 +191,7 @@ function ns.InitDB()
         q.upgradeDefaultOn = true
         q.upgradeWindow = true
     end
+    if q.scoreMarks == nil then q.scoreMarks = true end
     if q.trainerList == nil then q.trainerList = true end
     if q.levelUpScreen == nil then q.levelUpScreen = true end
     if not q.levelUpDefaultOn then

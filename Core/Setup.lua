@@ -1185,6 +1185,25 @@ function Pages.done(p)
     Para(p, L.SU_TIP_AGAIN, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
 end
 
+-- Who scores gear: asked only when Pawn or GearQuest is there (else it is our own weights).
+function Pages.scoring(p)
+    local A = ns.Auction
+    for _, engine in ipairs(A.Engines()) do
+        local button = ns.MakeButton(p, engine.name, INNER_W)
+        button:SetPoint("TOPLEFT", PAD, p.y)
+        button:SetScript("OnClick", function()
+            A.SetEngine(engine.id)
+            Refresh(p)
+        end)
+        p.y = p.y - 30
+        Para(p, L["SU_SCORE_" .. engine.id:upper()], "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B, 12)
+        p.paints[#p.paints + 1] = function()
+            local current = A.Engine()
+            button:SetText(current and current.id == engine.id and L.SU_SCORE_PICKED:format(engine.name) or engine.name)
+        end
+    end
+end
+
 -- the steps: page, title, short 1-line tagline
 local STEPS = {
     { "welcome", "SU_WELCOME_TITLE", "SU_WELCOME_INTRO" },
@@ -1192,6 +1211,7 @@ local STEPS = {
     { "look", "SU_LOOK_TITLE", "SU_LOOK_INTRO" },
     { "tracker", "SU_TRACKER_TITLE", "SU_TRACKER_INTRO" },
     { "items", "SU_ITEMS_TITLE", "SU_ITEMS_INTRO" },
+    { "scoring", "SU_SCORE_TITLE", "SU_SCORE_INTRO" },
     { "auto", "SU_AUTO_TITLE", "SU_AUTO_INTRO" },
     { "group", "SU_GROUP_TITLE", "SU_GROUP_INTRO" },
     { "dungeon", "SU_DM_TITLE", "SU_DM_INTRO" },
@@ -1202,10 +1222,21 @@ local STEPS = {
 ---------------------------------------------------------------------------
 -- The window
 ---------------------------------------------------------------------------
+local steps = STEPS -- the steps this time (set as the window is built)
+
+local function stepsNow()
+    local A, out = ns.Auction, {}
+    local ask = A and A.HasScoringAddon and A.HasScoringAddon()
+    for _, s in ipairs(STEPS) do
+        if s[1] ~= "scoring" or ask then out[#out + 1] = s end
+    end
+    return out
+end
+
 local function MakeDots(f)
     local SIZE, span = 20, 310
     local first = -span / 2
-    local spacing = span / (#STEPS - 1)
+    local spacing = span / (#steps - 1)
     local line = f:CreateTexture(nil, "ARTWORK")
     line:SetColorTexture(ACCENT_R, ACCENT_G, ACCENT_B, 0.35)
     line:SetHeight(1)
@@ -1213,7 +1244,7 @@ local function MakeDots(f)
     line:SetPoint("RIGHT", f, "TOP", first + span, DOTS_Y)
     f.dotLine = line
     f.dots = {}
-    for i, s in ipairs(STEPS) do
+    for i, s in ipairs(steps) do
         local d = Tile(f, SIZE, SIZE, tostring(i))
         d.label:SetJustifyH("CENTER")
         local bg = d:CreateTexture(nil, "BACKGROUND", nil, -1)
@@ -1266,11 +1297,12 @@ local function Build()
 
     f.count = Text(f, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
     f.count:SetPoint("TOP", 0, COUNT_Y)
+    steps = stepsNow()
     MakeDots(f)
 
     f.pages = {}
     local tallest = 0
-    for i, s in ipairs(STEPS) do
+    for i, s in ipairs(steps) do
         f.pages[i] = MakePage(f, s)
         tallest = math.max(tallest, f.pages[i]:GetHeight())
     end
@@ -1282,14 +1314,14 @@ local function Build()
     f.next = ns.MakeButton(f, L.SU_NEXT, 110)
     f.next:SetPoint("BOTTOMRIGHT", -(PAD - 6), 16)
     f.next:SetScript("OnClick", function()
-        if step < #STEPS then f:Go(step + 1) else f:Hide() end
+        if step < #steps then f:Go(step + 1) else f:Hide() end
     end)
     f.skip = ns.MakeButton(f, L.SU_SKIP, 90)
     f.skip:SetPoint("RIGHT", f.next, "LEFT", -8, 0)
     f.skip:SetScript("OnClick", function() f:Hide() end)
 
     function f:Go(n)
-        step = math.max(1, math.min(#STEPS, n))
+        step = math.max(1, math.min(#steps, n))
         for i, p in ipairs(self.pages) do
             p:SetShown(i == step)
             if i == step then Refresh(p) end
@@ -1297,10 +1329,10 @@ local function Build()
         local ar, ag, ab = currentAccent()
         self.dotLine:SetColorTexture(ar, ag, ab, 0.35)
         for i, d in ipairs(self.dots) do d:Paint(i <= step, true) end
-        self.count:SetText(L.SU_STEP:format(step, #STEPS))
+        self.count:SetText(L.SU_STEP:format(step, #steps))
         self.back:SetEnabled(step > 1)
-        self.skip:SetShown(step < #STEPS)
-        self.next:SetText(step < #STEPS and L.SU_NEXT or L.SU_FINISH)
+        self.skip:SetShown(step < #steps)
+        self.next:SetText(step < #steps and L.SU_NEXT or L.SU_FINISH)
     end
 
     f:SetScript("OnHide", function()

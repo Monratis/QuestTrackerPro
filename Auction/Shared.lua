@@ -22,6 +22,7 @@ local madeWith, madeQuests -- the scale and level the list was made with, and wh
 local listening, watching, weighing, retried = false, false, false, false
 local ears
 local questList, questLevel, questGen = nil, nil, 0 -- what the quests within reach reward
+local bags -- the gear in the bags the list was made with
 
 local function windowOn()
     local w = ns.UpgradeWindow
@@ -70,6 +71,11 @@ local function questGear(level, pause)
     return list
 end
 
+-- A scan the auction house must not be disturbed during: Auctionator's, or the server part of ours.
+function S.Busy()
+    return S.scanning and not (A.Scan and A.Scan.ServerDone()) and true or false
+end
+
 local function cancel()
     if not S.job then return end
     A.Cancel()
@@ -87,7 +93,10 @@ local failed = {}     -- level -> searches ahead that broke
 local function aheadStamp()
     local scale, _, engine = A.Scale()
     if not scale then return "" end
-    return engine.id .. "/" .. scale.id .. "/" .. (engine.stamp and engine.stamp(scale.id) or "") .. "/" .. scans
+    -- (our weights' stamp names the level: left out, or a list made ahead for the next level never matched there)
+    local stamp = engine.stamp and engine.stamp(scale.id) or ""
+    if engine.id == "qtp" then stamp = stamp:gsub("@%d+,", "@,") end
+    return engine.id .. "/" .. scale.id .. "/" .. stamp .. "/" .. scans
 end
 
 local function cancelAhead()
@@ -150,7 +159,10 @@ local function search()
     if S.scanning or not S.Enabled() then return end
     S.stale, S.problem = false, nil
     madeWith, madeQuests = A.Key(), wantsQuests()
+    bags = A.BagSignature and A.BagSignature()
+    -- (the levels ahead the player asked for, up to the game's last one)
     local level = UnitLevel("player")
+    if A.Ahead then level = math.max(level, math.min(level + A.Ahead(), GetMaxPlayerLevel and GetMaxPlayerLevel() or 60)) end
     -- The list of the last search stays while the next one runs.
     -- (this search takes the place of one running ahead: that one is made again later)
     if aheadRunning then
@@ -169,6 +181,7 @@ local function search()
             local again = (finished.late or 0) > 0 and not retried
             retried = again
             S.found, S.questFound, S.worn = finished.found, finished.questFound, finished.worn
+            S.later = finished.later
             S.age, S.empty = finished.age, finished.empty
             S.level = level -- (the level the list is for)
             if again then
@@ -176,10 +189,10 @@ local function search()
                 return search()
             end
         else
-            S.found, S.questFound, S.worn, S.problem, S.stale = nil, nil, nil, result, true
+            S.found, S.questFound, S.worn, S.later, S.problem, S.stale = nil, nil, nil, nil, result, true
         end
         tell("done")
-    end, { reuse = true, quests = madeQuests and questGear or nil, background = not watched() })
+    end, { level = level, reuse = true, quests = madeQuests and questGear or nil, background = not watched() })
     tell("progress")
 end
 
@@ -264,6 +277,12 @@ local function listen()
         ears:SetScript("OnEvent", function(_, event, slot)
             -- (a shirt or a tabard changes no score)
             if event == "PLAYER_EQUIPMENT_CHANGED" and (slot == 4 or slot == 19) then return end
+            -- (the bags change all the time: only other gear in them matters)
+            if event == "BAG_UPDATE_DELAYED" then
+                local now = A.BagSignature and A.BagSignature()
+                if now == bags then return end
+                bags = now
+            end
             if event:match("^QUEST_") then
                 questList, questGen = nil, questGen + 1
                 if not wantsQuests() then return end
@@ -274,7 +293,7 @@ local function listen()
     if listening then return end
     listening = true
     for _, event in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "QUEST_ACCEPTED", "QUEST_TURNED_IN",
-        "QUEST_REMOVED" }) do
+        "QUEST_REMOVED", "BAG_UPDATE_DELAYED" }) do
         ears:RegisterEvent(event)
     end
     if not weighing then
@@ -430,7 +449,7 @@ function A.AskAuctions(item, opts)
         local ready = not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady() and true or false
         -- (a request of ours during Auctionator's scan would cut it short: the lookup waits it out)
         -- (and starts over then: the browse it had begun is gone, and the scan's results are not its answer)
-        if S.scanning then
+        if S.Busy() then
             ready = false
             move("browse")
             found, seen = {}, {}

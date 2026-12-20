@@ -451,14 +451,14 @@ local byFound = {}
 for _, item in ipairs(result.job.found) do byFound[item.itemID] = item end
 check(byFound[602] ~= nil, "offhand weapon is considered for a level-20 dual-wielding rogue")
 
--- Wearing a two-hander skips offhand/shield/holdable before GetItemInfo or scoring
+-- Wearing a two-hander, an off hand is still read: it may be half of a set. A shield still is not, for a rogue.
 worn[16] = "item:8"
 scoredIDs, infoCalls = {}, {}
 A.ForgetScores()
 A.Forget()
 find()
-check((infoCalls[602] or 0) == 0 and not scoredIDs[602],
-    "offhand weapon skipped before GetItemInfo when wearing a two-hander")
+check(scoredIDs[602] and (infoCalls[600] or 0) == 0,
+    "with a two-hander the off-hand weapon is scored for a set, the shield is not asked about")
 worn[16] = "item:10"
 
 -- Mage drops offhand weapons, shields and relics at input; Warrior keeps shields; Paladin keeps libram
@@ -545,6 +545,231 @@ check(net == 200 and back == 800, "a two-hander also gets back what the off hand
 check(A.RealCost({ price = 1000, invType = "INVTYPE_HEAD" }, nil, gear) == nil, "an empty slot: nothing comes back")
 check(A.RealCost({ price = 1000, invType = "INVTYPE_HEAD" }, { link = "none" }, gear) == nil,
     "gear with no value: no real cost line")
+
+-- A two-hander worn: a one-hander and a shield that beat it together are listed as a set.
+items[20] = { "Great Staff", "INVTYPE_2HWEAPON", 2, 10, 10, 30 }
+items[21] = { "Blade", "INVTYPE_WEAPON", 2, 7, 10, 20 }
+items[22] = { "Buckler", "INVTYPE_SHIELD", 4, 6, 10, 15 }
+items[23] = { "Old Pole", "INVTYPE_2HWEAPON", 2, 20, 10, 0 }
+items[24] = { "Carried Blade", "INVTYPE_WEAPON", 2, 7, 10, 25 }
+items[25] = { "Weak Blade", "INVTYPE_WEAPON", 2, 7, 10, 9 }
+ns.L = { AU_OFFHAND_EMPTY = "empty", AU_NEEDS_DAGGER = "No dagger", AU_SET = "with %s", AU_SET_TIP = "%s %s",
+    AU_SET_TIP_BAG = "%s" }
+ns.FormatMoney = tostring
+_G.UnitClass = function() return "Warrior", "WARRIOR" end
+_G.CanDualWield = function() return false end
+_G.GetInventoryItemID = nil
+local bag = {}
+_G.C_Container = {
+    GetContainerNumSlots = function(n) return n == 0 and #bag or 0 end,
+    GetContainerItemLink = function(_, slot) return bag[slot] end,
+}
+local function search(equipped, sale)
+    worn = equipped
+    _G.Auctionator.Database.db = sale
+    A.Forget()
+    A.ForgetScores()
+    find()
+    local byItem = {}
+    for _, item in ipairs(result.job.found) do byItem[item.itemID] = item end
+    return byItem
+end
+local function sale(list)
+    local out = {}
+    for id, price in pairs(list) do out[tostring(id)] = { m = price, h = { ["101"] = price } } end
+    return out
+end
+
+local got = search({ [16] = "item:20" }, sale({ [21] = 300, [22] = 200 }))
+check(got[21] and got[21].partner and got[21].partner.itemID == 22 and got[21].delta == 5,
+    "a blade and a buckler beat the staff together")
+check(got[21] and A.Cost(got[21]) == 500 and got[21].price == 300 and not got[22],
+    "the set costs both and is listed once")
+check(got[21] and A.WornFor(got[21], result.job.worn).itemID == 20, "a set is measured against the two-hander")
+check(#A.Rows(result.job.found, { maxPrice = 400 }) == 0, "the max price is for the whole set")
+
+bag = { "item:24" }
+got = search({ [16] = "item:20" }, sale({ [22] = 200 }))
+check(got[22] and got[22].partner and got[22].partner.bag and got[22].delta == 10 and A.Cost(got[22]) == 200,
+    "a shield completes the blade in the bags")
+
+-- A fishing pole is no weapon: what is in the bags is what has to be beaten.
+got = search({ [16] = "item:23" }, sale({ [25] = 10 }))
+check(not got[25] and result.job.worn[16].itemID == 24, "while fishing, nothing worse than the carried blade")
+bag = {}
+
+-- A rogue with Backstab is told when a weapon would cost the dagger.
+_G.UnitClass = function() return "Rogue", "ROGUE" end
+_G.IsPlayerSpell = function(id) return id == 53 end
+got = search({ [16] = "item:11" }, sale({ [21] = 100 }))
+check(got[21] and got[21].note == "dagger" and A.NoteText(got[21]) == "No dagger", "a sword is marked: no dagger")
+_G.IsPlayerSpell = function() return false end
+got = search({ [16] = "item:11" }, sale({ [21] = 100 }))
+check(got[21] and got[21].note == nil, "without Backstab it is just an upgrade")
+
+-- Levels ahead: what needs a level the list is not for yet only says when its slot's next upgrade comes.
+items[30] = { "Soon Helm", "INVTYPE_HEAD", 4, 2, 25, 50 }
+items[31] = { "Dear Belt", "INVTYPE_WAIST", 4, 2, 10, 50 }
+got = search({ [1] = "item:1" }, sale({ [30] = 10, [31] = 900 }))
+check(not got[30] and result.job.later[1] and result.job.later[1].itemID == 30, "a level 25 helm is for later")
+local hints = A.Hints(result.job.found, result.job.later, { maxPrice = 500, topN = 0 })
+check(hints.INVTYPE_HEAD and hints.INVTYPE_HEAD.level == 25, "the head slot says at which level")
+check(hints.INVTYPE_WAIST and hints.INVTYPE_WAIST.from == 900, "a slot over the max price says from how much")
+check(A.Ahead() == 0, "nothing ahead unless asked for")
+
+-- Our own weights: the scale used when neither Pawn nor GearQuest is there.
+assert(addonfile("Weights.lua"))("QuestTrackerPro", ns)
+check(A.Engine().id == "pawn", "Pawn stays the default when it is there")
+local pawnScales = _G.PawnGetAllScalesEx
+_G.PawnGetAllScalesEx = nil
+_G.UnitClass = function() return "Mage", "MAGE" end
+local engine = A.Engine()
+local scaleNow = A.Scale()
+check(engine and engine.id == "qtp" and scaleNow.id == "FROST", "without them ours, on the levelling spec")
+_G.C_Item.GetItemStats = function() return { ITEM_MOD_INTELLECT_SHORT = 10, ITEM_MOD_SPELL_POWER_SHORT = 10 } end
+local mageScore = A.Scorer()("item:1")
+check(mageScore and math.abs(mageScore - 14.1) < 0.001, "intellect and spell power by the frost weights")
+_G.GetTalentTabInfo = function(tab) return "Tree", 1, tab == 2 and 11 or 0 end
+check(A.Scale().id == "FIRE", "talents pick the spec")
+_G.PawnGetAllScalesEx, _G.GetTalentTabInfo, _G.C_Item.GetItemStats = pawnScales, nil, nil
+
+-- Our weights count hit only up to what misses against Onyxia.
+_G.PawnGetAllScalesEx = nil
+_G.UnitClass = function() return "Mage", "MAGE" end
+_G.UnitLevel = function() return 60 end
+local hits = { ["item:1"] = 0, ["item:2"] = 100, ["item:3"] = 200, ["item:4"] = 100 }
+_G.C_Item.GetItemStats = function(link) return { ITEM_MOD_HIT_RATING_SHORT = hits[link] or 0 } end
+local frost
+for _, spec in ipairs(A.Weights.MAGE) do if spec.id == "FROST" then frost = spec end end
+check(A.Scale().id == "FROST" and frost.hitCap == 16 and frost.w.ranged == 1.1, "a frost mage: cap 16, wand 1.1")
+local helm = { [1] = { link = "item:1", score = 0, invType = "INVTYPE_HEAD" } }
+local delta = A.Compare({ link = "item:3", invType = "INVTYPE_HEAD", score = 20 * frost.w.hit }, helm)
+check(math.abs(delta - 16 * frost.w.hit) < 0.001, "20% hit is worth 16%")
+helm[5] = { link = "item:2", score = 10 * frost.w.hit, invType = "INVTYPE_CHEST" }
+delta = A.Compare({ link = "item:4", invType = "INVTYPE_HEAD", score = 10 * frost.w.hit }, helm)
+check(math.abs(delta - 6 * frost.w.hit) < 0.001, "with 10% worn only 6% more counts")
+-- (a set's two halves are counted together against the two-hander's hit)
+local two = { link = "item:2", score = 0, invType = "INVTYPE_2HWEAPON" }
+check(math.abs(A.HitCorrection({ link = "item:4" }, { [16] = two, [5] = { link = "item:4" } }, two, nil,
+    { link = "item:1" })) < 0.001, "a set keeping the hit at 20% of a 16% cap is not marked down")
+_G.PawnGetAllScalesEx, _G.C_Item.GetItemStats = pawnScales, nil
+
+-- Healers: spell power reported as spell damage heals too, unless the item says damage alone.
+_G.PawnGetAllScalesEx = nil
+_G.UnitClass = function() return "Priest", "PRIEST" end
+_G.C_Item.GetItemStats = function() return { ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 10 } end
+A.Settings().scale.qtp = "HOLY"
+local holy = A.Scale()
+check(math.abs(A.Scorer()("item:1") - 1.5) < 0.001, "without the item's text the game's numbers stand")
+_G.C_TooltipInfo = { GetHyperlink = function() return { lines = { { leftText = "Equip: Restores 3 mana per 5 sec." } } } end }
+check(holy.id == "HOLY" and math.abs(A.Scorer()("item:1") - 11.5) < 0.001, "spell power is healing and a little damage")
+_G.C_TooltipInfo = { GetHyperlink = function() return { lines = { { leftText = "Equip: Increases damage done by magical spells by up to 10." } } } end }
+check(math.abs(A.Scorer()("item:1") - 1.5) < 0.001, "damage alone does not heal")
+-- Healing and damage with numbers of their own, whichever is larger, and whatever the game's stats say.
+local function says(text)
+    _G.C_TooltipInfo = { GetHyperlink = function() return { lines = { { leftText = text } } } end }
+    return A.Scorer()("item:1")
+end
+local more = says("Equip: Increases healing done by up to 10 and damage done by up to 4 for all magical spells.")
+check(math.abs(more - 10.6) < 0.001, "10 healing and 4 damage for a healer")
+local less = says("Equip: Increases damage done by up to 10 and healing done by up to 4 for all magical spells.")
+check(math.abs(less - 5.5) < 0.001, "10 damage and 4 healing for a healer")
+_G.C_TooltipInfo = { GetHyperlink = function() return { lines = {
+    { leftText = "Equip: Increases damage done by magical spells and effects by up to 10." },
+    { leftText = "Equip: Increases healing done by spells and effects by up to 20." } } } end }
+check(math.abs(A.Scorer()("item:1") - 21.5) < 0.001, "damage and healing on two lines both count")
+_G.UnitClass = function() return "Mage", "MAGE" end
+A.Settings().scale.qtp = "FIRE"
+local fire = says("Equip: Increases healing done by up to 10 and damage done by up to 4 for all magical spells.")
+check(math.abs(fire - 4) < 0.001, "a caster counts the damage, not the healing")
+_G.PawnGetAllScalesEx, _G.C_Item.GetItemStats, _G.C_TooltipInfo, A.Settings().scale.qtp = pawnScales, nil, nil, nil
+
+-- The player's choice of who scores.
+local forgotten = 0
+ns.TrackerShare.C.forgetUpgrades = function() forgotten = forgotten + 1 end
+A.SetEngine("qtp")
+check(A.Engine().id == "qtp" and forgotten == 1 and A.HasScoringAddon(), "picking ours over Pawn compares again")
+A.SetEngine("")
+check(A.Engine().id == "pawn", "automatic takes Pawn first")
+
+-- A weapon in the off hand: its damage counts for less there.
+_G.UnitClass = function() return "Rogue", "ROGUE" end
+_G.PawnGetAllScalesEx = nil
+local oldStats, oldInstant = _G.C_Item.GetItemStats, _G.C_Item.GetItemInfoInstant
+_G.C_Item.GetItemStats = function() return { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 10 } end
+_G.C_Item.GetItemInfoInstant = function() return 1, "", "", "INVTYPE_WEAPON", 134, 2, 7 end
+A.Settings().scale.qtp = "COMBAT"
+local combat
+for _, spec in ipairs(A.Weights.ROGUE) do if spec.id == "COMBAT" then combat = spec.w end end
+check(math.abs(A.OffHandLoss("item:9") - 10 * (combat.offhand - combat.dps)) < 0.001, "an off hand loses its share")
+local main, off = { link = "item:8", score = 100, invType = "INVTYPE_WEAPON" }, { link = "item:9", score = 80, invType = "INVTYPE_WEAPON" }
+local gain = A.Compare({ link = "item:7", itemID = 7, score = 100, invType = "INVTYPE_WEAPONOFFHAND" },
+    { [16] = main, [17] = off }, true)
+check(math.abs(gain - 20) < 0.001, "off-hand weapons are compared alike")
+A.Settings().scale.qtp = nil
+_G.C_Item.GetItemStats, _G.C_Item.GetItemInfoInstant, _G.PawnGetAllScalesEx = oldStats, oldInstant, pawnScales
+
+-- Upgrade marks: our score in tooltips and on bag items.
+_G.wipe = _G.wipe or function(t) for k in pairs(t) do t[k] = nil end return t end
+ns.L = { MARK_SCORE = "%.1f", MARK_UPGRADE = "+%d%%", MARK_EMPTY = "empty", MARK_LEVEL = "@%d" }
+assert(addonfile("Marks.lua"))("QuestTrackerPro", ns)
+local oldLevel = UnitLevel
+_G.UnitLevel = function() return 20 end
+local wornHead, level = "1", 20
+_G.GetInventoryItemLink = function(_, slot) if slot == 1 then return wornHead end end
+local realScorer = A.Scorer
+A.Scorer = function() return function(link) return items[idOf(link)][6] end end
+A.SetEngine("qtp")
+ns.TrackerShare.C.canUse = nil
+local said = A.Marks.Check("2")
+check(said and math.abs(said.pct - 1) < 0.001, "a helm twice as good is a 100% upgrade")
+check(not A.Marks.Check("4").pct, "a worse helm is no upgrade")
+check(not A.Marks.Check("1").pct, "what is worn is no upgrade on itself")
+check(A.Marks.Check("6").level == 60 and level < 60, "a later level is said")
+check(A.Marks.Check("5") == false, "cloth is not gear")
+local lines = {}
+A.Marks.AddLines({ AddLine = function(_, text) lines[#lines + 1] = text end, Show = function() end }, "2")
+check(#lines == 1 and lines[1]:find("+100%", 1, true) ~= nil, "the tooltip says how big")
+wornHead = "2"
+A.Marks.Forget()
+check(not A.Marks.Check("2").pct, "compared again after a gear change")
+-- A bag addon's item buttons are found and get the arrow; one that draws its own is left alone.
+local function button(slot, owned)
+    local b = { QTPArrowOwned = owned, UpdateNewItem = function() end }
+    function b:GetBagID() return 0 end
+    function b:GetID() return slot end
+    function b:IsVisible() return true end
+    function b:CreateTexture()
+        local t = {}
+        function t:SetAtlas() end
+        function t:SetPoint() end
+        function t:SetShown(on) self.shown = on end
+        function t:Hide() self.shown = false end
+        b.arrow = t
+        return t
+    end
+    return b
+end
+local other, up, own = { GetBagID = function() end }, button(1), button(1, true)
+local chain = { other, up, own }
+_G.EnumerateFrames = function(after)
+    if not after then return chain[1] end
+    for i, f in ipairs(chain) do if f == after then return chain[i + 1] end end
+end
+local container = _G.C_Container
+_G.C_Container = { GetContainerItemInfo = function() return { hyperlink = "2", iconFileID = 134 } end }
+wornHead = "1"
+A.Marks.Forget()
+for _ = 1, 3 do A.Marks.Tick() end
+check(up.arrow and up.arrow.shown == true, "an upgrade in any bag gets the arrow")
+check(not own.arrow, "a bag addon drawing its own is left alone")
+A.SetEngine("pawn")
+A.Marks.Tick()
+check(up.arrow.shown == false, "the arrow goes when Pawn scores")
+_G.EnumerateFrames, _G.C_Container = nil, container
+check(A.Marks.Check("6") == false, "no marks of ours while Pawn scores")
+A.SetEngine("")
+A.Scorer, _G.UnitLevel = realScorer, oldLevel
 
 print(string.format("Auction Tests finished: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

@@ -24,7 +24,7 @@ local DEFAULTS = {
     autoAccept = true, autoTurnIn = true, autoShareDungeon = true, autoShareZone = true,
     partyProgress = true, partyTogether = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
     linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true, questMarker = "square", lootReminder = true,
-    lootReminderParty = true, weeklyHideDone = true, ahUpgrades = true, upgradeWindow = true, trainerList = true, trainerAnnounce = true, spellBookPanel = true, levelUpScreen = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
+    lootReminderParty = true, weeklyHideDone = true, ahUpgrades = true, upgradeWindow = true, scoreMarks = true, trainerList = true, trainerAnnounce = true, spellBookPanel = true, levelUpScreen = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
 }
 
 -- A toggle changed in the panel: what depends on it follows (conflicts with Questie, the tracker, the maps). The
@@ -288,6 +288,22 @@ function ns.RegisterPanel()
                 if ns.UpgradeWindow then ns.UpgradeWindow.Update() end
             end)
         end
+        -- Who scores gear: only a question when a scoring addon is there beside our own weights.
+        local A = ns.Auction
+        if A and A.Engines and #A.Engines() > 1 then
+            local scoring = Settings.RegisterAddOnSetting(main, "QTP_SCORING", "engine", A.Settings(),
+                Settings.VarType.String, L.OPT_SCORING, "")
+            scoring:SetValueChangedCallback(function() A.EngineChanged() end)
+            Settings.CreateDropdown(main, scoring, function()
+                local container = Settings.CreateControlTextContainer()
+                container:Add("", L.OPT_SCORING_AUTO)
+                for _, engine in ipairs(A.Engines()) do container:Add(engine.id, engine.name) end
+                return container:GetData()
+            end, L.OPT_SCORING_TIP)
+        end
+        AddBool(main, "scoreMarks", L.OPT_SCORE_MARKS, L.QT_SCORE_MARKS, function()
+            if ns.Auction and ns.Auction.Marks then ns.Auction.Marks.Forget() end
+        end)
         do
             local trainer = AddBool(main, "trainerList", L.OPT_TRAINER, L.QT_TRAINER, function()
                 if ns.Conflicts then ns.Conflicts.Apply() end
