@@ -137,6 +137,7 @@ Every runtime `.lua` file is listed in `QuestTrackerPro.toc` order within its fo
 | `EasyTank/EasyTankShare.lua` | Shares learned dungeon quest NPC positions (`QTPSpot`) between party/guild members. |
 | `Auction/Score.lua` | `ns.Auction` (`A`). Adapter over `Pawn` and `GearQuestForever` scales (`WeighStats`, `Scorer`, `ScoreStore`). |
 | `Auction/Weights.lua` | `A.Weights`: stat weights per class and spec for the own "QTP" engine (`Score.lua`), the fallback without Pawn/GearQuest. |
+| `Auction/Talents.lua`, `Auction/TalentData.lua` | Reads talents (`C_Traits`): main tree, stat multipliers/conversions and hit, applied to the QTP weights. |
 | `Auction/Marks.lua` | Score and upgrade % in item tooltips and arrows on the game's and bag addons' item buttons (`QuestTrackerProAPI` `IsUpgrade` for addons that draw their own), while the QTP scale is in use. |
 | `Auction/Finder.lua` | Time-sliced AH item evaluator (full speed when UI visible, throttled in background, paused in combat). Gear in the bags that can be worn raises the bar (`worn[slot].bag`); a fishing pole is no weapon to beat. With a two-hander worn, main hand + off hand sets are listed (`item.partner`, `A.Cost`), and rogue dagger conflicts are marked (`item.note`). |
 | `Auction/Sources.lua` | Adapts `AucAdvanced` (Auctioneer) and `TSM_API` into Auctionator-like database views when `Auctionator` is absent. |

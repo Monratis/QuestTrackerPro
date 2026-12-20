@@ -1413,7 +1413,6 @@ local function build()
         refreshControls()
         A.Shared.Invalidate(0)
     end)
-    ahead:SetPoint("LEFT", show, "RIGHT", 4, 0)
     -- (the count per slot says nothing about a list of marked items)
     local showText = top.Update
     function top.Update()
@@ -1496,7 +1495,7 @@ local function build()
         rebuild()
     end
 
-    controls = { engine, scale, top, show }
+    controls = { engine, scale, top, show, ahead }
 
     local content = CreateFrame("Frame", nil, frame)
     content:SetPoint("TOPLEFT", 10, -40)
@@ -1507,6 +1506,10 @@ local function build()
     slotsBox:SetPoint("TOPLEFT")
     slotsBox:SetPoint("BOTTOMLEFT")
     slotsBox:SetWidth(SLOT_W)
+    -- (the row of controls is full: it sits under the slots, where their rows leave room)
+    ahead:SetParent(slotsBox)
+    ahead:SetPoint("BOTTOMLEFT", 4, 1)
+    ahead:SetFrameLevel(slotsBox:GetFrameLevel() + 10)
     local slotTitles = CreateFrame("Frame", nil, slotsBox)
     slotTitles:SetPoint("TOPLEFT", 2, -2)
     slotTitles:SetPoint("TOPRIGHT", -10, -2)

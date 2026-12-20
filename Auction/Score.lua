@@ -272,11 +272,14 @@ function QTP.scales()
     return out
 end
 
--- The talent tab with the most points, else the usual levelling spec.
+-- The talent tree with the most points, else the usual levelling spec.
 function QTP.default(scales)
     local class = playerClass() or ""
     local best, most = LEVELLING[class], 0
-    if GetTalentTabInfo then
+    local tree = A.Talents and A.Talents.MainTree()
+    if tree then
+        best = (TAB_SPECS[class] or {})[tree] or best
+    elseif GetTalentTabInfo then
         for tab, id in ipairs(TAB_SPECS[class] or {}) do
             local ok, a, _, c, _, e = pcall(GetTalentTabInfo, tab)
             -- (name, icon, points, ... or id, name, description, icon, points, ...)
@@ -293,11 +296,34 @@ local function specOf(scaleID)
     end
 end
 
+-- A spec's weights for this character: adjusted to the talents, when the spec is of the tree they are in (a Shadow
+-- priest looking at Discipline gets Discipline's own).
+local function weightsOf(spec)
+    local talents, class = A.Talents, playerClass() or ""
+    if not talents then return spec.w end
+    local tree = spec.id == "BEAR" and 2
+    for index, id in ipairs(TAB_SPECS[class] or {}) do
+        if id == spec.id then tree = index end
+    end
+    local main = talents.MainTree()
+    if main and tree and main ~= tree then return spec.w end
+    local form = (spec.id == "CAT" or spec.id == "BEAR") and spec.id or nil
+    return talents.Weights(spec.w, class .. "." .. spec.id, form)
+end
+
+-- The hit still wanted from gear: the cap less what the talents give.
+local function hitCapOf(spec)
+    if not spec.hitCap then return nil end
+    local given = A.Talents and A.Talents.Hit(spec.hitCap == 8 and "phys" or "spell") or 0
+    return math.max(0, spec.hitCap - given)
+end
+
 -- (the weights are in it: scores kept from before a change of them must not be used)
 function QTP.stamp(scaleID)
     local spec = specOf(scaleID)
     local parts = {}
-    for key, value in pairs(spec and spec.w or {}) do parts[#parts + 1] = key .. "=" .. tostring(value) end
+    for key, value in pairs(spec and weightsOf(spec) or {}) do parts[#parts + 1] = key .. "=" .. tostring(value) end
+    if spec and spec.hitCap then parts[#parts + 1] = "cap=" .. tostring(hitCapOf(spec)) end
     table.sort(parts)
     -- (r2: how spell damage and healing are read)
     return scaleID .. "/r2@" .. tostring(UnitLevel("player")) .. "," .. table.concat(parts, ",")
@@ -364,7 +390,7 @@ end
 function QTP.scorer(scaleID)
     local spec = specOf(scaleID)
     if not spec then return nil end
-    local weights = A.LevelWeights(spec.w, UnitLevel("player"))
+    local weights = A.LevelWeights(weightsOf(spec), UnitLevel("player"))
     local getStats = (C_Item and C_Item.GetItemStats) or GetItemStats
     local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
     local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
@@ -416,9 +442,9 @@ function A.HitCorrection(item, worn, out1, out2, also)
     if not (spec and spec.hitCap and spec.w.hit) then return 0 end
     local now = 0
     for _, have in pairs(worn) do now = now + hitOf(have.link) end
-    local cap = spec.hitCap
+    local cap = hitCapOf(spec)
     local useful = math.min(cap, now - old + new) - math.min(cap, now)
-    local weight = A.LevelWeights(spec.w, UnitLevel("player")).hit
+    local weight = A.LevelWeights(weightsOf(spec), UnitLevel("player")).hit
     return weight * (useful - (new - old))
 end
 

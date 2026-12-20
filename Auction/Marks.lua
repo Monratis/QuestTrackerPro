@@ -90,7 +90,18 @@ function M.Check(link)
     return said
 end
 
-local scaleUsed -- the scale the lists were compared with when talents last changed
+local used -- the scale and weights the lists were compared with when talents last changed
+
+local TALENT_EVENTS = { CHARACTER_POINTS_CHANGED = true, TRAIT_CONFIG_UPDATED = true, PLAYER_TALENT_UPDATE = true }
+
+local function scaleNow()
+    if not M.Active() then return nil end
+    local scale, _, engine = A.Scale()
+    if not scale then return nil end
+    -- (the level is in the stamp: a new level alone is heard by the others)
+    local stamp = engine.stamp and engine.stamp(scale.id) or scale.id
+    return (stamp:gsub("@%d+,", "@,"))
+end
 
 -- Gear, level, talents or the choice of scoring changed.
 function M.Forget()
@@ -233,24 +244,21 @@ if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(0.1, M.Tick) end
 ---------------------------------------------------------------------------
 local watcher = CreateFrame and CreateFrame("Frame")
 if watcher then
-    for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "CHARACTER_POINTS_CHANGED" }) do
+    for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "CHARACTER_POINTS_CHANGED",
+        "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE" }) do
         pcall(watcher.RegisterEvent, watcher, event)
     end
-    -- (after the other files have heard it too: a new level is then the level read)
+    -- (after the other files have heard it too: a new level or talent is then the one read)
     watcher:SetScript("OnEvent", function(_, event)
         if event == "PLAYER_LOGIN" then
-            local function remember()
-                local scale = M.Active() and A.Scale()
-                scaleUsed = scale and scale.id
-            end
-            if C_Timer and C_Timer.After then C_Timer.After(5, remember) end
+            if C_Timer and C_Timer.After then C_Timer.After(5, function() used = scaleNow() end) end
             return
         end
         local function forget()
-            -- (talents pick our spec: then the lists and the quest rewards are compared again too)
-            local scale = event == "CHARACTER_POINTS_CHANGED" and M.Active() and A.Scale()
-            if scale and scale.id ~= scaleUsed then
-                scaleUsed = scale.id
+            -- (talents pick our spec and change its weights: the lists and quest rewards are then compared again)
+            local now = TALENT_EVENTS[event] and scaleNow()
+            if now and now ~= used then
+                used = now
                 A.EngineChanged()
             else
                 M.Forget()

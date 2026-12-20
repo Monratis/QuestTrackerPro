@@ -838,7 +838,9 @@ local function run(job, pause)
                 and not never(kind) and (class == "HUNTER" or not hunterOnly) then
                 local link = "item:" .. id
                 if suffix then
-                    link = entry.l or bonus[suffix] and (link .. "::::::::::::1:" .. bonus[suffix]) or nil
+                    -- (our own scan keeps the link in .l; in Auctionator's database .l is a table of day lows)
+                    link = type(entry.l) == "string" and entry.l
+                        or bonus[suffix] and (link .. "::::::::::::1:" .. bonus[suffix]) or nil
                 end
                 if link then
                     candidates[#candidates + 1] = { key = key, itemID = id, suffix = suffix, link = link, price = entry.m,

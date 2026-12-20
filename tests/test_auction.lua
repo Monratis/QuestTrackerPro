@@ -26,6 +26,7 @@ local function idOf(link) return tonumber(link) or tonumber(tostring(link):match
 
 _G.C_Item = {
     GetItemInfo = function(link)
+        assert(type(link) ~= "table", "GetItemInfo takes a link or an ID")
         local d = items[idOf(link)]
         if not d then return nil end
         return d[1], "|Hitem:" .. idOf(link) .. "|h[" .. d[1] .. "]|h", 2, d[5], d[5], "", "", 1, d[2], 134, 0
@@ -71,7 +72,7 @@ _G.Auctionator = {
     Utilities = { SuffixBonusIDs = { [1234] = 7 } },
     Database = { db = {
         ["2"] = row(5000), ["3"] = row(100), ["4"] = row(10), ["5"] = row(10), ["6"] = row(10),
-        ["7"] = row(10, gone), ["8"] = row(900), ["9"] = row(50), ["gr:9:7"] = row(60), ["11"] = row(70),
+        ["7"] = row(10, gone), ["8"] = row(900), ["9"] = row(50), ["gr:9:7"] = { m = 60, h = seen.h, l = { ["100"] = 60 } }, ["11"] = row(70),
         ["p:1"] = row(1),
     } },
 }
@@ -708,6 +709,31 @@ local gain = A.Compare({ link = "item:7", itemID = 7, score = 100, invType = "IN
 check(math.abs(gain - 20) < 0.001, "off-hand weapons are compared alike")
 A.Settings().scale.qtp = nil
 _G.C_Item.GetItemStats, _G.C_Item.GetItemInfoInstant, _G.PawnGetAllScalesEx = oldStats, oldInstant, pawnScales
+
+-- Talents: the tree with most points picks the spec, and they change what a stat is worth and the hit wanted.
+_G.UnitClass = function() return "Mage", "MAGE" end
+_G.PawnGetAllScalesEx = nil
+assert(addonfile("TalentData.lua"))("QuestTrackerPro", ns)
+assert(addonfile("Talents.lua"))("QuestTrackerPro", ns)
+local nodes = { [1] = { 135308, 3 }, [2] = { 135330, 5 } } -- Precision (frost), Arcane Mind (arcane)
+_G.C_ClassTalents = { GetActiveConfigID = function() return 1 end }
+_G.C_Traits = {
+    GetConfigInfo = function() return { treeIDs = { 1 } } end,
+    GetTreeNodes = function() return { 1, 2 } end,
+    GetNodeInfo = function(_, node) return { entryIDs = { node }, ranksPurchased = nodes[node][2] } end,
+    GetEntryInfo = function(_, node) return { definitionID = nodes[node][1] } end,
+}
+A.Talents.Forget()
+check(A.Talents.MainTree() == 1, "five points in arcane beat three in frost")
+A.Settings().scale.qtp = nil
+check(A.Scale().id == "ARCANE", "the talent tree picks the spec")
+check(A.Talents.Hit("spell") == 6 and A.Talents.Hit("phys") == 0, "Precision gives spell hit")
+local arcane = A.Talents.Weights({ int = 1, sp = 2 }, "MAGE.FIRE")
+check(math.abs(arcane.int - 1.1) < 0.001, "Arcane Mind makes intellect worth more")
+_G.C_Traits, _G.C_ClassTalents = nil, nil
+A.Talents.Forget()
+check(A.Talents.Weights({ int = 1 }, "MAGE.ARCANE").int == 1, "unreadable talents change nothing")
+_G.PawnGetAllScalesEx = pawnScales
 
 -- Upgrade marks: our score in tooltips and on bag items.
 _G.wipe = _G.wipe or function(t) for k in pairs(t) do t[k] = nil end return t end

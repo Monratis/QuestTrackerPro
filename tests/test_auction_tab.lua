@@ -75,6 +75,7 @@ local A = {
     Engines = function() return { { id = "pawn", name = "Pawn" } } end,
     Engine = function() return { id = "pawn" } end,
     Scale = function() return { id = "s" }, { { id = "s", name = "S" } } end,
+    Ahead = function() return 0 end,
     Rows = function() return {} end,
     Refresh = function() return false end,
     OpenInAuctionator = function() return false end,

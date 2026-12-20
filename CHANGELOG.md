@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.203
+
+- QTP scale: your talents count - the tree with most points picks the spec, talents that multiply or convert stats change what those are worth, and hit from talents lowers the hit still wanted from gear.
+- QTP Upgrades tab: "Levels ahead" no longer overlaps "Max price" and shows its value; it sits under the slot list now.
+- Fixed a Lua error in the upgrade search with Auctionator's prices on items with a suffix ("of the Bear").
+
 ## 1.0.0.202
 
 - QTP Upgrades: Buy now buys right in the list (live price, then one click), also with Auctionator installed. "Open in Auctionator" is still there.
