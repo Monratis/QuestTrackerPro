@@ -459,7 +459,7 @@ local function addSets(job, halves, worn, scorer, level, dual, wearsIt)
         set.delta = item.score + other.score - base + A.OffHandLoss(off.link)
             + A.HitCorrection(item, worn, main, nil, other)
         if set.delta <= 0.001 then return end
-        set.pct = base > 0 and set.delta / base or nil
+        set.pct = A.Percent(set.delta, base)
         job.found[#job.found + 1] = set
     end
     -- For each auction item: the partner that gains the most, and the cheapest one that still gains something.
@@ -1117,7 +1117,11 @@ local function run(job, pause)
                                 if delta and delta > 0.001
                                     and ((required or 0) > currentLevel() or wears(item.link)) then
                                     item.delta, item.note = delta, note
-                                    item.pct = baseScore > 0 and delta / baseScore or nil
+                                    if item.extra then
+                                        item.pct = baseScore > 0 and delta / baseScore or nil
+                                    else
+                                        item.pct = A.Percent(delta, baseScore)
+                                    end
                                     item.name, item.quality, item.icon, item.required = name, quality, icon, required
                                     item.shownLink = item.suffix and item.link or link
                                     local into = (item.questID or item.boss) and job.questFound or job.found

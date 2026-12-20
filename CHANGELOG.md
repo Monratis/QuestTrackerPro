@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.207
+
+- Upgrades: more realistic upgrade percentages over weak gear (level-based floor with Quest Buddy's own weights) and tuned stat weights.
+
 ## 1.0.0.206
 
 - Upgrades: hunters, warriors, rogues and cats no longer get points from spell power, or from the crit, hit, haste and mana of caster gear.

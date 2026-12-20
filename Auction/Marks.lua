@@ -83,7 +83,7 @@ function M.Check(link)
         local delta, base = A.Compare({ itemID = itemID, invType = invType, link = link, score = score }, now,
             CanDualWield and CanDualWield())
         if delta and delta > 0.001 then
-            if base > 0 then said.pct = delta / base else said.empty = true end
+            if base > 0 then said.pct = A.Percent(delta, base) else said.empty = true end
         end
     end
     known[link] = said

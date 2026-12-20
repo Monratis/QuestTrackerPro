@@ -677,7 +677,7 @@ local scaleNow = A.Scale()
 check(engine and engine.id == "qtp" and scaleNow.id == "FROST", "without them ours, on the levelling spec")
 _G.C_Item.GetItemStats = function() return { ITEM_MOD_INTELLECT_SHORT = 10, ITEM_MOD_SPELL_POWER_SHORT = 10 } end
 local mageScore = A.Scorer()("item:1")
-check(mageScore and math.abs(mageScore - 14.1) < 0.001, "intellect and spell power by the frost weights")
+check(mageScore and math.abs(mageScore - 14.5) < 0.001, "intellect and spell power by the frost weights")
 _G.GetTalentTabInfo = function(tab) return "Tree", 1, tab == 2 and 11 or 0 end
 check(A.Scale().id == "FIRE", "talents pick the spec")
 _G.PawnGetAllScalesEx, _G.GetTalentTabInfo, _G.C_Item.GetItemStats = pawnScales, nil, nil
@@ -690,7 +690,7 @@ local hits = { ["item:1"] = 0, ["item:2"] = 100, ["item:3"] = 200, ["item:4"] = 
 _G.C_Item.GetItemStats = function(link) return { ITEM_MOD_HIT_RATING_SHORT = hits[link] or 0 } end
 local frost
 for _, spec in ipairs(A.Weights.MAGE) do if spec.id == "FROST" then frost = spec end end
-check(A.Scale().id == "FROST" and frost.hitCap == 16 and frost.w.ranged == 1.1, "a frost mage: cap 16, wand 1.1")
+check(A.Scale().id == "FROST" and frost.hitCap == 16 and frost.w.ranged == 7, "a frost mage: cap 16, wand 7")
 local helm = { [1] = { link = "item:1", score = 0, invType = "INVTYPE_HEAD" } }
 local delta = A.Compare({ link = "item:3", invType = "INVTYPE_HEAD", score = 20 * frost.w.hit }, helm)
 check(math.abs(delta - 16 * frost.w.hit) < 0.001, "20% hit is worth 16%")
@@ -808,14 +808,15 @@ A.Scorer = function() return function(link) return items[idOf(link)][6] end end
 A.SetEngine("qtp")
 ns.TrackerShare.C.canUse = nil
 local said = A.Marks.Check("2")
-check(said and math.abs(said.pct - 1) < 0.001, "a helm twice as good is a 100% upgrade")
+local helmPct = items[1][6] / (items[1][6] + 10) -- (half a point per level beside the worn helm, at level 20)
+check(said and math.abs(said.pct - helmPct) < 0.001, "a helm twice as good, less than +100% with the level's floor")
 check(not A.Marks.Check("4").pct, "a worse helm is no upgrade")
 check(not A.Marks.Check("1").pct, "what is worn is no upgrade on itself")
 check(A.Marks.Check("6").level == 60 and level < 60, "a later level is said")
 check(A.Marks.Check("5") == false, "cloth is not gear")
 local lines = {}
 A.Marks.AddLines({ AddLine = function(_, text) lines[#lines + 1] = text end, Show = function() end }, "2")
-check(#lines == 1 and lines[1]:find("+100%", 1, true) ~= nil, "the tooltip says how big")
+check(#lines == 1 and lines[1]:find(("+%d%%"):format(math.floor(helmPct * 100 + 0.5)), 1, true) ~= nil, "the tooltip says how big")
 wornHead = "2"
 A.Marks.Forget()
 check(not A.Marks.Check("2").pct, "compared again after a gear change")

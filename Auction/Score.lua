@@ -683,6 +683,17 @@ local function compare(item, worn, dualWield)
     return gain, base, nil, replaced
 end
 
+-- How big an upgrade is, as a share of what is replaced. Weak gear scores next to nothing, so a few points over it
+-- read as several hundred percent: with our own weights the rest of what the character has at its level (half a point
+-- per level) is counted beside the replaced item. nil when nothing is replaced.
+local FLOOR_PER_LEVEL = 0.5
+function A.Percent(delta, base)
+    if not base or base <= 0 then return nil end
+    local engine = A.Engine()
+    if engine and engine.id == "qtp" then base = base + FLOOR_PER_LEVEL * UnitLevel("player") end
+    return delta / base
+end
+
 function A.Compare(item, worn, dualWield)
     local delta, base, note, out1, out2 = compare(item, worn, dualWield)
     if delta then delta = delta + A.HitCorrection(item, worn, out1, out2) end
