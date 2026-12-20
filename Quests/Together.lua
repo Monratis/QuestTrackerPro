@@ -116,6 +116,8 @@ local function alreadyDonePattern()
 end
 
 function T.OnSystemMessage(msg)
+    -- (a secret string still says it is a "string", but indexing it is an error)
+    if issecretvalue and issecretvalue(msg) then return end
     local pattern = alreadyDonePattern()
     local who = pattern and lastPush and type(msg) == "string" and msg:match(pattern)
     if who then

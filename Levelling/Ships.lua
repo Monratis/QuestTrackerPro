@@ -77,7 +77,7 @@ local function onEvent(_, event, text, sender, _, _, _, _, _, _, _, _, _, guid)
     local x, y, _, inst = where()
     local dd
     if x then _, dd = nearestDock(x, y, inst) end
-    local npc = type(guid) == "string" and tonumber(guid:match("^%a+%-%d+%-%d+%-%d+%-%d+%-(%d+)")) or nil
+    local npc = type(guid) == "string" and not (issecretvalue and issecretvalue(guid)) and tonumber(guid:match("^%a+%-%d+%-%d+%-%d+%-%d+%-(%d+)")) or nil
     if not (dd and dd <= NEAR * 2) and not npc then return end
     add({ k = event, text = text, sender = sender, guid = guid, npc = npc, dist = dd and math.floor(dd) or nil })
 end

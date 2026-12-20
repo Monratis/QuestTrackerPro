@@ -138,6 +138,7 @@ end
 local function offCooldown(ok, start, duration)
     if not ok or type(start) ~= "number" or (secret and secret(start)) then return false end
     if start == 0 or type(duration) ~= "number" then return true end
+    if secret and secret(duration) then return false end
     return start + duration - GetTime() <= 60
 end
 

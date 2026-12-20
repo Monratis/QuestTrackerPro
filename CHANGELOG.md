@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.201
+
+- Fixed a Lua error from system messages that the game hides from addons (the party quest section, "attempt to index local 'msg' (a secret string value)").
+- The same protection for Auction House buy messages, messages from other players' addons and teleport cooldowns.
+
 ## 1.0.0.200
 
 - Much calmer and lighter route planning and waypoint arrow pathfinding: crossing a zone border keeps your route, off-path checks and shortcut probes no longer spam recalculations, and failed mesh searches no longer run twice.

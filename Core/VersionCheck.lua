@@ -62,6 +62,7 @@ end
 
 local lastReply = {}
 local function onMessage(prefix, text, _, sender)
+    if issecretvalue and (issecretvalue(text) or issecretvalue(sender)) then return end
     if prefix ~= PREFIX or type(text) ~= "string" or text:sub(1, #TAG) ~= TAG then return end
     local mine = myVersion()
     if not mine then return end

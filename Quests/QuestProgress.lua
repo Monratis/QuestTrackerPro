@@ -645,8 +645,9 @@ local function secret(v)
 end
 
 local function onMessage(prefix, text, distribution, sender)
+    if secret(text) or secret(sender) then return end
     if prefix == COMM_LOOT_PREFIX then
-        if P.onLootAddonClaim and not secret(text) and not secret(sender) then
+        if P.onLootAddonClaim then
             P.onLootAddonClaim(text, sender)
         end
         return

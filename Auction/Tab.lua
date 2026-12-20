@@ -896,6 +896,7 @@ local BUY_ERRORS = { "ERR_ITEM_NOT_FOUND", "ERR_AUCTION_DATABASE_ERROR", "ERR_NO
     "ERR_AUCTION_HIGHER_BID", "ERR_AUCTION_BID_OWN", "ERR_AUCTION_BID_INCREMENT", "ERR_ITEM_MAX_COUNT" }
 
 local function isBuyError(message)
+    if issecretvalue and issecretvalue(message) then return false end
     for _, name in ipairs(BUY_ERRORS) do
         if _G[name] and message == _G[name] then return true end
     end
@@ -1133,7 +1134,8 @@ local function buildBuy(list)
                 if GetMoney() <= state.moneyBefore - (state.boughtPrice or 1) then confirmSuccess() end
             elseif event == "UI_ERROR_MESSAGE" and isBuyError(arg2) then
                 confirmError(arg2)
-            elseif event == "CHAT_MSG_SYSTEM" and type(arg1) == "string" then
+            elseif event == "CHAT_MSG_SYSTEM" and type(arg1) == "string"
+                and not (issecretvalue and issecretvalue(arg1)) then
                 local bidMsg = ERR_AUCTION_BID_PLACED
                 local wonPrefix = ERR_AUCTION_WON_S and ERR_AUCTION_WON_S:gsub("%%s.*", "")
                 if (bidMsg and arg1 == bidMsg) or (wonPrefix and arg1:sub(1, #wonPrefix) == wonPrefix) then

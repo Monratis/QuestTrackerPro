@@ -143,5 +143,15 @@ end
 check(not firstCamp(nil), "alone: the nearer camp first")
 check(firstCamp({ names = { "Ann" } }), "shared: its camp first, though a little farther")
 
+-- A secret chat message (16001): type() says "string", reading it is an error - left alone.
+local secretText = "Cid has already completed that quest."
+_G.issecretvalue = function(v) return v == secretText end
+T.Pushed(77)
+T.OnSystemMessage(secretText)
+check(not T.Finished(77, "Cid"), "a secret system message is not read")
+_G.issecretvalue = nil
+T.OnSystemMessage(secretText)
+check(T.Finished(77, "Cid"), "the same message, readable, is")
+
 print(("Together Tests finished: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

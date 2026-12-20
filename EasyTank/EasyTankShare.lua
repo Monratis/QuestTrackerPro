@@ -285,6 +285,7 @@ events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("CHAT_MSG_ADDON")
 events:SetScript("OnEvent", function(_, event, prefix, text, channel, sender)
     if event == "CHAT_MSG_ADDON" then
+        if issecretvalue and (issecretvalue(text) or issecretvalue(sender)) then return end
         if prefix ~= PREFIX or type(text) ~= "string" or not enabled() or isMe(sender) then return end
         if text:sub(1, #SPOTS_TAG) == SPOTS_TAG then
             onSpots(text, sender)
