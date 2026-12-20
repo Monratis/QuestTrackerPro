@@ -1,64 +1,30 @@
 <!--
 CurseForge project page text. Not packaged (see .pkgmeta).
+Name: Monra - Quest Buddy
 Paste "Summary" into Project settings -> Summary, and everything under "Description" into the description
 editor with the Markdown format selected.
 -->
 
 # Summary
 
-Quest tracker and levelling guide for WoW Forever: what to do next, road-following arrow, gear upgrades, class spells and dungeon GPS.
+Quest tracker and levelling buddy for WoW Forever: what to do next, arrow and map, gear upgrades and dungeon GPS.
 
 # Description
 
-## Quest Tracker Pro
+![Monra - Quest Buddy](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/01-hero.png)
 
-![Quest Tracker Pro](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/01-hero.png)
+![Upgrades on the auction house](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/02-what-next.png)
 
-A movable quest tracker and levelling guide for **WoW Forever**, powered by **QuestieDB**. Type **`/qtp`** for settings, **`/mqt`** to turn the tracker on or off.
+![Quests on your map](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/03-map.png)
 
-### What to do next
+![Dungeons made easy](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/05-dungeons.png)
 
-Quests of your zone or dungeon with progress, drop rates and quest item buttons, plus advice when handing in first is faster.
+![Fits your UI](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/07-themes.png)
 
-![What to do next](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/02-what-next.png)
+**`/qtp`** settings · **`/mqt`** tracker on/off · **`/dm`** dungeon map
 
-### Arrow and map
+**Requires** QuestieDB. **Works with** Monra - EasyBags, Monra - Who Won That, Pawn, Auctionator.
 
-A waypoint arrow that follows roads (flight paths, Hearthstone, teleports), quest givers, objective areas and gathering nodes on your maps.
-
-![Quests on the map](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/03-map.png)
-
-### Gear, spells and level-ups
-
-The best upgrades from the auction house, quests and dungeons, every class spell with its price, and a summary screen on level up.
-
-### Alerts
-
-Loot and turn-in toasts, rare mob alerts, bank and vendor reminders, quest item clean-up.
-
-![Notifications](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/04-alerts.png)
-
-### Dungeons and party
-
-Easy-to-miss dungeon quests, Dungeon Map GPS (`/dm`), party progress (works with Questie), tooltips and quest links in chat.
-
-![Dungeons](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/05-dungeons.png)
-
-![Quest with your party](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/06-party.png)
-
-### Fits your UI
-
-Class colour or Minimal theme, automatic styling for popular UI packs, and a **Who does what** picker for overlapping addons.
-
-![Themes](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/07-themes.png)
-
-### Requirements
-
-- **Required:** QuestieDB
-- **Optional:** Monra Bag System, Who Won That, Pawn, GearQuestForever, GatherMate2_Data, Auctionator
-
-### Credits
-
-Forever dungeon maps by **Santiago Reyes** ([Atlas de Azeroth: Forever](https://sreyesmaps.com)), used with permission (not covered by MIT). Source and bug reports: [GitHub](https://github.com/Monratis/QuestTrackerPro).
+Forever dungeon maps by **Santiago Reyes** ([Atlas de Azeroth: Forever](https://sreyesmaps.com)), used with permission (not covered by MIT). [Source and bug reports](https://github.com/Monratis/QuestTrackerPro).
 
 *Fan-made addon, not affiliated with Blizzard Entertainment or the WoW Forever team.*
