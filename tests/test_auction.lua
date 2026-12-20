@@ -10,17 +10,17 @@ end
 
 -- id -> { name, invType, classID, subClassID, level, score }
 local items = {
-    [1] = { "Old Helm", "INVTYPE_HEAD", 4, 2, 10, 10 },
-    [2] = { "Good Helm", "INVTYPE_HEAD", 4, 2, 10, 20 },
-    [3] = { "Cheap Helm", "INVTYPE_HEAD", 4, 1, 10, 13 },
-    [4] = { "Worse Helm", "INVTYPE_HEAD", 4, 2, 10, 5 },
+    [1] = { "Old Helm", "INVTYPE_HEAD", 4, 2, 18, 10 },
+    [2] = { "Good Helm", "INVTYPE_HEAD", 4, 2, 18, 20 },
+    [3] = { "Cheap Helm", "INVTYPE_HEAD", 4, 1, 18, 13 },
+    [4] = { "Worse Helm", "INVTYPE_HEAD", 4, 2, 18, 5 },
     [5] = { "Linen Cloth", "", 7, 0, 1, 0 },
     [6] = { "High Helm", "INVTYPE_HEAD", 4, 2, 60, 99 },
-    [7] = { "Gone Helm", "INVTYPE_HEAD", 4, 2, 10, 50 },
-    [8] = { "Staff", "INVTYPE_2HWEAPON", 2, 10, 10, 30 },
-    [9] = { "Boar Belt", "INVTYPE_WAIST", 4, 2, 10, 7 },
-    [10] = { "Sword", "INVTYPE_WEAPON", 2, 7, 10, 12 },
-    [11] = { "Dagger", "INVTYPE_WEAPON", 2, 15, 10, 8 },
+    [7] = { "Gone Helm", "INVTYPE_HEAD", 4, 2, 18, 50 },
+    [8] = { "Staff", "INVTYPE_2HWEAPON", 2, 10, 18, 30 },
+    [9] = { "Boar Belt", "INVTYPE_WAIST", 4, 2, 18, 7 },
+    [10] = { "Sword", "INVTYPE_WEAPON", 2, 7, 18, 12 },
+    [11] = { "Dagger", "INVTYPE_WEAPON", 2, 15, 18, 8 },
 }
 local function idOf(link) return tonumber(link) or tonumber(tostring(link):match("item:(%d+)")) end
 
@@ -120,6 +120,27 @@ check(byID[9] and byID[9].suffix == "7" and byID[9].link:find(":1:1234", 1, true
 check(byID[8] and byID[8].delta == 18, "a two-hander is measured against both hands")
 check(byID[11] and byID[11].delta == 8 and byID[11].pct == nil, "a dagger for the empty off hand")
 check(result.job.age == 0, "scanned today")
+
+-- Without any addon's prices the ones Monra - Libraries ships are searched, variants by their bonus IDs.
+do
+    local kept, prices = _G.Auctionator, { ["2"] = 4200, ["9+12754"] = 77 }
+    _G.Auctionator = nil
+    _G.MonraAHData = { Prices = function() return prices, now - 3600 end }
+    A.Scan = { Supported = function() return false end, Database = function() end,
+        Link = function(id, token) return "item:" .. id .. ":" .. token end }
+    A.Day = function() return math.floor(now / 86400) end
+    A.Forget()
+    check(A.HasPriceSource(), "shipped prices are a price source")
+    find()
+    local shippedByID = {}
+    for _, item in ipairs(result.job.found) do shippedByID[item.itemID] = item end
+    check(result.how == "done" and shippedByID[2] and shippedByID[2].price == 4200, "found among the shipped prices")
+    check(shippedByID[9] and shippedByID[9].link == "item:9:v0x12754" and shippedByID[9].price == 77,
+        "a shipped variant is scored by its own link")
+    _G.Auctionator, _G.MonraAHData, A.Scan, A.Day = kept, nil, nil, nil
+    A.Forget()
+    find()
+end
 
 -- A search a day later records a few items under the new day: the scan of the day before still counts.
 check(A.ScanDay({ [100] = 500, [101] = 3 }) == 100 and A.ScanDay({ [100] = 500, [101] = 400 }) == 101,
@@ -297,7 +318,7 @@ _G.C_Item.GetItemInfo = function(link)
     if idOf(link) >= 100 then misses = misses + 1; return nil end
     return known(link)
 end
-for i = 100, 200 do items[i] = { "Late", "INVTYPE_HEAD", 4, 2, 10, 1 } end
+for i = 100, 200 do items[i] = { "Late", "INVTYPE_HEAD", 4, 2, 18, 1 } end
 for i = 100, 200 do db[tostring(i)] = { m = 5, h = { ["101"] = 5 } } end
 A.Forget()
 do
@@ -321,7 +342,7 @@ _G.C_Item.GetItemInfo = function(link)
     if idOf(link) == 701 then return nil end
     return known(link)
 end
-items[701] = { "Silent Helm", "INVTYPE_HEAD", 4, 2, 10, 20 }
+items[701] = { "Silent Helm", "INVTYPE_HEAD", 4, 2, 18, 20 }
 _G.C_Item.IsItemDataCachedByID = function(id) return id ~= 701 end
 do
     local saved = _G.Auctionator.Database.db
@@ -403,9 +424,9 @@ worn[18], worn[0], worn[31] = nil, nil, nil
 _G.C_TooltipInfo, _G.C_Container = nil, nil
 
 -- Input filtering & deduplication: shields/relics/offhands, unwearable items not scored, suffixes grouped per itemID
-items[600] = { "Tower Shield", "INVTYPE_SHIELD", 4, 6, 10, 50 }
-items[601] = { "Libram of Hope", "INVTYPE_RELIC", 4, 7, 10, 50 }
-items[602] = { "Offhand Shiv", "INVTYPE_WEAPONOFFHAND", 2, 15, 10, 50 }
+items[600] = { "Tower Shield", "INVTYPE_SHIELD", 4, 6, 18, 50 }
+items[601] = { "Libram of Hope", "INVTYPE_RELIC", 4, 7, 18, 50 }
+items[602] = { "Offhand Shiv", "INVTYPE_WEAPONOFFHAND", 2, 15, 18, 50 }
 items[603] = { "High Suffixed", "INVTYPE_HEAD", 4, 2, 60, 99 }
 local origDB = _G.Auctionator.Database.db
 local origBonuses = _G.Auctionator.Utilities.SuffixBonusIDs
@@ -489,7 +510,7 @@ check(byFound[601] ~= nil and byFound[600] ~= nil, "paladin keeps libram and shi
 
 -- Uncached base item with many suffixes only asks RequestLoadItemDataByID once per itemID
 _G.UnitClass = function() return "Rogue", "ROGUE" end
-items[700] = { "Uncached Helm", "INVTYPE_HEAD", 4, 2, 10, 20 }
+items[700] = { "Uncached Helm", "INVTYPE_HEAD", 4, 2, 18, 20 }
 _G.Auctionator.Database.db = {
     ["gr:700:7"] = { m = 10, h = { ["101"] = 1 } },
     ["gr:700:8"] = { m = 10, h = { ["101"] = 1 } },
@@ -548,12 +569,12 @@ check(A.RealCost({ price = 1000, invType = "INVTYPE_HEAD" }, { link = "none" }, 
     "gear with no value: no real cost line")
 
 -- A two-hander worn: a one-hander and a shield that beat it together are listed as a set.
-items[20] = { "Great Staff", "INVTYPE_2HWEAPON", 2, 10, 10, 30 }
-items[21] = { "Blade", "INVTYPE_WEAPON", 2, 7, 10, 20 }
-items[22] = { "Buckler", "INVTYPE_SHIELD", 4, 6, 10, 15 }
-items[23] = { "Old Pole", "INVTYPE_2HWEAPON", 2, 20, 10, 0 }
-items[24] = { "Carried Blade", "INVTYPE_WEAPON", 2, 7, 10, 25 }
-items[25] = { "Weak Blade", "INVTYPE_WEAPON", 2, 7, 10, 9 }
+items[20] = { "Great Staff", "INVTYPE_2HWEAPON", 2, 10, 18, 30 }
+items[21] = { "Blade", "INVTYPE_WEAPON", 2, 7, 18, 20 }
+items[22] = { "Buckler", "INVTYPE_SHIELD", 4, 6, 18, 15 }
+items[23] = { "Old Pole", "INVTYPE_2HWEAPON", 2, 20, 18, 0 }
+items[24] = { "Carried Blade", "INVTYPE_WEAPON", 2, 7, 18, 25 }
+items[25] = { "Weak Blade", "INVTYPE_WEAPON", 2, 7, 18, 9 }
 ns.L = { AU_OFFHAND_EMPTY = "empty", AU_NEEDS_DAGGER = "No dagger", AU_SET = "with %s", AU_SET_TIP = "%s %s",
     AU_SET_TIP_BAG = "%s" }
 ns.FormatMoney = tostring
@@ -610,13 +631,40 @@ check(got[21] and got[21].note == nil, "without Backstab it is just an upgrade")
 
 -- Levels ahead: what needs a level the list is not for yet only says when its slot's next upgrade comes.
 items[30] = { "Soon Helm", "INVTYPE_HEAD", 4, 2, 25, 50 }
-items[31] = { "Dear Belt", "INVTYPE_WAIST", 4, 2, 10, 50 }
+items[31] = { "Dear Belt", "INVTYPE_WAIST", 4, 2, 18, 50 }
 got = search({ [1] = "item:1" }, sale({ [30] = 10, [31] = 900 }))
 check(not got[30] and result.job.later[1] and result.job.later[1].itemID == 30, "a level 25 helm is for later")
 local hints = A.Hints(result.job.found, result.job.later, { maxPrice = 500, topN = 0 })
 check(hints.INVTYPE_HEAD and hints.INVTYPE_HEAD.level == 25, "the head slot says at which level")
 check(hints.INVTYPE_WAIST and hints.INVTYPE_WAIST.from == 900, "a slot over the max price says from how much")
 check(A.Ahead() == 0, "nothing ahead unless asked for")
+
+-- Only auctions within A.LEVEL_SPAN levels of the character are looked at.
+items[32] = { "Outgrown Helm", "INVTYPE_HEAD", 4, 2, 14, 90 }
+items[33] = { "Oldest Kept Helm", "INVTYPE_HEAD", 4, 2, 15, 40 }
+items[34] = { "Free Helm", "INVTYPE_HEAD", 4, 2, 0, 30 }
+items[35] = { "Old Belt", "INVTYPE_WAIST", 4, 2, 5, 50 }
+items[36] = { "Far Helm", "INVTYPE_HEAD", 4, 2, 26, 99 }
+local offers = sale({ [32] = 10, [33] = 10, [34] = 10, [35] = 10, [36] = 10 })
+got = search({ [1] = "item:1" }, offers)
+check(not got[32] and got[33] and got[34], "six levels below is too old; five below and no requirement stay")
+check(got[35], "an empty slot takes an older item too")
+check(#result.job.later == 0, "six levels above is not even a hint")
+got = search({ [1] = "item:1", [6] = "item:31" }, offers)
+check(not got[35], "a filled slot does not")
+_G.UnitLevel = function() return 1 end
+got = search({}, sale({ [34] = 10, [31] = 10, [30] = 10 }))
+check(got[34] and not got[30] and not got[31], "level 1: nothing below to cut, far above is out")
+_G.UnitLevel = function() return 60 end
+items[37] = { "Cap Helm", "INVTYPE_HEAD", 4, 2, 55, 60 }
+items[38] = { "Fresh Sixty Helm", "INVTYPE_HEAD", 4, 2, 50, 70 }
+items[39] = { "Below Sixty Helm", "INVTYPE_HEAD", 4, 2, 49, 80 }
+got = search({ [1] = "item:1" }, sale({ [37] = 10, [38] = 10, [39] = 10, [34] = 10 }))
+check(got[37] and got[38] and got[34] and not got[39], "level 60: from 50, and what has no requirement")
+ns.Auction.Settings().ahead = 10
+check(A.Ahead() == A.LEVEL_SPAN, "an older choice of +10 counts as +5")
+ns.Auction.Settings().ahead = 0
+_G.UnitLevel = function() return 20 end
 
 -- Our own weights: the scale used when neither Pawn nor GearQuest is there.
 assert(addonfile("Weights.lua"))("QuestTrackerPro", ns)

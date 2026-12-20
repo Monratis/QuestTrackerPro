@@ -1,9 +1,9 @@
 ## Interface: 16001
-## Title: Quest Tracker Pro
+## Title: Monra - Quest Buddy
 ## Notes: Quest tracker for WoW Forever: quests of your zone or dungeon, turn-in advice, party progress, quest tooltips, chat links, objective hints, upgrade tags and dungeon reminders (from QuestieDB). /qtp, /mqt
 ## Author: Monratis
 ## X-Credits: Forever dungeon maps by Santiago Reyes (Atlas de Azeroth: Forever, sreyesmaps.com), used with permission
-## Version: 1.0.0.204
+## Version: 1.0.0.205
 ## X-License: MIT
 ## X-Curse-Project-ID: 1842465
 ## X-Website: https://github.com/Monratis/QuestTrackerPro
@@ -20,7 +20,7 @@
 ## Category-zhTW: 任務
 ## IconTexture: Interface\AddOns\QuestTrackerPro\Logo.tga
 ## Dependencies: QuestieDB
-## OptionalDeps: WhoWonThat, MonraBagSystem, Pawn, GearQuestForever, GatherMate2_Data, Auctionator, Auc-Advanced, TradeSkillMaster
+## OptionalDeps: MonraLibraries, WhoWonThat, MonraBagSystem, Pawn, GearQuestForever, GatherMate2_Data, Auctionator, Auc-Advanced, TradeSkillMaster
 ## X-Conflict-Handling: auto
 ## X-Handles-Conflicts-With: GnomeLevelUp, WhatsTraining, MonraBagSystem, Questie, EllesmereUIQuestTracker, EllesmereUIQoL, NDui, ElvUI, Mastercraft, Leatrix_Plus, AutoTurnIn, !KalielsTracker, GatherMate2
 ## SavedVariablesPerCharacter: QuestTrackerProDB

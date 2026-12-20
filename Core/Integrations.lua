@@ -87,9 +87,9 @@ local GROUPS = {
             url = CURSE .. "mastercraft" },
     } },
     { header = "INT_HDR_GEAR", icon = "Interface\\Icons\\INV_Chest_Plate06", entries = {
-        { name = "Who Won That", folder = "WhoWonThat", feature = "INT_FEAT_WWT", toggleKey = "wwtIntegration",
+        { name = "Monra - Who Won That", folder = "WhoWonThat", feature = "INT_FEAT_WWT", toggleKey = "wwtIntegration",
             active = AnyGlobal("WhoWonThatAPI"), url = CURSE .. "who-won-that" },
-        { name = "Monra Bag System", folder = "MonraBagSystem", feature = "INT_FEAT_MBS",
+        { name = "Monra - EasyBags", folder = "MonraBagSystem", feature = "INT_FEAT_MBS",
             active = Global("MonraBagSystemAPI"), url = CURSE .. "monra-bag-system" },
         { name = "Auctionator", folder = "Auctionator", feature = "INT_FEAT_AUCTIONATOR",
             active = Global("Auctionator"), url = CURSE .. "auctionator" },

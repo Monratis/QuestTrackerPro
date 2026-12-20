@@ -33,7 +33,7 @@ local function refreshPage()
         local wwtLine = ""
         if type(_G.WhoWonThatAPI) == "table" then
             local wv = getMeta and getMeta("WhoWonThat", "Version") or ""
-            wwtLine = "\nWho Won That " .. (wv ~= "" and wv or "active")
+            wwtLine = "\nMonra - Who Won That " .. (wv ~= "" and wv or "active")
         end
         statusText = ("QuestieDB %s%s\n%s%s"):format(version, wwtLine,
             L.QT_AREA:format(areaName(here.area) .. (here.area and (" (" .. here.area .. ")") or "")), state)

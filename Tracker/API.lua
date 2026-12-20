@@ -590,6 +590,25 @@ function C.setupWWTBridge()
             if said == nil then return nil end
             return (said and (said.pct or said.empty) and (anyLevel or not said.level)) and true or false
         end,
+        -- Auction prices from our own scan: copper for one item and the scan's day (days since 1970), or nil. A link
+        -- with a suffix is answered only by that variant.
+        GetAuctionPrice = function(link)
+            local scan = ns.Auction and ns.Auction.Scan
+            if not scan then return nil end
+            return scan.Price(link)
+        end,
+        -- The player picked us to scan the auction house: our prices are then the ones to prefer.
+        ScansAuctionHouse = function()
+            return ns.Auction ~= nil and ns.Auction.OwnScanner ~= nil and ns.Auction.OwnScanner() and true or false
+        end,
+        -- Called after each finished scan of ours.
+        OnAuctionPricesChanged = function(listener)
+            local scan = ns.Auction and ns.Auction.Scan
+            if not scan or type(listener) ~= "function" then return end
+            scan.Watch(function(progress, completed)
+                if progress == nil and completed then pcall(listener) end
+            end)
+        end,
         -- Called when those answers may have changed (gear, level, talents, the choice of scoring).
         OnUpgradesChanged = function(listener)
             local marks = ns.Auction and ns.Auction.Marks

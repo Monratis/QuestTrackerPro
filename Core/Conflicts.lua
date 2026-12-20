@@ -131,6 +131,18 @@ local function gnomeLevelUpDB()
     return type(db) == "table" and db or nil
 end
 
+-- Pawn: its account-wide options (upgrade advice on item tooltips).
+local function pawnOptions()
+    local p = _G.PawnCommon
+    return type(p) == "table" and p or nil
+end
+
+-- Auctionator: the settings table its own Config.Set writes to (the character's while it keeps one).
+local function auctionatorConfig()
+    local p = _G.AUCTIONATOR_CHARACTER_CONFIG or _G.AUCTIONATOR_CONFIG
+    return type(p) == "table" and p or nil
+end
+
 -- An addon without a setting of its own for the feature (a whole other quest tracker): the profile is an empty
 -- table, so the entry counts while the addon is loaded.
 local function present()
@@ -438,6 +450,26 @@ local LIST = {
         set = function(p, v) p.announce = v and true or false end,
     },
     {
+        -- "+12% upgrade" on item tooltips. Picking us also scores by our own weights, the ones our lines are drawn from.
+        key = "upgradeTip_pawn", feature = "upgradeTooltip", addon = "Pawn", name = "Pawn", profile = pawnOptions,
+        label = "CF_UPGRADE_TIP", ours = "scoreMarks", undecided = "both",
+        get = function(p) return p.ShowUpgradesOnTooltips end,
+        set = function(p, v) p.ShowUpgradesOnTooltips = v and true or false end,
+        refresh = function() if _G.PawnResetTooltips then _G.PawnResetTooltips() end end,
+        onPick = function(who)
+            if who == "monra" and ns.Auction and ns.Auction.SetEngine then ns.Auction.SetEngine("qtp") end
+        end,
+    },
+    {
+        -- The full scan of the auction house is allowed once in 15 minutes: two scanners get in each other's way.
+        -- Picking us switches Auctionator's automatic scan off; its prices are still read.
+        key = "ahScan_auctionator", feature = "ahScan", addon = "Auctionator", name = "Auctionator",
+        profile = auctionatorConfig, label = "CF_AH_SCAN", ours = "ahScanOwn", undecided = "both",
+        active = function() return true end,
+        get = function(p) return p.autoscan_2 end,
+        set = function(p, v) p.autoscan_2 = v and true or false end,
+    },
+    {
         key = "levelUp_gnomelevelup", feature = "levelUp", addon = "GnomeLevelUp", name = "GnomeLevelUp",
         profile = gnomeLevelUpDB, label = "CF_LEVELUP", ours = "levelUpScreen", needs = "levelUpScreen",
         undecided = "both", reload = true,
@@ -480,10 +512,10 @@ local LIST = {
 -- Our sibling addons (Monra Bag System, Who Won That): never asked about. The owner list of the shared integration
 -- contract decides, and our copy follows their option live (back on as soon as theirs is off or the addon is gone).
 local SIBLINGS = {
-    { id = "vendor.autoSell", feature = "autoSell", owner = "MonraBagSystem", name = "Monra Bag System",
-        api = "MonraBagSystemAPI", ask = "SellsJunk", note = "Monra Bag System's auto sell is on: it sells the junk" },
-    { id = "vendor.autoRepair", feature = "autoRepair", owner = "MonraBagSystem", name = "Monra Bag System",
-        api = "MonraBagSystemAPI", ask = "Repairs", note = "Monra Bag System's auto repair is on: it repairs" },
+    { id = "vendor.autoSell", feature = "autoSell", owner = "MonraBagSystem", name = "Monra - EasyBags",
+        api = "MonraBagSystemAPI", ask = "SellsJunk", note = "Monra - EasyBags's auto sell is on: it sells the junk" },
+    { id = "vendor.autoRepair", feature = "autoRepair", owner = "MonraBagSystem", name = "Monra - EasyBags",
+        api = "MonraBagSystemAPI", ask = "Repairs", note = "Monra - EasyBags's auto repair is on: it repairs" },
 }
 
 -- Stable feature ids (the same names in all three addons' GetHandledConflicts) and their labels.
@@ -493,14 +525,15 @@ local FEATURE_ID = {
     partyMap = "map.partyObjectives", objectives = "map.questObjectives", nameplates = "nameplate.questIcons",
     linkWindow = "quest.linkWindow", chatLinks = "chat.questLinks", autoSell = "vendor.autoSell",
     autoRepair = "vendor.autoRepair", gather = "map.gatherNodes", trainerAnnounce = "chat.trainerAnnounce",
-    levelUp = "character.levelUpScreen",
+    levelUp = "character.levelUpScreen", upgradeTooltip = "tooltip.upgradePercent", ahScan = "auction.scan",
 }
 local FEATURE_LABEL = {
     tracker = "CF_TRACKER", tooltips = "CF_TOOLTIPS", announce = "CF_ANNOUNCE", autoAccept = "CF_AUTO_ACCEPT",
     autoTurnIn = "CF_AUTO_TURNIN", givers = "CF_GIVERS", partyMap = "CF_PARTY_MAP", objectives = "CF_OBJECTIVES",
     nameplates = "CF_NAMEPLATES", linkWindow = "CF_LINK_WINDOW", chatLinks = "CF_CHAT_LINKS",
     autoSell = "CF_AUTO_SELL", autoRepair = "CF_AUTO_REPAIR", gather = "CF_GATHER",
-    trainerAnnounce = "CF_TRAINER_ANNOUNCE", levelUp = "CF_LEVELUP",
+    trainerAnnounce = "CF_TRAINER_ANNOUNCE", levelUp = "CF_LEVELUP", upgradeTooltip = "CF_UPGRADE_TIP",
+    ahScan = "CF_AH_SCAN",
 }
 C.FEATURE_ID, C.SIBLINGS = FEATURE_ID, SIBLINGS
 local byKey = {}
@@ -619,6 +652,7 @@ function C.Choose(key, who, quiet)
         settings()[k] = ours
     end
     local changed = applyOne(e, p)
+    if e.onPick then e.onPick(who) end
     -- Their side has no switch, we act on it (a whole addon turned off, Questie's chat filter): a new choice counts as
     -- a change.
     if e.enforce and before ~= who then changed = true end
@@ -718,7 +752,7 @@ end
 
 C.PROTOCOL = 1
 local ME = "QuestTrackerPro"
-local NAMES = { [ME] = "Quest Tracker Pro" }
+local NAMES = { [ME] = "Monra - Quest Buddy" }
 for _, s in ipairs(SIBLINGS) do NAMES[s.owner] = s.name end
 for _, e in ipairs(LIST) do NAMES[e.addon] = NAMES[e.addon] or e.name end
 
@@ -739,7 +773,7 @@ function C.Handled()
             if choice == "monra" then
                 -- A switch we cannot reach still on: not settled, both still do it.
                 if not (e.manual and theirsActive(e, p)) then
-                    owner, off, auto, note = ME, e.addon, false, "The player picked Quest Tracker Pro"
+                    owner, off, auto, note = ME, e.addon, false, "The player picked Monra - Quest Buddy"
                 end
             elseif choice then
                 owner, off, auto, note = e.addon, ME, false, "The player picked " .. (e.name or e.addon)
@@ -916,7 +950,7 @@ end
 
 C.PROVIDER = {
     folder = ME,
-    title = "Quest Tracker Pro",
+    title = "Monra - Quest Buddy",
     command = "/qtp conflicts",
     Rows = function() return C.Rows() end,
     Choose = function(id, choice) return C.CenterChoose(id, choice) end,
@@ -946,10 +980,13 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("AUCTION_HOUSE_SHOW")
 events:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" then
         -- Questie is loaded and initialised before us (the game loads addons by name).
         if arg1 == ns.ADDON then C.Apply() end
+    elseif event == "AUCTION_HOUSE_SHOW" then
+        if ns.Auction and ns.Auction.AutoScan then ns.Auction.AutoScan() end
     else
         -- Another addon's settings (EllesmereUI profile) may be ready only now, or swapped with a profile change.
         -- The login question and the chat line belong to the center (PLAYER_LOGIN + 6 s).

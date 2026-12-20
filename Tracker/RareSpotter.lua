@@ -94,7 +94,7 @@ function C.rareSpotter()
                         .. "\n|cff808080" .. L.QT_RARE_CLICK .. "|r"
                     local first = quests[1].id
                     showAlert(msg, SPOT_ICON, false, sub, nil, nil, function() showDetails(first) end)
-                    DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99Quest Tracker Pro|r: " .. msg .. " "
+                    DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99Monra - Quest Buddy|r: " .. msg .. " "
                         .. L.QT_RARE_FOUND_SUB:format(questText(quests, true)))
                     local ids = {}
                     for _, q in ipairs(quests) do ids[#ids + 1] = q.id end

@@ -504,6 +504,11 @@ end
 -- The player's choice of who scores ("" = automatic: the first of Pawn, GearQuest, our own).
 function A.SetEngine(id)
     A.Settings().engine = id
+    -- (our upgrade tooltips were picked over Pawn's: another scorer gives the tooltips back to Pawn)
+    local conflicts = ns.Conflicts
+    if id ~= "qtp" and conflicts and conflicts.Mine and conflicts.Mine("upgradeTooltip") then
+        conflicts.Choose("upgradeTip_pawn", "other")
+    end
     A.EngineChanged()
 end
 

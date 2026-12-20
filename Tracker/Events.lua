@@ -131,7 +131,7 @@ function C.onTrackerEvent(self, event, arg1)
     if event == "BANKFRAME_CLOSED" then
         if C.bankOpen then scanBank() end
         C.bankOpen = false
-        C.liveBank, C.mbsBankCache = nil, nil -- Monra Bag System's snapshot of this visit is read when next needed
+        C.liveBank, C.mbsBankCache = nil, nil -- Monra - EasyBags's snapshot of this visit is read when next needed
         C.queueRender()
         return
     end
@@ -428,7 +428,7 @@ function C.explainRoute()
         end
     end
     local text = table.concat(t, "\n")
-    if ns.ShowText then ns.ShowText("Quest Tracker Pro - route", text) else print(text) end
+    if ns.ShowText then ns.ShowText("Monra - Quest Buddy - route", text) else print(text) end
 end
 
 SLASH_MONRAQUESTTRACKER1 = "/mqt"

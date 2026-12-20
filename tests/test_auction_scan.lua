@@ -19,7 +19,7 @@ _G.C_Item = {
     GetItemInfo = function(link)
         local d = items[idOf(link)]
         if not d then return nil end
-        return d[1], "|H" .. tostring(link) .. "|h[" .. d[1] .. "]|h", 2, 10, 10, "", "", 1, d[2], 134, 0
+        return d[1], "|H" .. tostring(link) .. "|h[" .. d[1] .. "]|h", 2, 18, 18, "", "", 1, d[2], 134, 0
     end,
     GetItemInfoInstant = function(link)
         local d = items[idOf(link)]
@@ -71,7 +71,7 @@ _G.C_AuctionHouse = {
     GetNumReplicateItems = function() return held end,
     GetReplicateItemInfo = function(i)
         local a = auctions[i + 1]
-        return "name", 0, a[2], 2, true, 10, "", 0, 0, a[3], 0, nil, nil, a[6], nil, 0, a[1], a[5]
+        return "name", 0, a[2], 2, true, 18, "REQ_LEVEL_ABBR", 0, 0, a[3], 0, nil, nil, a[6], nil, 0, a[1], a[5]
     end,
     GetReplicateItemLink = function(i) return auctions[i + 1][4] end,
 }
@@ -119,7 +119,10 @@ spin(2000)
 check(ends[1] == true, "the scan completes")
 local db = Scan.Database()
 check(db["2"] and db["2"].m == 4000, "the cheapest buyout, bids without one ignored")
-check(not db["5"], "only gear is kept")
+check(db["5"] and db["5"].m == 5, "anything else is kept too, per piece")
+check(Scan.Levels()[2] == 18 and Scan.Levels()[5] == nil, "the level each piece of gear requires is kept")
+check(Scan.Price("|Hitem:2::::::::14:::::|h[Good Helm]|h") == 4000 and Scan.Price("item:5") == 5, "any item's price")
+check(Scan.Price(belt) == 600 and Scan.Price("item:9") == nil, "a variant is only answered by itself")
 check(db["gr:9:v0x12753"] and db["gr:9:v0x12753"].l == "item:9::::::::::::1:12753",
     "an item whose data never completes is still taken in the end")
 check(not Scan.Start() and Scan.Wait() == 900, "the next full scan only after 15 minutes")
@@ -169,6 +172,18 @@ now = now + 1000
 check(Scan.Start(), "scanning again after the wait")
 driver.scripts.OnEvent(driver, "AUCTION_HOUSE_CLOSED")
 check(ends[#ends] == false and Scan.Database()["2"].m == 4000, "a dropped scan keeps the old prices")
+
+-- Picked as the scanner over Auctionator: our scan and our prices, though Auctionator is there.
+local mine, started = false, 0
+ns.Conflicts = { Mine = function(feature) return mine and feature == "ahScan" end }
+check(not A.OwnScanner() and not A.AutoScan(), "not picked: no scan by itself")
+mine = true
+now = now + 4000
+local realStart = Scan.Start
+Scan.Start = function() started = started + 1 return true end
+check(A.OwnScanner() and A.AutoScan() and started == 1, "picked: an old scan is made again at the auction house")
+Scan.Start, mine, ns.Conflicts = realStart, false, nil
+now = now - 4000
 
 -- Gear in the bags is the gear to beat.
 _G.C_Container = {

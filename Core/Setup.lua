@@ -1064,7 +1064,7 @@ local ADDONS = {
     { folder = "Pawn", name = "Pawn", text = "SU_ADDON_PAWN", icon = "Interface\\Icons\\INV_Chest_Plate06", recommend = true },
     { folder = "GearQuestForever", name = "GearQuest Forever", text = "SU_ADDON_GEARQUEST", icon = "Interface\\Icons\\INV_Sword_04" },
     { folder = "ForeverDungeonJournal", name = "Forever Dungeon Journal", text = "SU_ADDON_FDJ", icon = TEX_SKULL },
-    { folder = "WhoWonThat", name = "Who Won That", text = "SU_ADDON_WWT", icon = TEX_STAR, recommend = true },
+    { folder = "WhoWonThat", name = "Monra - Who Won That", text = "SU_ADDON_WWT", icon = TEX_STAR, recommend = true },
     { folder = "Plater", name = "Plater", text = "SU_ADDON_PLATER", icon = "Interface\\Icons\\Ability_DualWield" },
     { folder = "OpenMap", name = "OpenMap", text = "SU_ADDON_OPENMAP", icon = "Interface\\Icons\\INV_Misc_Map02", recommend = true },
     { folder = "DungeonNav", name = "Dungeon Maps Navigation", text = "SU_ADDON_DUNGEONNAV", icon = "Interface\\Icons\\INV_Misc_Map_01" },

@@ -192,6 +192,7 @@ function ns.InitDB()
         q.upgradeWindow = true
     end
     if q.scoreMarks == nil then q.scoreMarks = true end
+    if q.ahScanOwn == nil then q.ahScanOwn = true end
     if q.trainerList == nil then q.trainerList = true end
     if q.levelUpScreen == nil then q.levelUpScreen = true end
     if not q.levelUpDefaultOn then
@@ -714,7 +715,7 @@ do
         local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
         local version = meta and meta(ns.ADDON, "Version") or "?"
         local _, build, _, toc = GetBuildInfo()
-        local out = { ("Quest Tracker Pro %s - client %s (%s)"):format(tostring(version), tostring(build), tostring(toc)) }
+        local out = { ("Monra - Quest Buddy %s - client %s (%s)"):format(tostring(version), tostring(build), tostring(toc)) }
         for _, e in ipairs(errors) do
             out[#out + 1] = ""
             out[#out + 1] = ("[%dx] %s"):format(e.count, e.msg)
@@ -744,7 +745,7 @@ do
         if type(UISpecialFrames) == "table" then tinsert(UISpecialFrames, "QuestTrackerProErrors") end
         local title = w:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         title:SetPoint("TOPLEFT", 10, -9)
-        title:SetText("Quest Tracker Pro - Lua errors")
+        title:SetText("Monra - Quest Buddy - Lua errors")
         w.title = title
         local hint = w:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         hint:SetPoint("LEFT", title, "RIGHT", 10, 0)
@@ -785,7 +786,7 @@ do
         if not win then pcall(makeWindow) end
         if not win then return end
         win.mode = "errors"
-        win.title:SetText("Quest Tracker Pro - Lua errors")
+        win.title:SetText("Monra - Quest Buddy - Lua errors")
         win.clear:Show()
         win.text = errorText()
         win.edit:SetText(win.text)
@@ -824,7 +825,7 @@ do
         e = { msg = msg, stack = stack, count = 1 }
         byKey[msg] = e
         errors[#errors + 1] = e
-        print("|cffff5050Quest Tracker Pro: Lua error|r " .. msg .. "  |cff8f949e(/qtp errors)|r")
+        print("|cffff5050Monra - Quest Buddy: Lua error|r " .. msg .. "  |cff8f949e(/qtp errors)|r")
         ns.ShowErrors()
     end
 

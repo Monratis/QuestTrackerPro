@@ -35,9 +35,36 @@ function A.HasAuctionator()
     return a ~= nil and type(a.API) == "table" and type(a.API.v1) == "table"
 end
 
+-- The prices Monra - Libraries ships (MonraAHData), for when nothing fresher is at hand.
+local shipped, shippedFrom -- the database made last, and the prices it was made from
+
+local function shippedDatabase()
+    local data = _G.MonraAHData
+    if type(data) ~= "table" or type(data.Prices) ~= "function" then return nil end
+    local prices, at = data.Prices()
+    if not prices then return nil end
+    if shippedFrom ~= prices then
+        local db, history = {}, { [tostring(math.floor(at / 86400))] = true }
+        for key, price in pairs(prices) do
+            local id = tonumber(key)
+            if id then
+                db[key] = { m = price, h = history }
+            else -- "123+12754": a variant, named by its bonus IDs
+                local item, bonuses = key:match("^(%d+)%+([%d%+]+)$")
+                if item then
+                    local token = "v0x" .. bonuses:gsub("%+", "x")
+                    db["gr:" .. item .. ":" .. token] = { m = price, h = history, l = A.Scan.Link(tonumber(item), token) }
+                end
+            end
+        end
+        shipped, shippedFrom = db, prices
+    end
+    return shipped, at
+end
+
 function A.HasPriceSource()
     return A.HasAuctionator() or (A.OtherSource ~= nil and A.OtherSource() ~= nil)
-        or (A.Scan ~= nil and A.Scan.Supported())
+        or (A.Scan ~= nil and A.Scan.Supported()) or shippedDatabase() ~= nil
 end
 
 -- A new scan can be asked for: Auctionator's, or our own without it.
@@ -45,8 +72,18 @@ function A.CanScan()
     return A.HasAuctionator() or (A.Scan ~= nil and A.Scan.Supported())
 end
 
+-- The player picked us to scan the auction house instead of Auctionator ("who does what").
+function A.OwnScanner()
+    local conflicts = ns.Conflicts
+    return A.Scan ~= nil and A.Scan.Supported() and conflicts ~= nil and conflicts.Mine ~= nil
+        and conflicts.Mine("ahScan")
+end
+
+local lastSource -- whose prices the kept scan day and keys are from
+
 -- Auctionator counts its scan days from a fixed date.
 local function today()
+    if (lastSource == "own" or lastSource == "shipped") and A.Day then return A.Day() end
     local a = auctionator()
     local zero = a and a.Constants and a.Constants.SCAN_DAY_0
     if not zero then
@@ -65,7 +102,7 @@ end
 -- right now.
 function A.Refresh()
     local a = auctionator()
-    if not a then return A.Scan ~= nil and A.HouseOpen() and A.Scan.Start() or false end
+    if not a or A.OwnScanner() then return A.Scan ~= nil and A.HouseOpen() and A.Scan.Start() or false end
     if type(a.State) ~= "table" then return false end
     -- (with the auction house closed Auctionator would start a scan that never ends)
     if not A.HouseOpen() then return false end
@@ -83,7 +120,7 @@ end
 
 -- What to say when Refresh said no with the auction house open.
 function A.RefreshProblem()
-    local wait = not auctionator() and A.Scan and A.Scan.Wait() or 0
+    local wait = (not auctionator() or A.OwnScanner()) and A.Scan and A.Scan.Wait() or 0
     if wait > 0 then return ns.L.AU_SCAN_SOON:format(math.ceil(wait / 60)) end
     return ns.L.AU_REFRESH_FAILED
 end
@@ -91,7 +128,7 @@ end
 -- Follows Auctionator's scan (or our own), whoever started it: listener(progress 0..1) while it runs, listener(nil) when it ends.
 function A.WatchScan(listener)
     local a = auctionator()
-    if not a and A.Scan then A.Scan.Watch(listener) end
+    if A.Scan then A.Scan.Watch(listener) end
     local bus = a and a.EventBus
     if not bus then return end
     local events, names = {}, {}
@@ -115,6 +152,14 @@ function A.WatchScan(listener)
             end
         end,
     }, names)
+end
+
+-- Picked as the scanner: a visit to the auction house scans, when the last scan is an hour old.
+function A.AutoScan()
+    if not A.OwnScanner() or A.Scan.Wait() > 0 then return false end
+    local _, at = A.Scan.Database()
+    if at and time() - at < 3600 then return false end
+    return A.Scan.Start()
 end
 
 -- Any new prices in Auctionator's database (a scan, or an ordinary search at the auction house): listener().
@@ -524,7 +569,8 @@ end
 function A.Reprice(list)
     pool, forgotten = nil, forgotten + 1
     local db = database()
-    if not db then return end
+    -- (a list from our own scan keeps our prices)
+    if not db or lastSource == "own" or lastSource == "shipped" then return end
     for _, item in ipairs(list or {}) do
         for _, half in ipairs({ item, item.partner }) do
             local entry = half.key and db[half.key]
@@ -577,13 +623,28 @@ function A.Key()
     return engine.id .. "/" .. scale.id .. "/" .. UnitLevel("player") .. "/" .. A.Ahead() .. "/" .. weights
 end
 
--- How many levels ahead the player wants the lists for (0..10).
+-- Auctions are looked at only when they require a level this close to the character's, below or above.
+A.LEVEL_SPAN = 5
+
+-- How many levels ahead the player wants the lists for (0..LEVEL_SPAN).
 function A.Ahead()
     local n = math.floor(tonumber(A.Settings().ahead) or 0)
-    return math.max(0, math.min(10, n))
+    return math.max(0, math.min(A.LEVEL_SPAN, n))
 end
 
-A.LOOK_AHEAD = 10 -- levels beyond the list's whose upgrades are still found, to say when a slot's next one comes
+-- True when an auction requiring `required` is too old to bother with. No requirement (0) says nothing about the
+-- item's worth, and an empty slot takes anything: both stay. (With a two-hander worn the off hand is not empty.)
+-- Near the last level the window stops moving: a fresh 60 still wears levelling gear, so it reaches down to 50.
+local function outgrown(item, required, level, worn, twoHanded)
+    if item.questID or item.boss or item.extra then return false end
+    local cap = GetMaxPlayerLevel and GetMaxPlayerLevel() or 60
+    local lowest = math.min(level, cap - A.LEVEL_SPAN) - A.LEVEL_SPAN
+    if not required or required <= 0 or required >= lowest then return false end
+    for _, slot in ipairs(A.SLOTS[item.invType] or {}) do
+        if not worn[slot] and not (slot == 17 and twoHanded) then return false end
+    end
+    return true
+end
 
 local IC_WEAPON, IC_ARMOR, IC_PROJECTILE, IC_QUIVER = 2, 4, 6, 11
 -- Ranged weapon subclass -> the ammo it shoots (projectile subclass) and the quiver or pouch for it.
@@ -751,15 +812,21 @@ local function cannotEquipNow(item, class, have, dual)
 end
 
 -- Auctionator's database; without it our own scan of the last day, else what another addon has, else our older scan.
-local lastSource -- whose prices the kept scan day and keys are from
 local function choose(pause)
+    if A.OwnScanner() then
+        local mine, when = A.Scan.Database()
+        if mine and time() - when < 86400 then return mine, "own" end
+    end
     local db = database()
-    if db then return db, "auctionator" end
+    local base, fetched = shippedDatabase()
+    -- (an Auctionator that has seen nothing yet must not hide the shipped prices)
+    if db and (not base or next(db)) then return db, "auctionator" end
     local own, at
     if A.Scan then own, at = A.Scan.Database() end
     if own and time() - at < 86400 then return own, "own" end
     local other = A.OtherDatabase and A.OtherDatabase(pause)
     if other and next(other) then return other, "other" end
+    if base and (not own or fetched > at) then return base, "shipped" end
     if own then return own, "own" end
     -- (an empty table: no prices yet, which a scan of ours can change)
     return other or (A.Scan and A.Scan.Supported() and {}) or nil, "none"
@@ -916,7 +983,8 @@ local function run(job, pause)
     local twoHanded = worn[16] and worn[16].invType == "INVTYPE_2HWEAPON"
     local canUse = ns.TrackerShare and ns.TrackerShare.C.canUse
     job.scoring = true -- from here done and total say how far the search is
-    local horizon = math.min(level + A.LOOK_AHEAD, 60)
+    -- (above the list's level, up to this one, an item only says when the slot's next upgrade comes)
+    local horizon = math.min(currentLevel() + A.LEVEL_SPAN, 60)
     local todo, total, done = candidates, #candidates, 0
     local halves = {} -- while a two-hander is worn: what could be half of a set in its place
     local function isHalf(item)
@@ -928,6 +996,9 @@ local function run(job, pause)
     local baseState = {} -- itemID -> true (wearable at level) | false (unwearable) | "silent"
     local lost = 0 -- candidates left out because their item never answers
     local levels = requiredLevels()
+    -- (what our own scan was told of required levels: those items need not be asked for)
+    local scanned = A.Scan and A.Scan.Levels and A.Scan.Levels() or {}
+    local function requires(id) return levels[id] or scanned[id] end
     local askedID = {} -- itemID -> true once RequestLoadItemDataByID has been sent
     local nextRetry = 0
     local function maybePause(forceWait)
@@ -956,13 +1027,14 @@ local function run(job, pause)
                 local known = not item.extra and scored[item.link]
                 item.score = known or nil
                 local gain = known and A.Compare(item, worn, dual)
-                if known and (not gain or gain <= 0.001) and not isHalf(item) then
+                if (known and (not gain or gain <= 0.001) and not isHalf(item))
+                    or outgrown(item, requires(item.itemID), currentLevel(), worn, twoHanded) then
                     done = done + 1
                     if steps % 32 == 0 then maybePause() end
                 else
                     local id = item.itemID
                     local base = baseState[id]
-                    if base == nil and (levels[id] or 0) > math.max(level, horizon) then
+                    if base == nil and (requires(id) or 0) > math.max(level, horizon) then
                         base = false
                         baseState[id] = base
                     end
@@ -1006,7 +1078,8 @@ local function run(job, pause)
                             end
                         end
 
-                        if base == false then
+                        -- (the required level may only have been learnt just now)
+                        if base == false or outgrown(item, requires(id), currentLevel(), worn, twoHanded) then
                             done = done + 1
                             if steps % 32 == 0 then maybePause() end
                         elseif base == nil then

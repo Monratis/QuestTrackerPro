@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0.205
+
+- New name and logo: **Monra - Quest Buddy**. Settings, commands and saved data stay as they were.
+- Upgrades: the auction search looks at items from 5 levels below to 5 above yours (50-60 at level 60).
+- Upgrades: our auction scan keeps the price of every item, so other addons can use it.
+- "Who does what": pick who shows the upgrade % on tooltips (Quest Buddy or Pawn) and who scans the auction house (Quest Buddy or Auctionator).
+- Upgrades: with Monra - Libraries installed, its auction prices are searched when there is nothing fresher.
+
 ## 1.0.0.204
 
 - Fixed buying from the upgrades list: the buy dialog no longer stays on "Checking live auctions...".

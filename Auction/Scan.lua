@@ -1,7 +1,8 @@
 -- Quest Tracker Pro, upgrades: a scan of our own, for players without an auction addon (or whose addon has no prices).
 -- The whole house comes in one answer (C_AuctionHouse.ReplicateItems, allowed once in 15 minutes) with the exact link
--- of every auction, random suffixes included. Only gear, quivers and ammo are kept, the cheapest buyout each, per realm
--- and faction, account wide (QuestTrackerProNodes.ahScan).
+-- of every auction, random suffixes included. The cheapest buyout of every item is kept (the upgrade search reads the
+-- gear among them; other addons ask for any price), and the level each piece of gear requires, per realm and faction,
+-- account wide (QuestTrackerProNodes.ahScan).
 --
 -- Cost: nothing until a scan is asked for; its answer is read a few milliseconds per frame.
 local _, ns = ...
@@ -128,6 +129,23 @@ function Scan.Database()
     return built, mine.at
 end
 
+-- itemID -> required level, as far as the last scan told.
+function Scan.Levels()
+    local mine = saved()
+    return mine and mine.levels or {}
+end
+
+-- The cheapest buyout of one item of `link` at the last scan and that scan's day (days since 1970), or nil. A link
+-- with a suffix or bonuses is only answered by exactly that variant.
+function Scan.Price(link)
+    if type(link) ~= "string" or (issecretvalue and issecretvalue(link)) then return nil end
+    local mine, itemID = saved(), tonumber(link:match("item:(%d+)"))
+    if not mine or not itemID then return nil end
+    local price = mine.items[Scan.Key(link, itemID)]
+    if not price then return nil end
+    return price, math.floor(mine.at / 86400)
+end
+
 -- Seconds until the server allows the next full scan.
 function Scan.Wait()
     local all = account()
@@ -163,10 +181,17 @@ local function finish(completed)
         for name, old in pairs(all) do
             if type(old) == "table" and now - (old.at or 0) > KEEP_HOUSES then all[name] = nil end
         end
-        all[house()] = { at = now, items = this.items }
+        all[house()] = { at = now, items = this.items, levels = this.levels }
         built, builtFrom = nil, nil
     end
     tell(nil, completed)
+end
+
+local function cheapest(this, key, buyout, count)
+    local each = math.floor(buyout / math.max(1, count or 1))
+    local have = this.items[key]
+    if not have or each < have then this.items[key] = each end
+    this.found = this.found + 1
 end
 
 local function keep(this, index, itemID, final)
@@ -175,23 +200,22 @@ local function keep(this, index, itemID, final)
     local link = AH.GetReplicateItemLink(index)
     -- (the list can change under us, when another addon asks for it again)
     if not link or not buyout or buyout <= 0 or (not complete and not final) then return false end
-    local key = Scan.Key(link, itemID)
-    local each = math.floor(buyout / math.max(1, count or 1))
-    local have = this.items[key]
-    if not have or each < have then this.items[key] = each end
-    this.found = this.found + 1
+    cheapest(this, Scan.Key(link, itemID), buyout, count)
     return true
 end
 
 local function read(this, index)
     local AH = C_AuctionHouse
-    local _, _, _, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, itemID = AH.GetReplicateItemInfo(index)
+    local _, _, count, _, _, level, levelType, _, _, buyout, _, _, _, owner, _, _, itemID = AH.GetReplicateItemInfo(index)
     if not itemID or not buyout or buyout <= 0 then return end
     -- (the player's own auctions are not something to buy)
     if owner and UnitName and owner == UnitName("player") then return end
     local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
     local classID = select(6, getInstant(itemID))
-    if not GEAR_CLASS[classID or -1] then return end
+    -- (anything else has one kind per ID: its price needs no link, so nothing is loaded for it)
+    if not GEAR_CLASS[classID or -1] then return cheapest(this, tostring(itemID), buyout, count) end
+    -- (only what the client names as the required level: the column can hold other numbers)
+    if levelType == "REQ_LEVEL_ABBR" and type(level) == "number" then this.levels[itemID] = level end
     if keep(this, index, itemID) then return end
     this.pending[#this.pending + 1] = { index, itemID }
 end
@@ -298,7 +322,7 @@ function Scan.Start()
         driver:SetScript("OnEvent", onEvent)
     end
     run = { since = GetTime(), before = C_AuctionHouse.GetNumReplicateItems() or 0, same = 0, items = {},
-        pending = {}, asked = {}, found = 0 }
+        levels = {}, pending = {}, asked = {}, found = 0 }
     driver:RegisterEvent("REPLICATE_ITEM_LIST_UPDATE")
     driver:RegisterEvent("AUCTION_HOUSE_CLOSED")
     driver:Show()

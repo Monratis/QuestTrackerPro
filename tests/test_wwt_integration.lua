@@ -510,7 +510,7 @@ do
         return { _parent = cat, _page = page, _title = title }
     end
     ns.RegisterIntegrations({ _id = 1 })
-    check(canvasPage ~= nil and canvasName == "Integrations", "Integrations sub-page registers under Quest Tracker Pro")
+    check(canvasPage ~= nil and canvasName == "Integrations", "Integrations sub-page registers under Monra - Quest Buddy")
     local wwtEntry, qdbEntry
     for _, grp in ipairs(ns.Integrations.GROUPS) do
         for _, e in ipairs(grp.entries) do
@@ -519,12 +519,12 @@ do
         end
     end
     checkEq(ns.Integrations.Status(qdbEntry), "active", "Integrations reports QuestieDB active")
-    checkEq(ns.Integrations.Status(wwtEntry), "active", "Integrations reports Who Won That active when API loaded")
+    checkEq(ns.Integrations.Status(wwtEntry), "active", "Integrations reports Monra - Who Won That active when API loaded")
     ns.InitDB().quests.wwtIntegration = false
-    checkEq(ns.Integrations.Status(wwtEntry), "off_opt", "Integrations reports Who Won That turned off in settings")
+    checkEq(ns.Integrations.Status(wwtEntry), "off_opt", "Integrations reports Monra - Who Won That turned off in settings")
     ns.InitDB().quests.wwtIntegration = true
     _G.WhoWonThatAPI = nil
-    checkEq(ns.Integrations.Status(wwtEntry), "missing", "Integrations reports Who Won That missing when unloaded")
+    checkEq(ns.Integrations.Status(wwtEntry), "missing", "Integrations reports Monra - Who Won That missing when unloaded")
     canvasPage:FireScript("OnShow")
 end
 

@@ -1,6 +1,6 @@
 ## Interface: 16001
-## Title: Quest Tracker Pro - Maps (Eastern Kingdoms)
-## Notes: The navigation mesh of Eastern Kingdoms for Quest Tracker Pro's drawn routes. Loaded when needed.
+## Title: Monra - Quest Buddy - Maps (Eastern Kingdoms)
+## Notes: The navigation mesh of Eastern Kingdoms for Monra - Quest Buddy's drawn routes. Loaded when needed.
 ## Version: 1.0.0.162
 ## Author: Monratis
 ## LoadOnDemand: 1

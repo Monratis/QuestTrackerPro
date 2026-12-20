@@ -543,7 +543,7 @@ local function verifySelfEntry(key, tries)
             -- The boss is a link: a click shows where it is (see the SetItemRef hook below).
             local boss = e.name or "?"
             if e.npcID then boss = ("|cff33ccff|Hqtpboss:%d|h[%s]|h|r"):format(e.npcID, boss) end
-            DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99Quest Tracker Pro|r: "
+            DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99Monra - Quest Buddy|r: "
                 .. L.QP_LOOT_REMIND_TITLE:format(first.itemName or "?") .. " — "
                 .. L.QP_LOOT_REMIND_FROM:format(boss, first.title or "?"))
             if PlaySound then pcall(PlaySound, 8959, "Master") end

@@ -76,7 +76,7 @@ do
         -- (in chat as before, and in a window, every line, selected for Ctrl+C)
         local lines = {}
         local meta = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
-        lines[1] = ("Quest Tracker Pro %s perf: %.0f s, %.1f ms in all (%.2f ms per second)"):format(
+        lines[1] = ("Monra - Quest Buddy %s perf: %.0f s, %.1f ms in all (%.2f ms per second)"):format(
             meta and meta("QuestTrackerPro", "Version") or "?", secs, sum, sum / secs)
         for i = 1, #keys do
             local s = stats[keys[i]]
@@ -106,7 +106,7 @@ do
                 shown = shown + 1
             end
         end
-        if ns.ShowText then ns.ShowText("Quest Tracker Pro - /qtp perf", table.concat(lines, "\n")) end
+        if ns.ShowText then ns.ShowText("Monra - Quest Buddy - /qtp perf", table.concat(lines, "\n")) end
     end
 end
 

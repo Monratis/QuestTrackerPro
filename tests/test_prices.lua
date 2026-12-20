@@ -58,7 +58,7 @@ _G.WhoWonThatAPI = {
     FormatMoney = function(c) return "wwt" .. c end,
 }
 v, src = ns.ItemValue(5)
-check(v == 3000 and src == "vendor", "with Who Won That its value is used")
+check(v == 3000 and src == "vendor", "with Monra - Who Won That its value is used")
 check(ns.AuctionPrice(5) == 2500, "and its auction price")
 check(ns.ItemValue(4) == nil, "and nothing is added when it has no value")
 check(ns.ValueText(5) == "wwt5", "and its money text")

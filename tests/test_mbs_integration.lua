@@ -544,8 +544,8 @@ _G.MonraBagSystemAPI = {
 }
 fillBags()
 visitVendor()
-check(#state.sold == 0, "MBS sells junk: Quest Tracker Pro sells nothing")
-check(state.repairs == 0, "MBS repairs: Quest Tracker Pro does not repair")
+check(#state.sold == 0, "MBS sells junk: Monra - Quest Buddy sells nothing")
+check(state.repairs == 0, "MBS repairs: Monra - Quest Buddy does not repair")
 
 -- Case 3: Monra Bag System installed but its auto sell / repair off -> ours runs, pinned items stay.
 _G.MonraBagSystemAPI.SellsJunk = function() return false end

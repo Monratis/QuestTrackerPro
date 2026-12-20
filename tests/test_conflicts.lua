@@ -622,7 +622,7 @@ visitVendor()
 check(#state.sold == 0 and state.repairs == 0, "MBS on: we neither sell nor repair")
 state.said = {}
 _G.SlashCmdList.QUESTTRACKERPRO("conflicts list")
-check(saidCount("Monra Bag System does it") == 2, "/qtp conflicts list lists both hand-overs in chat")
+check(saidCount("Monra - EasyBags does it") == 2, "/qtp conflicts list lists both hand-overs in chat")
 
 -- 2b. Only auto sell on: repair is back with us, at once.
 _G.MonraBagSystemAPI = mbsApi(true, false)
@@ -654,7 +654,7 @@ ns = setupAddon(db)
 _G.MonraBagSystemAPI = mbsApi(true, true)
 state.said = {}
 local notes = ns.Conflicts.NewNotes()
-check(#notes == 2 and notes[1]:find("Monra Bag System", 1, true) ~= nil, "First hand-over: two notes")
+check(#notes == 2 and notes[1]:find("Monra - EasyBags", 1, true) ~= nil, "First hand-over: two notes")
 check(type(db.conflictNotice) == "string" and db.conflictNotice:find("vendor.autoSell>MonraBagSystem", 1, true) ~= nil,
     "Signature stored in QuestTrackerProDB")
 check(#ns.Conflicts.NewNotes() == 0, "Same session: not repeated")
@@ -664,7 +664,7 @@ ns = setupAddon(db) -- next login, same character, nothing told yet
 _G.MonraBagSystemAPI = mbsApi(true, true)
 state.said = {}
 fireEvent("PLAYER_LOGIN")
-check(chatCount("/qtp conflicts") == 1 and chatCount("Monra Bag System") == 1, "Login: one center line with the notes")
+check(chatCount("/qtp conflicts") == 1 and chatCount("Monra - EasyBags") == 1, "Login: one center line with the notes")
 check(#state.said == 0, "Login: no chat line of our own")
 ns = setupAddon(db) -- next login again
 _G.MonraBagSystemAPI = mbsApi(true, true)
@@ -821,14 +821,14 @@ resetExternal()
 ns = setupAddon({ setupDone = true })
 local center = _G.MonraConflictCenter
 local prov = providerOf(center)
-check(prov ~= nil and prov.title == "Quest Tracker Pro" and prov.command == "/qtp conflicts", "Provider registered at load")
+check(prov ~= nil and prov.title == "Monra - Quest Buddy" and prov.command == "/qtp conflicts", "Provider registered at load")
 check(type(prov.Rows) == "function" and type(prov.Choose) == "function" and type(prov.MarkAsked) == "function"
     and type(prov.NewNotes) == "function", "Provider has Rows, Choose, MarkAsked, NewNotes")
 check(#prov.Rows() == 0, "Standalone: no rows")
 _G.MonraBagSystemAPI = mbsApi(true, true)
 local rows = prov.Rows()
 local r = rowOf(rows, "vendor.autoSell")
-check(r and r.auto == true and r.us == "Quest Tracker Pro" and r.them == "Monra Bag System" and r.label == ns.L.CF_AUTO_SELL
+check(r and r.auto == true and r.us == "Monra - Quest Buddy" and r.them == "Monra - EasyBags" and r.label == ns.L.CF_AUTO_SELL
     and type(r.note) == "string" and r.note ~= "", "MBS hand-over: automatic row with a note")
 _G.MonraBagSystemAPI = nil
 
@@ -842,7 +842,7 @@ ns = setupAddon(db)
 center, prov = _G.MonraConflictCenter, providerOf(_G.MonraConflictCenter)
 rows = prov.Rows()
 r = rowOf(rows, "tracker")
-check(r and r.choice == nil and r.asked == false and r.us == "Quest Tracker Pro" and r.them == "Questie"
+check(r and r.choice == nil and r.asked == false and r.us == "Monra - Quest Buddy" and r.them == "Questie"
     and r.label == ns.L.CF_TRACKER and r.note == ns.L.CF_ROW_BOTH, "Questie tracker: undecided row, both do it")
 r = rowOf(rows, "tooltips")
 check(r and r.choice == "them", "Saved pick 'other' shown as 'them'")
@@ -871,12 +871,12 @@ center:Open()
 local nAsk = #(center:Collect())
 check(nAsk >= 2, "Center: our undecided rows in its 'needs your answer' list")
 local frame = _G.MonraConflictCenterFrame
-check(frame ~= nil and frame.pool.h1 and frame.pool.h1.text:GetText() == "Quest Tracker Pro", "Center window built, first section: our addon")
+check(frame ~= nil and frame.pool.h1 and frame.pool.h1.text:GetText() == "Monra - Quest Buddy", "Center window built, first section: our addon")
 local trackerRow
 for k, w in pairs(frame.pool) do
     if k:sub(1, 1) == "r" and w.label:GetText() == ns.L.CF_TRACKER then trackerRow = w end
 end
-check(trackerRow and trackerRow.us.label:GetText() == "Quest Tracker Pro"
+check(trackerRow and trackerRow.us.label:GetText() == "Monra - Quest Buddy"
     and trackerRow.them.label:GetText() == "Questie", "Center row: feature and both sides")
 check(db.conflictsAsked and db.conflictsAsked.tracker == true, "Center showed the row: marked asked")
 check(not frame.reload:IsShown(), "No reload button before a choice")
@@ -900,7 +900,7 @@ db.setupDone = true
 check(providerOf(_G.MonraConflictCenter).Busy() == false, "Not busy once the guide is done")
 flushTimers()
 check(_G.MonraConflictCenterFrame and _G.MonraConflictCenterFrame:IsShown(), "Guide done: the shared window asks")
-check(chatCount("Monra Bag System") == 1, "Guide done: the one chat line with the note")
+check(chatCount("Monra - EasyBags") == 1, "Guide done: the one chat line with the note")
 _G.MonraBagSystemAPI = nil
 
 -- 8e. Login with an undecided conflict: the center opens by itself; the next login does not.
@@ -956,6 +956,24 @@ check(#gmMessages > 0, "Picked us: GatherMate2 told to draw again")
 ns.Conflicts.Choose("gather_gathermate", "other", true)
 check(gmProfile.showMinimap == true and gmProfile.showWorldMap == false, "Picked GatherMate2: minimap on, world map as it was")
 _G.LibStub = oldStub
+resetExternal()
+
+-- Upgrade % tooltips (Pawn) and the auction house scan (Auctionator).
+LOADED["Pawn"], LOADED["Auctionator"] = true, true
+_G.PawnCommon = { ShowUpgradesOnTooltips = true }
+_G.AUCTIONATOR_CONFIG, _G.AUCTIONATOR_CHARACTER_CONFIG = { autoscan_2 = true }, nil
+ns = setupAddon({ setupDone = true })
+local engine
+ns.Auction = { SetEngine = function(id) engine = id end }
+check(not ns.Conflicts.Mine("ahScan") and not ns.Conflicts.Yields("ahScan"), "not picked: nothing changes")
+ns.Conflicts.Choose("upgradeTip_pawn", "monra", true)
+check(_G.PawnCommon.ShowUpgradesOnTooltips == false and engine == "qtp", "picked us: Pawn's advice off, our weights")
+ns.Conflicts.Choose("upgradeTip_pawn", "other", true)
+check(_G.PawnCommon.ShowUpgradesOnTooltips == true, "picked Pawn: its advice back")
+ns.Conflicts.Choose("ahScan_auctionator", "monra", true)
+check(ns.Conflicts.Mine("ahScan") and _G.AUCTIONATOR_CONFIG.autoscan_2 == false, "picked us: Auctionator's autoscan off")
+ns.Conflicts.Choose("ahScan_auctionator", "other", true)
+check(not ns.Conflicts.Mine("ahScan") and _G.AUCTIONATOR_CONFIG.autoscan_2 == true, "picked Auctionator: as before")
 resetExternal()
 
 print(("Conflict Tests finished: %d passed, %d failed"):format(passed, failed))

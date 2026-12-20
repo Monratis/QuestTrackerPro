@@ -1405,7 +1405,7 @@ local function build()
     -- Lists what can be worn a few levels from now.
     local ahead = chooser(frame, 120, L.AU_AHEAD, function()
         local out = {}
-        for _, n in ipairs({ 0, 1, 2, 3, 5, 10 }) do out[#out + 1] = { n, "+" .. n } end
+        for _, n in ipairs({ 0, 1, 2, 3, 4, A.LEVEL_SPAN }) do out[#out + 1] = { n, "+" .. n } end
         return out
     end, function() return A.Ahead() end, function(v)
         if v == A.Ahead() then return end
