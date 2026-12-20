@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.206
+
+- Upgrades: hunters, warriors, rogues and cats no longer get points from spell power, or from the crit, hit, haste and mana of caster gear.
+
 ## 1.0.0.205
 
 - New name and logo: **Monra - Quest Buddy**. Settings, commands and saved data stay as they were.

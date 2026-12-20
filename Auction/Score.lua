@@ -325,8 +325,29 @@ function QTP.stamp(scaleID)
     for key, value in pairs(spec and weightsOf(spec) or {}) do parts[#parts + 1] = key .. "=" .. tostring(value) end
     if spec and spec.hitCap then parts[#parts + 1] = "cap=" .. tostring(hitCapOf(spec)) end
     table.sort(parts)
-    -- (r2: how spell damage and healing are read)
-    return scaleID .. "/r2@" .. tostring(UnitLevel("player")) .. "," .. table.concat(parts, ",")
+    -- (r3: how spell damage and healing are read, and caster items for those who cast nothing)
+    return scaleID .. "/r3@" .. tostring(UnitLevel("player")) .. "," .. table.concat(parts, ",")
+end
+
+-- A spec that gets nothing from spell damage or healing (hunters, warriors, rogues, ferals) gets nothing from the
+-- rest of a caster's item either: its crit, hit, haste and mana are there for spells.
+local SPELL_STATS = {}
+for _, name in ipairs({ "SPELL_POWER", "SPELL_DAMAGE_DONE", "SPELL_HEALING_DONE", "ARCANE_DAMAGE_DONE",
+    "FIRE_DAMAGE_DONE", "FROST_DAMAGE_DONE", "HOLY_DAMAGE_DONE", "NATURE_DAMAGE_DONE", "SHADOW_DAMAGE_DONE" }) do
+    SPELL_STATS[#SPELL_STATS + 1] = mod(name)
+end
+local CASTER_ONLY = { "crit", "hit", "haste", "int", "spi", "mp5" }
+
+local function forSpells(stats)
+    for _, key in ipairs(SPELL_STATS) do
+        if (stats[key] or 0) ~= 0 then return true end
+    end
+    return false
+end
+
+local function casts(spec)
+    local w = spec.w
+    return (w.sp or w.heal or w.spHoly or w.spNature) ~= nil
 end
 
 -- A spec's weights at a level.
@@ -394,33 +415,40 @@ function QTP.scorer(scaleID)
     local getStats = (C_Item and C_Item.GetItemStats) or GetItemStats
     local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
     local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local physical
+    if not casts(spec) then
+        physical = {}
+        for key, value in pairs(weights) do physical[key] = value end
+        for _, key in ipairs(CASTER_ONLY) do physical[key] = nil end
+    end
     return function(link)
         if not getInfo(link) then return nil end
         local _, _, _, invType, _, classID, subClassID = getInstant(link)
         local stats = getStats(link)
         if type(stats) ~= "table" then return 0, true end
+        local used = physical and forSpells(stats) and physical or weights
         -- (every weapon is scored as in the main hand; A.Compare takes off what the off hand loses)
         stats = spellStats(stats, link)
         return A.WeighStats(stats, { invType = invType, classID = classID, subClassID = subClassID },
-            weights, weights.dps, weights.ranged or weights.dps)
+            used, used.dps, used.ranged or used.dps)
     end
 end
 
 ---------------------------------------------------------------------------
 -- Our hit cap
 ---------------------------------------------------------------------------
--- Percent of hit on each item (10 rating points are 1%); an item's stats never change.
-local hitOfLink = {}
-local function hitOf(link)
+-- Percent of hit on each item (10 rating points are 1%) and whether it is a caster's; an item's stats never change.
+local hitOfLink, spellHit = {}, {}
+local function hitOf(link, spellless)
     if not link then return 0 end
     local hit = hitOfLink[link]
-    if hit then return hit end
+    if hit then return spellless and spellHit[link] and 0 or hit end
     local getStats = (C_Item and C_Item.GetItemStats) or GetItemStats
     local stats = getStats and getStats(link)
     if type(stats) ~= "table" then return 0 end -- (not loaded yet: asked again)
     hit = (stats.ITEM_MOD_HIT_RATING_SHORT or 0) / 10
-    hitOfLink[link] = hit
-    return hit
+    hitOfLink[link], spellHit[link] = hit, forSpells(stats)
+    return spellless and spellHit[link] and 0 or hit
 end
 
 -- The spec of our own weights in use, or nil while another engine scores.
@@ -435,13 +463,14 @@ end
 -- take the place of `out1` and `out2` in `worn`. 0 unless our own weights are in use.
 function A.HitCorrection(item, worn, out1, out2, also)
     if not item.link then return 0 end
-    local new = hitOf(item.link) + hitOf(also and also.link)
-    local old = hitOf(out1 and out1.link) + hitOf(out2 and out2.link)
-    if new == 0 and old == 0 then return 0 end
     local spec = ourSpec()
     if not (spec and spec.hitCap and spec.w.hit) then return 0 end
+    local spellless = not casts(spec)
+    local new = hitOf(item.link, spellless) + hitOf(also and also.link, spellless)
+    local old = hitOf(out1 and out1.link, spellless) + hitOf(out2 and out2.link, spellless)
+    if new == 0 and old == 0 then return 0 end
     local now = 0
-    for _, have in pairs(worn) do now = now + hitOf(have.link) end
+    for _, have in pairs(worn) do now = now + hitOf(have.link, spellless) end
     local cap = hitCapOf(spec)
     local useful = math.min(cap, now - old + new) - math.min(cap, now)
     local weight = A.LevelWeights(weightsOf(spec), UnitLevel("player")).hit

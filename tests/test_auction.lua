@@ -733,6 +733,18 @@ local fire = says("Equip: Increases healing done by up to 10 and damage done by 
 check(math.abs(fire - 4) < 0.001, "a caster counts the damage, not the healing")
 _G.PawnGetAllScalesEx, _G.C_Item.GetItemStats, _G.C_TooltipInfo, A.Settings().scale.qtp = pawnScales, nil, nil, nil
 
+-- A hunter casts nothing: a caster item's crit, hit and mana are not counted, its agility is.
+_G.PawnGetAllScalesEx = nil
+_G.UnitClass = function() return "Hunter", "HUNTER" end
+local caster = { ITEM_MOD_AGILITY_SHORT = 5, ITEM_MOD_CRIT_RATING_SHORT = 14, ITEM_MOD_HIT_RATING_SHORT = 10,
+    ITEM_MOD_INTELLECT_SHORT = 10, ITEM_MOD_SPELL_POWER_SHORT = 20 }
+_G.C_Item.GetItemStats = function() return caster end
+check(math.abs(A.Scorer()("item:1") - 5) < 0.001, "a caster item is worth its agility to a hunter")
+check(A.HitCorrection({ link = "item:61" }, {}) == 0, "and its hit, never scored, is not taken off again")
+caster = { ITEM_MOD_AGILITY_SHORT = 5, ITEM_MOD_CRIT_RATING_SHORT = 14 }
+check(A.Scorer()("item:1") > 5, "without spell power the crit counts")
+_G.PawnGetAllScalesEx, _G.C_Item.GetItemStats = pawnScales, nil
+
 -- The player's choice of who scores.
 local forgotten = 0
 ns.TrackerShare.C.forgetUpgrades = function() forgotten = forgotten + 1 end
