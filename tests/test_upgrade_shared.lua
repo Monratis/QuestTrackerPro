@@ -183,12 +183,16 @@ local owl = { itemKey = { itemID = 7, itemSuffix = 3 }, minPrice = 1 }
 local got, gave, none, whole = 0, nil, nil, true
 local function ask(item)
     got, gave, none, sent = 0, nil, nil, {}
-    return A.AskAuctions(item, {
-        alive = function() return true end,
+    -- (alive as the buy dialog has it: only the ask it was handed back is still wanted)
+    local mine
+    mine = A.AskAuctions(item, {
+        alive = function(a) return mine == a end,
         results = function() got = got + 1; return whole end,
         none = function(other) none = other end,
         giveUp = function(why) gave = why end,
     })
+    advance(0)
+    return mine
 end
 local suffixed = { itemID = 7, suffix = "5", name = "Boar Belt of the Boar" }
 

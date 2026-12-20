@@ -471,7 +471,8 @@ function A.AskAuctions(item, opts)
         C_Timer.After(ASK_EVERY, tick)
     end
 
-    tick()
+    -- (the first step waits a frame: alive() may compare with the ask the caller has only got once this returns)
+    C_Timer.After(0, tick)
     return ask
 end
 

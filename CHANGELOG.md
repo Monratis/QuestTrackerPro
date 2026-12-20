@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.204
+
+- Fixed buying from the upgrades list: the buy dialog no longer stays on "Checking live auctions...".
+
 ## 1.0.0.203
 
 - QTP scale: your talents count - the tree with most points picks the spec, talents that multiply or convert stats change what those are worth, and hit from talents lowers the hit still wanted from gear.
