@@ -1,7 +1,7 @@
 -- Quest Tracker Pro: the level-up screen. A small soft dark panel with the character's face in a glowing ring: the biggest gear upgrades now
 -- within reach (auction, quest and dungeon quest rewards: the upgrade window's own search, run ahead of the level),
 -- the class spells to train as a row of icons, and what opens with the level. Coloured by the theme's accent.
--- /qtp levelup shows it again, or a sample. Textures: tools/gen_levelup_art.py.
+-- /qb levelup shows it again, or a sample. Textures: tools/gen_levelup_art.py.
 --
 -- Cost: nothing until a level up; the panel is built the first time it shows, and moves by the game's own
 -- animations. In combat it waits for the fight's end. The gear search is Auction/Shared.lua's (a little each frame).
@@ -26,7 +26,7 @@ local MEDIA = "Interface\\AddOns\\QuestTrackerPro\\Media\\"
 local frame
 local pool, used = { text = {}, line = {}, row = {} }, { text = 0, line = 0, row = 0 }
 local gains  -- the level ups not shown yet: { level, from, talents }
-local last   -- the panel shown last, for /qtp levelup
+local last   -- the panel shown last, for /qb levelup
 local queued, closeAt, shownAt, watching = false, 0, 0, false
 
 local function quests() return ns.InitDB().quests end
@@ -808,7 +808,7 @@ local function show(data)
     end
 end
 
--- /qtp levelup: the last level up again, or a sample at the player's level.
+-- /qb levelup: the last level up again, or a sample at the player's level.
 function U.Preview()
     local level = plain(UnitLevel("player")) or 10
     show(last or { level = level, from = level - 1, talents = 1 })

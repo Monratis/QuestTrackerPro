@@ -812,7 +812,7 @@ fireEvent("PLAYER_ENTERING_WORLD")
 check(npcsAround() == "1234@nameplate7", "Nearby NPCs: plates already up after a loading screen are read")
 _G.UnitExists, _G.UnitGUID, _G.UnitName = realExists, realGUID, realName
 
--- /qtp perf: measures the tracker's events and redraws while on, prints them when switched off.
+-- /qb perf: measures the tracker's events and redraws while on, prints them when switched off.
 local printed, realPrint, clockNow = {}, _G.print, 0
 _G.debugprofilestop = function() clockNow = clockNow + 2 return clockNow end
 _G.print = function(msg) printed[#printed + 1] = tostring(msg) end

@@ -338,7 +338,7 @@ local FOLLOW_MAX, FOLLOW_SPOTS, FOLLOW_FAR = 2, 4, 1200
 local ANCHOR_SHARE = 0.6 -- of the walk from the player a place beside another place of the route still costs
 local THIN_MAX = 1.6     -- a thin camp counts as at most this much farther than a busy one
 local chosenSpot, chosenCount = {}, 0 -- quest:objective -> the place chosen last (kept unless clearly beaten)
-local why = {} -- questID -> why the last stops made leave the quest out (/qtp route)
+local why = {} -- questID -> why the last stops made leave the quest out (/qb route)
 local function buildStops(list, pos)
     local QT = ns.QT
     local raw = {}
@@ -1185,7 +1185,7 @@ end
 -- Sets e.routeStep on each; returns the stops in route order (or nil when no route could be made).
 local function planRoute(list, pos, area)
     for _, e in ipairs(list) do e.routeStep = nil end
-    local listed = {} -- what the route was asked about, before anything is left out (/qtp route)
+    local listed = {} -- what the route was asked about, before anything is left out (/qb route)
     for _, e in ipairs(list) do listed[e.id] = true end
     Route.listed = listed
     -- Profession quests stay out of the route and the arrow (the player does them when they like).
@@ -1819,7 +1819,7 @@ function Route.Clear()
     if ns.Arrow then ns.Arrow.Follow() end
 end
 
--- For "/qtp route": the kept plan's stops in order, why quests were left out, and the quests it was asked about.
+-- For "/qb route": the kept plan's stops in order, why quests were left out, and the quests it was asked about.
 function Route.Explain()
     local out = {}
     if kept and kept.order then

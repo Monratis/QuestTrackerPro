@@ -79,7 +79,7 @@ check(#T.News(later) == 1, "it comes with the next one")
 local said = {}
 T.Explain(list, function(line) said[#said + 1] = line end)
 check(table.concat(said, "\n"):find("Ann: here", 1, true) and table.concat(said, "\n"):find("Bob: not here", 1, true),
-    "/qtp party says who counts as here")
+    "/qb party says who counts as here")
 
 settings.partyTogether = false
 T.Mark(list)

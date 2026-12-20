@@ -1,6 +1,6 @@
 -- Integration / UI smoke test loading Locales, Core, Theme, Conflicts, QuestProgress, QuestTracker,
 -- EasyTankRoutes, and EasyTank to verify the loot reminder banner, screen flash, corpse overlay,
--- theme skinning, slash preview (/mqt loot, /mqt test), and EasyTank integration run error-free.
+-- theme skinning, slash preview (/qb loot, /qb notify), and EasyTank integration run error-free.
 -- Run with: lua.exe tests/test_loot_reminder_ui.lua
 
 local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
@@ -387,11 +387,11 @@ for _, ev in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD" }) do
     end
 end
 
--- 1. Slash command /mqt loot opens pulsing loot reminder banner and OnUpdate animates cleanly
-local okLoot, errLoot = pcall(_G.SlashCmdList.MONRAQUESTTRACKER, "loot")
-check(okLoot, "/mqt loot executed cleanly: " .. tostring(errLoot))
+-- 1. Slash command /qb loot opens pulsing loot reminder banner and OnUpdate animates cleanly
+local okLoot, errLoot = pcall(_G.SlashCmdList.QUESTTRACKERPRO, "loot")
+check(okLoot, "/qb loot executed cleanly: " .. tostring(errLoot))
 local banner = _G.QuestTrackerProLootReminderFrame
-check(banner and banner:IsShown(), "Loot reminder banner shown by /mqt loot")
+check(banner and banner:IsShown(), "Loot reminder banner shown by /qb loot")
 check(banner and banner:GetWidth() == 396, "Dungeon/preview banner uses full width (396)")
 check(banner and banner.aura:IsShown() and banner.iconGlow:IsShown() and banner.ring:IsShown(),
     "Full banner shows aura, icon glow, and DotRing halo")
@@ -473,10 +473,10 @@ if gps and gps.routeLayer and gps.routeLayer.pins then
 end
 check(foundBossPin, "EasyTank boss pin carries unlootedDrops when VanCleef has missed 100% drop")
 
--- 5. Theme refresh, resetPositions, and /mqt test run cleanly
+-- 5. Theme refresh, resetPositions, and /qb notify run cleanly
 check(pcall(ns.QT_RefreshTheme), "QT_RefreshTheme runs cleanly")
 check(pcall(ns.QT_ResetPositions), "QT_ResetPositions runs cleanly")
-check(pcall(_G.SlashCmdList.MONRAQUESTTRACKER, "test"), "/mqt test runs cleanly")
+check(pcall(_G.SlashCmdList.QUESTTRACKERPRO, "notify"), "/qb notify runs cleanly")
 for _, fn in ipairs(timers) do
     local ok, err = pcall(fn)
     check(ok, "Deferred timer ran cleanly: " .. tostring(err))

@@ -21,7 +21,7 @@ Quest tracker and levelling buddy for WoW Forever: what to do next, arrow and ma
 
 ![Fits your UI](https://raw.githubusercontent.com/Monratis/QuestTrackerPro/main/images/07-themes.png)
 
-**`/qtp`** settings · **`/mqt`** tracker on/off · **`/dm`** dungeon map
+**`/qb`** settings · **`/qb toggle`** tracker on/off · **`/dm`** dungeon map
 
 **Requires** QuestieDB. **Works with** Monra - EasyBags, Monra - Who Won That, Pawn, Auctionator.
 

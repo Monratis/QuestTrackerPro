@@ -75,8 +75,8 @@ Every runtime `.lua` file is listed in `QuestTrackerPro.toc` order within its fo
 | `Levelling/Mesh.lua` | `ns.Mesh`. Loads `QuestTrackerPro_Nav_EK`/`_Kalimdor`, decompresses CBOR+zlib tile records via `C_EncodingUtil`, runs 1ms-budgeted A* + string-pulling funnel (`KEEP = 9` LRU tiles). |
 | `Levelling/Flight.lua` | `ns.Flight`. Matches `QuestTrackerProDB.flightNodes` against `FlightData.lua` to compute `Flight.Trip(from, to, speed)`. |
 | `Levelling/Walk.lua` | `ns.Walk`. Combines `Nav`, `Mesh`, `Caves`, `Flight`, `Hearth`, and boat/zeppelin schedules (`Walk.Path`, `Walk.SecondsMany`, `Walk.WithFlight`). |
-| `Levelling/Ships.lua` | `ns.Ships`. Diagnostic `/qtp shiplog` logger for dock yells and transport movement. |
-| `Levelling/Arrow.lua` | `ns.Arrow`, `ns.DockGlyph`. Movable/attachable waypoint arrow UI, off-path & step-completion logic, Hearthstone/teleport `SecureActionButtonTemplate` (`QuestTrackerProArrowUse`), and `/qtp way`. |
+| `Levelling/Ships.lua` | `ns.Ships`. Diagnostic `/qb shiplog` logger for dock yells and transport movement. |
+| `Levelling/Arrow.lua` | `ns.Arrow`, `ns.DockGlyph`. Movable/attachable waypoint arrow UI, off-path & step-completion logic, Hearthstone/teleport `SecureActionButtonTemplate` (`QuestTrackerProArrowUse`), and `/qb way`. |
 | `Levelling/Route.lua` | `ns.Route`. Clusters objectives/turn-ins (`GRID = 100`, `MERGE = 150`), enforces turn-ins after objectives, solves shortest path (Held-Karp up to `EXACT = 9`, insertion heuristic up to `LIMIT = 24`). |
 | `Levelling/Hearth.lua` | `ns.Hearth`. Tracks Hearthstone bind location (`HEARTHSTONE_BOUND` / cast landing / DB innkeeper scan), Astral Recall, mage/druid teleports, engineer transporters (`H.Advice`, `H.Options`). |
 | `Levelling/Repair.lua` | `ns.Repair`. Monitors equipped durability; injects repair NPC step into route when worn (`Level() == 1`) or urgent priority when broken (`Level() == 2`). |
@@ -112,9 +112,9 @@ Every runtime `.lua` file is listed in `QuestTrackerPro.toc` order within its fo
 | `Tracker/Lines.lua` | Pooled tracker line/card widgets, section headers, hover tooltips, left/right/shift-click actions, rare-mob glow. |
 | `Tracker/Sections.lua` | `C.SECTIONS`, section ordering/hiding, `C.ATTUNEMENTS`, `C.WEEKLY` (weekly raid/dungeon quest assignment & reset timer), buff item alerts (e.g., Elemental Attractor). |
 | `Tracker/LogQuests.lua` | `readLog`, `isTracked`, tag formatting, step hints, party progress badges, section collapse/expand animations. |
-| `Tracker/Demo.lua` | `/qtp test` demo mode rendering showcase lines and sample notifications. |
+| `Tracker/Demo.lua` | `/qb test` demo mode rendering showcase lines and sample notifications. |
 | `Tracker/Body.lua` | `C.renderBody`, `C.routeQuests` — orchestrates building all active sections in the tracker scroll area. |
-| `Tracker/Render.lua` | `C.queueRender`, `createFrame`, `placeFrame`, pace footer strip (`foot`), resize/drag handling, and `/qtp perf` profiler (`ns.Perf`). |
+| `Tracker/Render.lua` | `C.queueRender`, `createFrame`, `placeFrame`, pace footer strip (`foot`), resize/drag handling, and `/qb perf` profiler (`ns.Perf`). |
 | `Tracker/AutoQuests.lua` | `C.setupAutoQuests` — optional auto-accept & auto-turn-in on NPC gossip/quest dialogs (skipped inside dungeons, on grey/escort quests, or while holding `Shift`). |
 | `Tracker/AutoShare.lua` | `C.setupAutoShare` — shares dungeon quests automatically on entering a dungeon in a party; in the open world shares the zone's quests with members next to you who lack them (`autoShareZone`). |
 | `Tracker/QuestAreas.lua` | `C.setupMapAreas` — highlights objective areas/patrols on the world map for the focused/right-clicked quest. |
@@ -122,7 +122,7 @@ Every runtime `.lua` file is listed in `QuestTrackerPro.toc` order within its fo
 | `Tracker/RareSpotter.lua` | `C.rareSpotter` — detects visible/nearby needed rare or scarce quest mobs. |
 | `Tracker/FlightMasters.lua` | `C.flightDetour`, `C.flightLearned`, `C.flightTick` — scans QuestieDB flight masters, records known taxi nodes on `TAXIMAP_OPENED`, toasts unlearned nearby flight masters. |
 | `Tracker/API.lua` | `C.questLogMoved`, `C.setupWWTBridge`, publishes `_G.QuestTrackerProAPI` (`version = 1`). |
-| `Tracker/Events.lua` | Master event frame (`C.onTrackerEvent`), `Bindings.xml` localized labels, `/qtp` (`/questtrackerpro`, `/bqt`) & `/mqt` slash handlers, `C.explainHere`, `C.explainRoute`. |
+| `Tracker/Events.lua` | Master event frame (`C.onTrackerEvent`), `Bindings.xml` localized labels, `/qb` (`/questbuddy`) slash handler, `C.explainHere`, `C.explainRoute`. |
 | `Tracker/Exports.lua` | Must load last in `Tracker/`: publishes `ns.QT`, `ns.QT_Refresh`, `ns.QT_SettingChanged`, `ns.QT_Sections`, `ns.QT_ShowDetails`, etc. |
 
 ---
@@ -153,38 +153,31 @@ Every runtime `.lua` file is listed in `QuestTrackerPro.toc` order within its fo
 
 ## Slash Commands & Keybindings
 
-### `/qtp`, `/questtrackerpro`, `/bqt` (`Tracker/Events.lua`)
+### `/qb`, `/questbuddy` (`Tracker/Events.lua`)
 
 | Command | Action |
 |---|---|
-| `/qtp` (or unknown arg) | Opens Blizzard Settings (`ns.OpenPanel`) or fallback options window (`ns.OpenLookWindow`). |
-| `/qtp toggle` | Toggles the tracker (`ns.ToggleTracker`). |
-| `/qtp clean` | Opens the quest item clean-up window. |
-| `/qtp shared` / `/qtp conflicts` | Opens the "Who does what" conflict window (`/qtp conflicts list` prints to chat). |
-| `/qtp up` / `/qtp upgrades` | Toggles the Upgrade Window (`ns.UpgradeWindow.Command`). |
-| `/qtp spells` / `/qtp trainer` | Opens the Upgrade Window directly on the Trainer tab. |
-| `/qtp levelup` | Previews the level-up summary screen. |
-| `/qtp setup` / `/qtp welcome` | Opens the first-time setup wizard. |
-| `/qtp test` / `/qtp demo` | Toggles tracker showcase/demo mode with sample quests & notifications. |
-| `/qtp loot` | Previews the dungeon loot reminder banner for 10s. |
-| `/qtp errors` / `error` / `err` | Opens the copyable QTP Lua errors window. |
-| `/qtp why` | Prints per-quest inclusion/exclusion reasoning for every quest in the log (`C.explainHere`). |
-| `/qtp route` | Opens copyable text window showing the current route plan and excluded quests (`C.explainRoute`). |
-| `/qtp party` | Prints which party members count as here, their maps and the shared quests (`ns.Together.Explain`). |
-| `/qtp perf` | Toggles live profiler (`ns.Perf`); toggling off prints + shows copyable ms/memory breakdown. |
-| `/qtp xp` | Prints XP pace & time-to-level summary (`ns.Pace.Print`). |
-| `/qtp way <x> <y> [title]` | Sets a manual map waypoint on current map; without coords, skips current route step or clears waypoint. |
-| `/qtp maps [on\|off]` | Reports navmesh status & last search cost; optionally toggles `Mesh.off` for session comparison against `Nav.lua`. |
-| `/qtp shiplog` | Toggles ship/zeppelin diagnostic logger (`QuestTrackerProDB.shiplog`). |
-| `/qtp where` / `/qtp next` | Prints best next levelling zones & hubs (`ns.Next.Print`). |
-
-### `/mqt` (`Tracker/Events.lua`)
-
-- `/mqt` — Toggles tracker (`ns.ToggleTracker`).
-- `/mqt why` — Same as `/qtp why`.
-- `/mqt clean` — Opens quest item clean-up.
-- `/mqt test` — Fires sample toast notifications (`C.testNotifications`).
-- `/mqt loot` — Previews dungeon loot reminder for 10s.
+| `/qb` (or unknown arg) | Opens Blizzard Settings (`ns.OpenPanel`) or fallback options window (`ns.OpenLookWindow`). |
+| `/qb toggle` | Toggles the tracker (`ns.ToggleTracker`). |
+| `/qb clean` | Opens the quest item clean-up window. |
+| `/qb shared` / `/qb conflicts` | Opens the "Who does what" conflict window (`/qb conflicts list` prints to chat). |
+| `/qb up` / `/qb upgrades` | Toggles the Upgrade Window (`ns.UpgradeWindow.Command`). |
+| `/qb spells` / `/qb trainer` | Opens the Upgrade Window directly on the Trainer tab. |
+| `/qb levelup` | Previews the level-up summary screen. |
+| `/qb setup` / `/qb welcome` | Opens the first-time setup wizard. |
+| `/qb test` / `/qb demo` | Toggles tracker showcase/demo mode with sample quests & notifications. |
+| `/qb loot` | Previews the dungeon loot reminder banner for 10s. |
+| `/qb errors` / `error` / `err` | Opens the copyable QTP Lua errors window. |
+| `/qb why` | Prints per-quest inclusion/exclusion reasoning for every quest in the log (`C.explainHere`). |
+| `/qb route` | Opens copyable text window showing the current route plan and excluded quests (`C.explainRoute`). |
+| `/qb party` | Prints which party members count as here, their maps and the shared quests (`ns.Together.Explain`). |
+| `/qb perf` | Toggles live profiler (`ns.Perf`); toggling off prints + shows copyable ms/memory breakdown. |
+| `/qb xp` | Prints XP pace & time-to-level summary (`ns.Pace.Print`). |
+| `/qb way <x> <y> [title]` | Sets a manual map waypoint on current map; without coords, skips current route step or clears waypoint. |
+| `/qb maps [on\|off]` | Reports navmesh status & last search cost; optionally toggles `Mesh.off` for session comparison against `Nav.lua`. |
+| `/qb shiplog` | Toggles ship/zeppelin diagnostic logger (`QuestTrackerProDB.shiplog`). |
+| `/qb where` / `/qb next` | Prints best next levelling zones & hubs (`ns.Next.Print`). |
+- `/qb notify` / `/qb toasts` — Fires sample toast notifications (`C.testNotifications`).
 
 ### `/dm`, `/dungeonmap` (`EasyTank/EasyTank.lua`)
 

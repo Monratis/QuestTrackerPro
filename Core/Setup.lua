@@ -1,6 +1,6 @@
 -- Quest Tracker Pro: visual first-time setup guide. Each step pairs a live interactive preview or visual
 -- illustration with concise switches that apply immediately to QuestTrackerProDB and the real tracker
--- (ns.QT_SettingChanged). Reopen any time via /qtp setup or the button in settings.
+-- (ns.QT_SettingChanged). Reopen any time via /qb setup or the button in settings.
 local _, ns = ...
 local L = ns.L
 
@@ -942,7 +942,7 @@ function Pages.dungeon(p)
 end
 
 -- 2. Look: two showcase cards (Auto = default, Minimal), each a live mini-tracker in that theme; click to pick.
--- Colours, font and borders live in /qtp > Appearance.
+-- Colours, font and borders live in /qb > Appearance.
 local LOOK_PICKS = {
     { id = "auto", sub = "SU_LOOK_AUTO_SUB" },
     { id = "minimal", sub = "SU_LOOK_MINIMAL_SUB" },
@@ -1146,11 +1146,11 @@ function Pages.done(p)
 
     local shortcuts = {
         { minimap = true, title = L.SU_DONE_MINIMAP, sub = L.SU_DONE_MINIMAP_SUB },
-        { icon = "Interface\\Icons\\INV_Misc_Gear_01", title = "/qtp", sub = L.SU_DONE_QTP_SUB },
-        { icon = "Interface\\Icons\\INV_Misc_Map_01", title = "/qtp toggle", sub = L.SU_DONE_MQT_SUB },
-        { icon = "Interface\\Icons\\INV_Misc_Bag_08", title = "/qtp clean", sub = L.SU_DONE_CLEAN_SUB },
+        { icon = "Interface\\Icons\\INV_Misc_Gear_01", title = "/qb", sub = L.SU_DONE_QTP_SUB },
+        { icon = "Interface\\Icons\\INV_Misc_Map_01", title = "/qb toggle", sub = L.SU_DONE_MQT_SUB },
+        { icon = "Interface\\Icons\\INV_Misc_Bag_08", title = "/qb clean", sub = L.SU_DONE_CLEAN_SUB },
         { icon = "Interface\\Icons\\INV_Misc_Map02", title = "/dm", sub = L.SU_DONE_DM_SUB },
-        { icon = "Interface\\Icons\\INV_Misc_Book_09", title = "/qtp setup", sub = L.SU_DONE_SETUP_SUB },
+        { icon = "Interface\\Icons\\INV_Misc_Book_09", title = "/qb setup", sub = L.SU_DONE_SETUP_SUB },
     }
     for i, s in ipairs(shortcuts) do
         local col = (i - 1) % 2

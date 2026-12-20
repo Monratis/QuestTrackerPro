@@ -649,7 +649,7 @@ function C.setupWWTBridge()
                 questLogListeners[#questLogListeners + 1] = fn
             end
         end,
-        -- The quest item clean-up window (/qtp clean), and whether it would offer an item as safe to delete.
+        -- The quest item clean-up window (/qb clean), and whether it would offer an item as safe to delete.
         OpenCleanup = function() C.openCleanup() end,
         IsObsoleteQuestItem = function(itemID)
             if dbError or type(itemID) ~= "number" then return false end

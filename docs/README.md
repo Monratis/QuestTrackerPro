@@ -13,7 +13,7 @@ Start here before reading or editing code. This folder gives AI agents full arch
   - `QuestTrackerProDB` (`SavedVariablesPerCharacter`) — per-character settings (`db.quests`), UI positions, bank cache (`bankVer = 2`), pace stats, learned flight nodes, hearth bind spot, conflict choices, EasyTank run/custom routes/spots.
   - `QuestTrackerProNodes` (`SavedVariables`, account-wide) — player-gathered herb/ore node positions (`Quests/Gathering.lua`) and the player's own tracker looks (`Core/Looks.lua`).
   - `_G.QuestTrackerPro_MeshData` (runtime global, not saved) — populated by LoadOnDemand navmesh sub-addons `QuestTrackerPro_Nav_EK` and `QuestTrackerPro_Nav_Kalimdor`.
-- **Slash commands:** `/qtp` (aliases `/questtrackerpro`, `/bqt`), `/mqt`, `/dm` (alias `/dungeonmap`).
+- **Slash commands:** `/qb` (alias `/questbuddy`), `/dm` (alias `/dungeonmap`).
 - **Keybindings (`Bindings.xml`):** `CLICK QuestTrackerProItemNow:LeftButton`, `CLICK QuestTrackerProUpgradeToggle:LeftButton`.
 
 ## Five Non-Negotiable Rules & Footguns
@@ -39,7 +39,7 @@ Start here before reading or editing code. This folder gives AI agents full arch
 | Path | Purpose |
 |---|---|
 | `Core/` | Localization (`Locales.lua`), DB init & QuestieDB Forever fixes & error catcher (`Core.lua`), item valuation (`Prices.lua`), guild/group version sync (`VersionCheck.lua`), theme engine (`Theme.lua`), conflict manager (`Conflicts.lua`), integrations directory (`Integrations.lua`), first-run wizard (`Setup.lua`), Blizzard Settings UI (`Panel.lua`). |
-| `Tracker/` | 32-file split tracker implementation (`Base.lua` -> ... -> `Exports.lua`): log filtering, quest item buttons/alerts, loot/turn-in/rare/flight toasts, bags/bank/vendor shopping, cleanup, rewards/chains, dungeon reminders, details window, rendering, events, `/qtp` & `/mqt` CLI, and public `_G.QuestTrackerProAPI`. |
+| `Tracker/` | 32-file split tracker implementation (`Base.lua` -> ... -> `Exports.lua`): log filtering, quest item buttons/alerts, loot/turn-in/rare/flight toasts, bags/bank/vendor shopping, cleanup, rewards/chains, dungeon reminders, details window, rendering, events, `/qb` & `/qb` CLI, and public `_G.QuestTrackerProAPI`. |
 | `Quests/` | Cross-addon/map/party quest features: Questie-compatible `"questie"` / `QuestieV1` / `QTPLoot` comms & tooltips & Plater/nameplate icons (`QuestProgress.lua`), boss/instance loot reminder (`LootReminder.lua`), chat quest links (`QuestLinks.lua`), Tier 0.5 gold cost calculator (`Tier05Cost.lua`), shared map pin layer (`MapLayer.lua`), `!` givers (`QuestGivers.lua`), party pins (`PartyMap.lua`), objective pins (`ObjectiveMap.lua`), herb/ore nodes (`Gathering.lua`). |
 | `Levelling/` | XP/h pace (`Pace.lua`), coarse terrain graph (`Nav.lua`), cave enclosures (`Caves.lua`), 3D polygon navmesh runtime (`Mesh.lua`), flight/hearth/repair planning (`Flight.lua`, `Hearth.lua`, `Repair.lua`), travel compositor (`Walk.lua`), ship/zeppelin logger (`Ships.lua`), TSP route optimizer (`Route.lua`), waypoint arrow + panel + map trail (`Arrow.lua`, `ArrowPanel.lua`, `RouteMap.lua`, `Trail.lua`), dry-zone recommender (`Next.lua`), level-up summary (`LevelUp.lua`). |
 | `EasyTank/` | Dungeon Map GPS (`/dm`): static corridor routes & bounds (`EasyTankRoutes.lua`), supertrack-triangulation instance locator (`EasyTankLocator.lua`), GPS frame + OpenMap/Blizzard overlay + route editor (`EasyTank.lua`), guild/group learned NPC spot sync (`EasyTankShare.lua`). |

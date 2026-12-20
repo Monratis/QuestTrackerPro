@@ -415,7 +415,7 @@ function C.placeToasts(reset)
     toastFrame:EnableMouse(true)
 end
 
--- /qtp test: every kind of notification, one after another, to see how they look (and that nothing overlaps).
+-- /qb test: every kind of notification, one after another, to see how they look (and that nothing overlaps).
 function C.testNotifications()
     if not toastFrame then return end
     local cloth, bramble = "Interface\\Icons\\INV_Fabric_Linen_01", "Interface\\Icons\\INV_Misc_Herb_07"

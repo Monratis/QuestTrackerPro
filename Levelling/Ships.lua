@@ -1,6 +1,6 @@
 -- Quest Tracker Pro: ships and zeppelins as the player meets them.
 --
--- For now a probe only (/qtp shiplog): what this client tells an addon near a dock - the zeppelin masters' yells
+-- For now a probe only (/qb shiplog): what this client tells an addon near a dock - the zeppelin masters' yells
 -- (who, the text, the speaker's GUID) and, once a second, where the player is and how they move (to see a ride on a
 -- ship: moving fast while standing still). Written to QuestTrackerProDB.shiplog (the last MAX entries) for a later
 -- look; nothing else reads it yet. Off unless turned on; costs nothing while off.
@@ -97,7 +97,7 @@ function S.Toggle()
         frame:RegisterEvent(e)
     end
     ticker = C_Timer.NewTicker(SAMPLE, sample)
-    ns.say("ship log: on - go near a dock or a zeppelin tower, wait for a ship, ride it; /qtp shiplog again to stop")
+    ns.say("ship log: on - go near a dock or a zeppelin tower, wait for a ship, ride it; /qb shiplog again to stop")
 end
 
 function S.Clear()

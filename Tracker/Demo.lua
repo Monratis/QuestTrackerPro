@@ -1,4 +1,4 @@
--- Quest Tracker Pro, tracker: /qtp test: a showcase of every kind of line and notification with made-up quests.
+-- Quest Tracker Pro, tracker: /qb test: a showcase of every kind of line and notification with made-up quests.
 -- Part of the tracker (Tracker/*.lua, loaded in .toc order): the names its files share come through
 -- ns.TrackerShare (see the end of Tracker/Base.lua); state that changes while playing is kept in C.
 local _, ns = ...
@@ -13,7 +13,7 @@ local logQuestHere, names, playerPos, questItem, questZone, readHere = S.logQues
 local readLog, setBlizzardMuted, settings, shopReminders, syncItems, toast = S.readLog, S.setBlizzardMuted, S.settings, S.shopReminders, S.syncItems, S.toast
 local tooHard, updateScrollBar, wants = S.tooHard, S.updateScrollBar, S.wants
 
--- /qtp test: a showcase of every kind of line with made-up quests (for screenshots), instead of the real log.
+-- /qb test: a showcase of every kind of line with made-up quests (for screenshots), instead of the real log.
 -- The lines carry no quest IDs: hovering and clicking them does nothing (section headers still fold).
 local function renderDemo(s, fold)
     C.head.text:SetText("Tanaris")
@@ -135,7 +135,7 @@ end
 
 C.renderDemo = renderDemo
 
--- /qtp test: on - the showcase above and sample notifications; again - back to the real quests.
+-- /qb test: on - the showcase above and sample notifications; again - back to the real quests.
 function C.toggleDemo()
     C.demo = not C.demo
     ns.say(L.QT_TITLE .. " - " .. (C.demo and L.QT_DEMO_ON or L.QT_DEMO_OFF))

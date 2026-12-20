@@ -798,7 +798,7 @@ function C.renderBody()
         return true
     end
     -- Where next (Next.lua): the zone runs dry - the zones with the most quests to take for this level, each with
-    -- where to start (click: waypoint there; /qtp where shows it any time for a while).
+    -- where to start (click: waypoint there; /qb where shows it any time for a while).
     R.next = function()
         if not ns.Next or s.whereNext == false or here.inInstance or C.demo then return false end
         local lv = UnitLevel("player") or 1

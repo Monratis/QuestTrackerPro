@@ -231,7 +231,7 @@ function T.News(list)
     return out
 end
 
--- "/qtp party": who counts as here and what is shared, to see why something is or is not shown.
+-- "/qb party": who counts as here and what is shared, to see why something is or is not shown.
 function T.Explain(list, say)
     if not T.On() then
         say("off: needs a party of up to " .. MAX_GROUP .. " outside instances, party progress and party quests on")

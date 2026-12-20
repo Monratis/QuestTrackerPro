@@ -956,14 +956,14 @@ do
     end
 
     -- Test Cleanup frame opens cleanly
-    _G.SlashCmdList.MONRAQUESTTRACKER("clean")
+    _G.SlashCmdList.QUESTTRACKERPRO("clean")
     local cf = _G["QuestTrackerProCleanupFrame"]
-    check(cf ~= nil and cf:IsShown(), "/mqt clean opens CleanupFrame without error")
+    check(cf ~= nil and cf:IsShown(), "/qb clean opens CleanupFrame without error")
 
-    -- Test /mqt test notifications
-    _G.SlashCmdList.MONRAQUESTTRACKER("test")
+    -- Test /qb notify notifications
+    _G.SlashCmdList.QUESTTRACKERPRO("notify")
     flushTimers()
-    check(af:IsShown() and tf:IsShown(), "/mqt test displays alert and toast notifications")
+    check(af:IsShown() and tf:IsShown(), "/qb notify displays alert and toast notifications")
 end
 
 -- 6. Integration with Panel.lua, Setup.lua, Core.lua OpenLookWindow, and QuestTrackerProAPI

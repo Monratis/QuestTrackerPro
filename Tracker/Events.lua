@@ -293,9 +293,8 @@ local function toggleTracker()
 end
 ns.ToggleTracker = toggleTracker
 
-SLASH_QUESTTRACKERPRO1 = "/qtp"
-SLASH_QUESTTRACKERPRO2 = "/questtrackerpro"
-SLASH_QUESTTRACKERPRO3 = "/bqt"
+SLASH_QUESTTRACKERPRO1 = "/qb"
+SLASH_QUESTTRACKERPRO2 = "/questbuddy"
 SlashCmdList.QUESTTRACKERPRO = function(msg)
     local word = (msg or ""):lower():match("^%s*(%S*)") or ""
     if word == "clean" then
@@ -303,7 +302,7 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
     elseif word == "toggle" then
         toggleTracker()
     elseif word == "shared" or word == "conflicts" then
-        -- "/qtp conflicts list": the list in chat; else the shared "who does what" window.
+        -- "/qb conflicts list": the list in chat; else the shared "who does what" window.
         if (msg or ""):lower():match("^%s*%S+%s+list") then ns.Conflicts.PrintList() else ns.Conflicts.Open() end
     elseif word == "up" or word == "upgrades" then
         if ns.UpgradeWindow then ns.UpgradeWindow.Command() end
@@ -315,6 +314,8 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
         if ns.ShowSetup then ns.ShowSetup() end
     elseif word == "test" or word == "demo" then
         if not dbError then C.toggleDemo() end
+    elseif word == "notify" or word == "toasts" then
+        if not dbError and C.testNotifications then C.testNotifications() end
     elseif word == "loot" then
         if not dbError and C.previewLootReminder then C.previewLootReminder(true, 10) end
     elseif word == "errors" or word == "error" or word == "err" then
@@ -349,7 +350,7 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
     end
 end
 
--- /mqt why: for each quest in the log, why the tracker lists it here or leaves it out.
+-- /qb why: for each quest in the log, why the tracker lists it here or leaves it out.
 function C.explainHere()
     if dbError then
         print("|cff66ccffQTP|r " .. dbError)
@@ -379,7 +380,7 @@ function C.explainHere()
     end
 end
 
--- /qtp route: the route as planned now, step by step, and why each other quest of the log is not in it.
+-- /qb route: the route as planned now, step by step, and why each other quest of the log is not in it.
 function C.explainRoute()
     if dbError or not ns.Route then
         print("|cff66ccffQTP|r " .. tostring(dbError or "no route"))
@@ -429,27 +430,4 @@ function C.explainRoute()
     end
     local text = table.concat(t, "\n")
     if ns.ShowText then ns.ShowText("Monra - Quest Buddy - route", text) else print(text) end
-end
-
-SLASH_MONRAQUESTTRACKER1 = "/mqt"
-SlashCmdList.MONRAQUESTTRACKER = function(msg)
-    if (msg or ""):lower():match("^%s*why") then
-        C.explainHere()
-        return
-    end
-    -- /mqt clean: the quest item clean-up.
-    if (msg or ""):lower():match("^%s*clean") then
-        if not dbError then openCleanup() end
-        return
-    end
-    -- /mqt test: sample notifications only (/qtp test: the tracker showcase too).
-    if (msg or ""):lower():match("^%s*test") then
-        if not dbError and C.testNotifications then C.testNotifications() end
-        return
-    end
-    if (msg or ""):lower():match("^%s*loot") then
-        if not dbError and C.previewLootReminder then C.previewLootReminder(true, 10) end
-        return
-    end
-    toggleTracker()
 end

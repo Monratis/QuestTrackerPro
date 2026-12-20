@@ -12,7 +12,7 @@ local zone = S.zone
 -- C.waypointQuest: the quest a waypoint is set for (set by the caller around the call, C.forQuest): the arrow drops it
 -- once that quest moves on (an objective finished, complete, gone) and goes back to the route.
 -- objective: the log index of the one objective it is for (optional). An error in fn goes to the error handler
--- with its own stack (/qtp errors), and the context is put back as it was either way.
+-- with its own stack (/qb errors), and the context is put back as it was either way.
 function C.forQuest(questID, fn, ...)
     local prevQ, prevO = C.waypointQuest, C.waypointObjective
     C.waypointQuest = questID

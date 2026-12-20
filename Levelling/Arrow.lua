@@ -83,7 +83,7 @@ local function notify()
     notifyAsked = true
     C_Timer.After(0, function()
         notifyAsked = false
-        -- (an error in a listener goes to /qtp errors, never lost)
+        -- (an error in a listener goes to /qb errors, never lost)
         for _, fn in ipairs(listeners) do
             xpcall(fn, function(e)
                 if ns.ReportError then ns.ReportError(e, debugstack and debugstack(2, 20, 0) or nil) end
@@ -885,7 +885,7 @@ function A.ClearManual()
     return true
 end
 
--- /qtp way [x y [title]]: on the player's map; nothing: clears.
+-- /qb way [x y [title]]: on the player's map; nothing: clears.
 function A.Slash(rest)
     local x, y, title = (rest or ""):match("^%s*([%d%.]+)[%s,]+([%d%.]+)%s*(.*)$")
     if not x then

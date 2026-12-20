@@ -100,10 +100,10 @@ S.C.setupAutoShare()
 far[1], far[2] = 900, 900
 tick()
 check(#pushed == 0, "nothing to do nearby: nothing is shared")
-far[1], far[2] = 300, 300
-tick()
-check(#pushed == 0, "300 yd is now too far (halved from 400 to 200)")
 far[1], far[2] = 150, 150
+tick()
+check(#pushed == 0, "150 yd is now too far (halved from 200 to 100)")
+far[1], far[2] = 80, 80
 
 tick()
 check(#pushed == 1 and pushed[1] == 1, "the first quest is shared")

@@ -12,7 +12,7 @@ else
     ns.LibQuestieDB = _G.LibQuestieDB
 end
 
--- fn, measured by /qtp perf under key while it runs (ns.Perf comes with Tracker/Render.lua; off, one flag test).
+-- fn, measured by /qb perf under key while it runs (ns.Perf comes with Tracker/Render.lua; off, one flag test).
 function ns.Measured(key, fn)
     return function(...)
         local P = ns.Perf
@@ -162,7 +162,7 @@ function ns.InitDB()
     local fresh = _G.QuestTrackerProDB == nil
     QuestTrackerProDB = QuestTrackerProDB or {}
     local db = QuestTrackerProDB
-    -- The setup guide (Setup.lua) is for new players: a character that already had settings set things up already and can open it with /qtp setup. Stays false until the guide was
+    -- The setup guide (Setup.lua) is for new players: a character that already had settings set things up already and can open it with /qb setup. Stays false until the guide was
     -- really shown and closed.
     if type(db.setupDone) ~= "boolean" then
         db.setupDone = not fresh
@@ -598,7 +598,7 @@ function ns.OpenLookWindow()
     if show and optionsWindow.Raise then optionsWindow:Raise() end
 end
 
--- /qtp and the minimap button: the game's settings panel (Panel.lua), else our own window.
+-- /qb and the minimap button: the game's settings panel (Panel.lua), else our own window.
 function ns.OpenWindow()
     if ns.OpenPanel and ns.OpenPanel() then return end
     ns.OpenLookWindow()
@@ -706,7 +706,7 @@ local function registerBlizzardOptions()
 end
 
 -- Lua errors of this addon. The game hides them unless scriptErrors is on, so they are caught here and listed in a
--- small window whose text can be selected and copied for a bug report (/qtp errors opens it again).
+-- small window whose text can be selected and copied for a bug report (/qb errors opens it again).
 do
     local errors, byKey = {}, {}
     local win
@@ -795,7 +795,7 @@ do
         win.edit:HighlightText()
     end
 
-    -- Any text to copy (/qtp perf), in the same window: selected, ready for Ctrl+C.
+    -- Any text to copy (/qb perf), in the same window: selected, ready for Ctrl+C.
     function ns.ShowText(title, text)
         if not win then pcall(makeWindow) end
         if not win then return end
@@ -825,7 +825,7 @@ do
         e = { msg = msg, stack = stack, count = 1 }
         byKey[msg] = e
         errors[#errors + 1] = e
-        print("|cffff5050Monra - Quest Buddy: Lua error|r " .. msg .. "  |cff8f949e(/qtp errors)|r")
+        print("|cffff5050Monra - Quest Buddy: Lua error|r " .. msg .. "  |cff8f949e(/qb errors)|r")
         ns.ShowErrors()
     end
 

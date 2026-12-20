@@ -6,7 +6,7 @@
 --   MonraConflictCenter:Register({
 --       folder = "MonraBagSystem",          -- addon folder name
 --       title = "Monra Bag System",         -- shown name
---       command = "/mbs conflicts",         -- optional, named in the chat line
+--       command = "/eb conflicts",          -- optional, named in the chat line
 --       Rows = function() return rows end,  -- rows in effect now, see below
 --       Choose = function(id, choice) end,  -- choice "us", "them" or nil (ask again); return true when a /reload is needed
 --       MarkAsked = function(id) end,       -- optional: the row was shown to the player
@@ -24,7 +24,7 @@
 -- The center asks on its own about an EllesmereUI module and a whole addon made for the same job (MODULE_PAIRS).
 -- Automatic rows of several addons about the same feature and owner are shown as one line.
 -- Contract: D:\ai\INTEGRATION_CONTRACT.md, "Conflict handling".
-local MINOR = 4
+local MINOR = 5
 
 local old = _G.MonraConflictCenter
 if type(old) == "table" and (tonumber(old.minor) or 0) >= MINOR then return end
@@ -1087,7 +1087,7 @@ function C:Command()
     for _, p in ipairs(self.providers) do
         if type(p.command) == "string" then return p.command end
     end
-    return "/mbs conflicts"
+    return "/eb conflicts"
 end
 
 function C:Announce()

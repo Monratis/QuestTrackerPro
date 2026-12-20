@@ -746,7 +746,7 @@ function C.Undecided()
 end
 
 ---------------------------------------------------------------------------
--- Handled conflicts: what is in effect now (QuestTrackerProAPI.GetHandledConflicts, /qtp conflicts, the
+-- Handled conflicts: what is in effect now (QuestTrackerProAPI.GetHandledConflicts, /qb conflicts, the
 -- Integrations page, the once-per-character chat line). Protocol 1 of the shared integration contract.
 ---------------------------------------------------------------------------
 
@@ -810,7 +810,7 @@ function C.Describe(h)
     return L.CF_LINE:format(label, C.AddonName(h.owner), C.AddonName(h.off), h.auto and L.CF_HOW_AUTO or L.CF_HOW_CHOICE)
 end
 
--- /qtp conflicts: the list in chat, also when nothing is in conflict.
+-- /qb conflicts: the list in chat, also when nothing is in conflict.
 function C.PrintList()
     local list = C.Handled()
     if #list == 0 then
@@ -951,7 +951,7 @@ end
 C.PROVIDER = {
     folder = ME,
     title = "Monra - Quest Buddy",
-    command = "/qtp conflicts",
+    command = "/qb conflicts",
     Rows = function() return C.Rows() end,
     Choose = function(id, choice) return C.CenterChoose(id, choice) end,
     MarkAsked = function(id) C.MarkAsked(id) end,

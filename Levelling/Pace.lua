@@ -7,7 +7,7 @@
 --       timeToLevel (s), sessionXP, sessionSeconds, killsToLevel, questsToLevel, readyXP, readyCount, readyPercent
 --   ns.Pace.Short(n), ns.Pace.Duration(s)   "18.4k", "1h 12m"
 --   ns.Pace.Tooltip(tip)   the details, added to a GameTooltip
---   ns.Pace.Print()        /qtp xp
+--   ns.Pace.Print()        /qb xp
 --   ns.Pace.onChange       set by the tracker: called after every XP change (and once a minute while levelling)
 --
 -- Where XP came from: QUEST_TURNED_IN carries the quest's XP; the rest of a gain is a kill when

@@ -5,6 +5,8 @@
 -- spells. Healers have none.
 -- Values for the stats GearQuest also weighs follow its shipped sheet (ScoringWeights.generated.lua); spell damage per
 -- school, off hand and feral keys are our own.
+-- Ours too: Survival (Melee), which the sheet has not; Protection warrior crit and hit (the sheet's 42 and 25 made
+-- any item with them a huge upgrade); Protection paladin armour (the sheet's 0.2 did the same).
 local _, ns = ...
 
 ns.Auction.Weights = {
@@ -21,8 +23,8 @@ ns.Auction.Weights = {
             } },
         { id = "PROT", name = "Protection", hitCap = 8,
             w = {
-                agi = 0.6, ap = 0.48, armor = 0.06, blockRating = 0.6, blockValue = 0.7, crit = 42, defense = 0.85,
-                dodge = 7.8, dps = 1.75, expertise = 3, haste = 1.7, health = 0.1, hit = 25, parry = 9, sta = 0.9,
+                agi = 0.6, ap = 0.48, armor = 0.06, blockRating = 0.6, blockValue = 0.7, crit = 9, defense = 0.85,
+                dodge = 7.8, dps = 1.75, expertise = 3, haste = 1.7, health = 0.1, hit = 10, parry = 9, sta = 0.9,
                 str = 1,
             } },
     },
@@ -34,7 +36,7 @@ ns.Auction.Weights = {
             } },
         { id = "PROT", name = "Protection", hitCap = 8,
             w = {
-                agi = 0.4, ap = 0.15, armor = 0.2, blockRating = 0.8, blockValue = 0.45, crit = 4.9, defense = 0.85,
+                agi = 0.4, ap = 0.15, armor = 0.06, blockRating = 0.8, blockValue = 0.45, crit = 4.9, defense = 0.85,
                 dodge = 7.8, dps = 0.5, expertise = 1, haste = 2.5, health = 0.091, hit = 3.25, int = 0.2,
                 mp5 = 0.2, parry = 9, sp = 0.27, spHoly = 0.19, spi = 0.05, sta = 1, str = 0.3,
             } },
@@ -62,7 +64,9 @@ ns.Auction.Weights = {
             } },
         { id = "SVMELEE", name = "Survival (Melee)",
             w = {
-                offhand = 1.853,
+                agi = 1, ap = 0.578, armor = 0.01, crit = 14.49, dps = 3.76, expertise = 15.619, haste = 5.926,
+                hit = 11.182, int = 0.631, mp5 = 1.33, offhand = 1.853, ranged = 0.883, rap = 0.164, spi = 0.4,
+                sta = 0.2, str = 0.414,
             } },
     },
     ROGUE = {

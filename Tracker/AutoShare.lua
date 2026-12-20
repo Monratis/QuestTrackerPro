@@ -19,7 +19,7 @@ local QDB, field, playerPos = S.QDB, S.field, S.playerPos
 local BIG_PARTY = 4
 -- Yards: in the open world only a quest with something left to do this close is shared. A dungeon quest counts from
 -- its entrance, so it goes out only next to the dungeon.
-local NEARBY = 200
+local NEARBY = 100
 
 function C.setupAutoShare()
     local currentDungeonKey

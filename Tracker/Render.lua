@@ -11,7 +11,7 @@ local scrollTo, settings, syncItems, updateScrollBar = S.scrollTo, S.settings, S
 -- An error part way through the refresh used to leave the lines drawn but the frame a bare header bar (the height
 -- is set last), with nothing said when Lua errors are hidden. Report it in the error window, and still open the
 -- tracker over what was drawn.
--- /qtp perf: how much time the tracker's own work takes (each event, the redraw, the item checks), measured only
+-- /qb perf: how much time the tracker's own work takes (each event, the redraw, the item checks), measured only
 -- while switched on - off, it costs one flag test. Printed when switched off again.
 do
     local stats, since = {}, nil
@@ -58,7 +58,7 @@ do
                 C.perfMem0 = GetAddOnMemoryUsage("QuestTrackerPro")
             end
             C.perfOn = true
-            print("|cff66ccffQTP|r perf: measuring. Play a while, then /qtp perf again for the results.")
+            print("|cff66ccffQTP|r perf: measuring. Play a while, then /qb perf again for the results.")
             return
         end
         C.perfOn = false
@@ -106,7 +106,7 @@ do
                 shown = shown + 1
             end
         end
-        if ns.ShowText then ns.ShowText("Monra - Quest Buddy - /qtp perf", table.concat(lines, "\n")) end
+        if ns.ShowText then ns.ShowText("Monra - Quest Buddy - /qb perf", table.concat(lines, "\n")) end
     end
 end
 

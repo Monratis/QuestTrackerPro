@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.208
+
+- New commands: **/qb** (or **/questbuddy**) replace /qtp, /bqt and /mqt. `/qb toggle` shows or hides the tracker; `/qb why`, `clean`, `test`, `notify` and `loot` do what the /mqt ones did.
+- Upgrades: calmer upgrade percentages over weak gear.
+- Upgrades: fixed Survival (Melee) hunters scoring almost every item at zero; Protection warriors and paladins no longer see huge percentages from crit, hit or armor.
+- Automatic quest sharing: a party member now has to be twice as close.
+
 ## 1.0.0.207
 
 - Upgrades: more realistic upgrade percentages over weak gear (level-based floor with Quest Buddy's own weights) and tuned stat weights.

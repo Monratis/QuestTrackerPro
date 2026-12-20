@@ -795,6 +795,13 @@ A.Talents.Forget()
 check(A.Talents.Weights({ int = 1 }, "MAGE.ARCANE").int == 1, "unreadable talents change nothing")
 _G.PawnGetAllScalesEx = pawnScales
 
+-- Every spec weighs more than the off hand: an empty table would score all gear at nothing.
+for class, specs in pairs(A.Weights) do
+    for _, spec in ipairs(specs) do
+        check((spec.w.sta or 0) > 0, class .. " " .. spec.id .. " has its weights")
+    end
+end
+
 -- Upgrade marks: our score in tooltips and on bag items.
 _G.wipe = _G.wipe or function(t) for k in pairs(t) do t[k] = nil end return t end
 ns.L = { MARK_SCORE = "%.1f", MARK_UPGRADE = "+%d%%", MARK_EMPTY = "empty", MARK_LEVEL = "@%d" }
@@ -808,7 +815,7 @@ A.Scorer = function() return function(link) return items[idOf(link)][6] end end
 A.SetEngine("qtp")
 ns.TrackerShare.C.canUse = nil
 local said = A.Marks.Check("2")
-local helmPct = items[1][6] / (items[1][6] + 10) -- (half a point per level beside the worn helm, at level 20)
+local helmPct = items[1][6] / (items[1][6] + 20) -- (a point per level beside the worn helm, at level 20)
 check(said and math.abs(said.pct - helmPct) < 0.001, "a helm twice as good, less than +100% with the level's floor")
 check(not A.Marks.Check("4").pct, "a worse helm is no upgrade")
 check(not A.Marks.Check("1").pct, "what is worn is no upgrade on itself")

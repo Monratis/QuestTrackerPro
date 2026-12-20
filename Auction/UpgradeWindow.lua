@@ -1095,12 +1095,12 @@ function W.Toggle()
     end
 end
 
--- The key binding and "/qtp up": says why nothing opens.
+-- The key binding and "/qb up": says why nothing opens.
 function W.Command()
     if W.IsShown() or W.Enabled() then W.Toggle() else ns.say(L.UP_OFF) end
 end
 
--- "/qtp trainer": straight to the trainer's page.
+-- "/qb trainer": straight to the trainer's page.
 function W.ShowTrainer()
     if not trainerOn() then return ns.say(L.TR_OFF) end
     quests().upgradePage = "trainer"

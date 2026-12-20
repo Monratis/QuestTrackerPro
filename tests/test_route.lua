@@ -605,7 +605,7 @@ do
 end
 
 -- Every hand-in of the log is in the route, near or far (quest A 3000 yards east, C handed in halfway there,
--- D handed in 1500 yards off to the side), and /qtp route says why a quest is left out.
+-- D handed in 1500 yards off to the side), and /qb route says why a quest is left out.
 do
     T.reset()
     local QQ = {

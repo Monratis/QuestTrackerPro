@@ -1,5 +1,5 @@
 -- Unit tests: the tracker drawn with a party member in the zone - the "Together" section, what they still need on
--- a finished quest, the quest only they have, the one to share, the notice and /qtp party.
+-- a finished quest, the quest only they have, the one to share, the notice and /qb party.
 -- Run with: lua.exe tests/test_together_render.lua
 
 local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
@@ -456,7 +456,7 @@ local realPrint = print
 _G.print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
 SlashCmdList.QUESTTRACKERPRO("party")
 _G.print = realPrint
-check(table.concat(printed, "\n"):find("shared 12 with Ann", 1, true), "/qtp party: " .. table.concat(printed, " / "))
+check(table.concat(printed, "\n"):find("shared 12 with Ann", 1, true), "/qb party: " .. table.concat(printed, " / "))
 
 print(("Together Render Tests finished: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

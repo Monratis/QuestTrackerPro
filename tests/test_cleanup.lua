@@ -1,5 +1,5 @@
--- Unit tests for /qtp clean (quest item clean-up): source/quest/value details,
--- key-item & chain protections, and /qtp slash command shortcuts.
+-- Unit tests for /qb clean (quest item clean-up): source/quest/value details,
+-- key-item & chain protections, and /qb slash command shortcuts.
 -- Run with: lua.exe tests/test_cleanup.lua
 
 local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
@@ -588,22 +588,22 @@ check(api.IsObsoleteQuestItem(1001) == true, "IsObsoleteQuestItem: and back to t
 _G.C_Container.GetContainerItemInfo, _G.C_QuestLog.GetInfo = realSlotInfo, realLogInfo
 _G.GetTime = function() return 1000 end
 
--- QuestTrackerProAPI.OpenCleanup opens the same window as /qtp clean.
+-- QuestTrackerProAPI.OpenCleanup opens the same window as /qb clean.
 api.OpenCleanup()
 local cfApi = _G["QuestTrackerProCleanupFrame"]
 check(cfApi ~= nil and cfApi:IsShown(), "OpenCleanup opens QuestTrackerProCleanupFrame")
 if cfApi then cfApi:Hide() end
 
--- Test /qtp clean opens CleanupFrame and renders row details + tooltip
+-- Test /qb clean opens CleanupFrame and renders row details + tooltip
 _G.SlashCmdList.QUESTTRACKERPRO("clean")
 local cf = _G["QuestTrackerProCleanupFrame"]
-check(cf ~= nil and cf:IsShown(), "/qtp clean opens QuestTrackerProCleanupFrame")
+check(cf ~= nil and cf:IsShown(), "/qb clean opens QuestTrackerProCleanupFrame")
 
--- Test /qtp toggle and /qtp why
+-- Test /qb toggle and /qb why
 local okToggle = pcall(_G.SlashCmdList.QUESTTRACKERPRO, "toggle")
 local okWhy = pcall(_G.SlashCmdList.QUESTTRACKERPRO, "why")
-check(okToggle, "/qtp toggle executes without error")
-check(okWhy, "/qtp why executes without error")
+check(okToggle, "/qb toggle executes without error")
+check(okWhy, "/qb why executes without error")
 
 -- Test OnEnter tooltip on first row populates quests, source, and value
 local firstRow

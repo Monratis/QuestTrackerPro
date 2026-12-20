@@ -116,7 +116,7 @@ Initialized and migrated idempotently by `ns.InitDB()` in `Core/Core.lua`:
 | `flightNodes` | `Tracker/FlightMasters.lua` / `Levelling/Flight.lua` saved known taxi node coordinates `{ cont, wx, wy }`. |
 | `arrowPos` | `{ point, x, y }` — detached waypoint arrow frame position. |
 | `rider` | `boolean` — set true once player mounts (`Levelling/Walk.lua`) to estimate mounted travel speed. |
-| `shiplog` | Diagnostic log written only when `/qtp shiplog` is active (`Levelling/Ships.lua`). |
+| `shiplog` | Diagnostic log written only when `/qb shiplog` is active (`Levelling/Ships.lua`). |
 | `trainer`, `trainerIgnored` | Scanned class-trainer services and ignored spell entries (`Trainer/TrainerSpells.lua`). |
 
 ### `QuestTrackerProNodes` (Account-Wide)
@@ -150,7 +150,7 @@ Overlapping features with third-party addons are never silently overridden witho
 - Each conflict row in `LIST` maps a feature (`tracker`, `tooltips`, `announce`, `autoAccept`, `autoTurnIn`, `givers`, `partyMap`, `objectives`, `nameplates`, `linkWindow`, `chatLinks`, `autoSell`, `autoRepair`, `gather`, `trainerAnnounce`, `levelUp`) to our setting (`ours`) and the rival addon's setting/profile (`get`/`set`/`enforce`/`manual`).
 - **`undecided` behavior:**
   - `"yield"` — if the player hasn't chosen yet and the other addon's feature is active, QTP yields (`ns.Conflicts.Yields(feature)` returns `true`). Used for Questie tooltips, auto-accept/turn-in, givers, map pins, nameplates, chat links, Mastercraft/GatherMate2 gather nodes, WhatsTraining.
-  - `"both"` — both run until the user picks in `/qtp conflicts` (used for whole trackers like `EllesmereUIQuestTracker`, `!KalielsTracker`, `Leatrix_Plus`, `TomTom`, `ElvUI`, `GnomeLevelUp`, etc.).
+  - `"both"` — both run until the user picks in `/qb conflicts` (used for whole trackers like `EllesmereUIQuestTracker`, `!KalielsTracker`, `Leatrix_Plus`, `TomTom`, `ElvUI`, `GnomeLevelUp`, etc.).
 - **Questie profile preservation:** Because Questie profiles are often account-wide while QTP settings are per-character, QTP saves Questie's prior setting in `Questie.db.profile.QuestTrackerProOff[key]` before turning it off and restores it on characters that yield back to Questie.
 - **Sibling addons (`SIBLINGS`):** `MonraBagSystem` (`SellsJunk`, `Repairs`) is handled automatically (`auto = true` rows); when MBS handles junk/repair, QTP automatically yields live without asking.
 - **Public conflict protocol (`conflictProtocol = 1`):** Exposed via `_G.QuestTrackerProAPI.GetHandledConflicts()`.

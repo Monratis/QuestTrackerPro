@@ -707,7 +707,7 @@ local function tick()
     end
 end
 
--- "/qtp maps": whether the line on the screen comes from the mesh. "off"/"on" turns it off and on for this session, to
+-- "/qb maps": whether the line on the screen comes from the mesh. "off"/"on" turns it off and on for this session, to
 -- compare with the walking graph's line.
 function Mesh.Slash(arg)
     if arg == "off" or arg == "on" then Mesh.off = arg == "off" or nil end

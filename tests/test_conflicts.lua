@@ -1,6 +1,6 @@
 -- Unit tests for conflict handling (protocol 1 of the MBS / QTP / WWT integration contract): the automatic hand-over
 -- to Monra Bag System (auto sell, auto repair) on and off, the player's choice with external addons (EllesmereUI QoL,
--- Leatrix Plus, Kaliel's Tracker), QuestTrackerProAPI.GetHandledConflicts / conflictProtocol, /qtp conflicts list in
+-- Leatrix Plus, Kaliel's Tracker), QuestTrackerProAPI.GetHandledConflicts / conflictProtocol, /qb conflicts list in
 -- chat, the Integrations page summary, and the provider of the shared "who does what" window
 -- (libs/MonraConflictCenter.lua): rows, choices (Questie profile writes, reload), asked marks, notes told once, and
 -- the center building its window.
@@ -581,7 +581,7 @@ local function resetExternal()
     _G.EllesmereUIDB, _G.LeaPlusDB, _G.MastercraftDB, _G.AutoTurnInCharacterDB = nil, nil, nil, nil
 end
 
--- 1. Standalone: no conflict, the API says so, /qtp conflicts says nothing is in conflict.
+-- 1. Standalone: no conflict, the API says so, /qb conflicts says nothing is in conflict.
 resetExternal()
 local ns = setupAddon({ setupDone = true })
 local api = _G.QuestTrackerProAPI
@@ -591,16 +591,16 @@ check(#api.GetHandledConflicts() == 0, "Standalone: no handled conflicts")
 check(api.GetHandledConflicts() ~= api.GetHandledConflicts(), "GetHandledConflicts returns a new array each call")
 state.said = {}
 _G.SlashCmdList.QUESTTRACKERPRO("conflicts list")
-check(saidCount(ns.L.CF_LIST_NONE) == 1, "/qtp conflicts list says nothing is in conflict when there is none")
-check(_G.MonraConflictCenterFrame == nil, "/qtp conflicts list: no window")
+check(saidCount(ns.L.CF_LIST_NONE) == 1, "/qb conflicts list says nothing is in conflict when there is none")
+check(_G.MonraConflictCenterFrame == nil, "/qb conflicts list: no window")
 state.said = {}
 _G.SlashCmdList.QUESTTRACKERPRO("conflicts")
 check(_G.MonraConflictCenterFrame ~= nil and _G.MonraConflictCenterFrame:IsShown() and #state.said == 0,
-    "/qtp conflicts opens the shared window, nothing in chat")
+    "/qb conflicts opens the shared window, nothing in chat")
 check(_G.MonraConflictCenterFrame.empty and _G.MonraConflictCenterFrame.empty:IsShown(), "Shared window: says nothing is done twice")
 _G.MonraConflictCenterFrame:Hide()
 _G.SlashCmdList.QUESTTRACKERPRO("shared")
-check(_G.MonraConflictCenterFrame:IsShown(), "/qtp shared opens the shared window too")
+check(_G.MonraConflictCenterFrame:IsShown(), "/qb shared opens the shared window too")
 fillBags()
 visitVendor()
 check(#state.sold > 0 and state.repairs == 1, "Standalone: our auto sell and repair run")
@@ -622,7 +622,7 @@ visitVendor()
 check(#state.sold == 0 and state.repairs == 0, "MBS on: we neither sell nor repair")
 state.said = {}
 _G.SlashCmdList.QUESTTRACKERPRO("conflicts list")
-check(saidCount("Monra - EasyBags does it") == 2, "/qtp conflicts list lists both hand-overs in chat")
+check(saidCount("Monra - EasyBags does it") == 2, "/qb conflicts list lists both hand-overs in chat")
 
 -- 2b. Only auto sell on: repair is back with us, at once.
 _G.MonraBagSystemAPI = mbsApi(true, false)
@@ -664,7 +664,7 @@ ns = setupAddon(db) -- next login, same character, nothing told yet
 _G.MonraBagSystemAPI = mbsApi(true, true)
 state.said = {}
 fireEvent("PLAYER_LOGIN")
-check(chatCount("/qtp conflicts") == 1 and chatCount("Monra - EasyBags") == 1, "Login: one center line with the notes")
+check(chatCount("/qb conflicts") == 1 and chatCount("Monra - EasyBags") == 1, "Login: one center line with the notes")
 check(#state.said == 0, "Login: no chat line of our own")
 ns = setupAddon(db) -- next login again
 _G.MonraBagSystemAPI = mbsApi(true, true)
@@ -691,7 +691,7 @@ visitVendor()
 check(#state.sold > 0 and state.repairs == 1, "Undecided: our default stays (we sell and repair)")
 state.said = {}
 _G.SlashCmdList.QUESTTRACKERPRO("conflicts list")
-check(saidCount(ns.L.CF_LIST_UNDECIDED) == 1, "/qtp conflicts list: says a choice is open")
+check(saidCount(ns.L.CF_LIST_UNDECIDED) == 1, "/qb conflicts list: says a choice is open")
 
 -- 4b. The player leaves auto sell to EllesmereUI: ours off, reported with auto = false.
 ns.Conflicts.Choose("autoSell_euiqol", "other", true)
@@ -821,7 +821,7 @@ resetExternal()
 ns = setupAddon({ setupDone = true })
 local center = _G.MonraConflictCenter
 local prov = providerOf(center)
-check(prov ~= nil and prov.title == "Monra - Quest Buddy" and prov.command == "/qtp conflicts", "Provider registered at load")
+check(prov ~= nil and prov.title == "Monra - Quest Buddy" and prov.command == "/qb conflicts", "Provider registered at load")
 check(type(prov.Rows) == "function" and type(prov.Choose) == "function" and type(prov.MarkAsked) == "function"
     and type(prov.NewNotes) == "function", "Provider has Rows, Choose, MarkAsked, NewNotes")
 check(#prov.Rows() == 0, "Standalone: no rows")
@@ -909,7 +909,7 @@ qprofile.trackerEnabled, qprofile.QuestTrackerProOff = true, nil
 ns = setupAddon(db)
 fireEvent("PLAYER_ENTERING_WORLD")
 check(_G.MonraConflictCenterFrame and _G.MonraConflictCenterFrame:IsShown(), "Login: the shared window asks")
-check(chatCount("/qtp conflicts") == 0, "No notes: no chat line")
+check(chatCount("/qb conflicts") == 0, "No notes: no chat line")
 ns = setupAddon(db)
 fireEvent("PLAYER_ENTERING_WORLD")
 check(_G.MonraConflictCenterFrame == nil, "Next login: asked already, no window")

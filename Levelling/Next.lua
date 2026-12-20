@@ -221,7 +221,7 @@ function N.Dry(mine, hereCount)
     return (hereCount or 0) < 2
 end
 
--- /qtp where: the list now, in chat, and shown in the tracker for a while even if the zone is not dry yet.
+-- /qb where: the list now, in chat, and shown in the tracker for a while even if the zone is not dry yet.
 function N.Print(pos, level)
     local list = N.List(pos, level)
     local L = ns.L

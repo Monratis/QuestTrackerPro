@@ -36,7 +36,7 @@ WoW Forever blends Classic game data/behavior with modern Retail UI namespaces (
   - `QuestTrackerProItemNow`, per-row quest item buttons (`Tracker/ItemButtons.lua`), and `QuestTrackerProArrowUse` (`Levelling/Arrow.lua`) inherit `SecureActionButtonTemplate`. Never call `Show`, `Hide`, `SetPoint`, `SetSize`, or `SetAttribute` while `InCombatLockdown()` is true — set `C.syncPending = true` (or `jumpUI.pending = true`) and apply on `PLAYER_REGEN_ENABLED`.
   - Never call `QuestMapFrame_OpenToQuestDetails` (session-wide taint on Forever) or open the WorldMap from addon code during combat (`Tracker/Base.lua` `showInLog`).
 - **In-game error visibility:**
-  - WoW Forever hides Lua errors unless `scriptErrors` is enabled. `Core/Core.lua` chains `seterrorhandler` to capture `QuestTrackerPro` errors into `/qtp errors` (`ns.ReportError`, `ns.ShowErrors`), rate-limiting `debugstack` scans to 5/sec for performance.
+  - WoW Forever hides Lua errors unless `scriptErrors` is enabled. `Core/Core.lua` chains `seterrorhandler` to capture `QuestTrackerPro` errors into `/qb errors` (`ns.ReportError`, `ns.ShowErrors`), rate-limiting `debugstack` scans to 5/sec for performance.
 
 ---
 

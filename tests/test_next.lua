@@ -121,7 +121,7 @@ byMap = { [2] = { mark(2, 40, 40, giver(3, 5)) } }
 check(#N.List(pos, 20) == 0, "breadcrumbs do not count")
 ns.QT.field = function(_, id, key) return key == "name" and ("Giver" .. id) or nil end
 
--- /qtp where
+-- /qb where
 N._test.reset()
 gen = 3
 byMap = { [2] = { mark(2, 40, 40, giver(3, 4)) } }
