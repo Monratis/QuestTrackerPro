@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.209
+
+- With Monra - Libraries installed, its auction prices also fill in item values and costs when no price addon knows the item.
+
 ## 1.0.0.208
 
 - New commands: **/qb** (or **/questbuddy**) replace /qtp, /bqt and /mqt. `/qb toggle` shows or hides the tracker; `/qb why`, `clean`, `test`, `notify` and `loot` do what the /mqt ones did.

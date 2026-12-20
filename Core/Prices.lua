@@ -1,6 +1,6 @@
 -- Item values: with Who Won That (and its integration on) its answer is used; without it the same is worked out
 -- here the way it does it - the auction price from a price addon (Auctionator, TradeSkillMaster, AuctionDB, Naowh,
--- Forever Ledger or Booty Bay Broker), the vendor price, and with Enchanting the disenchant materials.
+-- Forever Ledger or Booty Bay Broker, else the prices Monra - Libraries ships), the vendor price, and with Enchanting the disenchant materials.
 local _, ns = ...
 
 local CALLER_ID = "QuestTrackerPro" -- Auctionator wants every caller of its API to name itself
@@ -126,6 +126,13 @@ local PROVIDERS = {
             if not positive(copper) then copper = api.GetItemPrice(id) end
             return copper
         end,
+    },
+    { -- the prices Monra - Libraries ships: older than any scan, so last
+        present = function()
+            local data = _G.MonraAHData
+            return type(data) == "table" and type(data.Price) == "function" and data or nil
+        end,
+        price = function(data, link) return (data.Price(link)) end,
     },
 }
 

@@ -23,7 +23,7 @@ Quest tracker and levelling buddy for WoW Forever: what to do next, arrow and ma
 
 **`/qb`** settings · **`/qb toggle`** tracker on/off · **`/dm`** dungeon map
 
-**Requires** QuestieDB. **Works with** Monra - EasyBags, Monra - Who Won That, Pawn, Auctionator.
+**Requires** QuestieDB. **Works with** Monra - EasyBags, Monra - Who Won That, Monra - Libraries, Pawn, GearQuest, Auctionator.
 
 Forever dungeon maps by **Santiago Reyes** ([Atlas de Azeroth: Forever](https://sreyesmaps.com)), used with permission (not covered by MIT). [Source and bug reports](https://github.com/Monratis/QuestTrackerPro).
 

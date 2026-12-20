@@ -51,6 +51,12 @@ _G.TSM_API = { GetCustomPriceValue = function(_, s) return s == "i:4" and 777 or
 now = 100
 check(ns.AuctionPrice(4) == 777, "TradeSkillMaster is read")
 
+_G.MonraAHData = { Price = function(link) return link == "item:6" and 1234 or (link == "item:4" and 1 or nil) end }
+now = 200
+check(ns.AuctionPrice(6) == 1234, "Monra - Libraries prices fill in")
+check(ns.AuctionPrice(4) == 777, "a price addon still comes first")
+_G.MonraAHData = nil
+
 _G.WhoWonThatAPI = {
     GetItemValue = function(link)
         if link == "item:5" then return 3000, "vendor", 2500 end
