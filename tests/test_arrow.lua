@@ -293,6 +293,15 @@ do
     local meshBend = { { x = 0, y = 0, z = 1 }, { x = 30, y = 0, z = 1 }, { x = 60, y = 20, z = 1 } }
     check(T.advancePath(meshBend, 35, 14, false) == 2, "mesh gentle bend far from next leg: does not cut corner")
     check(T.advancePath(meshBend, 35, 4, false) == 3, "mesh gentle bend close to next leg: advances smoothly")
+    -- A tower's ramp (Orgrimmar flight master): the way winds up over itself. A player at the foot, with the point a
+    -- loop higher right above on the map, is not given the top (the arrow would point through the wall).
+    local ramp = {}
+    for k = 0, 16 do
+        local a, r = k * math.pi / 4, 12 - k * 0.06
+        ramp[#ramp + 1] = { x = r * math.cos(a), y = r * math.sin(a), z = k }
+    end
+    ramp[#ramp + 1] = { x = 0, y = 0, z = 17 }
+    check(T.advancePath(ramp, 12, 0, false) <= 3, "winding ramp: a point a loop higher is no shortcut")
 end
 print(("Arrow Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

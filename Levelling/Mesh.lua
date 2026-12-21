@@ -415,7 +415,7 @@ local function linksOf(cont, t, pause)
 end
 
 -- The levels to start from: the one at the height of the way last followed here, else all of them.
-local function prefer(t, polys, height, level)
+local function prefer(t, polys, height, level, tol)
     if #polys == 1 then return polys end
     if not height and level then
         -- (no height known - the client hides it: outdoors the player stands on the top level, in a cave on the lowest)
@@ -430,17 +430,20 @@ local function prefer(t, polys, height, level)
         return #near > 0 and near or polys
     end
     if not height then return polys end
-    local near = {}
+    local near, low, lowD = {}, nil, huge
     for _, p in ipairs(polys) do
-        if abs(t.ch[p] - height) < 3 then near[#near + 1] = p end
+        local d = abs(t.ch[p] - height)
+        if d < (tol or 3) then near[#near + 1] = p end
+        if d < lowD then low, lowD = p, d end
     end
-    return #near > 0 and near or polys
+    -- (a steep ramp's polygon can have its middle higher than the player: then the nearest level, never all of them)
+    return #near > 0 and near or { low }
 end
 
 local ID = 65536 -- node = tile key * ID + polygon
 
 -- A* from (x, y) to (tx, ty): the crossings from start to goal, or nil.
-local function astar(cont, x, y, tx, ty, height, pause, level)
+local function astar(cont, x, y, tx, ty, height, pause, level, tol)
     local goals, goalTile = locate(cont, tx, ty, SNAP_GOAL, pause)
     if not goals then return nil end
     local starts, startTile = locate(cont, x, y, SNAP, pause)
@@ -450,7 +453,7 @@ local function astar(cont, x, y, tx, ty, height, pause, level)
     local g, atX, atY, from, done = {}, {}, {}, {}, {}
     local pa, pb, pc, pd, pn = {}, {}, {}, {}, {} -- the crossing into a node: its two ends, a link's name
     local heap, keys = {}, {}
-    for _, p in ipairs(prefer(startTile, starts, height, level)) do
+    for _, p in ipairs(prefer(startTile, starts, height, level, tol)) do
         local n = startTile.key * ID + p
         g[n], atX[n], atY[n] = 0, x, y
         push(heap, keys, n, sqrt((tx - x) ^ 2 + (ty - y) ^ 2) * AIM)
@@ -617,27 +620,49 @@ end
 ---------------------------------------------------------------------------
 local followed -- the way last given: where its points are high tells the level the player is on
 
+-- Where the player was last known to stand: { cont, x, y, h }. A tower's ramp winds over the ground at its foot: the
+-- way last followed passes above the player there, and with no height known a search would start on any level - the
+-- one nearest the goal, through the tower's wall. A player moves smoothly: the level is the one nearest the last.
+local known
+local CONTINUITY = 80 -- yards a player may have moved since for the last height to be believed
+
 local function heightAt(cont, x, y)
-    if not followed or followed.cont ~= cont then return nil end
-    local best, h = 15 * 15, nil
-    local pts = followed.pts
-    for i = 1, #pts - 1 do
-        local a, b = pts[i], pts[i + 1]
-        if not a.link and a.z and b.z then
-            local ex, ey = b.x - a.x, b.y - a.y
-            local len = ex * ex + ey * ey
-            local s = len > 0 and max(0, min(1, ((x - a.x) * ex + (y - a.y) * ey) / len)) or 0
-            local d = (x - a.x - ex * s) ^ 2 + (y - a.y - ey * s) ^ 2
-            if d < best then best, h = d, a.z + (b.z - a.z) * s end
+    local last = known and known.cont == cont and known.h
+        and sqrt((x - known.x) ^ 2 + (y - known.y) ^ 2) <= CONTINUITY and known
+    local moved = last and sqrt((x - last.x) ^ 2 + (y - last.y) ^ 2)
+    if followed and followed.cont == cont then
+        local best, h = 15 * 15, nil
+        local pts = followed.pts
+        for i = 1, #pts - 1 do
+            local a, b = pts[i], pts[i + 1]
+            if not a.link and a.z and b.z then
+                local ex, ey = b.x - a.x, b.y - a.y
+                local len = ex * ex + ey * ey
+                local s = len > 0 and max(0, min(1, ((x - a.x) * ex + (y - a.y) * ey) / len)) or 0
+                local d = (x - a.x - ex * s) ^ 2 + (y - a.y - ey * s) ^ 2
+                local at = a.z + (b.z - a.z) * s
+                if last then
+                    -- (near the way, on the level the player was on; the nearest only when none is)
+                    if d < 15 * 15 and abs(at - last.h) <= moved + 3 and (not h or abs(at - last.h) < abs(h - last.h)) then
+                        best, h = d, at
+                    end
+                elseif d < best then
+                    best, h = d, at
+                end
+            end
         end
+        if h then return h end
     end
-    return h
+    if last then return last.h, 3 + moved end
+    return nil
 end
 
 -- The way as points { x, y, z, link } or nil. pause(): called often, may yield.
 local function find(cont, x, y, tx, ty, pause, level)
     trim()
-    local way, startH, goalH = astar(cont, x, y, tx, ty, heightAt(cont, x, y), pause, level)
+    local height, tol = heightAt(cont, x, y)
+    local way, startH, goalH = astar(cont, x, y, tx, ty, height, pause, level, tol)
+    if way then known = { cont = cont, x = x, y = y, h = startH } end
     if not way then
         trim()
         return nil
@@ -739,7 +764,7 @@ end
 
 Mesh._test = {
     prefer = prefer,
-    reset = function() tiles, order, asked, queue, followed, decoding, failed = {}, {}, {}, {}, nil, nil, {} end,
+    reset = function() tiles, order, asked, queue, followed, decoding, failed, known = {}, {}, {}, {}, nil, nil, {}, nil end,
     tiles = function() return tiles end,
     keyOf = keyOf,
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.214
+
+- Fixed the route arrow cutting through the wall when you get close to a tower with a winding ramp (e.g. the Orgrimmar flight master): the route now keeps to the level you are on, and the arrow no longer jumps a loop up the ramp.
+
 ## 1.0.0.213
 
 - Click a quest mark on the world map (objectives, party quests) to make that quest the priority: the arrow now leads you there. Shift-click still opens the quest details.

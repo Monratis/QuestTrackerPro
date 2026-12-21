@@ -246,5 +246,19 @@ do
     check(not Mesh.Has(530), "not a continent of ours")
 end
 
+-- A tower's ramp (Orgrimmar flight master): levels stacked over one spot. A steep polygon's middle can lie further than
+-- the tolerance from the player's height - the search must still start on the nearest level, never on all of them (it
+-- would start on the top one and go through the wall).
+do
+    local t = { ch = { 10, 50, 90 } }
+    local only = Mesh._test.prefer(t, { 1, 2, 3 }, 20, nil)
+    check(#only == 1 and only[1] == 1, "stacked levels, none within 3 yd: the nearest one")
+    local near = Mesh._test.prefer(t, { 1, 2, 3 }, 48, nil)
+    check(#near == 1 and near[1] == 2, "stacked levels: the one at the height")
+    check(#Mesh._test.prefer(t, { 1, 2, 3 }, nil, nil) == 3, "no height known: all levels")
+    local wide = Mesh._test.prefer(t, { 1, 2, 3 }, 30, nil, 25)
+    check(#wide == 2, "a wider tolerance after the player has moved: the levels it reaches")
+end
+
 print(string.format("Mesh Tests finished: %d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

@@ -273,6 +273,12 @@ local function advance(x, y, inCave)
         -- (nor the far end of a lift from below it)
         if path[j - 1].link then break end
         local d = dist(x, y, path[j].x, path[j].y)
+        -- (a way shaped by the mesh can wind up over itself - a tower's ramp: a point a loop higher lies right above
+        -- the player on the map, and is no shortcut. Only where the way between is about straight, it may be one.)
+        if d < bestD and j > idx + 1 and path[idx].z and path[j].z
+            and (rest[idx] or 0) - (rest[j] or 0) > 2 * dist(path[idx].x, path[idx].y, path[j].x, path[j].y) + 15 then
+            d = bestD
+        end
         if d < bestD then best, bestD = j, d end
     end
     idx = best
