@@ -221,7 +221,8 @@ do
             return
         end
         local zoom = Minimap:GetZoom() or 0
-        local indoors = IsIndoors and IsIndoors() and true or false
+        local indoors = ns.MapLayer and ns.MapLayer.minimapIndoors and ns.MapLayer.minimapIndoors()
+            or (IsIndoors and IsIndoors() and true or false)
         rotate = GetCVar("rotateMinimap") == "1"
         local facing = (rotate and GetPlayerFacing and GetPlayerFacing()) or 0
         local c = accent()

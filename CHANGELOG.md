@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.212
+
+- Fixed minimap marks (quest givers, objectives, gathering nodes, route line) sliding about instead of staying put: the minimap's real indoor/outdoor scale is now detected, not guessed from IsIndoors().
+
 ## 1.0.0.211
 
 - Much faster auction house scan: rows are read with a bigger share of each frame, item data is requested while the rows are still being read, and the scan no longer re-reads rows whose data has not arrived.

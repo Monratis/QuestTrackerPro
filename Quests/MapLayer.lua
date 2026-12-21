@@ -304,6 +304,39 @@ end
 -- The minimap
 ---------------------------------------------------------------------------
 
+-- Is the minimap in its "indoor" scale? IsIndoors() is not the same thing (caves, some buildings, a zoom changed by
+-- another addon), and a wrong guess scales every mark wrong, so they seem to slide about. Like HereBeDragons, ask the
+-- minimap itself: with the two zoom CVars equal, nudge the zoom; if it does not take, the minimap is indoor-scaled.
+local miniIndoor, miniIndoorZoom, miniProbing = false, nil, false
+local function minimapIndoors()
+    local zoom = Minimap:GetZoom() or 0
+    if miniIndoorZoom == zoom then return miniIndoor end
+    if miniProbing or not (GetCVar and Minimap.SetZoom) then return IsIndoors and IsIndoors() and true or false end
+    miniProbing = true
+    local ok = pcall(function()
+        if GetCVar("minimapZoom") == GetCVar("minimapInsideZoom") then
+            Minimap:SetZoom(zoom < 2 and zoom + 1 or zoom - 1)
+        end
+        miniIndoor = (tonumber(GetCVar("minimapZoom")) or 0) ~= (Minimap:GetZoom() or 0)
+        Minimap:SetZoom(zoom)
+    end)
+    miniProbing = false
+    if not ok then return IsIndoors and IsIndoors() and true or false end
+    miniIndoorZoom = zoom
+    return miniIndoor
+end
+-- (forgotten when the area changes, so the next look probes again)
+do
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD",
+        "MINIMAP_UPDATE_ZOOM" }) do
+        pcall(ev.RegisterEvent, ev, e)
+    end
+    ev:SetScript("OnEvent", function(_, e)
+        if not miniProbing then miniIndoorZoom = nil end
+    end)
+end
+
 -- (the same layer; ref names its HereBeDragons icons, miniOn() says if it shows on the minimap)
 local function setupMinimap(layer)
     local hbd
@@ -371,7 +404,7 @@ local function setupMinimap(layer)
             return
         end
         local zoom = Minimap:GetZoom() or 0
-        local indoors = IsIndoors and IsIndoors() and true or false
+        local indoors = minimapIndoors()
         local rotate = GetCVar("rotateMinimap") == "1"
         local facing = (rotate and GetPlayerFacing and GetPlayerFacing()) or 0
         if lastNearGen == nearGen and p.wx == lastWx and p.wy == lastWy
@@ -454,7 +487,7 @@ local function setupMinimap(layer)
 end
 
 -- For PartyMap.lua (the party's quests on the same maps).
-ns.MapLayer = { world = setupWorldMap, mini = setupMinimap }
+ns.MapLayer = { world = setupWorldMap, mini = setupMinimap, minimapIndoors = minimapIndoors }
 
 -- The small dots of ObjectiveMap.lua and PartyMap.lua: a flat fill in the mark's colour with a very gentle gradient
 -- and a smooth edge, over a thin dark outline (Media\Dot*.tga, white so the vertex colour tints them).
