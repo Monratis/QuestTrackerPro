@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.218
+
+- Talent plan: with "Spend planned points automatically" ticked, leaving plan mode now really spends the planned points, even with the talent window still open.
+- Fixed the route line on the minimap still being drawn at the wrong scale in some places, where it could slide about.
+
 ## 1.0.0.217
 
 - Talent plan: a visible "Spend planned points automatically" checkbox in the plan panel, and it is now on by default. Planned points are also spent right after you leave plan mode.

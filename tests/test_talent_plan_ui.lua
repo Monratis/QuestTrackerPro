@@ -193,6 +193,22 @@ for _, w in ipairs(made) do
 end
 check(#bought == 2 and bought[1] == 1 and bought[2] == 1 and commits == 1, "Learn next spends the free points in order")
 
+-- leaving plan mode spends the planned points, though the talent window stays open (still in plan mode here)
+quests.talentAutoLearn = true
+free = 1
+local before = #bought
+P.Update()
+check(panel.shown and #bought == before, "nothing is spent by itself in plan mode")
+plan.scripts.OnClick(plan)
+check(not panel.shown and tf.shown and #bought > before, "leaving plan mode spends with the window still open")
+before = #bought
+P.Update()
+check(#bought == before, "later looks with the window open spend nothing again")
+plan.scripts.OnClick(plan)
+check(panel.shown and #bought == before, "nor does entering plan mode")
+quests.talentAutoLearn = false
+plan.scripts.OnClick(plan)
+
 -- closing
 tf.shown = false
 tf.scripts.OnHide(tf)

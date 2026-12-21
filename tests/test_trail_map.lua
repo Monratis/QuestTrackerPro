@@ -159,5 +159,28 @@ _G.OpenMapAPI.view = 1
 cbs.OpenMap_StitchedChanged(false)
 check(near(shown()[1], W * 0.5, H * 0.5), "back on Blizzard's map")
 
+-- The minimap takes the scale the probe found: "outdoors" stands even when IsIndoors() says otherwise.
+local mini = newFrame()
+function mini:IsVisible() return true end
+function mini:GetZoom() return 0 end
+function mini:GetWidth() return 140 end
+_G.Minimap = mini
+_G.GetCVar = function() return "0" end
+_G.IsIndoors = function() return true end
+local probed = false
+ns.MapLayer = { minimapIndoors = function() return probed end }
+path[2].y = player.wy - 100 -- 100 yd east: the goal's ring is on the minimap
+local function ringAt(x)
+    for _, d in ipairs(allDots) do
+        if d.shown and d.x1 and math.abs(d.x1 - x) < 0.5 and math.abs(d.y1) < 0.5 then return true end
+    end
+    return false
+end
+ns.Trail.Refresh()
+check(ringAt(100 * 70 / 233), "minimap: outdoor scale as probed")
+probed = true
+ns.Trail.Refresh()
+check(ringAt(100 * 70 / 150), "minimap: indoor scale as probed")
+
 print(("Trail Map Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

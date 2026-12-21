@@ -501,6 +501,7 @@ local busy = false
 local halted -- why auto-learn stopped itself: it stays stopped until the player acts (Learn next, the option)
 local attempts = {} -- when auto-learn last went to spend: only a few in a couple of minutes
 local blockedShown -- the point the plan was waiting at when it last said so
+local leftPlan -- the player has just left plan mode: the next auto-learn may spend with the talent window open
 local learned = {} -- what was spent from the plan: { at, auto, list }
 
 local function halt(reason)
@@ -569,9 +570,9 @@ end
 
 -- Spends as many free points as the plan has next steps for, strictly in the plan's order: the first point not
 -- learned yet must be one the game takes. By itself ("silent") it is also careful: never while the talent window is
--- open, in plan mode, in a fight or dead, and it stops for good (until the player acts) at the first thing that is
--- not as expected. Returns how many points it sent.
-function P.Learn(silent)
+-- open (unless the player has just left plan mode in it: "fromPlan"), in plan mode, in a fight or dead, and it stops
+-- for good (until the player acts) at the first thing that is not as expected. Returns how many points it sent.
+function P.Learn(silent, fromPlan)
     if P.Sync then P.Sync() end
     local traits = _G.C_Traits
     local m = traits and getModel()
@@ -583,7 +584,7 @@ function P.Learn(silent)
     end
     if not silent then
         halted = nil -- (the player asked for it)
-    elseif halted or planning or (tfFrame and tfFrame:IsShown())
+    elseif halted or planning or (not fromPlan and tfFrame and tfFrame:IsShown())
         or (_G.UnitIsDeadOrGhost and _G.UnitIsDeadOrGhost("player")) then
         return 0
     end
@@ -691,7 +692,9 @@ end
 local autoQueued = false
 local function autoLearn()
     autoQueued = false
-    if enabled() and quests().talentAutoLearn and #current().steps > 0 then P.Learn(true) end
+    local fromPlan = leftPlan
+    leftPlan = nil
+    if enabled() and quests().talentAutoLearn and #current().steps > 0 then P.Learn(true, fromPlan) end
 end
 
 local function queueAuto()
@@ -1264,7 +1267,6 @@ local function setPlanning(on)
     if planning then P.ShowPanel() elseif frame then frame:Hide() end
     dirty = true
     if tfFrame and tfFrame:IsShown() then refreshOverlays() end
-    if not planning then queueAuto() end
 end
 
 function P.Repaint()
@@ -1294,7 +1296,11 @@ local function makeButton()
     -- (on the window itself, above its title bar: on the talents page it would sit under it)
     local owner = outer or tfFrame
     -- (in the addon's own look, theme included, not the game's red button)
-    button = flat(owner, L.TP_BUTTON, function() setPlanning(not planning) end, "QuestTrackerProTalentPlanButton")
+    button = flat(owner, L.TP_BUTTON, function()
+        setPlanning(not planning)
+        -- (only the player's own click spends right away: the other ways out of plan mode close or change the window)
+        if not planning then leftPlan = true; queueAuto() end
+    end, "QuestTrackerProTalentPlanButton")
     button:SetSize(64, 22)
     button.edge = button:CreateTexture(nil, "BORDER")
     button.edge:SetPoint("BOTTOMLEFT")
