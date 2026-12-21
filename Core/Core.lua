@@ -229,7 +229,7 @@ function ns.InitDB()
     if q.trainerAnnounce == nil then q.trainerAnnounce = true end
     if q.spellBookPanel == nil then q.spellBookPanel = true end
     if q.talentPlan == nil then q.talentPlan = true end
-    if q.talentAutoLearn == nil then q.talentAutoLearn = false end
+    if q.talentAutoLearn == nil then q.talentAutoLearn = true end
     if q.autoRepair == nil then q.autoRepair = true end
     if q.autoSellJunk == nil then q.autoSellJunk = true end
     if q.autoAccept == nil then q.autoAccept = true end

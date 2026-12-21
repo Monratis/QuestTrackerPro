@@ -21,6 +21,8 @@ local BIG_PARTY = 4
 local RANGE = 30
 -- Yards: with no objective counted up lately, the quest being done is the one with something left to do this close.
 local NEARBY = 100
+-- Yards: the quest that counted up lately is no longer "being done" once its objectives are this far away.
+local DOING_AWAY = 150
 
 function C.setupAutoShare()
     local currentDungeonKey
@@ -432,7 +434,11 @@ function C.setupAutoShare()
             end
             local doing = C.doing and C.doing()
             for _, e in ipairs(open) do
-                if e.id == doing then return e end
+                if e.id == doing then
+                    -- It counted up lately, but not if we have moved far from its objectives since.
+                    local d = pos and C.questDistance and C.questDistance(e.id, "objective", pos)
+                    if not (d and d > DOING_AWAY) then return e end
+                end
             end
             local best, least
             for _, e in ipairs(open) do

@@ -1169,6 +1169,20 @@ local function buildPanel()
     frame.empty:SetText(L.TP_EMPTY)
     frame.count = label(frame, QT.fonts.text, "RIGHT")
     frame.count:SetPoint("BOTTOMRIGHT", -PAD, 34)
+    -- (the same option as in the preset menu, but where it can be seen)
+    frame.auto = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
+    frame.auto:SetSize(24, 24)
+    frame.auto:SetPoint("BOTTOMLEFT", PAD - 4, 54)
+    frame.auto.label = label(frame, QT.fonts.text, "LEFT")
+    frame.auto.label:SetPoint("LEFT", frame.auto, "RIGHT", 2, 0)
+    frame.auto.label:SetPoint("RIGHT", frame, "RIGHT", -PAD, 0)
+    frame.auto.label:SetText(L.TP_AUTO)
+    frame.auto:SetScript("OnClick", function(self)
+        quests().talentAutoLearn = self:GetChecked() and true or false
+        P.Update()
+        queueAuto()
+        if halted == nil and P.Repaint then P.Repaint() end
+    end)
     frame.learn = flat(frame, L.TP_LEARN, function() P.Learn(false) end)
     frame.learn:SetPoint("BOTTOMLEFT", PAD, 8)
     frame.order = flat(frame, L.TP_AUTO_ORDER, function()
@@ -1231,8 +1245,10 @@ function P.ShowPanel()
     color(frame.empty, C.text)
     list:ClearAllPoints()
     list:SetPoint("TOPLEFT", 1, -(hh + 4))
-    list:SetPoint("BOTTOMRIGHT", -1, 56)
+    list:SetPoint("BOTTOMRIGHT", -1, 82)
     content:SetWidth(WIDTH - 2)
+    frame.auto:SetChecked(quests().talentAutoLearn and true or false)
+    color(frame.auto.label, C.text)
     for _, b in ipairs({ frame.learn, frame.order, frame.clear }) do b:Refresh() end
     frame:Show()
     repaintPanel()
@@ -1248,6 +1264,7 @@ local function setPlanning(on)
     if planning then P.ShowPanel() elseif frame then frame:Hide() end
     dirty = true
     if tfFrame and tfFrame:IsShown() then refreshOverlays() end
+    if not planning then queueAuto() end
 end
 
 function P.Repaint()

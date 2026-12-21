@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.217
+
+- Talent plan: a visible "Spend planned points automatically" checkbox in the plan panel, and it is now on by default. Planned points are also spent right after you leave plan mode.
+- Auto share: the quest you counted up lately is no longer shared once its objectives are more than 150 yd away (you have moved on).
+
 ## 1.0.0.216
 
 - Auto share no longer assumes a party member is next to you when the game cannot measure the distance: it uses the map positions, and shares nothing if even those are unknown.

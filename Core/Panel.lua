@@ -24,7 +24,7 @@ local DEFAULTS = {
     autoAccept = true, autoTurnIn = true, autoAbandonGrey = true, autoShareDungeon = true, autoShareZone = true,
     partyProgress = true, partyTogether = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
     linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true, questMarker = "square", lootReminder = true,
-    lootReminderParty = true, weeklyHideDone = true, ahUpgrades = true, upgradeWindow = true, scoreMarks = true, ahScanOwn = true, trainerList = true, trainerAnnounce = true, spellBookPanel = true, talentPlan = true, talentAutoLearn = false, levelUpScreen = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
+    lootReminderParty = true, weeklyHideDone = true, ahUpgrades = true, upgradeWindow = true, scoreMarks = true, ahScanOwn = true, trainerList = true, trainerAnnounce = true, spellBookPanel = true, talentPlan = true, talentAutoLearn = true, levelUpScreen = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
 }
 
 -- A toggle changed in the panel: what depends on it follows (conflicts with Questie, the tracker, the maps). The

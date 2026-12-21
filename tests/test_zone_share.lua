@@ -308,6 +308,13 @@ do
     now = now + 700
     tick()
     check(#pushed == 1 and pushed[1] == 20, "same zone, quest of this zone: shared")
+    -- Counted up lately, but its objectives are now far away: not being done any more.
+    pushed = {}
+    far[20] = 400
+    now = now + 700
+    tick()
+    check(#pushed == 0, "the active quest is not shared once we have left its objectives far behind")
+    far[20] = nil
     -- The game cannot measure the distance: not treated as close.
     pushed = {}
     _G.UnitDistanceSquared = function() return 0, false end
