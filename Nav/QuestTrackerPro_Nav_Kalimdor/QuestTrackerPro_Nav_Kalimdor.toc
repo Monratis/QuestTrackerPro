@@ -1,5 +1,6 @@
 ## Interface: 16001
 ## Title: Monra - Quest Buddy - Maps (Kalimdor)
+## Category: Monra Addons
 ## Notes: The navigation mesh of Kalimdor for Monra - Quest Buddy's drawn routes. Loaded when needed.
 ## Version: 1.0.0.162
 ## Author: Monratis

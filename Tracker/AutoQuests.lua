@@ -184,3 +184,95 @@ function C.setupAutoQuests()
 end
 C.setupAutoQuests()
 
+---------------------------------------------------------------------------
+-- Auto abandon grey quests (on by default): a quest of the log that has gone grey is dropped once, after a level-up
+-- or on entering the world, unless it matters. Kept: finished quests (hand them in), ones with progress, repeatable
+-- and group quests, weeklies, important quests (attunements, key chains), and quests that reward a big upgrade or
+-- lead to one (C.questValue). Never in combat or inside instances, and never a quest the player took this session
+-- by hand. One quest every ABANDON_GAP seconds (the server drops what comes too fast); it is said in chat.
+---------------------------------------------------------------------------
+local ABANDON_GAP, ABANDON_DELAY = 1.5, 3
+
+-- Abandon a quest of the log at once (C.abandonQuest asks first). true when it was sent.
+function C.abandonQuestNow(questID)
+    if not questID or InCombatLockdown() then return false end
+    local Q = C_QuestLog
+    local index = Q.GetLogIndexForQuestID and Q.GetLogIndexForQuestID(questID)
+        or GetQuestLogIndexByID and GetQuestLogIndexByID(questID)
+    if not index or index == 0 then return false end
+    local run = Q.AbandonQuest or AbandonQuest
+    if not (run and (SetAbandonQuest or Q.SetAbandonQuest)) then return false end
+    local prev, prevIdx = Q.GetSelectedQuest and Q.GetSelectedQuest(), GetQuestLogSelection and GetQuestLogSelection()
+    if SelectQuestLogEntry then SelectQuestLogEntry(index) end
+    if Q.SetSelectedQuest then Q.SetSelectedQuest(questID) end
+    if Q.SetAbandonQuest then Q.SetAbandonQuest() end
+    if SetAbandonQuest and SetAbandonQuest ~= Q.SetAbandonQuest then SetAbandonQuest() end
+    local ok = pcall(run)
+    if prevIdx and prevIdx > 0 and SelectQuestLogEntry then SelectQuestLogEntry(prevIdx) end
+    if prev and prev ~= 0 and Q.SetSelectedQuest then Q.SetSelectedQuest(prev) end
+    return ok
+end
+
+-- Whether the player has done part of a quest (a finished objective, or some of the items or kills).
+function C.hasProgress(id)
+    local objs = C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(id)
+    for _, o in ipairs(type(objs) == "table" and objs or {}) do
+        if o.finished or (tonumber(o.numFulfilled) or 0) > 0 then return true end
+    end
+    return false
+end
+
+-- The grey quests to drop now: { { id, title } }. mine: quests the player took by hand this session (kept).
+function C.greyToAbandon(mine)
+    local out = {}
+    local list = C.lowLevelQuestCandidates and C.lowLevelQuestCandidates() or {}
+    for _, r in ipairs(list) do
+        local id = r.id
+        local keep = not r.sure -- (repeatable and group quests)
+            or (mine and mine[id])
+            or C.hasProgress(id)
+            or C.isImportant(id) or (C.isWeekly and C.isWeekly(id))
+            or (C.questValue and C.questValue(id) or 1) > 1
+        if not keep then out[#out + 1] = { id = id, title = r.title } end
+    end
+    return out
+end
+
+function C.setupAutoAbandon()
+    local mine = {}   -- quests taken this session (by hand or by auto accept): the player wanted them
+    local running = false
+    local function step(queue, i)
+        local q = queue[i]
+        if not q then
+            running = false
+            return
+        end
+        if InCombatLockdown() or IsInInstance() then
+            running = false
+            return
+        end
+        if C.abandonQuestNow(q.id) then ns.say(L.QT_ABANDONED_GREY:format(q.title or ("#" .. q.id))) end
+        C_Timer.After(ABANDON_GAP, function() step(queue, i + 1) end)
+    end
+    local function sweep()
+        if running or dbError or not settings().autoAbandonGrey then return end
+        if InCombatLockdown() or IsInInstance() then return end
+        local ok, queue = pcall(C.greyToAbandon, mine) -- (a quest log read that fails must not be an error screen)
+        if not (ok and type(queue) == "table") then return end
+        if #queue == 0 then return end
+        running = true
+        step(queue, 1)
+    end
+    local f = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD", "QUEST_ACCEPTED" }) do pcall(f.RegisterEvent, f, e) end
+    f:SetScript("OnEvent", function(_, event, a, b)
+        if event == "QUEST_ACCEPTED" then
+            -- (classic clients pass the log index first, retail the quest ID)
+            local id = b or a
+            if type(id) == "number" then mine[id] = true end
+        else
+            C_Timer.After(ABANDON_DELAY, sweep)
+        end
+    end)
+end
+C.setupAutoAbandon()

@@ -503,9 +503,24 @@ function A.Engines()
     return out
 end
 
+-- Two choices of who scores. The one made in the auction lists (ahEngine, ahScale) is theirs alone; tooltips, bag
+-- arrows, quest rewards and "who does what" keep the player's general one (engine, scale), which the lists follow
+-- until a choice is made in them. Outside AsGlobal everything here answers for the lists.
+local general = false
+
+function A.AsGlobal(fn, ...)
+    local was = general
+    general = true
+    local ok, a, b, c = pcall(fn, ...)
+    general = was
+    if not ok then error(a, 0) end
+    return a, b, c
+end
+
 -- The engine picked by the player, or the first one there.
 function A.Engine()
-    local chosen = A.Settings().engine
+    local s = A.Settings()
+    local chosen = not general and s.ahEngine or s.engine
     local list = A.Engines()
     for _, engine in ipairs(list) do
         if engine.id == chosen then return engine end
@@ -533,12 +548,36 @@ end
 -- The player's choice of who scores ("" = automatic: the first of Pawn, GearQuest, our own).
 function A.SetEngine(id)
     A.Settings().engine = id
-    -- (our upgrade tooltips were picked over Pawn's: another scorer gives the tooltips back to Pawn)
+    -- (our upgrade marks were picked over Pawn's or GearQuest's: another scorer gives theirs back)
     local conflicts = ns.Conflicts
     if id ~= "qtp" and conflicts and conflicts.Mine and conflicts.Mine("upgradeTooltip") then
         conflicts.Choose("upgradeTip_pawn", "other")
+        conflicts.Choose("upgradeTip_gearquest", "other")
     end
     A.EngineChanged()
+end
+
+-- A choice made in the auction lists: they are worked out again, nothing else changes.
+local function listsChanged()
+    if A.Shared and A.Shared.Rescore then
+        local engine = A.Engine()
+        A.Shared.Rescore(engine and engine.name)
+    end
+    local C = ns.TrackerShare and ns.TrackerShare.C
+    if C and C.queueRender then C.queueRender() end
+    if ns.UpgradeWindow then ns.UpgradeWindow.Update() end
+end
+
+function A.SetListEngine(id)
+    A.Settings().ahEngine = id
+    listsChanged()
+end
+
+function A.SetListScale(engineID, scaleID)
+    local s = A.Settings()
+    if type(s.ahScale) ~= "table" then s.ahScale = {} end
+    s.ahScale[engineID] = scaleID
+    listsChanged()
 end
 
 -- The scale in use, all scales of the engine, and the engine. The scale is nil when the engine has none.
@@ -546,7 +585,8 @@ function A.Scale()
     local engine = A.Engine()
     if not engine then return nil, {}, nil end
     local scales = engine.scales()
-    local chosen = A.Settings().scale[engine.id]
+    local s = A.Settings()
+    local chosen = not general and type(s.ahScale) == "table" and s.ahScale[engine.id] or s.scale[engine.id]
     for _, entry in ipairs(scales) do
         if entry.id == chosen then return entry, scales, engine end
     end
@@ -638,6 +678,11 @@ function A.HeldOnly(have)
     return have.invType == "INVTYPE_SHIELD" or have.invType == "INVTYPE_HOLDABLE"
 end
 
+-- A hunter is never offered a thrown weapon.
+function A.NeverRanged(invType)
+    return invType == "INVTYPE_THROWN" and select(2, UnitClass("player")) == "HUNTER"
+end
+
 -- worn[slot] = { score, itemID, invType } for what is equipped. Returns how much `item` (same fields) adds,
 -- the score it replaces and a note ("offhand": the off hand is left empty), or nil when it cannot go anywhere.
 local function compare(item, worn, dualWield)
@@ -695,6 +740,7 @@ function A.Percent(delta, base)
 end
 
 function A.Compare(item, worn, dualWield)
+    if A.NeverRanged(item.invType) then return nil end
     local delta, base, note, out1, out2 = compare(item, worn, dualWield)
     if delta then delta = delta + A.HitCorrection(item, worn, out1, out2) end
     return delta, base, note

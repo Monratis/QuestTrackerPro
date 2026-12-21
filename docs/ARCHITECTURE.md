@@ -179,3 +179,7 @@ Consumed primarily by **Who Won That** (`WhoWonThatAPI`) and **Monra Bag System*
 - `OpenCleanup()`, `IsObsoleteQuestItem(itemID)` — quest item cleanup integration.
 - `IsToastShown()`, `RepositionToasts()` — coordinate toast stacking.
 - `conflictProtocol = 1`, `GetHandledConflicts()`.
+
+## Auction prices: ownership (summary)
+
+QTP **scans** the auction house (`Auction/Scan.lua`) and hands the finished scan to `MonraAHData.Submit` (`Scan.SharedPrices` converts the keys). `Monra - Libraries` **stores** it, merges it with its published data and **writes it into Auctionator's database** so addons such as SkillUp see it. QTP never writes to other addons' data and never fakes another addon's global; the library never scans. Full table and rules: `D:\ai\INTEGRATION_CONTRACT.md`, section "Auction prices: who does what".

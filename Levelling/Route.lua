@@ -339,10 +339,74 @@ local ANCHOR_SHARE = 0.6 -- of the walk from the player a place beside another p
 local THIN_MAX = 1.6     -- a thin camp counts as at most this much farther than a busy one
 local chosenSpot, chosenCount = {}, 0 -- quest:objective -> the place chosen last (kept unless clearly beaten)
 local why = {} -- questID -> why the last stops made leave the quest out (/qb route)
+
+-- Worth the walk: a quest that costs far more walking than its experience is worth is left alone - not routed, not
+-- offered. What a quest is worth is its share of a level (the log's own reward, else a guess from its level: about
+-- EQUAL_SHARE of a level at the player's level, less for a green one) times WORTH_LEVEL yards, plus WORTH_FREE yards
+-- anything is worth. What it costs: the extra yards to its giver and objectives. A verdict is sticky, so the guide
+-- does not change its mind with every step: a quest left out comes back only when it costs REJOIN of what it is
+-- worth, a quest taken goes only past DROP of it, and a quest the player is already doing (progress, or standing
+-- among its mobs), a party's quest, a hand-in or an important quest is never left out. The verdicts go at a new level.
+local WORTH_FREE, WORTH_LEVEL, EQUAL_SHARE = 300, 20000, 0.12
+local DROP, REJOIN = 1.3, 0.7
+local notWorth = {}          -- questID -> true: left out by the last stops made
+local verdictLog, verdictPick = {}, {} -- questID -> true (left out) | false (kept), for the log's quests / the ones to take
+
+-- The time a bad drop rate costs, in yards (a kill about KILL_YARDS of walking): an objective item that drops from
+-- mobs takes need / chance kills instead of need, and only the kills beyond those the quest asks for count (what a
+-- quest normally takes is in its worth already). The best chance among the item's mobs counts (the player picks the
+-- mob); an item with no known chance, from an object or bought, costs nothing extra. objs: the log's objectives
+-- (how many are still needed), or nil for a quest not taken yet (GUESS_NEED).
+local KILL_YARDS, GUESS_NEED = 150, 6
+local function dropWork(g, objs)
+    local item = g.match and tonumber(g.match:match("^i:(%d+)$"))
+    if not (item and ns.DropRate and g.npcs) then return 0 end
+    local best
+    for npc in pairs(g.npcs) do
+        local r = ns.DropRate(item, npc)
+        if type(r) == "number" and r > 0 and (not best or r > best) then best = r end
+    end
+    if not best then return 0 end
+    local need = GUESS_NEED
+    for _, o in ipairs(objs or {}) do
+        if o.type == "item" and g.key and o.text and o.text:find(g.key, 1, true) and tonumber(o.numRequired) then
+            need = math.max(0, o.numRequired - (tonumber(o.numFulfilled) or 0))
+            break
+        end
+    end
+    local kills = need / (math.min(best, 100) / 100)
+    return math.max(0, kills - need) * KILL_YARDS
+end
+
+local function worthYards(ql, level, xp)
+    local max = UnitXPMax and UnitXPMax("player")
+    local share
+    if type(xp) == "number" and xp > 0 and type(max) == "number" and max > 0 then
+        share = xp / max
+    elseif type(ql) == "number" and ql > 0 then
+        share = EQUAL_SHARE * math.max(0.1, 1 - 0.18 * math.max(0, level - ql))
+    else
+        return huge -- (nothing known about it: never judged)
+    end
+    return WORTH_FREE + WORTH_LEVEL * share
+end
+
+-- Whether a quest costing `cost` yards is left out, by the sticky verdict table `memo`.
+local function leftOut(memo, id, cost, worth, QT)
+    local t = memo[id] and REJOIN or (memo[id] == false and DROP or 1)
+    local out = cost > worth * t
+    -- A quest that rewards a big upgrade (or leads to one in its chain) is worth more: asked only when it would go.
+    if out and QT and QT.questValue then
+        local ok, boost = pcall(QT.questValue, id)
+        if ok and type(boost) == "number" and boost > 1 then out = cost > worth * boost * t end
+    end
+    memo[id] = out
+    return out
+end
 local function buildStops(list, pos)
     local QT = ns.QT
     local raw = {}
-    why = {}
+    why, notWorth = {}, {}
     local function add(spot, q, kind, g, after)
         raw[#raw + 1] = { x = spot.x, y = spot.y, label = spot.label, q = q, kind = kind, map = spot.map, mx = spot.mx,
             my = spot.my, g = g, after = after }
@@ -378,10 +442,51 @@ local function buildStops(list, pos)
                             en.fixed = true
                         end
                         mine[#mine + 1] = en
-                        entries[#entries + 1] = en
                     end
                 end
             end
+            -- Worth the walk? (a quest being done, a party's, a hand-in or an important one is always kept)
+            local level = UnitLevel and UnitLevel("player")
+            if #mine > 0 and not e.complete and not e.together and level then
+                local started, cost, work = false, 0, 0
+                for _, g in ipairs(QT.groups(e.id, "objective")) do
+                    if g.key and QT.objectiveDone(e.id, g.key) then started = true end
+                end
+                local objs
+                if C_QuestLog and C_QuestLog.GetQuestObjectives then
+                    local ok, v = pcall(C_QuestLog.GetQuestObjectives, e.id)
+                    objs = ok and type(v) == "table" and v or nil
+                end
+                for _, o in ipairs(objs or {}) do
+                    if tonumber(o.numFulfilled) and o.numFulfilled > 0 then started = true end
+                end
+                for _, en in ipairs(mine) do
+                    if en.fixed then started = true end
+                    work = work + dropWork(en.g, objs)
+                    local near
+                    for _, c in ipairs(en.cands) do
+                        local d = apart(c, player)
+                        if not near or d < near then near = d end
+                    end
+                    if near and near > cost then cost = near end
+                end
+                cost = cost + work
+                local ql = e.info and (e.info.level or e.info.difficultyLevel) or QT.field and QT.db
+                    and QT.field(QT.db.Quest, e.id, "questLevel")
+                local xp
+                if GetQuestLogRewardXP then
+                    local ok, v = pcall(GetQuestLogRewardXP, e.id)
+                    xp = ok and v or nil
+                end
+                if started or (QT.isImportant and QT.isImportant(e.id)) then
+                    verdictLog[e.id] = false
+                elseif leftOut(verdictLog, e.id, cost, worthYards(ql, level, xp), QT) then
+                    notWorth[e.id] = true
+                    why[e.id] = "not worth it: about " .. floor(cost) .. " yards of walking and killing for what it gives"
+                    mine = {}
+                end
+            end
+            for _, en in ipairs(mine) do entries[#entries + 1] = en end
             objOf[e.id] = mine
         end
     end
@@ -457,7 +562,7 @@ local function buildStops(list, pos)
                 elseif objs == 0 then
                     why[id] = "no known turn-in place on this continent"
                 end
-            elseif not e.complete and objs == 0 then
+            elseif not e.complete and objs == 0 and not notWorth[id] then
                 why[id] = "no known place on this continent for what is left to do (or the item to use there is not had yet)"
             end
         else
@@ -1170,7 +1275,10 @@ local function assign(list, stops, order)
         -- earlier belongs to the step after the last one)
         s.step = counted and step or step + 1
     end
-    for _, e in ipairs(list) do e.routeStep = byQuest[e.id] end
+    for _, e in ipairs(list) do
+        e.routeStep = byQuest[e.id]
+        e.notWorth = notWorth[e.id] or nil
+    end
     -- (what the map marks show: they are drawn again only when it changes)
     local sig = {}
     for _, i in ipairs(order) do sig[#sig + 1] = i .. "=" .. tostring(stops[i].step) end
@@ -1307,7 +1415,12 @@ if CreateFrame then
     local lv = CreateFrame("Frame")
     if lv and lv.RegisterEvent then
         lv:RegisterEvent("PLAYER_LEVEL_UP")
-        lv:SetScript("OnEvent", function() Route.Forget() end)
+        lv:SetScript("OnEvent", function()
+            -- (a new level: what quests are worth changes, so the verdicts are made again)
+            for k in pairs(verdictLog) do verdictLog[k] = nil end
+            for k in pairs(verdictPick) do verdictPick[k] = nil end
+            Route.Forget()
+        end)
     end
 end
 
@@ -1511,7 +1624,23 @@ local function pickups(pos, level)
             end
         end
         r.fits = r.shared or fitsPath(id, path, pos.cont)
-        if r.detour <= (r.shared and PICK_SHARED or r.fits and PICK_FITS or PICK_NEAR) then
+        local take = r.detour <= (r.shared and PICK_SHARED or r.fits and PICK_FITS or PICK_NEAR)
+        if take then
+            -- Worth it? The giver's detour plus the extra walk to each of its objectives (a quest whose mobs are
+            -- far off is not worth taking for the giver standing close). A verdict sticks (see worthYards).
+            local cost = r.detour
+            for _, g in ipairs(QT.groups(id, "objective")) do
+                local least
+                for _, spot in ipairs(clusters(g, pos.cont) or {}) do
+                    local extra = detour(path, spot)
+                    if not least or extra < least then least = extra end
+                end
+                if least then cost = cost + least end
+                cost = cost + dropWork(g, nil)
+            end
+            if leftOut(verdictPick, id, cost, worthYards(r.level, level), QT) then take = false end
+        end
+        if take then
             r.name = QT.field(QT.db.Quest, id, "name") or ("#" .. id)
             r.giver = QT.field(r.giverKind == 2 and QT.db.Object or QT.db.Npc, r.giverId, "name") or "?"
             list[#list + 1] = r

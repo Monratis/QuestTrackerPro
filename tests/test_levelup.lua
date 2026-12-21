@@ -204,5 +204,36 @@ ns.LevelUp.Preview()
 luFrame._scripts.OnShow(luFrame)
 check(played == 1, "other banners are left alone")
 
+-- The percent is the shared one (A.Percent): a few points over next to nothing must not read as +1000%.
+local row
+ns.Auction.Compare = function() return 10, 1 end
+ns.Auction.Percent = function(delta, base) return delta / (base + 32) end
+ns.Auction.Cost = function() return 0 end
+ns.Auction.Rows = function(all) row = all[1]; return {} end
+ns.Auction.Shared.found, ns.Auction.Shared.level = { { link = "item:1" } }, 60
+ns.LevelUp.Preview()
+check(row and row.pct == 10 / 33, "level up percent goes through A.Percent")
+
+-- the talent plan spent the new point by itself: the screen says which
+local function said2(text)
+    for _, t in ipairs(lastTexts) do if t == text then return true end end
+    return false
+end
+local planned, byItself = { { name = "Improved Heroic Strike", icon = 132282, rank = 2, max = 3, level = 12 } }, true
+ns.TalentPlan = {
+    Recent = function() return planned, byItself end,
+    Next = function() return { name = "Deflection", icon = 132269 } end,
+}
+ns.LevelUp.Preview()
+check(said2("LU_TALENT_AUTO"), "says the talent was learned for the player")
+check(said2("|T132282:14|t  Improved Heroic Strike  2/3"), "names the talent with its icon and rank")
+byItself = false
+ns.LevelUp.Preview()
+check(said2("LU_TALENT_PLAN"), "says it was the plan's when the player pressed Learn")
+planned = {}
+ns.LevelUp.Preview()
+check(said2("LU_TALENT_NEXT") and said2("|T132269:14|t  Deflection"), "else says which talent comes next in the plan")
+ns.TalentPlan = nil
+
 print(("LevelUp Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

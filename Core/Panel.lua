@@ -21,10 +21,10 @@ local DEFAULTS = {
     autoRepair = true, autoSellJunk = true,
     questGivers = true, questGiversMinimap = true, questGiversLow = false, questGiversRepeat = true,
     questGiversProf = true, escortAlert = true, rareAlert = true,
-    autoAccept = true, autoTurnIn = true, autoShareDungeon = true, autoShareZone = true,
+    autoAccept = true, autoTurnIn = true, autoAbandonGrey = true, autoShareDungeon = true, autoShareZone = true,
     partyProgress = true, partyTogether = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
     linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true, questMarker = "square", lootReminder = true,
-    lootReminderParty = true, weeklyHideDone = true, ahUpgrades = true, upgradeWindow = true, scoreMarks = true, ahScanOwn = true, trainerList = true, trainerAnnounce = true, spellBookPanel = true, levelUpScreen = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
+    lootReminderParty = true, weeklyHideDone = true, ahUpgrades = true, upgradeWindow = true, scoreMarks = true, ahScanOwn = true, trainerList = true, trainerAnnounce = true, spellBookPanel = true, talentPlan = true, talentAutoLearn = false, levelUpScreen = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
 }
 
 -- A toggle changed in the panel: what depends on it follows (conflicts with Questie, the tracker, the maps). The
@@ -197,6 +197,7 @@ end
 
 -- Opens Esc > Options > AddOns > Quest Tracker Pro. Returns false if the panel is unavailable.
 function ns.OpenPanel()
+    if MonraHub and MonraHub.OpenAt then return MonraHub:OpenAt("QuestTrackerPro") end
     if ns.settingsCategory and Settings and Settings.OpenToCategory then
         if InCombatLockdown and InCombatLockdown() then return false end
         local ok = pcall(Settings.OpenToCategory, ns.settingsCategory:GetID())
@@ -208,8 +209,24 @@ end
 -- The panel is split into pages (the addon's entry in the options list, with one sub-page per topic), so each page
 -- stays short. A game without sub-pages gets everything on one page, each page's name as a section header.
 -- Returns true when the panel was registered.
-function ns.RegisterPanel()
-    if ns.settingsCategory then return true end
+function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the game's panel
+    if ns.settingsCategory and not api then return true end
+    -- With the Monra Addons hub there is no panel of our own: only the missing settings get their defaults, which
+    -- the game's panel would otherwise give them.
+    if not api and MonraHub and MonraHub.OpenAt then
+        local db = S()
+        for key, value in pairs(DEFAULTS) do
+            if db[key] == nil then db[key] = value end
+        end
+        ns.settingsCategory = MonraHub.category or true -- the switches live there, not in the look editor
+        return true
+    end
+    local Settings = api and api.Settings or _G.Settings
+    local SettingsPanel = api and api.SettingsPanel or _G.SettingsPanel
+    local CreateSettingsListSectionHeaderInitializer = api and api.CreateSettingsListSectionHeaderInitializer
+        or _G.CreateSettingsListSectionHeaderInitializer
+    local CreateSettingsButtonInitializer = api and api.CreateSettingsButtonInitializer
+        or _G.CreateSettingsButtonInitializer
     if not (Settings and Settings.RegisterVerticalLayoutCategory and Settings.RegisterAddOnSetting
         and Settings.CreateCheckbox and Settings.CreateDropdown and Settings.CreateControlTextContainer
         and Settings.RegisterAddOnCategory) then
@@ -225,7 +242,7 @@ function ns.RegisterPanel()
         local main = Settings.RegisterVerticalLayoutCategory(L.TITLE)
 
         local function Layout(category)
-            local panel = _G.SettingsPanel
+            local panel = SettingsPanel
             local layout = panel and panel.GetLayout and panel:GetLayout(category)
             return layout and layout.AddInitializer and layout or nil
         end
@@ -312,6 +329,14 @@ function ns.RegisterPanel()
             AddSub(main, trainer, "trainerList", "trainerAnnounce", L.OPT_TRAINER_ANNOUNCE, L.QT_TRAINER_ANNOUNCE)
             AddSub(main, trainer, "trainerList", "spellBookPanel", L.OPT_SPELLBOOK_PANEL, L.QT_SPELLBOOK_PANEL, function()
                 if ns.SpellBookPanel then ns.SpellBookPanel.Update() end
+            end)
+        end
+        do
+            local plan = AddBool(main, "talentPlan", L.OPT_TALENT_PLAN, L.QT_TALENT_PLAN, function()
+                if ns.TalentPlan then ns.TalentPlan.Update() end
+            end)
+            AddSub(main, plan, "talentPlan", "talentAutoLearn", L.OPT_TALENT_AUTO, L.QT_TALENT_AUTO, function()
+                if ns.TalentPlan then ns.TalentPlan.Update() end
             end)
         end
         AddBool(main, "levelUpScreen", L.OPT_LEVELUP, L.QT_LEVELUP, function()
@@ -407,8 +432,7 @@ function ns.RegisterPanel()
         AddBool(tracker, "mapAreas", L.OPT_MAP_AREAS, L.QT_MAP_AREAS)
         -- Sections that come and go (important quests, weekly): a switch each, the same as the sections window's.
         for _, sec in ipairs({ { "important", L.OPT_HIDE_IMPORTANT, L.QT_HIDE_IMPORTANT },
-            { "weekly", L.OPT_HIDE_WEEKLY, L.QT_HIDE_WEEKLY },
-            { "together", L.OPT_HIDE_TOGETHER, L.QT_HIDE_TOGETHER } }) do
+            { "weekly", L.OPT_HIDE_WEEKLY, L.QT_HIDE_WEEKLY } }) do
             local ok, setting = pcall(Settings.RegisterAddOnSetting, tracker, "QTP_HIDE_" .. sec[1]:upper(), sec[1],
                 S().sectionHidden, Settings.VarType.Boolean, sec[2], false)
             if ok and setting then
@@ -471,6 +495,7 @@ function ns.RegisterPanel()
         local auto = Page(L.SU_AUTO_TITLE)
         AddBool(auto, "autoAccept", L.OPT_AUTO_ACCEPT, L.QT_AUTO_ACCEPT)
         AddBool(auto, "autoTurnIn", L.OPT_AUTO_TURNIN, L.QT_AUTO_TURNIN)
+        AddBool(auto, "autoAbandonGrey", L.OPT_AUTO_ABANDON, L.QT_AUTO_ABANDON)
         AddBool(auto, "autoShareDungeon", L.OPT_AUTO_SHARE, L.QT_AUTO_SHARE_DUNGEON)
         AddBool(auto, "autoShareZone", L.OPT_AUTO_SHARE_ZONE, L.QT_AUTO_SHARE_ZONE)
 
@@ -508,14 +533,16 @@ function ns.RegisterPanel()
         AddBool(addons, "wwtIntegration", L.OPT_WWT, L.QT_WWT_OPT)
         AddBool(addons, "plater", L.OPT_PLATER, L.QT_PLATER_OPT)
 
-        if ns.RegisterIntegrations then ns.RegisterIntegrations(main) end
+        if not api and ns.RegisterIntegrations then ns.RegisterIntegrations(main) end
         Settings.RegisterAddOnCategory(main)
-        ns.settingsCategory = main
+        if not api then ns.settingsCategory = main end
     end)
     if not ok then
-        ns.settingsCategory = nil
+        if not api then ns.settingsCategory = nil end
         geterrorhandler()(err)
         return false
     end
     return true
 end
+
+if MonraHub then MonraHub:Register("QuestTrackerPro", ns.RegisterPanel) end

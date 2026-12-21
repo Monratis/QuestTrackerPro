@@ -197,7 +197,7 @@ local function slotLines()
         local name = have and have.link and have.link:match("%[(.-)%]")
         local shut = folded()[slot.group]
         out[#out + 1] = { head = slotName(slot.group), key = slot.group, folded = shut,
-            note = (not first or first.extra) and ""
+            note = not first and ""
                 or name and (have.bag and L.UP_IN_BAG or L.UP_WORN):format(name) or L.UP_WORN_NOTHING }
         if slot.none and not shut then out[#out + 1] = { none = slot.none } end
         local function add(item, kind)
@@ -489,6 +489,8 @@ local fillRows
 
 local function scrollTo(y)
     offset = math.max(0, math.min(maxScroll(), y))
+    -- (the scroll frame clamps to its own range, refreshed from the child's new height only on demand)
+    if body.UpdateScrollChildRect then body:UpdateScrollChildRect() end
     body:SetVerticalScroll(offset)
     local range = maxScroll()
     frame.thumb:SetShown(range > 0)
@@ -553,10 +555,16 @@ fillRows = function()
     end
 end
 
+-- How far the running scan is: our own says what it is doing, Auctionator's only its share.
+local function scanText(separator)
+    local status = A.Scan and A.Scan.Status and A.Scan.Status()
+    return L.AU_SCANNING .. separator .. (status or ("%d%%"):format(math.floor(scanned * 100)))
+end
+
 -- Why there is nothing to list, or how far the search is.
 local function message()
     if page() == "trainer" then return search ~= "" and L.TR_NO_MATCH or L.TR_NONE end
-    if scanning then return L.AU_SCANNING .. "\n" .. ("%d%%"):format(math.floor(scanned * 100)) end
+    if scanning then return scanText("\n") end
     -- (waiting for its turn)
     if not job and not found and not problem then return L.AU_SEARCH_TITLE end
     if job then
@@ -609,7 +617,7 @@ local function footer()
         return color(frame.age, C.dim)
     end
     if scanning then
-        text = L.AU_SCANNING .. " " .. ("%d%%"):format(math.floor(scanned * 100))
+        text = scanText(" ")
     elseif job and job.scoring and job.total > 0 then
         text = L.UP_SEARCHING:format(math.floor(job.done / job.total * 100))
     elseif not A.HasPriceSource() then
@@ -746,7 +754,7 @@ paint = function()
         y = 90
     end
     local scaleNow = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
-    content:SetHeight(math.max(1, y))
+    content:SetHeight(math.max(1, y + PAD))
     local tabH = math.max(30, line1 + 16)
     local tabsAt = hh + 8
     -- (with one page only there is nothing to switch between)
@@ -912,8 +920,7 @@ local function build()
         for _, entry in ipairs(scales) do list[#list + 1] = { entry.id, entry.name } end
         A.Dropdown(self, list, function() return current.id end, function(value)
             if value == current.id then return end
-            A.Settings().scale[engine.id] = value
-            A.EngineChanged()
+            A.SetListScale(engine.id, value)
             paint()
         end)
     end)
@@ -983,6 +990,8 @@ local function build()
     body:SetScrollChild(content)
     body:EnableMouseWheel(true)
     body:SetScript("OnMouseWheel", function(_, delta) scrollTo(offset - delta * 40) end)
+    -- (its height is known only once laid out)
+    body:SetScript("OnSizeChanged", function() if frame:IsShown() then scrollTo(offset) end end)
     frame.thumb = body:CreateTexture(nil, "OVERLAY")
     frame.thumb:SetWidth(3)
     frame.track = body:CreateTexture(nil, "ARTWORK")

@@ -1821,6 +1821,30 @@ function T.SkinButton(b)
     paintQtpButton(b)
 end
 
+-- A tab of ours in one of the game's own windows: dressed like its neighbours, by the UI addon that skins that window
+-- (whatever theme our own frames have).
+function T.SkinTab(tab)
+    if euiSkin and euiSkin.Tab then
+        local db = _G.EllesmereUIDB
+        if not (db and db.reskinAuctionHouse == false) then pcall(euiSkin.Tab, tab) end
+        return
+    end
+    if type(_G.NDui) == "table" then
+        pcall(function() _G.NDui[1].ReskinTab(tab) end)
+        return
+    end
+    pcall(function()
+        local E = _G.ElvUI[1]
+        local skins = E.private.skins.blizzard
+        if skins.enable and skins.auctionhouse then E:GetModule("Skins"):HandleTab(tab) end
+    end)
+end
+
+-- Ellesmere draws the line under the open tab itself and cannot tell for a tab it does not know.
+function T.SetTabSelection(tab, selected)
+    if euiSkin and euiSkin.SetTabSelection then pcall(euiSkin.SetTabSelection, tab, selected) end
+end
+
 function T.SkinCheck(cb)
     if not cb then return end
     if euiSkin and shouldSkinDialogsWith("ellesmere") then

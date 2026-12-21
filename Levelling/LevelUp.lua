@@ -135,7 +135,7 @@ local function upgrades(data)
         if not item.extra and not item.partner then
             local delta, base = A.Compare(item, worn, dual)
             if not delta or delta <= 0.001 then return end
-            item.delta, item.pct = delta, base > 0 and delta / base or nil
+            item.delta, item.pct = delta, A.Percent(delta, base)
             if A.Wearable and A.Wearable(item.link) == false then return end
         end
         all[#all + 1] = item
@@ -514,6 +514,31 @@ local function gearSection(found, light, C, y)
     return y + 4
 end
 
+-- What the talent plan did with the new points: what it took by itself (or by the button), else what comes next.
+local function talentPlan(data, C, y, wide)
+    local T = ns.TalentPlan
+    if not (T and T.Recent and ns.InitDB().quests.talentPlan ~= false) then return 0 end
+    local start = y
+    y = y + 5
+    local got, auto = T.Recent()
+    if #got > 0 then
+        y = y + text(auto and L.LU_TALENT_AUTO or L.LU_TALENT_PLAN, -1, C.dim, y, PAD, wide) + 2
+        for _, t in ipairs(got) do
+            local line = ("|T%s:14|t  %s  %d/%d"):format(t.icon or 134400, t.name, t.rank or 1, t.max or 1)
+            y = y + text(line, 0, C.done, y, PAD, wide) + 2
+        end
+    elseif (data.talents or 0) > 0 then
+        local nxt = T.Next()
+        if nxt then
+            local line = ("|T%s:14|t  %s"):format(nxt.icon or 134400, nxt.name)
+            y = y + text(L.LU_TALENT_NEXT, -1, C.dim, y, PAD, wide) + 2
+            y = y + text(line, 0, C.info, y, PAD, wide) + 2
+        end
+    end
+    -- (nothing to say: no gap either)
+    return y > start + 5 and y - start + 3 or 0
+end
+
 function paint(data)
     local C = QT.look()
     local accent = C.accent
@@ -535,6 +560,7 @@ function paint(data)
     local took = lastLevel(data)
     if took then y = y + text(took, -1, C.dim, y, PAD, wide) + 4 end
     if (data.talents or 0) > 0 then y = y + text(L.LU_TALENT:format(data.talents), 1, C.done, y, PAD, wide) + 2 end
+    y = y + talentPlan(data, C, y, wide)
     y = y + 10
 
     frame.later:Hide()
@@ -806,6 +832,11 @@ local function show(data)
         and not (A.Shared.AheadFor and A.Shared.AheadFor(data.level)) then
         A.Shared.Open()
     end
+end
+
+-- The talent plan spent points while the screen is up: it shows them.
+function U.Refresh()
+    if frame and frame:IsShown() and last then paint(last) end
 end
 
 -- /qb levelup: the last level up again, or a sample at the player's level.

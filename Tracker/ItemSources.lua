@@ -336,6 +336,57 @@ function C.auctionSpots(questID, buys, fetched)
     return out
 end
 
+-- Item objectives the database gives no drop, object or vendor for (crafted gear and potions, a manuscript page, a
+-- reward of an earlier quest): the quest that hands the item out, else "made by a profession". Not what the
+-- Auction House line (given in `auctions`) already covers.
+-- { { itemID, text } } or nil.
+function C.otherSpots(questID, buys, fetched, auctions)
+    -- An objective made by using an item at a place (PlacesData: fill the phial at the flame) is not crafted.
+    local places = (C.PLACES and C.PLACES[questID]) or (ns.PlacesData and ns.PlacesData[questID])
+    for _, pl in pairs(places or C.none) do
+        if pl[3] then return nil end
+    end
+    local o = field(QDB.Quest, questID, "objectives")
+    local wanted = {}
+    for _, e in ipairs(type(o) == "table" and o[3] or C.none) do wanted[#wanted + 1] = { e[1] } end
+    -- Items the quest needs first (requiredSourceItems) that nothing is known to give.
+    local given = field(QDB.Quest, questID, "sourceItemId")
+    for _, id in ipairs(field(QDB.Quest, questID, "requiredSourceItems") or C.none) do
+        if id ~= given then wanted[#wanted + 1] = { id } end
+    end
+    local out
+    for _, e in ipairs(wanted) do
+        local id = e[1]
+        local covered = type(id) ~= "number"
+        for _, list in ipairs({ buys or C.none, fetched or C.none, auctions or C.none }) do
+            for _, b in ipairs(list) do
+                if b.itemID == id then covered = true end
+            end
+        end
+        if not covered and not C.stepSource(id) and not C.itemSpot(id) then
+            local name = itemLabel(id)
+            if not objectiveDone(questID, name) then
+                local quests = {}
+                for _, q in ipairs(field(QDB.Item, id, "questRewards") or C.none) do
+                    local qn = q ~= questID and not (ns.HiddenQuests and ns.HiddenQuests[q]) and field(QDB.Quest, q, "name")
+                    if qn and #quests < 2 then quests[#quests + 1] = qn end
+                end
+                local text
+                if #quests > 0 then
+                    text = L.QT_FROM_QUEST:format(name, table.concat(quests, ", "))
+                elseif not C.auctionable(id) then
+                    text = L.QT_CRAFTED:format(name)
+                end
+                if text then
+                    out = out or {}
+                    out[#out + 1] = { itemID = id, text = text }
+                end
+            end
+        end
+    end
+    return out
+end
+
 -- Moves a window that would cover another addon's open window (Who Won That's Loot Book) beside it: on the side
 -- with more room. Only for this opening; a position the player dragged it to stays saved.
 function C.besideOtherWindow(win, other)

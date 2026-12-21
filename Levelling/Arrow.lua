@@ -56,6 +56,8 @@ local token = 0        -- the path asked for last (older answers are dropped)
 local last = { path = -1e9, probe = -1e9 }
 local lastCont
 local px, py           -- the player, last tick
+local liveT, livePos, fx, fy = 0, {}, nil, nil -- the arrow's own fresh look at the player (OnUpdate)
+local aimX, aimY       -- where the arrow points (the way's merge point ahead, see lead), nil: the point aimed at
 local moving = false   -- the player moved since the last tick
 local frame, tex, line1, line2, ticker
 local pos = {}
@@ -108,6 +110,27 @@ local function dist(ax, ay, bx, by)
     return sqrt((ax - bx) ^ 2 + (ay - by) ^ 2)
 end
 
+-- The player's real speed, measured from the place between ticks (a Tauren's run, a speed buff, a mount, a form:
+-- whatever it is now), smoothed; the time left is left / this. Kept while standing still; forgotten when the mount
+-- changes (the old speed is wrong then). Returns it, nil before the first measure (RUN / MOUNT then). (x, y: now;
+-- fromX, fromY: the last tick's place)
+local trackSpeed
+do
+    local measured, at, wasMounted
+    trackSpeed = function(x, y, fromX, fromY, now, mounted)
+        if mounted ~= wasMounted then measured, wasMounted = nil, mounted end
+        if at and fromX and now - at > 0.05 and now - at < 2 then
+            local v = dist(x, y, fromX, fromY) / (now - at)
+            -- (slower: standing or turning on the spot; faster: a teleport or a loading screen, not running)
+            if v >= 2 and v <= 45 then
+                measured = measured and measured + (v - measured) * 0.25 or v
+            end
+        end
+        at = now
+        return measured
+    end
+end
+
 -- Yards from (x, y) to the leg a-b.
 local function toLeg(x, y, a, b)
     local dx, dy = b.x - a.x, b.y - a.y
@@ -129,6 +152,83 @@ local function offPath(x, y)
         end
     end
     return best
+end
+
+-- A way that follows the player in real time. The path is a polyline; a player who runs beside it (not exactly on it)
+-- used to get a line to the next corner and a kink back onto the path. Instead the line meets the path smoothly: from
+-- the player to a point on the path `ahead` yards on from where the player's nearest spot on it is - the further off
+-- the player, the longer the merge - and then along the path. Moves continuously with the player, never jumps.
+local LEAD_MIN, LEAD_MAX, LEAD_K, LEAD_OFF, LEAD_CORNER = 10, 45, 2.5, 60, 0.5
+local view, mergePt = {}, { link = false }
+local leadCave = false -- the player is in the target's cave (set by the tick)
+-- The merge point: returns x, y, first, from - first: the path point it is (a corner, the end, a lift's start), nil
+-- when it lies inside a leg (then mergePt holds it); from: the index of the path point the way goes on with. Makes no
+-- table and copies nothing.
+local function leadPoint(x, y)
+    if not (path and idx and x and y) or path.straight then return nil end
+    local n = #path
+    -- (not back over a lift or tram behind the point aimed at: its two ends lie at one spot on the map)
+    local lo = math.max(1, idx - 2)
+    for i = idx - 1, lo, -1 do
+        if path[i].link then lo = i + 1 break end
+    end
+    local best, bi, bt = math.huge, nil, 0
+    for i = lo, min(n - 1, idx) do
+        local a, b = path[i], path[i + 1]
+        -- (a cave's legs are rock from the hill above it)
+        if not a.link and (leadCave or not b.cave) then
+            local dx, dy = b.x - a.x, b.y - a.y
+            local len2 = dx * dx + dy * dy
+            local t = len2 > 0 and ((x - a.x) * dx + (y - a.y) * dy) / len2 or 0
+            if t < 0 then t = 0 elseif t > 1 then t = 1 end
+            local d = dist(x, y, a.x + t * dx, a.y + t * dy)
+            if d <= best then best, bi, bt = d, i, t end
+        end
+    end
+    if not bi or best > LEAD_OFF then return nil end
+    -- (a way shaped by the mesh has corners close together: stairs, doorways - merge near)
+    local ahead = math.min(LEAD_MAX, best * LEAD_K)
+    ahead = math.max(path[bi].z and 3 or LEAD_MIN, ahead)
+    local j = bi
+    local at = bt * dist(path[j].x, path[j].y, path[j + 1].x, path[j + 1].y)
+    while true do
+        local a, b = path[j], path[j + 1]
+        local len = dist(a.x, a.y, b.x, b.y)
+        if ahead <= len - at and len > 0 then
+            local t = (at + ahead) / len
+            mergePt.x, mergePt.y = a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t
+            return mergePt.x, mergePt.y, nil, j + 1
+        end
+        ahead = ahead - (len - at)
+        at = 0
+        j = j + 1
+        -- (the end, a lift, a cave to enter: the merge stops there)
+        if j >= n or path[j].link or (path[j + 1].cave and not leadCave) then
+            return path[j].x, path[j].y, path[j], j + 1
+        end
+        -- (a sharp corner: never cut, the way is only merged up to it)
+        local c, d = path[j - 1], path[j + 1]
+        local ux, uy, vx, vy = path[j].x - c.x, path[j].y - c.y, d.x - path[j].x, d.y - path[j].y
+        local l1, l2 = sqrt(ux * ux + uy * uy), sqrt(vx * vx + vy * vy)
+        if l1 > 0 and l2 > 0 and (ux * vx + uy * vy) < LEAD_CORNER * l1 * l2 then
+            return path[j].x, path[j].y, path[j], j + 1
+        end
+    end
+end
+
+-- The same as a polyline { merge point, rest of the path ... } (for Trail.lua), reused between calls.
+local function lead(x, y)
+    local mx, my, first, from = leadPoint(x, y)
+    if not mx then return nil end
+    local n = #path
+    local old, cnt = #view, 1
+    view[1] = first or mergePt
+    for k = from, n do
+        cnt = cnt + 1
+        view[cnt] = path[k]
+    end
+    for k = cnt + 1, old do view[k] = nil end
+    return view
 end
 
 -- Whether point i of the path is behind the player: right at it, or near it and already on along the next leg. (Going by
@@ -349,7 +449,22 @@ local function build()
         local facing = GetPlayerFacing and GetPlayerFacing()
         if not (aim and px and facing) then return end
         -- (world x north, y west; the angle from north turning west, as the facing; SetRotation turns the same way)
-        local want = atan2(aim.y - py, aim.x - px) - facing
+        -- (the player's place and the merge point are read again here, ~20 times a second: the tick's 0.2 s old place
+        -- made the arrow lag behind a running player and swing at every corner)
+        liveT = liveT + dt
+        if liveT >= 0.1 then
+            liveT = 0
+            local q = ns.QT and ns.QT.playerPos and ns.QT.playerPos(livePos)
+            if q and q.cont == lastCont and q.wx then
+                fx, fy = q.wx, q.wy
+                aimX, aimY = leadPoint(fx, fy)
+            end
+        end
+        local ox, oy = fx or px, fy or py
+        local tx, ty = aimX or aim.x, aimY or aim.y
+        -- (right on the aim: its direction is noise, the arrow keeps its turn)
+        if (tx - ox) ^ 2 + (ty - oy) ^ 2 < 1 then return end
+        local want = atan2(ty - oy, tx - ox) - facing
         local diff = cur and (want - cur + pi) % (2 * pi) - pi or 1
         if diff > 0.002 or diff < -0.002 then
             cur = cur and cur + diff * min(1, dt * 10) or want
@@ -374,6 +489,7 @@ end
 ---------------------------------------------------------------------------
 local function usePath(pts)
     path, idx, rest = pts, 1, {}
+    aimX, aimY, fx, fy = nil, nil, nil, nil
     local n = #pts
     rest[n] = 0
     for i = n - 1, 1, -1 do
@@ -566,6 +682,7 @@ local function tick()
     -- (moving: the player's own place against the last tick - GetUnitSpeed may answer a secret value, which an
     -- addon cannot compare)
     moving = px ~= nil and (p.wx - px) ^ 2 + (p.wy - py) ^ 2 > 0.25
+    local measured = trackSpeed(p.wx, p.wy, px, py, GetTime(), (IsMounted and IsMounted()) and true or false)
     px, py = p.wx, p.wy
     -- A target inside a cave (Caves.lua): reached through its entrance (Walk.Path goes there first). Standing on the
     -- hill above it is not there; inside the cave the walls make the path's legs meaningless (no new path). (Before
@@ -630,6 +747,9 @@ local function tick()
     advance(px, py, inCave)
     local aim = path[idx]
     local d = dist(px, py, aim.x, aim.y)
+    leadCave = inCave
+    fx, fy = px, py
+    aimX, aimY = leadPoint(px, py)
     local back = path[idx - 1]
     if ride and not atDock and dist(px, py, ride.from.x, ride.from.y) < DOCK then atDock = true end
     if atDock and ride then
@@ -661,7 +781,7 @@ local function tick()
         probe()
     end
     local left = d + (rest[idx] or 0)
-    local speed = (IsMounted and IsMounted()) and MOUNT or RUN
+    local speed = measured or ((IsMounted and IsMounted()) and MOUNT or RUN)
     -- (a lift, tram or tunnel still ahead on the path: below a mesa, under the target, is not there)
     local linkAhead = false
     for j = math.max(1, idx - 1), n - 1 do
@@ -742,9 +862,21 @@ end
 -- A waypoint at (x, y) percent of zone map `map`. Returns false when the arrow is off or the map has no world place.
 local measuredTick = ns.Measured and ns.Measured("arrow", tick) or tick
 
+-- The player left the arrow to GearQuest while it guides to an item, and it is guiding now.
+local function gearGuiding()
+    local CF = ns.Conflicts
+    if not (CF and CF.Yields and CF.Yields("gearGuideArrow")) then return false end
+    local gq = _G.GearQuest
+    local ok, guiding = pcall(function()
+        return gq.Guide:GuidedId() ~= nil and not gq.Guide:IsSuppressed()
+    end)
+    return ok and guiding and true or false
+end
+
 -- step: the route's step (before the first tick: whether it is done in a cave reads the step's mobs).
 local function set(map, x, y, title, key, step)
-    if settings().waypointArrow == false then
+    -- (the way back to the body is shown whoever guides)
+    if settings().waypointArrow == false or (key ~= "corpse" and gearGuiding()) then
         A.Clear()
         return false
     end
@@ -869,6 +1001,12 @@ end
 function A.Path()
     if not (target and frame and frame:IsShown()) or inside then return nil end
     return path, idx, target, ride, lastCont
+end
+
+-- The way from (x, y) as a polyline that meets the path smoothly (see lead); { first point, ... } read from 1, or nil
+-- (off the path: the path itself from idx). Reused between calls: read at once.
+function A.Lead(x, y)
+    return lead(x, y)
 end
 
 -- "Goal  -  340 yd  -  2 min" for the world map (Trail.lua); nil without a way being walked.
@@ -1024,6 +1162,10 @@ function follow()
     elseif target and target.key == "corpse" then
         A.Clear()
     end
+    if gearGuiding() then
+        if target then A.Clear() end
+        return
+    end
     if target and not target.auto then
         -- (a waypoint for a quest that has moved on since: gone, the route again)
         if not (target.forQuest and served(target)) then return end
@@ -1145,8 +1287,42 @@ function A.OnUserWaypoint()
     A.Set(pt.uiMapID, x, y)
 end
 
+-- A guard (or any NPC) points the way to a trainer, a vendor...: the game puts a flag on the map (a gossip POI of the
+-- map the player is on). The arrow leads there as to a waypoint of the player's, which comes first.
+function A.OnGossipPoi()
+    local G, M = C_GossipInfo, C_Map
+    if not (G and G.GetPoiForUiMapID and G.GetPoiInfo and M and M.GetBestMapForUnit) then return end
+    if settings().waypointArrow == false then return end
+    local CF = ns.Conflicts
+    if CF and CF.Yields and CF.Yields("waypointArrow") then return end
+    local map = M.GetBestMapForUnit("player")
+    for _ = 1, 6 do
+        if not map or map == 0 then return end
+        local ok, id = pcall(G.GetPoiForUiMapID, map)
+        if ok and id then
+            local ok2, info = pcall(G.GetPoiInfo, map, id)
+            local pos = ok2 and info and info.position
+            local x, y
+            if pos then
+                if pos.GetXY then x, y = pos:GetXY() else x, y = pos.x, pos.y end
+            end
+            if type(x) == "number" and type(y) == "number" then
+                x, y = x * 100, y * 100
+                if target and not target.auto and target.map == map and math.abs(target.mx - x) < 0.05
+                    and math.abs(target.my - y) < 0.05 then
+                    return
+                end
+                A.Set(map, x, y, info.name)
+                return
+            end
+        end
+        local mi = M.GetMapInfo and M.GetMapInfo(map)
+        map = mi and mi.parentMapID
+    end
+end
+
 -- The player picks a quest in the game (the quest log, the map, the objective tracker): the arrow goes to it at once;
--- once it is done, back to the route. A waypoint of the player's gives way to the newer pick.
+-- once it is done, back to the route. A waypoint the player set by hand (a trainer, a map pin) stays first.
 if CreateFrame then
     local ev = CreateFrame("Frame")
     ev:RegisterEvent("SUPER_TRACKING_CHANGED")
@@ -1158,9 +1334,26 @@ if CreateFrame then
     pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_ENABLED")
     pcall(ev.RegisterEvent, ev, "UNIT_SPELLCAST_SUCCEEDED")
     pcall(ev.RegisterEvent, ev, "USER_WAYPOINT_UPDATED")
+    pcall(ev.RegisterEvent, ev, "DYNAMIC_GOSSIP_POI_UPDATED")
+    ev:RegisterEvent("PLAYER_LOGIN")
+    local gearHooked
     ev:SetScript("OnEvent", function(_, event, unit)
+        if event == "PLAYER_LOGIN" then
+            -- GearQuest starting or closing its guide: our arrow steps aside, or comes back.
+            local guide = type(_G.GearQuest) == "table" and _G.GearQuest.Guide
+            if guide and guide.Apply and not gearHooked and hooksecurefunc then
+                gearHooked = true
+                hooksecurefunc(guide, "Apply", function() A.Follow() end)
+            end
+            return
+        end
         if event == "USER_WAYPOINT_UPDATED" then
             A.OnUserWaypoint()
+            return
+        end
+        if event == "DYNAMIC_GOSSIP_POI_UPDATED" then
+            -- (the flag is there a moment after the gossip closes)
+            C_Timer.After(0.3, A.OnGossipPoi)
             return
         end
         if event == "PLAYER_REGEN_DISABLED" then
@@ -1201,8 +1394,7 @@ if CreateFrame then
         end
         if not routeOn() then return end
         if capped() then
-            -- (the level cap: the arrow follows the game's pick alone, the old target gone with it)
-            if target and not target.auto then A.Clear() end
+            -- (the level cap: the arrow follows the game's pick alone; a waypoint of the player's still comes first)
             follow()
             return
         end
@@ -1213,8 +1405,9 @@ if CreateFrame then
             chosen = nil
             return
         end
-        chosen, pinned = q, nil -- (the newer pick wins)
-        if target and not target.auto then A.Clear() end
+        -- (a waypoint of the player's - a trainer, a pin on the map - stays the priority: the pick is remembered and
+        -- leads once that waypoint is reached or cleared)
+        chosen, pinned = q, nil
         follow()
     end)
 end
@@ -1606,6 +1799,8 @@ A._test = {
         advance(x, y, inCave)
         return idx
     end,
+    lead = lead,
+    trackSpeed = trackSpeed,
     stepTitle = stepTitle,
     served = function(t) return served(t) end,
     progress = function(q, oi) return progress(q, oi) end,

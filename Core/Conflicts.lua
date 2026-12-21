@@ -1,18 +1,17 @@
--- Quest Tracker Pro: features another addon (Questie, EllesmereUI Quest Tracker) does too. Per character the player
--- picks who does each one, and the other side is turned off, so nothing is done twice. A new addon is one more block
--- in LIST (its settings table, how to read and write the feature).
+-- Quest Tracker Pro: what it does that other addons (Questie, EllesmereUI Quest Tracker ...) do too. Deciding,
+-- asking, turning theirs off and giving it back is Monra - Libraries' job (MonraConflicts); here are only the rules:
+-- a new addon is one more block in LIST (its settings table, how to read and write the feature).
 --
--- Our side is our own setting (per character). Their side is a setting in Questie's profile, which is shared by
--- all characters by default: so on every login we set it for this character's choice. When we turn a Questie
--- setting off we keep its old value in Questie's profile (QuestTrackerProOff), and give it back on a character
--- that leaves the feature to Questie (or after the player picks Questie again).
+-- Our side is our own setting (per character). Their side is often a setting in a profile all characters share
+-- (Questie's): the old value of one we turn off is kept in that profile (QuestTrackerProOff) and given back on a
+-- character that leaves the feature to them.
 local _, ns = ...
 local L = ns.L
 
 local C = {}
 ns.Conflicts = C
 
-local needReload -- defined with the shared window below
+local needReload -- defined below
 local MARKS = "QuestTrackerProOff" -- key in Questie's profile: { [feature key] = Questie's value before we changed it }
 
 local function loaded(name)
@@ -137,6 +136,41 @@ local function pawnOptions()
     return type(p) == "table" and p or nil
 end
 
+-- GearQuest Forever: its account-wide settings (read while it draws).
+local function gearQuestSettings()
+    local db = _G.GearQuestForeverDB
+    if type(db) ~= "table" then return nil end
+    if type(db.settings) ~= "table" then db.settings = {} end
+    return db.settings
+end
+
+-- Its score in item tooltips ("s") and its upgrade arrows ("a"): which of the two are on, false when neither.
+local function gearQuestMarks(p)
+    local v = (p.showGearScore ~= false and "s" or "") .. (p.hideUpgradeArrows ~= true and "a" or "")
+    return v ~= "" and v or false
+end
+
+local function setGearQuestMarks(p, v)
+    if type(v) == "string" then
+        p.showGearScore, p.hideUpgradeArrows = v:find("s", 1, true) ~= nil, v:find("a", 1, true) == nil
+    else
+        p.showGearScore, p.hideUpgradeArrows = v and true or false, not v
+    end
+    local gq = _G.GearQuest
+    if type(gq) == "table" and gq.Indicator and gq.Indicator.ApplyArrowVisibility then
+        pcall(gq.Indicator.ApplyArrowVisibility, gq.Indicator)
+    end
+end
+
+-- Do our own weights score gear (only then do our tooltip lines and bag arrows show)?
+local function ourWeightsScore()
+    local A = ns.Auction
+    if not (A and A.Engine) then return false end
+    local engine
+    if A.AsGlobal then engine = A.AsGlobal(A.Engine) else engine = A.Engine() end
+    return engine ~= nil and engine.id == "qtp"
+end
+
 -- Auctionator: the settings table its own Config.Set writes to (the character's while it keeps one).
 local function auctionatorConfig()
     local p = _G.AUCTIONATOR_CHARACTER_CONFIG or _G.AUCTIONATOR_CONFIG
@@ -217,6 +251,8 @@ end
 -- addon:   the other addon's folder (loaded check); name: how the window calls it;
 -- profile: its settings table (default: Questie's); feature: what our code asks Yields about (default: key);
 -- ours:    our setting (db.quests) for the feature;
+-- keepOurs: picking them leaves our setting on: our side steps aside only at times (the feature asks Yields);
+-- needs:   our setting, or a function: the question is asked (and theirs turned off) only while it is true;
 -- active:  does the other addon do it now;
 -- get/set: the other addon's raw setting (what we turn off and give back);
 -- reload:  a change of their setting needs /reload;
@@ -372,6 +408,19 @@ local LIST = {
         get = function() return true end,
     },
     {
+        -- GearQuest's guide arrow to the item picked there. It also pins the spot on the map, which our arrow follows:
+        -- two arrows to one place. Picking GearQuest steps our arrow aside only while it guides (Arrow.lua).
+        key = "arrow_gearquest", feature = "gearGuideArrow", addon = "GearQuestForever", name = "GearQuest",
+        profile = gearQuestSettings, label = "CF_GQ_ARROW", ours = "waypointArrow", keepOurs = true, undecided = "both",
+        get = function(p) return p.hideGuideArrow ~= true end,
+        set = function(p, v) p.hideGuideArrow = not v end,
+        refresh = function()
+            local gq = _G.GearQuest
+            if type(gq) == "table" and gq.Guide and gq.Guide.Apply then pcall(gq.Guide.Apply, gq.Guide) end
+        end,
+        hint = "CF_HINT_GQ_ARROW",
+    },
+    {
         -- PathLab: its own line on the world map and the minimap (its options are read live).
         key = "trail_pathlab", feature = "routeTrail", addon = "Pathlab", name = "PathLab", profile = pathlabOptions,
         label = "CF_TRAIL", ours = "routeTrail", undecided = "both",
@@ -457,8 +506,14 @@ local LIST = {
         set = function(p, v) p.ShowUpgradesOnTooltips = v and true or false end,
         refresh = function() if _G.PawnResetTooltips then _G.PawnResetTooltips() end end,
         onPick = function(who)
-            if who == "monra" and ns.Auction and ns.Auction.SetEngine then ns.Auction.SetEngine("qtp") end
+            if who == "us" and ns.Auction and ns.Auction.SetEngine then ns.Auction.SetEngine("qtp") end
         end,
+    },
+    {
+        -- With our own weights scoring, GearQuest still writes its score on tooltips and draws its arrows beside ours.
+        key = "upgradeTip_gearquest", feature = "upgradeTooltip", addon = "GearQuestForever", name = "GearQuest",
+        profile = gearQuestSettings, label = "CF_UPGRADE_MARKS", ours = "scoreMarks", needs = ourWeightsScore,
+        undecided = "both", get = gearQuestMarks, set = setGearQuestMarks, hint = "CF_HINT_GQ_MARKS",
     },
     {
         -- The full scan of the auction house is allowed once in 15 minutes: two scanners get in each other's way.
@@ -509,23 +564,16 @@ local LIST = {
     },
 }
 
--- Our sibling addons (Monra Bag System, Who Won That): never asked about. The owner list of the shared integration
--- contract decides, and our copy follows their option live (back on as soon as theirs is off or the addon is gone).
-local SIBLINGS = {
-    { id = "vendor.autoSell", feature = "autoSell", owner = "MonraBagSystem", name = "Monra - EasyBags",
-        api = "MonraBagSystemAPI", ask = "SellsJunk", note = "Monra - EasyBags's auto sell is on: it sells the junk" },
-    { id = "vendor.autoRepair", feature = "autoRepair", owner = "MonraBagSystem", name = "Monra - EasyBags",
-        api = "MonraBagSystemAPI", ask = "Repairs", note = "Monra - EasyBags's auto repair is on: it repairs" },
-}
+local ME = "QuestTrackerPro"
 
--- Stable feature ids (the same names in all three addons' GetHandledConflicts) and their labels.
+-- Stable feature ids (the same names in all three addons' GetHandledConflicts), their labels and our setting.
 local FEATURE_ID = {
     tracker = "quest.tracker", tooltips = "tooltip.questProgress", announce = "chat.questAnnounce",
     autoAccept = "quest.autoAccept", autoTurnIn = "quest.autoTurnIn", givers = "map.questGivers",
     partyMap = "map.partyObjectives", objectives = "map.questObjectives", nameplates = "nameplate.questIcons",
     linkWindow = "quest.linkWindow", chatLinks = "chat.questLinks", autoSell = "vendor.autoSell",
     autoRepair = "vendor.autoRepair", gather = "map.gatherNodes", trainerAnnounce = "chat.trainerAnnounce",
-    levelUp = "character.levelUpScreen", upgradeTooltip = "tooltip.upgradePercent", ahScan = "auction.scan",
+    levelUp = "character.levelUpScreen", upgradeTooltip = "tooltip.upgradePercent", ahScan = "auction.scan", gearGuideArrow = "arrow.gearGuide",
 }
 local FEATURE_LABEL = {
     tracker = "CF_TRACKER", tooltips = "CF_TOOLTIPS", announce = "CF_ANNOUNCE", autoAccept = "CF_AUTO_ACCEPT",
@@ -533,11 +581,13 @@ local FEATURE_LABEL = {
     nameplates = "CF_NAMEPLATES", linkWindow = "CF_LINK_WINDOW", chatLinks = "CF_CHAT_LINKS",
     autoSell = "CF_AUTO_SELL", autoRepair = "CF_AUTO_REPAIR", gather = "CF_GATHER",
     trainerAnnounce = "CF_TRAINER_ANNOUNCE", levelUp = "CF_LEVELUP", upgradeTooltip = "CF_UPGRADE_TIP",
-    ahScan = "CF_AH_SCAN",
+    ahScan = "CF_AH_SCAN", gearGuideArrow = "CF_GQ_ARROW",
 }
-C.FEATURE_ID, C.SIBLINGS = FEATURE_ID, SIBLINGS
-local byKey = {}
-for _, e in ipairs(LIST) do byKey[e.key] = e end
+C.FEATURE_ID = FEATURE_ID
+
+local function featureId(name)
+    return FEATURE_ID[name] or name
+end
 
 -- ours / feature may be one name or a list (one switch of the other addon covering several of ours).
 local function names(v)
@@ -545,58 +595,139 @@ local function names(v)
     return { v }
 end
 
-local function has(list, name)
-    for _, n in ipairs(names(list)) do
-        if n == name then return true end
-    end
-    return false
+local function settings()
+    return ns.InitDB().quests
 end
 
-local function profileOf(e)
-    if not loaded(e.addon) then return nil end
-    return (e.profile or questieProfile)()
-end
+local provider
 
 local function theirsActive(e, p)
     local ok, on = pcall(e.active or e.get, p)
     return ok and on and true or false
 end
 
-local function choices()
-    local db = ns.InitDB()
-    db.conflicts = db.conflicts or {}
-    return db.conflicts
-end
-
-local function settings()
-    return ns.InitDB().quests
-end
-
--- Their setting for this character's choice. Returns true when it changed.
-local function applyOne(e, p)
-    if e.enforce then
-        pcall(e.enforce, choices()[e.key] == "monra")
-        return false
+-- The LIST as MonraConflicts wants it.
+local FEATURES, RULES, SETTING_FEATURE, LABEL_OF = {}, {}, {}, {}
+for _, e in ipairs(LIST) do
+    local ids = {}
+    for i, name in ipairs(names(e.feature or e.key)) do
+        local id, setting = featureId(name), names(e.ours)[i]
+        ids[i] = id
+        LABEL_OF[id] = FEATURE_LABEL[name]
+        if not e.keepOurs then SETTING_FEATURE[setting] = id end
+        FEATURES[id] = FEATURES[id] or {
+            label = function() return L[FEATURE_LABEL[name] or e.label] or id end,
+            on = function() return settings()[setting] and true or false end,
+            set = not e.keepOurs and function(on) settings()[setting] = on end or nil,
+        }
     end
-    if not e.set then return false end -- their side has no switch: the choice is read by our code only
-    local marks = type(p[MARKS]) == "table" and p[MARKS] or {}
-    local ok, before = pcall(e.get, p)
-    if not ok then return false end
-    if choices()[e.key] == "monra" and not (e.needs and not settings()[e.needs]) then
-        if before then
-            if marks[e.key] == nil then marks[e.key] = before end
-            pcall(e.set, p, false)
+    local theirName = e.name or e.addon
+    local rule = {
+        id = e.key, feature = ids, addon = e.addon, name = theirName, undecided = e.undecided, reload = e.reload,
+        refresh = e.refresh, enforce = e.enforce, manual = e.manual, ownSide = not e.manual, onPick = e.onPick,
+        profile = function() return (e.profile or questieProfile)() end,
+        label = function() return L[e.label] or e.key end,
+        on = function(p) return theirsActive(e, p) end,
+        needs = type(e.needs) == "function" and e.needs
+            or e.needs and function() return settings()[e.needs] end,
+    }
+    if e.set then
+        rule.save = e.get
+        rule.off = function(p) e.set(p, false) end
+        rule.restore = e.set
+        rule.marks = function(p, create)
+            if create and type(p[MARKS]) ~= "table" then p[MARKS] = {} end
+            return p[MARKS]
         end
-    elseif marks[e.key] ~= nil then
-        pcall(e.set, p, marks[e.key])
-        marks[e.key] = nil
+        rule.tidy = function(p)
+            if p[MARKS] and not next(p[MARKS]) then p[MARKS] = nil end
+        end
     end
-    p[MARKS] = next(marks) and marks or nil
-    local _, after = pcall(e.get, p)
-    local changed = (before and true or false) ~= (after and true or false)
-    if changed and e.refresh then pcall(e.refresh) end
-    return changed
+    rule.hint = function(state)
+        if C.offAfterReload and C.offAfterReload[e.key] then return L.CF_HINT_RELOAD:format(e.fullName or theirName) end
+        if state == "ask" and e.hint then return L[e.hint]:format(e.fullName or theirName) end
+        if state == "both" and e.manual then return L.CF_MANUAL:format(L[e.label] or e.key, theirName) end
+    end
+    RULES[#RULES + 1] = rule
 end
+for _, id in ipairs({ "vendor.autoSell", "vendor.autoRepair" }) do
+    LABEL_OF[id] = LABEL_OF[id] or FEATURE_LABEL[id == "vendor.autoSell" and "autoSell" or "autoRepair"]
+end
+
+-- Tick or untick of an option can need a reload (the window is not open then).
+function needReload()
+    StaticPopupDialogs.QUESTTRACKERPRO_RELOAD = StaticPopupDialogs.QUESTTRACKERPRO_RELOAD or {
+        text = L.CF_RELOAD, button1 = RELOADUI or "Reload", button2 = CANCEL,
+        OnAccept = function()
+            if C_UI and C_UI.Reload then C_UI.Reload() elseif ReloadUI then ReloadUI() end
+        end,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+    StaticPopup_Show("QUESTTRACKERPRO_RELOAD")
+end
+
+local VIEW = { choices = "conflicts", asked = "conflictsAsked", told = "conflictTold", center = "centerStore",
+    migrated = "conflictMigrated" }
+local quiet = false
+local warned = false
+
+provider = MonraConflicts:New({
+    folder = ME, title = "Monra - Quest Buddy", command = "/qb conflicts",
+    store = function() return MonraConflicts.View(ns.InitDB(), VIEW) end,
+    -- answers saved before the engine: "monra" / "other", and the told hand-overs as "feature>owner,..."
+    migrate = function(store)
+        local db = ns.InitDB()
+        for key, choice in pairs(db.conflicts or {}) do
+            db.conflicts[key] = choice == "monra" and "us" or choice == "other" and "them" or choice
+        end
+        local told = {}
+        for key in tostring(db.conflictNotice or ""):gmatch("[^,]+") do told[key] = true end
+        store.told, db.conflictNotice = told, nil
+    end,
+    features = FEATURES,
+    rules = RULES,
+    turnOnTheirs = true,
+    -- the first-time setup guide is open (or about to open): the login line and question wait for it
+    busy = function()
+        local db = ns.InitDB()
+        local guide = _G.QuestTrackerProSetup
+        return (guide and guide:IsShown()) or (db and db.setupDone == false) or false
+    end,
+    notes = function()
+        -- Questie is here but its settings cannot be read: say so once, so doubles are not left unexplained.
+        if warned or not loaded("Questie") or questieProfile() then return {} end
+        warned = true
+        return { L.CF_NO_PROFILE }
+    end,
+    beforeChoose = function(key)
+        if C.offAfterReload then C.offAfterReload[key] = nil end
+    end,
+    onChoose = function(key, choice)
+        local e
+        for _, o in ipairs(LIST) do
+            if o.key == key then e = o end
+        end
+        -- Ours, but their switch cannot be reached from here: the player switches it off there.
+        if choice == "us" and e.manual then
+            local p = (e.profile or questieProfile)()
+            if p and theirsActive(e, p) then
+                ns.say(L.CF_MANUAL:format(L[e.label] or e.key, e.name or e.addon))
+            end
+        end
+        if not quiet and ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
+        -- (the route's arrow goes or comes with the choice of arrow)
+        if ns.Arrow then ns.Arrow.Follow() end
+    end,
+    strings = {
+        autoNote = function(owner) return L.CF_ROW_AUTO:format(owner) end,
+        newNote = function(label, _, owner) return L.CF_NOTE_AUTO:format(label, owner) end,
+        yieldNote = function(name) return L.CF_ROW_YIELD:format(name) end,
+        bothNote = function() return L.CF_ROW_BOTH end,
+        offNote = function() return nil end,
+        coreNote = function() return nil end,
+        manualHint = function() return nil end,
+    },
+})
 
 -- Every feature, for this character. Before Questie builds its tracker, so no /reload is needed at login.
 function C.Apply()
@@ -609,202 +740,77 @@ function C.Apply()
         old.tracker_eui = nil
         eqt[MARKS] = next(old) and old or nil
     end
-    for _, e in ipairs(LIST) do
-        local p = profileOf(e)
-        if p then applyOne(e, p) end
-    end
+    provider:Apply()
 end
 
 -- Should our side of the feature stay quiet? (Called by the features themselves.)
 function C.Yields(feature)
-    for _, e in ipairs(LIST) do
-        if has(e.feature or e.key, feature) then
-            local p = profileOf(e)
-            if p then
-                local choice = choices()[e.key]
-                if choice then
-                    if choice ~= "monra" then return true end
-                elseif e.undecided == "yield" and theirsActive(e, p) then
-                    return true
-                end
-            end
-        end
-    end
-    return false
+    return provider:Yields(featureId(feature))
 end
 
--- who: "monra", the other addon ("other") or nil (not picked: ask again, undecided defaults). Returns true when a
--- /reload is needed.
-function C.Choose(key, who, quiet)
-    local e = byKey[key]
-    local p = e and profileOf(e)
-    if not p then return false end
-    if who ~= "monra" and who ~= "other" then who = nil end
-    local before = choices()[key]
-    if C.offAfterReload then C.offAfterReload[key] = nil end
-    choices()[key] = who
-    -- Ours is on only when every addon sharing this feature was left to us.
-    for _, k in ipairs(names(e.ours)) do
-        local ours = true
-        for _, o in ipairs(LIST) do
-            if has(o.ours, k) and profileOf(o) and choices()[o.key] == "other" then ours = false end
-        end
-        settings()[k] = ours
-    end
-    local changed = applyOne(e, p)
-    if e.onPick then e.onPick(who) end
-    -- Their side has no switch, we act on it (a whole addon turned off, Questie's chat filter): a new choice counts as
-    -- a change.
-    if e.enforce and before ~= who then changed = true end
-    -- Ours, but their switch cannot be reached from here: the player switches it off there.
-    if who == "monra" and e.manual and theirsActive(e, p) then
-        ns.say(L.CF_MANUAL:format(L[e.label] or e.key, e.name or e.addon))
-    end
-    -- Left to them while their side is off: turn it on.
-    if who == "other" and e.set and not theirsActive(e, p) then
-        local ok, before = pcall(e.get, p)
-        if ok and not before then
-            pcall(e.set, p, true)
-            changed = true
-        end
-    end
-    if not quiet and ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
-    -- (the route's arrow goes or comes with the choice of arrow)
-    if ns.Arrow then ns.Arrow.Follow() end
-    return changed and e.reload or false
+-- who: "us", "them" or nil (ask again). Returns true when a /reload is needed.
+function C.Choose(key, who, silent)
+    quiet = silent
+    local reload = provider:Choose(key, who)
+    quiet = false
+    return reload
 end
 
 -- The player picked us for the feature over another loaded addon.
 function C.Mine(feature)
-    for _, e in ipairs(LIST) do
-        if has(e.feature or e.key, feature) and profileOf(e) and choices()[e.key] == "monra" then return true end
-    end
-    return false
+    return provider:Mine(featureId(feature))
 end
 
 -- Our checkbox was ticked: the player wants our side, so it is ours now.
 function C.OurSettingOn(settingKey)
-    local reload = false
-    for _, e in ipairs(LIST) do
-        if has(e.ours, settingKey) and choices()[e.key] == "other" and profileOf(e) then
-            if C.Choose(e.key, "monra", true) then reload = true end
-        end
-    end
+    local id = SETTING_FEATURE[settingKey]
+    quiet = true
+    local reload = id and provider:OurSettingOn(id)
+    quiet = false
     if ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
     if reload then needReload() end
 end
 
--- A sibling addon (Monra Bag System) does the feature now, by the shared owner list. Our copy is off then, so
--- there is nothing to ask about it: that sibling settles it with the other addon.
-local function siblingOwner(feature)
-    for _, s in ipairs(SIBLINGS) do
-        if s.feature == feature then
-            local api = _G[s.api]
-            if type(api) == "table" and type(api[s.ask]) == "function" then
-                local ok, yes = pcall(api[s.ask])
-                if ok and yes == true then return s end
-            end
-        end
-    end
-    return nil
-end
-
+-- A sibling addon (Monra - EasyBags) does the feature now, so there is nothing to ask about it.
 function C.SiblingOwns(feature)
-    return siblingOwner(feature) ~= nil
-end
-
-local function siblingSettled(e)
-    for _, f in ipairs(names(e.feature or e.key)) do
-        if not siblingOwner(f) then return false end
-    end
-    return true
-end
-
--- Features another loaded addon does too. undecidedOnly: only those not picked yet where both sides are on.
-local function open(undecidedOnly)
-    local list = {}
-    for _, e in ipairs(LIST) do
-        local p = profileOf(e)
-        if p and not siblingSettled(e) then
-            local mine = false
-            for _, k in ipairs(names(e.ours)) do mine = mine or settings()[k] end
-            if e.needs and not settings()[e.needs] then mine = false end
-            local both = mine and theirsActive(e, p)
-            if not undecidedOnly or (choices()[e.key] == nil and both) then list[#list + 1] = e end
-        end
-    end
-    return list
+    return provider:SiblingOwner(featureId(feature)) ~= nil
 end
 
 function C.Any()
-    return #open(false) > 0
+    for _, rule in ipairs(provider.rules) do
+        if provider:Profile(rule) and not provider:Settled(rule) then return true end
+    end
+    return false
 end
 
 -- How many shared features are on in both addons and not picked yet on this character.
 function C.Undecided()
-    return #open(true)
+    local count = 0
+    for _, rule in ipairs(provider.rules) do
+        if provider:State(rule) == "ask" then count = count + 1 end
+    end
+    return count
 end
 
----------------------------------------------------------------------------
--- Handled conflicts: what is in effect now (QuestTrackerProAPI.GetHandledConflicts, /qb conflicts, the
--- Integrations page, the once-per-character chat line). Protocol 1 of the shared integration contract.
----------------------------------------------------------------------------
-
-C.PROTOCOL = 1
-local ME = "QuestTrackerPro"
-local NAMES = { [ME] = "Monra - Quest Buddy" }
-for _, s in ipairs(SIBLINGS) do NAMES[s.owner] = s.name end
-for _, e in ipairs(LIST) do NAMES[e.addon] = NAMES[e.addon] or e.name end
+function C.Rows() return provider:Rows() end
+function C.NewNotes() return provider:NewNotes() end
 
 -- A new array of { feature, owner, off, auto, note }, plus label (our locale key) for our own lists.
 function C.Handled()
-    local out = {}
-    for _, s in ipairs(SIBLINGS) do
-        if siblingOwner(s.feature) == s then
-            out[#out + 1] = { feature = s.id, owner = s.owner, off = ME, auto = true, note = s.note,
-                label = FEATURE_LABEL[s.feature], sibling = true }
-        end
-    end
-    for _, e in ipairs(LIST) do
-        local p = profileOf(e)
-        if p and not siblingSettled(e) then
-            local choice = choices()[e.key]
-            local owner, off, auto, note
-            if choice == "monra" then
-                -- A switch we cannot reach still on: not settled, both still do it.
-                if not (e.manual and theirsActive(e, p)) then
-                    owner, off, auto, note = ME, e.addon, false, "The player picked Monra - Quest Buddy"
-                end
-            elseif choice then
-                owner, off, auto, note = e.addon, ME, false, "The player picked " .. (e.name or e.addon)
-            elseif e.undecided == "yield" and theirsActive(e, p) then
-                owner, off, auto, note = e.addon, ME, true, "Left to " .. (e.name or e.addon) .. " until the player picks"
-            end
-            if owner then
-                for _, f in ipairs(names(e.feature or e.key)) do
-                    out[#out + 1] = { feature = FEATURE_ID[f] or f, owner = owner, off = off, auto = auto, note = note,
-                        label = FEATURE_LABEL[f] }
-                end
-            end
-        end
-    end
+    local out = provider:Handled()
+    for _, h in ipairs(out) do h.label = LABEL_OF[h.feature] end
     return out
 end
 
--- The public copy: only the fields of the contract.
 function C.PublicHandled()
-    local out = {}
-    for i, h in ipairs(C.Handled()) do
-        out[i] = { feature = h.feature, owner = h.owner, off = h.off, auto = h.auto, note = h.note }
-    end
-    return out
+    return provider:Handled()
 end
 
 function C.AddonName(folder)
-    return NAMES[folder] or folder
+    return provider:Name(folder)
 end
 
--- One line of text for an entry: "Auto sell junk: Monra Bag System does it, Quest Tracker Pro's is off (automatic)".
+-- One line of text for an entry: "Auto sell junk: Monra - EasyBags does it, Quest Buddy's is off (automatic)".
 function C.Describe(h)
     local label = h.label and L[h.label] or h.feature
     return L.CF_LINE:format(label, C.AddonName(h.owner), C.AddonName(h.off), h.auto and L.CF_HOW_AUTO or L.CF_HOW_CHOICE)
@@ -821,155 +827,9 @@ function C.PrintList()
     for _, h in ipairs(list) do ns.say("  - " .. C.Describe(h)) end
 end
 
----------------------------------------------------------------------------
--- The shared "who does what" window (libs/MonraConflictCenter.lua): one window, one look and one login question
--- for Monra Bag System, Quest Tracker Pro and Who Won That. Quest Tracker Pro is one provider of rows in it.
--- The saved choices stay as they were: QuestTrackerProDB.conflicts[key] = "monra" (us) or "other" (them).
----------------------------------------------------------------------------
-
-local TO_CENTER = { monra = "us", other = "them" }
-local FROM_CENTER = { us = "monra", them = "other" }
-
-local function reloadUI()
-    if C_UI and C_UI.Reload then
-        C_UI.Reload()
-    elseif ReloadUI then
-        ReloadUI()
-    end
-end
-
--- Ticking one of our options back on needs a reload (the center's window is not open then).
-function needReload()
-    StaticPopupDialogs.QUESTTRACKERPRO_RELOAD = StaticPopupDialogs.QUESTTRACKERPRO_RELOAD or {
-        text = L.CF_RELOAD, button1 = RELOADUI or "Reload", button2 = CANCEL,
-        OnAccept = reloadUI,
-        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-    }
-    StaticPopup_Show("QUESTTRACKERPRO_RELOAD")
-end
-
--- The first-time setup guide is open (or about to open): the center's login line and question wait for it (Busy).
-local function setupBusy()
-    local db = ns.InitDB()
-    local guide = _G.QuestTrackerProSetup
-    return (guide and guide:IsShown()) or (db and db.setupDone == false) or false
-end
-
--- Rows the player was shown already, per character: { [row id] = true }.
-local function askedList()
-    local db = ns.InitDB()
-    if type(db.conflictsAsked) ~= "table" then db.conflictsAsked = {} end
-    return db.conflictsAsked
-end
-
--- Our rows for the center: the hand-overs to a sibling (automatic), every feature the player picked, and every
--- feature both addons do now that is not picked yet.
-function C.Rows()
-    local rows, us = {}, NAMES[ME]
-    for _, s in ipairs(SIBLINGS) do
-        if siblingOwner(s.feature) == s then
-            rows[#rows + 1] = { id = s.id, label = L[FEATURE_LABEL[s.feature]] or s.id, us = us, them = s.name,
-                auto = true, feature = s.id, owner = s.name, off = us, note = L.CF_ROW_AUTO:format(s.name) }
-        end
-    end
-    for _, e in ipairs(LIST) do
-        local p = profileOf(e)
-        if p and not siblingSettled(e) then
-            local choice = choices()[e.key]
-            if C.offAfterReload and C.offAfterReload[e.key] then choice = "monra" end
-            local mine = false
-            for _, k in ipairs(names(e.ours)) do mine = mine or settings()[k] end
-            if e.needs and not settings()[e.needs] then mine = false end
-            local theirs = theirsActive(e, p)
-            if choice or (mine and theirs) then
-                local name = e.name or e.addon
-                local row = { id = e.key, label = L[e.label] or e.key, us = us, them = name, choice = TO_CENTER[choice],
-                    asked = askedList()[e.key] == true or choice ~= nil }
-                if not choice then
-                    row.note = e.undecided == "yield" and L.CF_ROW_YIELD:format(name) or L.CF_ROW_BOTH
-                    if e.hint then row.hint = L[e.hint]:format(e.fullName or name) end
-                elseif C.offAfterReload and C.offAfterReload[e.key] then
-                    row.hint = L.CF_HINT_RELOAD:format(e.fullName or name)
-                elseif choice == "monra" and e.manual and theirs then
-                    row.hint = L.CF_MANUAL:format(L[e.label] or e.key, name)
-                end
-                rows[#rows + 1] = row
-            end
-        end
-    end
-    return rows
-end
-
--- The center's buttons: "us", "them" or nil (ask again). True when a /reload is needed.
-function C.CenterChoose(id, choice)
-    if not byKey[id] then return false end
-    return C.Choose(id, FROM_CENTER[choice]) and true or false
-end
-
-function C.MarkAsked(id)
-    askedList()[id] = true
-end
-
--- New automatic hand-overs to a sibling, told once per character: the signature of the ones already told is kept in
--- QuestTrackerProDB.conflictNotice ("feature>owner" joined with ","). The center says them in its one login line.
-local warned = false
-function C.NewNotes()
-    local notes = {}
-    if not warned and loaded("Questie") and not questieProfile() then
-        -- Questie is here but its settings cannot be read: say so once, so the player is not left with doubles unexplained.
-        warned = true
-        notes[#notes + 1] = L.CF_NO_PROFILE
-    end
-    local db = ns.InitDB()
-    local seen = {}
-    for sig in tostring(db.conflictNotice or ""):gmatch("[^,]+") do seen[sig] = true end
-    local told = false
-    for _, h in ipairs(C.Handled()) do
-        if h.sibling then
-            local sig = h.feature .. ">" .. h.owner
-            if not seen[sig] then
-                seen[sig] = true
-                told = true
-                notes[#notes + 1] = L.CF_NOTE_AUTO:format(h.label and L[h.label] or h.feature, C.AddonName(h.owner))
-            end
-        end
-    end
-    if told then
-        local sigs = {}
-        for sig in pairs(seen) do sigs[#sigs + 1] = sig end
-        table.sort(sigs)
-        db.conflictNotice = table.concat(sigs, ",")
-    end
-    return notes
-end
-
-local function center()
-    local mcc = _G.MonraConflictCenter
-    return type(mcc) == "table" and type(mcc.Open) == "function" and mcc or nil
-end
-
-C.PROVIDER = {
-    folder = ME,
-    title = "Monra - Quest Buddy",
-    command = "/qb conflicts",
-    Rows = function() return C.Rows() end,
-    Choose = function(id, choice) return C.CenterChoose(id, choice) end,
-    MarkAsked = function(id) C.MarkAsked(id) end,
-    NewNotes = function() return C.NewNotes() end,
-    Busy = function() return setupBusy() end,
-    -- the window's own questions (an EllesmereUI module against a whole addon) remember here, per character
-    Store = function()
-        local db = ns.InitDB()
-        if type(db.centerStore) ~= "table" then db.centerStore = {} end
-        return db.centerStore
-    end,
-}
-if center() and type(center().Register) == "function" then center():Register(C.PROVIDER) end
-
--- Every place that offers "who does what" opens the shared window (the chat list when it is missing).
+-- Every place that offers "who does what" opens the shared window.
 function C.Open()
-    local mcc = center()
-    if mcc then mcc:Open() else C.PrintList() end
+    MonraConflictCenter:Open()
 end
 
 ---------------------------------------------------------------------------
@@ -989,7 +849,6 @@ events:SetScript("OnEvent", function(_, event, arg1)
         if ns.Auction and ns.Auction.AutoScan then ns.Auction.AutoScan() end
     else
         -- Another addon's settings (EllesmereUI profile) may be ready only now, or swapped with a profile change.
-        -- The login question and the chat line belong to the center (PLAYER_LOGIN + 6 s).
         C.Apply()
     end
 end)

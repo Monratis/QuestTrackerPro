@@ -37,6 +37,25 @@ local function readLog()
     return list
 end
 
+-- The quest being done: the one whose objectives went up last (for a while after it did).
+do
+    local DOING_FOR = 600 -- seconds
+    local had = {} -- questID -> objectives counted at the last look
+    local last, lastAt
+
+    function C.noteProgress(id)
+        local sum = 0
+        for _, o in ipairs(C_QuestLog.GetQuestObjectives(id) or C.none) do sum = sum + (o.numFulfilled or 0) end
+        if had[id] and sum > had[id] then last, lastAt = id, GetTime() end
+        had[id] = sum
+    end
+
+    function C.doing()
+        if last and GetTime() - lastAt < DOING_FOR then return last end
+        return nil
+    end
+end
+
 local function tagOptions(id, o)
     local tag, color = C.tag(id)
     if tag then
@@ -96,6 +115,12 @@ function C.logQuestBody(y, e)
     -- Party members on it too: their names in class colours (hover the quest: their progress).
     local with = C.partyWith(id, party)
     if with then sub(("|T%s:11:11|t %s"):format(C.partyIcon, with), e.together and C.text or C.dim) end
+    -- One a member here lacks: a click on the line shares it.
+    if e.share then
+        local sl = sub(L.QT_TOGETHER_SHARE:format(table.concat(e.share, ", ")), C.info,
+            { icon = C.partyIcon, iconSize = 11 })
+        sl.kind = "share"
+    end
     -- A quest item left in the bank: the quest cannot be finished with it there.
     local inBank = not e.complete and bankNeeds(id)
     if inBank then sub(L.QB_IN_BANK:format(bankText(inBank, true)), C.warn, { icon = C.dot, iconSize = 5, iconColor = C.warn }) end
@@ -115,8 +140,13 @@ function C.logQuestBody(y, e)
             bl.kind, bl.buy = "buy", b
         end
         -- Sold at the Auction House (with Auctionator: its last price).
-        for _, a in ipairs(C.auctionSpots(id, e.buys, fetched) or {}) do
+        local auctions = C.auctionSpots(id, e.buys, fetched)
+        for _, a in ipairs(auctions or {}) do
             sub(a.text, C.shop, { icon = C.coin, iconSize = 11 })
+        end
+        -- No source known at all: the quest that rewards it, or a profession makes it.
+        for _, a in ipairs(C.otherSpots(id, e.buys, fetched, auctions) or {}) do
+            sub(a.text, C.info, { icon = C.dot, iconSize = 5, iconColor = C.info })
         end
     end
     if t0 then t0 = C.perfLap("card/bank, buy, fetch", t0) end
@@ -139,6 +169,8 @@ function C.logQuestBody(y, e)
         -- (the log says complete, but the turn-in is not ready yet: no "Ready to turn in")
         if e.complete then return C.addTimerLine(y, ind, id, info.title, addLine) end
     end
+    local use = not e.complete and C.useHint(id)
+    if use then sub(use, C.warn, { icon = C.arrow, iconSize = 9, iconColor = C.warn }) end
     -- What is left has no place on the map (and the quest has moved on): the quest text's own last word on where.
     local where = not e.complete and C.whereHint(id)
     if where then sub(where, C.info, { icon = C.arrow, iconSize = 9, iconColor = C.info }) end
@@ -282,6 +314,26 @@ C.PLACES = {
 C.STEPS = {
     [746] = { item = 4703, need = 5, text = "QT_STEP_746" }, -- Dwarven Digging: Prospector's Picks -> Broken Tools
 }
+-- A place where an item has to be used for an objective the log does not explain ("Filled Etched Phial": fill it at
+-- the flame): "Use <item> at <zone>", once the player has the item and the objective is not done.
+function C.useHint(questID)
+    local places = C.PLACES[questID] or (ns.PlacesData and ns.PlacesData[questID])
+    if not (places and getCount) then return nil end
+    local objs = C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(questID)
+    for oi, pl in pairs(places) do
+        local item = pl[3]
+        local o = objs and objs[oi]
+        if item and o and not o.finished and (getCount(item) or 0) > 0 then
+            local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(pl[1])
+            local where = info and info.name
+            local first = pl[2]:match("([%d%.]+,[%d%.]+)")
+            if where and first then
+                return L.QT_USE_AT:format(itemLabel(item), where, (first:gsub(",", ", ")))
+            end
+        end
+    end
+    return nil
+end
 function C.stepHint(questID)
     local st = C.STEPS[questID]
     if not st or not getCount then return nil end

@@ -101,6 +101,7 @@ function C.renderBody()
         e.complete = C_QuestLog.IsComplete(e.id) and true or false
         e.buys = needShop and not e.complete and not here.inInstance and buysHere(e.id) or nil
         buys[e.id] = e.buys
+        C.noteProgress(e.id)
     end
     -- What the party here shares (Together.lua); quests done in a dungeon are not done on the way.
     local near = {}
@@ -186,13 +187,34 @@ function C.renderBody()
     C.sortPos = pos
     -- Too hard yet: listed last, left out of advice.
     local level = UnitLevel("player")
-    for _, e in ipairs(mine) do
-        e.later = not e.complete and tooHard(e.info.level or e.info.difficultyLevel, level) or false
+    -- A quest of elsewhere (tracked or not) that is the one being done, or is close by, belongs with the quests here.
+    local doing = C.doing()
+    do
+        local moved = {}
+        for _, e in ipairs(mine) do moved[e] = true end
+        for _, e in ipairs(all) do
+            if not moved[e] then
+                local d = C.questDistance(e.id, e.complete and "turnin" or "objective", pos)
+                if e.id == doing or (d and d <= C.NEAR_TOP) then
+                    moved[e] = true
+                    mine[#mine + 1] = e
+                end
+            end
+        end
+        local function elsewhere(list)
+            local keep = {}
+            for _, e in ipairs(list) do
+                if not moved[e] then keep[#keep + 1] = e end
+            end
+            return keep
+        end
+        tracked, others = elsewhere(tracked), elsewhere(others)
     end
     for i, e in ipairs(mine) do
         e.order = i
         e.timed = C.hasTimer(e.id)
         e.dist = C.questDistance(e.id, e.complete and "turnin" or "objective", pos)
+        e.doing = e.id == doing and not e.complete
     end
     -- The route through the quests here (Route.lua) feeds the arrow and its panel; the list itself stays nearest first.
     if ns.Route then
@@ -210,6 +232,8 @@ function C.renderBody()
     table.sort(mine, function(a, b)
         local ua, ub = useNow[a.id] == true, useNow[b.id] == true
         if ua ~= ub then return ua end
+        -- (then the quest being done, wherever the others are)
+        if a.doing ~= b.doing then return a.doing end
         if a.timed ~= b.timed then return a.timed end
         if a.timed and b.timed then
             local ta, tb = C.timeLeft(a.id) or 1e9, C.timeLeft(b.id) or 1e9
@@ -468,29 +492,14 @@ function C.renderBody()
             mine, tracked = unpin(mine), unpin(tracked)
         end
     end
-    -- Shared with the party here: a section of their own (unless the player hid it).
-    local together, mineOrder = {}, {}
-    if near[1] and not (s.sectionHidden or {}).together then
-        local keep = {}
-        for i, e in ipairs(mine) do
-            mineOrder[e] = i
-            local into = e.together and together or keep
-            into[#into + 1] = e
-        end
-        mine = keep
+    -- What the party here shares stays where it belongs: a line on the quest a member lacks (click: share it), and
+    -- under the quests here the ones only a member has.
+    local offers = {}
+    if near[1] and not C.demo then
+        offers = ns.Together.Offers(near, function(id) return here.area ~= nil and questZone(id) == here.area end)
+        for _, sh in ipairs(ns.Together.Shares(mine, near)) do sh.entry.share = sh.names end
     end
     local hereList = here.dungeon and mine or pullDungeon(mine)
-    -- In a party "Quests here" is not a category of its own: its quests join the shared ones, nearest first.
-    if near[1] and not (s.sectionHidden or {}).together then
-        local listed = {}
-        for _, e in ipairs(together) do listed[e] = true end
-        for _, e in ipairs(hereList) do listed[e] = true end
-        together, hereList = {}, {}
-        for _, e in ipairs(all) do
-            if listed[e] then together[#together + 1] = e end
-        end
-        table.sort(together, function(a, b) return (mineOrder[a] or 1e9) < (mineOrder[b] or 1e9) end)
-    end
     tracked = pullDungeon(tracked)
     -- Inside a dungeon only what can be done here: quests of the open world and of other dungeons are left out
     -- (a timed quest stays, so its clock is still seen). Quests of this dungeon are in hereList already.
@@ -748,7 +757,7 @@ function C.renderBody()
     end
     R.log = function()
         -- Nothing here to show: no header with a zero.
-        local count = #hereList + #takeHere + #starters
+        local count = #hereList + #takeHere + #starters + #offers
         if count == 0 then return false end
         local label = here.dungeon and (C.currentJournalDungeon() or areaName(here.area)) or L.QT_IN_LOG
         y, closed = addSection(y, "log", label, count)
@@ -760,6 +769,12 @@ function C.renderBody()
             end
             for _, r in ipairs(takeHere) do drawTake(r) end
             for _, r in ipairs(starters) do drawStarter(r) end
+            -- (a quest only a member has: click to see where to take it)
+            for _, o in ipairs(offers) do
+                local name = field(QDB.Quest, o.id, "name") or ("#" .. o.id)
+                drawTake({ id = o.id, name = name, level = field(QDB.Quest, o.id, "questLevel"),
+                    loot = L.QT_TOGETHER_THEIRS:format(table.concat(o.names, ", ")) })
+            end
         end
         return true
     end
@@ -844,49 +859,6 @@ function C.renderBody()
     R.important = function()
         if #importantLog == 0 then return false end
         questSection("important", L.QT_IMPORTANT, importantLog)
-        return true
-    end
-    R.together = function()
-        if not near[1] or C.demo then return false end
-        local offers = ns.Together.Offers(near, function(id)
-            return here.area ~= nil and questZone(id) == here.area
-        end)
-        local shares = ns.Together.Shares(mine, near)
-        local shareIds = {}
-        for _, sh in ipairs(shares) do shareIds[sh.entry.id] = true end
-        local shownTogether = {}
-        for _, e in ipairs(together) do
-            if not shareIds[e.id] then shownTogether[#shownTogether + 1] = e end
-        end
-        local count = #shownTogether + #offers + #shares
-        if count == 0 then return false end
-        y, closed = addSection(y, "together", L.QT_SEC_TOGETHER, count)
-        if closed then
-            offerItems(together)
-            return true
-        end
-        for i, e in ipairs(shownTogether) do y = addLogQuest(y, e) + (i < #shownTogether and C.lay.questGap or 0) end
-        -- A quest only they have (click: where to take it), and one of ours they lack (click: share it).
-        local function row(kind, id, name, icon, text, take)
-            local l
-            y = C.blockBegin(y)
-            y, l = addLine(y, 0, name, FONT_TEXT, C.text, { icon = icon, iconSize = 13 })
-            l.kind, l.questID, l.title, l.take = kind, id, name, take
-            y, l = addLine(y, C.markW, text, FONT_TEXT, C.dim, { icon = C.arrow, iconSize = 9, iconColor = C.dim })
-            l.kind, l.questID, l.title, l.take = kind, id, name, take
-            y = C.blockEnd(y)
-        end
-        for _, o in ipairs(offers) do
-            local name = field(QDB.Quest, o.id, "name") or ("#" .. o.id)
-            local level = field(QDB.Quest, o.id, "questLevel")
-            row("avail", o.id, name, C.avail, L.QT_TOGETHER_THEIRS:format(table.concat(o.names, ", ")),
-                { id = o.id, name = name, level = level })
-        end
-        for _, sh in ipairs(shares) do
-            local e = sh.entry
-            row("share", e.id, e.info.title or ("#" .. e.id), C.partyIcon,
-                L.QT_TOGETHER_SHARE:format(table.concat(sh.names, ", ")))
-        end
         return true
     end
     R.tracked = function()

@@ -5,6 +5,8 @@
 -- spells. Healers have none.
 -- Values for the stats GearQuest also weighs follow its shipped sheet (ScoringWeights.generated.lua); spell damage per
 -- school, off hand and feral keys are our own.
+-- Warriors and rogues: a bow, gun or thrown weapon is a stat stick, so its damage counts for little (without a
+-- `ranged` of their own it would weigh as much as their melee damage).
 -- Ours too: Survival (Melee), which the sheet has not; Protection warrior crit and hit (the sheet's 42 and 25 made
 -- any item with them a huge upgrade); Protection paladin armour (the sheet's 0.2 did the same).
 local _, ns = ...
@@ -14,17 +16,17 @@ ns.Auction.Weights = {
         { id = "ARMS", name = "Arms", hitCap = 8,
             w = {
                 agi = 0.35, ap = 0.5, armor = 0.02, crit = 8.4, dps = 7, expertise = 4.5, haste = 4, hit = 6.75,
-                sta = 0.25, str = 1,
+                ranged = 1, sta = 0.25, str = 1,
             } },
         { id = "FURY", name = "Fury", hitCap = 8,
             w = {
                 agi = 0.4, ap = 0.55, armor = 0.02, crit = 9.1, dps = 3.41, expertise = 5, haste = 4.5, hit = 7.25,
-                offhand = 2.042, sta = 0.25, str = 1,
+                offhand = 2.042, ranged = 1, sta = 0.25, str = 1,
             } },
         { id = "PROT", name = "Protection", hitCap = 8,
             w = {
                 agi = 0.6, ap = 0.48, armor = 0.06, blockRating = 0.6, blockValue = 0.7, crit = 9, defense = 0.85,
-                dodge = 7.8, dps = 1.75, expertise = 3, haste = 1.7, health = 0.1, hit = 10, parry = 9, sta = 0.9,
+                dodge = 7.8, dps = 1.75, expertise = 3, haste = 1.7, health = 0.1, hit = 10, parry = 9, ranged = 1, sta = 0.9,
                 str = 1,
             } },
     },
@@ -73,17 +75,17 @@ ns.Auction.Weights = {
         { id = "ASSA", name = "Assassination", hitCap = 8,
             w = {
                 agi = 1, ap = 0.4, armor = 0.005, crit = 12.6, dps = 15, expertise = 1.9, haste = 8.5, hit = 9.25,
-                offhand = 2.353, sta = 0.1, str = 0.35,
+                offhand = 2.353, ranged = 1, sta = 0.1, str = 0.35,
             } },
         { id = "COMBAT", name = "Combat", hitCap = 8,
             w = {
                 agi = 1, ap = 0.35, armor = 0.005, crit = 11.9, dps = 15, expertise = 1.6, haste = 6.5, hit = 10,
-                offhand = 2.679, sta = 0.1, str = 0.35,
+                offhand = 2.679, ranged = 1, sta = 0.1, str = 0.35,
             } },
         { id = "SUB", name = "Subtlety", hitCap = 8,
             w = {
                 agi = 1, ap = 0.35, armor = 0.005, crit = 14, dps = 15, expertise = 1.6, haste = 6, hit = 9.25,
-                offhand = 1.643, sta = 0.1, str = 0.35,
+                offhand = 1.643, ranged = 1, sta = 0.1, str = 0.35,
             } },
     },
     PRIEST = {

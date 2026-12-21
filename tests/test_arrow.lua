@@ -15,6 +15,42 @@ check(math.abs(T.angle(0, 0, 100, 0, 0)) < 1e-9, "north while facing north: stra
 check(math.abs(T.angle(0, 0, 100, 0, pi / 2) + pi / 2) < 1e-9, "north while facing west: -pi/2")
 check(math.abs(T.toLeg(50, 30, { x = 0, y = 0 }, { x = 100, y = 0 }) - 30) < 1e-9, "beside a leg")
 check(math.abs(T.toLeg(-40, 30, { x = 0, y = 0 }, { x = 100, y = 0 }) - 50) < 1e-9, "before a leg's start")
+-- The way follows a player who runs beside the path: it meets the path ahead smoothly, never via a corner behind.
+do
+    local pts = { { x = 0, y = 0 }, { x = 100, y = 0 }, { x = 100, y = 100 } }
+    T.advancePath(pts, 40, 8)
+    local v = T.lead(40, 8)
+    check(v and v[1].y == 0 and v[1].x > 40 and v[1].x < 100, "off by 8: merges on the leg ahead, not at the corner")
+    check(math.abs(v[1].x - 60) < 1e-6, "8 yd off: merge 20 yd on (2.5 x offset)")
+    check(v[2] == pts[2] and v[3] == pts[3], "then the path itself")
+    v = T.lead(40, 0)
+    check(math.abs(v[1].x - 50) < 1e-6, "on the path: merge 10 yd on")
+    v = T.lead(95, 2)
+    check(v[1] == pts[2], "a sharp corner is never cut: the merge stops at it")
+    local bend = { { x = 0, y = 0 }, { x = 100, y = 0 }, { x = 200, y = 20 } }
+    T.advancePath(bend, 95, 2)
+    v = T.lead(95, 2)
+    check(v[1].x > 100 and v[1].y > 0, "a gentle bend: the merge runs round it")
+    local st = { { x = 0, y = 0 }, { x = 100, y = 0 }, straight = true }
+    T.advancePath(st, 40, 8)
+    check(T.lead(40, 8) == nil, "a guessed straight way: no merge")
+    local lift = { { x = 0, y = 0 }, { x = 50, y = 0, link = true }, { x = 50, y = 0 }, { x = 150, y = 0 } }
+    T.advancePath(lift, 50, 1)
+    v = T.lead(50, 1)
+    check(v and v[1].x >= 50 and v[2] ~= lift[2], "at a lift's top the merge is not its bottom")
+    check(T.lead(40, 200) == nil, "far off the path: none (a new path is asked for)")
+end
+-- The time left goes by the player's real speed: a mount, a buff or a faster race changes it, standing still keeps it.
+do
+    local f = T.trackSpeed
+    f(0, 0, nil, nil, 100, false)
+    check(math.abs(f(10, 0, 0, 0, 101, false) - 10) < 1e-9, "10 yd in a second: 10 yd/s")
+    check(math.abs(f(10, 0, 10, 0, 102, false) - 10) < 1e-9, "standing still keeps the speed")
+    check(math.abs(f(10, 500, 10, 0, 103, false) - 10) < 1e-9, "a jump (teleport) is not a speed")
+    local v = f(10, 514, 10, 500, 104, false)
+    check(v > 10 and v < 14, "faster now: eased toward it")
+    check(f(10, 514, 10, 514, 105, true) == nil, "mounted or dismounted: measured afresh")
+end
 -- A stop with an objective and a quest handed in at the same place: both named in the title.
 _G.C_QuestLog = { GetTitleForQuestID = function(id) return "Q" .. id end }
 ns.L.ARROW_DO, ns.L.ARROW_ALSO, ns.L.ARROW_TURNIN, ns.L.ARROW_MORE = "%s: %s", "%s | %s", "Hand in: %s", "%s +%d"

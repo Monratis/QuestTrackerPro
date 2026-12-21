@@ -23,7 +23,8 @@ local function instant(link)
 end
 
 -- Are our weights the ones scoring? Second: are they to be shown on items?
-function M.Active()
+-- (by the general choice, never by the one made in the auction lists: so is everything else in this file)
+local function active()
     local engine = A.Engine()
     local ours = engine ~= nil and engine.id == "qtp"
     return ours, ours and ns.InitDB().quests.scoreMarks ~= false
@@ -49,9 +50,11 @@ local function equipped()
     return out
 end
 
+function M.Active() return A.AsGlobal(active) end
+
 -- { score, pct (of an upgrade), empty, level (when it can only be worn later) } for an item of gear this character
 -- can use; false for anything else; nil while it cannot be read yet.
-function M.Check(link)
+local function judge(link)
     if type(link) ~= "string" or secret(link) or not M.Active() then return false end
     local said = known[link]
     if said ~= nil then return said end
@@ -90,11 +93,13 @@ function M.Check(link)
     return said
 end
 
+function M.Check(link) return A.AsGlobal(judge, link) end
+
 local used -- the scale and weights the lists were compared with when talents last changed
 
 local TALENT_EVENTS = { CHARACTER_POINTS_CHANGED = true, TRAIT_CONFIG_UPDATED = true, PLAYER_TALENT_UPDATE = true }
 
-local function scaleNow()
+local function generalScale()
     if not M.Active() then return nil end
     local scale, _, engine = A.Scale()
     if not scale then return nil end
@@ -102,6 +107,8 @@ local function scaleNow()
     local stamp = engine.stamp and engine.stamp(scale.id) or scale.id
     return (stamp:gsub("@%d+,", "@,"))
 end
+
+local function scaleNow() return A.AsGlobal(generalScale) end
 
 -- Gear, level, talents or the choice of scoring changed.
 function M.Forget()

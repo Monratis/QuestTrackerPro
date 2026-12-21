@@ -337,6 +337,13 @@ do
         return nil
     end
 
+    -- (quest rewards go by the general choice of scoring, not by the one made in the auction lists)
+    local function general(fn, ...)
+        local A = ns.Auction
+        if A and A.AsGlobal then return A.AsGlobal(fn, ...) end
+        return fn(...)
+    end
+
     -- Who scores (Auction/Score.lua): nil or "pawn" is Pawn's own upgrade check, else we compare by that scorer.
     local function scoringEngine()
         local A = ns.Auction
@@ -368,7 +375,7 @@ do
             CanDualWield and CanDualWield())
         if not delta or delta <= 0.001 then return nil end
         if base <= 0 then return nil, true end
-        return delta / base
+        return A.Percent(delta, base)
     end
 
     -- { pct = Pawn's best upgrade (0.15 = 15%), empty = fills an empty slot, gq = GearQuest marks it } or nil.
@@ -388,9 +395,9 @@ do
             return nil
         end
         local pct, empty, scale, existing, by
-        local engine, engineName = scoringEngine()
+        local engine, engineName = general(scoringEngine)
         if engine and engine ~= "pawn" then
-            pct, empty = scoredUpgrade(link)
+            pct, empty = general(scoredUpgrade, link)
             by = engineName
         elseif PawnGetItemData and PawnIsItemAnUpgrade then
             local item = call(PawnGetItemData, link)
@@ -590,6 +597,19 @@ do
         -- Kept only once the index (and its reverse links) is complete.
         if zone.unlocks then chainCache[id] = c end
         return c
+    end
+
+    -- How much more than its experience a quest is worth to this character (the route's "worth the walk", Route.lua):
+    -- 1 for an ordinary quest; QUEST_REWARD_BOOST when its own reward is a big upgrade (or a GearQuest pick),
+    -- QUEST_CHAIN_BOOST when a quest further on in its chain is one (this step is the way there). Important quests
+    -- (attunements, key chains) are never left out by the route: they are asked about apart (C.isImportant).
+    local QUEST_REWARD_BOOST, QUEST_CHAIN_BOOST = 4, 3
+    function C.questValue(id)
+        local best = C.bestUpgrade(id)
+        if best and (C.upgradeBig(best) or best.gq) then return QUEST_REWARD_BOOST end
+        local c = C.chain(id)
+        if c.best and (C.upgradeBig(c.best) or c.best.gq) then return QUEST_CHAIN_BOOST end
+        return 1
     end
 
     function C.forgetChains()

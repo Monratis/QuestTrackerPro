@@ -93,5 +93,12 @@ _G.QuestTrackerProDB.quests.easyTank = true
 ns.db = nil
 check(ns.InitDB().quests.easyTank == true, "Dungeon Map switched on again stays on")
 
+-- Quest givers Wowhead lists and the database lacks: used only while the database names nobody.
+check(ns.FixQuestField(98913, "startedBy", nil)[1][1] == 263569, "giver filled in when missing")
+check(ns.FixQuestField(98913, "finishedBy", {})[1][1] == 263569, "turn-in filled in for an empty table")
+check(ns.FixQuestField(96351, "finishedBy", nil)[1][1] == 264797, "other NPC for the turn-in")
+local own = { { 123 } }
+check(ns.FixQuestField(98913, "startedBy", own) == own, "the database's own giver stays")
+check(ns.FixQuestField(5, "startedBy", nil) == nil, "other quests untouched")
 print(("Quest Fix Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

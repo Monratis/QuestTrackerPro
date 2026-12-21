@@ -259,6 +259,7 @@ function UI.Scroll(parent)
     local function range() return math.max(0, height - view()) end
     local function scrollTo(v)
         v = math.max(0, math.min(range(), v))
+        if f.UpdateScrollChildRect then f:UpdateScrollChildRect() end
         f:SetVerticalScroll(v)
         local h, r = view(), range()
         if r <= 0 then return end

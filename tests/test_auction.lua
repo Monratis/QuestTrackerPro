@@ -333,8 +333,8 @@ do
         worst = math.max(worst, misses)
     end
 end
-check(result and result.job.unread == 101 and worst > 0 and worst <= 10,
-    "unknown items are asked for at most ten a frame, got " .. worst)
+check(result and result.job.unread == 101 and worst > 0 and worst <= 50,
+    "unknown items are asked for at most fifty a frame, got " .. worst)
 _G.C_Item.GetItemInfo = known
 
 -- An item the server never answers for is waited for twice, then left out at once
@@ -419,7 +419,20 @@ check(not mine[500], "ordinary bags are not listed for a hunter either")
 check(mine[501] and mine[501].delta == 2.5, "better arrows for a hunter with a bow")
 check(mine[506] and mine[506].delta == 12, "quiver for a hunter with a bow")
 check(not mine[502], "no bullets for a bow")
+check(A.WornFor(mine[501], result.job.worn).itemID == 504, "arrows are measured against the worn ones")
+check(A.WornFor(mine[506], result.job.worn) == nil, "no quiver carried: nothing worn")
+-- the ammo slot gives an id but no link
+local linkOf, ammoLink = _G.GetInventoryItemLink, worn[0]
+worn[0] = nil
+_G.GetInventoryItemID = function(_, slot) return slot == 0 and 504 or nil end
+mine = extras()
+check(mine[501] and mine[501].delta == 2.5 and mine[501].pct == 0.5, "ammo read by its id")
+_G.GetInventoryItemID, worn[0] = nil, ammoLink
+check(linkOf == _G.GetInventoryItemLink)
+-- a thrown weapon is never a hunter's ranged upgrade
+check(A.Compare({ invType = "INVTYPE_THROWN", score = 99, itemID = 1 }, {}, false) == nil, "no thrown for a hunter")
 _G.UnitClass = function() return "Rogue", "ROGUE" end
+check(A.Compare({ invType = "INVTYPE_THROWN", score = 99, itemID = 1 }, {}, false) == 99, "thrown for a rogue")
 worn[18], worn[0], worn[31] = nil, nil, nil
 _G.C_TooltipInfo, _G.C_Container = nil, nil
 
@@ -753,6 +766,20 @@ check(A.Engine().id == "qtp" and forgotten == 1 and A.HasScoringAddon(), "pickin
 A.SetEngine("")
 check(A.Engine().id == "pawn", "automatic takes Pawn first")
 
+-- A choice made in the auction lists is theirs alone: the general one, and what goes by it, stays.
+do
+    local rescored
+    local shared = A.Shared
+    A.Shared = { Rescore = function(name) rescored = name end }
+    A.SetListEngine("qtp")
+    check(A.Engine().id == "qtp" and A.AsGlobal(A.Engine).id == "pawn" and A.Settings().engine == "",
+        "the lists score by ours, everything else as before")
+    check(rescored == A.Engine().name, "and the list is worked out again, saying by whom")
+    check(A.Marks == nil or not A.Marks.Active(), "no marks of ours because of the lists' choice")
+    A.Settings().ahEngine, A.Shared = nil, shared
+    check(A.Engine().id == "pawn", "without a choice of their own the lists follow the general one")
+end
+
 -- A weapon in the off hand: its damage counts for less there.
 _G.UnitClass = function() return "Rogue", "ROGUE" end
 _G.PawnGetAllScalesEx = nil
@@ -799,6 +826,13 @@ _G.PawnGetAllScalesEx = pawnScales
 for class, specs in pairs(A.Weights) do
     for _, spec in ipairs(specs) do
         check((spec.w.sta or 0) > 0, class .. " " .. spec.id .. " has its weights")
+    end
+end
+
+-- Melee damage weights never stand in for ranged ones.
+for _, class in ipairs({ "WARRIOR", "ROGUE", "HUNTER", "PRIEST", "MAGE", "WARLOCK" }) do
+    for _, spec in ipairs(A.Weights[class]) do
+        check(spec.w.ranged, "a ranged weight for " .. class .. " " .. spec.id)
     end
 end
 

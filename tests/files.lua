@@ -34,6 +34,10 @@ return function(root)
                 for _, chunk in ipairs(chunks) do chunk(...) end
             end
         end
+        -- Core/Conflicts.lua needs Monra - Libraries, which the game loads first
+        if name == "Conflicts.lua" and env == nil and not _G.MonraConflicts then
+            assert(loadfile(root .. "/../MonraLibraries/Libs/MonraConflicts.lua"))()
+        end
         local path = byName[name]
         if not path then return nil, name .. ": not in QuestTrackerPro.toc" end
         return load1(path, mode, env)

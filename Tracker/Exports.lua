@@ -44,6 +44,8 @@ ns.QT = {
     abandon = function(id) return C.abandonQuest(id) end,
     nextOf = function(id) return C.nextOf and C.nextOf(id) or {} end,
     isImportant = function(...) return C.isImportant(...) end,
+    -- A multiplier for what a quest is worth (a big upgrade as its reward, or further on in its chain): 1 or more.
+    questValue = function(id) return C.questValue and C.questValue(id) or 1 end,
     buyPrice = function(...) return C.buyPrice(...) end,
     -- The side of the tracker with more room (the item tab, tooltips and the arrow's panel all take it).
     sideFor = function() return C.tipSideFor(nil, C.frame) end,

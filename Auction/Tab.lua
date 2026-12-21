@@ -1,4 +1,4 @@
--- Quest Tracker Pro, auction upgrades: the "QTP Upgrades" tab of the auction window. Off unless switched on in the
+-- Quest Tracker Pro, auction upgrades: the "QB Upgrades" tab of the auction window. Off unless switched on in the
 -- options; while off, or without a price source and a scoring addon, nothing here is created or listens.
 local _, ns = ...
 local L = ns.L
@@ -421,14 +421,18 @@ end
 -- show and what to do about it. Hidden while there are items.
 local showEverything -- (defined with the controls)
 local refreshPrices, draw, openBuy, rebuild
+local dots = 0
+local buying = false -- the tab is being opened to buy something
 
 local function notice()
     local n = frame.notice
     if scanning then
-        n.Say(L.AU_SCANNING, L.AU_SCAN_WAIT, scanned)
+        local status = A.Scan and A.Scan.Status and A.Scan.Status()
+        n.Say(L.AU_SCANNING, status and status .. "\n\n" .. L.AU_SCAN_WAIT or L.AU_SCAN_WAIT, scanned)
     elseif job and not (found and #slotItems > 0) then
         local scoring = job.scoring and job.total > 0
-        n.Say(L.AU_SEARCH_TITLE, scoring and L.AU_SEARCHING:format(job.done, job.total) or L.AU_READING,
+        local rescoring = A.Shared.rescoring
+        n.Say(rescoring and L.AU_RESCORE:format(rescoring) or L.AU_SEARCH_TITLE, scoring and L.AU_SEARCHING:format(job.done, job.total) or L.AU_READING,
             scoring and job.done / job.total or 0)
     elseif problem then
         n.Say(L.AU_ERR_TITLE, L["AU_ERR_" .. problem:upper()], nil,
@@ -441,6 +445,9 @@ local function notice()
     else
         n:Hide()
     end
+    -- (the button's dots move with every second of the scan)
+    dots = scanning and dots % 3 + 1 or 0
+    frame.refresh.label:SetText(scanning and L.AU_SCAN_BUTTON:format(("."):rep(dots)) or L.AU_REFRESH)
     frame.refresh.SetOn(not scanning, L.AU_SCANNING)
 end
 
@@ -1366,7 +1373,7 @@ local function build()
     end, function(value)
         local current = A.Engine()
         if current and current.id == value then return end
-        A.SetEngine(value)
+        A.SetListEngine(value)
         refreshControls()
     end)
     engine:SetPoint("TOPLEFT", 10, -9)
@@ -1381,8 +1388,7 @@ local function build()
     end, function(value)
         local current, _, e = A.Scale()
         if current and current.id == value then return end
-        if e then s.scale[e.id] = value end
-        A.EngineChanged()
+        if e then A.SetListScale(e.id, value) end
     end)
 
     local function filter(key, value)
@@ -1596,6 +1602,8 @@ local function build()
         refreshControls()
         A.Shared.Open()
         rebuild()
+        -- (not on the way to a buy: the scan would get in the way of its search)
+        if not buying and A.ScanOnOpen then A.ScanOnOpen() end
     end)
     frame:SetScript("OnHide", function()
         closeDropdown()
@@ -1611,7 +1619,7 @@ end
 ---------------------------------------------------------------------------
 -- The auction window exists only after it was opened once; Auctionator brings the tab library.
 -- Without an addon the tab needs, it says which and where to get it. Auctionator brings the library that makes
--- tabs: without it the notice has a button of its own under the auction window.
+-- tabs: without it we put a tab of our own in the auction window's row.
 local function buildMissing()
     local t = ns.Theme.Resolve()
     local page = CreateFrame("Frame", nil, AuctionHouseFrame)
@@ -1629,11 +1637,19 @@ local function buildMissing()
     return page
 end
 
+-- The tab's name in the colour of the player's class. (A colour code, so that it stays whoever paints the tab.)
+local function tabName()
+    local class = UnitClass and select(2, UnitClass("player"))
+    local colour = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    if not (colour and colour.colorStr) then return L.AU_TAB end
+    return "|c" .. colour.colorStr .. L.AU_TAB .. "|r"
+end
+
 local function ownButton(page)
     local b = CreateFrame("Button", nil, AuctionHouseFrame, "UIPanelButtonTemplate")
     b:SetSize(130, 24)
     b:SetPoint("TOPRIGHT", AuctionHouseFrame, "BOTTOMRIGHT", -8, -2)
-    b:SetText(L.AU_TAB)
+    b:SetText(tabName())
     b:SetScript("OnClick", function() page:SetShown(not page:IsShown()) end)
     -- (another page of the auction window: out of its way)
     if hooksecurefunc and AuctionHouseFrame.SetDisplayMode then
@@ -1643,7 +1659,91 @@ local function ownButton(page)
     return b
 end
 
-local missing, own -- the notice, and its button where there is no tab library
+-- The tab furthest right on the row of `last`: another addon may have put its own there already.
+local function rowEnd(house, last, ours)
+    local top, left, right = last:GetTop(), last:GetLeft(), last:GetRight()
+    local best = last
+    if not (top and left and right) then return best end
+    local function look(parent, depth)
+        for _, child in ipairs({ parent:GetChildren() }) do
+            if child ~= ours and not (child.IsForbidden and child:IsForbidden()) and child:IsShown() then
+                local t, l, r = child:GetTop(), child:GetLeft(), child:GetRight()
+                if child:GetObjectType() == "Button" and t and l and r and math.abs(t - top) < 6
+                    and l > left and r > right and r - l < 200 then
+                    best, right = child, r
+                end
+                if depth > 1 then look(child, depth - 1) end
+            end
+        end
+    end
+    look(house, 2)
+    return best
+end
+
+local selectOwn -- opens our page from our own tab or button
+
+-- Where there is no tab library: a tab with the game's own art in the auction window's row, so it looks like its
+-- neighbours in any interface. A window without that row gets a button.
+local function ownTab(page)
+    local house = AuctionHouseFrame
+    local tabs = house.Tabs
+    if not (tabs and #tabs > 0 and house.SetDisplayMode and PanelTemplates_TabResize) then
+        selectOwn = function() page:Show() end
+        return ownButton(page)
+    end
+    local natives = {}
+    for i, native in ipairs(tabs) do natives[i] = native end
+    local tab = CreateFrame("Button", "QuestTrackerProAHTab", house, "AuctionHouseFrameDisplayModeTabTemplate")
+    tab:SetText(tabName())
+    PanelTemplates_TabResize(tab, 20, nil, 70)
+    PanelTemplates_DeselectTab(tab)
+    -- On the window's list of tabs, like the game's own: interface addons that dress whatever is on it find ours too.
+    if tabs[#tabs] ~= tab then tabs[#tabs + 1] = tab end
+    ns.Theme.SkinTab(tab)
+
+    local function place()
+        local last = natives[#natives]
+        -- (as far from its neighbour as the window's own tabs are from each other)
+        local gap = 3
+        if natives[2] then
+            local _, _, relativePoint, x = natives[2]:GetPoint(1)
+            if type(relativePoint) == "string" and relativePoint:find("RIGHT") and type(x) == "number" then gap = x end
+        end
+        local after = rowEnd(house, last, tab)
+        tab:ClearAllPoints()
+        -- (a tab that hangs on ours cannot be hung on)
+        if not pcall(tab.SetPoint, tab, "LEFT", after, "RIGHT", gap, 0) then
+            tab:SetPoint("LEFT", last, "RIGHT", gap, 0)
+        end
+    end
+
+    local function deselect()
+        page:Hide()
+        PanelTemplates_DeselectTab(tab)
+        ns.Theme.SetTabSelection(tab, false)
+    end
+
+    selectOwn = function()
+        -- (no page of the game's: any of its tabs turns back to it)
+        house:SetDisplayMode({})
+        house.displayMode = nil
+        for _, native in ipairs(natives) do PanelTemplates_DeselectTab(native) end
+        PanelTemplates_SelectTab(tab)
+        ns.Theme.SetTabSelection(tab, true)
+        if house.SetTitle then house:SetTitle(tabName()) end
+        page:Show()
+    end
+    tab:SetScript("OnClick", function()
+        if PlaySound and SOUNDKIT then PlaySound(SOUNDKIT.IG_CHARACTER_INFO_TAB) end
+        selectOwn()
+    end)
+    if hooksecurefunc then hooksecurefunc(house, "SetDisplayMode", deselect) end
+    house:HookScript("OnHide", deselect)
+    place()
+    return tab, place
+end
+
+local missing, own, placeOwn -- the notice, our own tab where there is no tab library, and what puts it in its place
 
 local function addTab()
     if not A.TabOn() or not AuctionHouseFrame then return end
@@ -1652,21 +1752,26 @@ local function addTab()
         if A.Available() then
             build()
             if lib then
-                lib:CreateTab(TAB_ID, frame, L.AU_TAB, L.AU_TAB)
+                lib:CreateTab(TAB_ID, frame, tabName(), tabName())
             else
                 -- (only Auctionator brings the tab library)
-                own = ownButton(frame)
+                own, placeOwn = ownTab(frame)
             end
         else
             missing = buildMissing()
             if lib then
-                lib:CreateTab(TAB_ID, missing, L.AU_TAB, L.AU_TAB)
+                lib:CreateTab(TAB_ID, missing, tabName(), tabName())
             else
-                own = ownButton(missing)
+                own, placeOwn = ownTab(missing)
             end
         end
     end
-    if own then own:Show() else lib:GetButton(TAB_ID):Show() end
+    if own then
+        own:Show()
+        if placeOwn then placeOwn() end
+    else
+        lib:GetButton(TAB_ID):Show()
+    end
 end
 
 -- The switch is on: the tab stands there, with the list or with what the list misses.
@@ -1713,7 +1818,9 @@ function A.BuyHere(item)
         ns.say(L.AU_BUY_WAIT)
         return true
     end
-    if own then frame:Show() else lib:SetSelected(TAB_ID) end
+    buying = true
+    if own then selectOwn() else lib:SetSelected(TAB_ID) end
+    buying = false
     if not frame:IsVisible() then return false end
     openBuy(item)
     return true

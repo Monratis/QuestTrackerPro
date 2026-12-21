@@ -59,7 +59,7 @@ Every runtime `.lua` file is listed in `QuestTrackerPro.toc` order within its fo
 | `Quests/MapLayer.lua` | `ns.MapLayer` (`world`, `mini`), `ns.MapDot`. Pooled WorldMap (Blizzard + OpenMap stitched) and Minimap overlay framework used by givers, party, objectives, route, and gathering layers. |
 | `Quests/QuestGivers.lua` | `ns.QG_Refresh`, `ns.QG_FollowUps`, `ns.QG_IsEscortQuest`, `ns.QG_EscortGiver`, `ns.QG_IsProfession`. Frame-budgeted scan of QuestieDB for takeable `!` quest givers on map/minimap. |
 | `Quests/PartyMap.lua` | `ns.PartyMap_Refresh`. Draws party members' unfinished quest objectives on WorldMap and Minimap. |
-| `Quests/Together.lua` | `ns.Together`. Party members in the player's zone: marks shared log entries (`e.together`) for the tracker's `together` section and for `Route.lua`. |
+| `Quests/Together.lua` | `ns.Together`. Party members in the player's zone: marks shared log entries (`e.together`) for the party lines on the usual quest cards (share a quest a member lacks, offers under the quests here) and for `Route.lua`. |
 | `Quests/ObjectiveMap.lua` | `ns.ObjectiveMap_Refresh`. Draws player's unfinished quest objective spawns and complete `?` turn-in pins. |
 | `Quests/Gathering.lua` | `ns.Gather_Refresh`. Displays Herbalism/Mining spawn nodes from `QuestTrackerProNodes`, `Mastercraft` (read-only), and `GatherMate2_Data` without covering Blizzard's Find Herbs/Minerals yellow dots. |
 
@@ -141,13 +141,14 @@ Every runtime `.lua` file is listed in `QuestTrackerPro.toc` order within its fo
 | `Auction/Marks.lua` | Score and upgrade % in item tooltips and arrows on the game's and bag addons' item buttons (`QuestTrackerProAPI` `IsUpgrade` for addons that draw their own), while the QTP scale is in use. |
 | `Auction/Finder.lua` | Time-sliced AH item evaluator (full speed when UI visible, throttled in background, paused in combat). Gear in the bags that can be worn raises the bar (`worn[slot].bag`); a fishing pole is no weapon to beat. With a two-hander worn, main hand + off hand sets are listed (`item.partner`, `A.Cost`), and rogue dagger conflicts are marked (`item.note`). |
 | `Auction/Sources.lua` | Adapts `AucAdvanced` (Auctioneer) and `TSM_API` into Auctionator-like database views when `Auctionator` is absent. |
-| `Auction/Scan.lua` | `A.Scan`. Own full scan (`ReplicateItems`, once per 15 min) for players without an auction addon or without prices; gear only, per realm and faction in `QuestTrackerProNodes.ahScan`. |
+| `Auction/Scan.lua` | `A.Scan`. Own full scan (`ReplicateItems`, no client cooldown: whole list at most every 15 min, page-by-page browse in between or when refused; `Scan.Status()` says what a running scan does) for players without an auction addon or without prices; gear only, per realm and faction in `QuestTrackerProNodes.ahScan`. |
 | `Auction/Shared.lua` | `A.Shared`. Single background search job shared by `Tab.lua`, `UpgradeWindow.lua`, and `LevelUp.lua` (also pre-scans `level + 1` upgrades via `AheadFor`). |
-| `Auction/Tab.lua` | Adds the `"QTP Upgrades"` tab to the Auction House frame. |
+| `Auction/Tab.lua` | Adds the `"QB Upgrades"` tab to the Auction House frame. |
 | `Auction/UpgradeWindow.lua` | `ns.UpgradeWindow`. Standalone 3-tab window (`slots`, `dungeons`, `trainer`) opened via the tracker title-bar arrow (`UpArrow`) or `QuestTrackerProUpgradeToggle` keybind. |
 | `Trainer/TrainerSpells.lua` | `ns.Trainer`. Merges `Data/TrainerData.lua` with live trainer scans (`db.trainer.services`) and player spellbook. |
 | `Trainer/TrainerPage.lua` | `ns.TrainerPage`. Renders rows, tooltips, and click handlers for the Upgrade Window's Trainer tab. |
 | `Trainer/SpellBookPanel.lua` | `ns.SpellBookPanel`. The Spells page on its own, pinned to the right of the game's spellbook (`quests.spellBookPanel`). |
+| `Trainer/TalentPlan.lua` | `ns.TalentPlan`. Plan button on the game's talent window (`PlayerSpellsFrame.TalentsFrame`): plan mode overlays the real talent buttons (click plans a point, right-click removes), badges show the order, a panel beside the window edits order/presets, `Learn`/auto-learn spends free points in plan order via `C_Traits.PurchaseRank` + `CommitConfig`. Forever rules: 5 points a row, one full prerequisite, first talent at level 10 minus the legacy Talented rank. `Recent()`/`Next()` feed the level-up card (`Levelling/LevelUp.lua`: what was learned by itself, or what comes next). Presets per class in `quests.talentPlans`; switches `quests.talentPlan` (off removes it) and `quests.talentAutoLearn`. |
 
 ---
 

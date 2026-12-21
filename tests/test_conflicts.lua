@@ -480,11 +480,9 @@ local function setupAddon(preDB)
         assert(chunk, err)
         chunk("QuestTrackerPro", ns)
     end
-    -- The shared window, first in the .toc.
-    do
-        local chunk, err = loadfile(ROOT .. "/libs/MonraConflictCenter.lua")
-        assert(chunk, err)
-        chunk("QuestTrackerPro", ns)
+    -- Monra - Libraries, which the game loads first.
+    for _, lib in ipairs({ "MonraConflictCenter", "MonraConflicts" }) do
+        assert(loadfile(ROOT .. "/../MonraLibraries/Libs/" .. lib .. ".lua"))("MonraLibraries", {})
     end
     load("Locales.lua")
     load("Core.lua")
@@ -655,11 +653,11 @@ _G.MonraBagSystemAPI = mbsApi(true, true)
 state.said = {}
 local notes = ns.Conflicts.NewNotes()
 check(#notes == 2 and notes[1]:find("Monra - EasyBags", 1, true) ~= nil, "First hand-over: two notes")
-check(type(db.conflictNotice) == "string" and db.conflictNotice:find("vendor.autoSell>MonraBagSystem", 1, true) ~= nil,
+check(type(db.conflictTold) == "table" and db.conflictTold["vendor.autoSell>MonraBagSystem"] == true,
     "Signature stored in QuestTrackerProDB")
 check(#ns.Conflicts.NewNotes() == 0, "Same session: not repeated")
 check(#state.said == 0, "No chat line of our own")
-db.conflictNotice = nil
+db.conflictTold = nil
 ns = setupAddon(db) -- next login, same character, nothing told yet
 _G.MonraBagSystemAPI = mbsApi(true, true)
 state.said = {}
@@ -694,7 +692,7 @@ _G.SlashCmdList.QUESTTRACKERPRO("conflicts list")
 check(saidCount(ns.L.CF_LIST_UNDECIDED) == 1, "/qb conflicts list: says a choice is open")
 
 -- 4b. The player leaves auto sell to EllesmereUI: ours off, reported with auto = false.
-ns.Conflicts.Choose("autoSell_euiqol", "other", true)
+ns.Conflicts.Choose("autoSell_euiqol", "them", true)
 check(ns.Conflicts.Yields("autoSell") == true and ns.InitDB().quests.autoSellJunk == false, "Left to EllesmereUI: ours off")
 sell = findEntry(api.GetHandledConflicts(), "vendor.autoSell")
 check(sell and sell.owner == "EllesmereUIQoL" and sell.off == "QuestTrackerPro" and sell.auto == false,
@@ -704,21 +702,21 @@ visitVendor()
 check(#state.sold == 0 and state.repairs == 1, "Left to EllesmereUI: no sale by us, repair still ours")
 
 -- 4c. The player picks us for repair: their switch goes off, given back when the choice changes.
-ns.Conflicts.Choose("autoRepair_euiqol", "monra", true)
+ns.Conflicts.Choose("autoRepair_euiqol", "us", true)
 check(_G.EllesmereUIDB.autoRepair == false, "Picked us: EllesmereUI auto repair switched off")
 repair = findEntry(api.GetHandledConflicts(), "vendor.autoRepair")
 check(repair and repair.owner == "QuestTrackerPro" and repair.off == "EllesmereUIQoL" and repair.auto == false,
     "Picked us: reported, their copy off")
-ns.Conflicts.Choose("autoRepair_euiqol", "other", true)
+ns.Conflicts.Choose("autoRepair_euiqol", "them", true)
 check(_G.EllesmereUIDB.autoRepair == true, "Picked them again: their switch is back on")
 
 -- 4c2. Its own level-up toast: picking us switches it off (and takes it down at once), picking them gives it back.
 local applied = 0
 _G.EllesmereUI = { _applyLevelUpToast = function() applied = applied + 1 end }
-ns.Conflicts.Choose("levelUp_euiqol", "monra", true)
+ns.Conflicts.Choose("levelUp_euiqol", "us", true)
 check(_G.EllesmereUIDB.levelUpToast == false and applied == 1, "Picked us: EllesmereUI's level-up toast off")
 check(ns.Conflicts.Yields("levelUp") == false, "Picked us: our card shows")
-ns.Conflicts.Choose("levelUp_euiqol", "other", true)
+ns.Conflicts.Choose("levelUp_euiqol", "them", true)
 check(_G.EllesmereUIDB.levelUpToast == nil and applied == 2, "Picked them: their toast is back")
 check(ns.Conflicts.Yields("levelUp") == true, "Picked them: our card stays away")
 _G.EllesmereUI = nil
@@ -739,13 +737,13 @@ ns = setupAddon({ setupDone = true })
 api = _G.QuestTrackerProAPI
 check(ns.Conflicts.Undecided() == 2, "Leatrix Plus: quests and repair asked, sale (off there) not")
 state.said = {}
-ns.Conflicts.Choose("autoRepair_leatrix", "monra", true)
+ns.Conflicts.Choose("autoRepair_leatrix", "us", true)
 check(_G.LeaPlusDB.AutoRepairGear == "On", "Leatrix Plus setting never written")
 check(saidCount("Leatrix Plus") == 1, "Picked us: told to switch it off in Leatrix Plus")
 check(findEntry(api.GetHandledConflicts(), "vendor.autoRepair") == nil, "Still on there: not reported as handled")
 _G.LeaPlusDB.AutoRepairGear = "Off"
 check(findEntry(api.GetHandledConflicts(), "vendor.autoRepair", "QuestTrackerPro") ~= nil, "Switched off there: handled")
-ns.Conflicts.Choose("autoQuest_leatrix", "other", true)
+ns.Conflicts.Choose("autoQuest_leatrix", "them", true)
 list = api.GetHandledConflicts()
 check(findEntry(list, "quest.autoAccept", "Leatrix_Plus") and findEntry(list, "quest.autoTurnIn", "Leatrix_Plus"),
     "One Leatrix switch: two entries (accept and turn in)")
@@ -758,13 +756,13 @@ ns = setupAddon({ setupDone = true })
 check(ns.InitDB().quests.enabled == true and ns.Conflicts.Yields("tracker") == false, "Kaliel's Tracker: our tracker stays on")
 check(#state.disabled == 0, "Kaliel's Tracker: nothing disabled before a choice")
 check(ns.Conflicts.Undecided() == 1, "Kaliel's Tracker: asked once")
-ns.Conflicts.Choose("tracker_kt", "monra", true)
+ns.Conflicts.Choose("tracker_kt", "us", true)
 check(state.disabled[1] == "!KalielsTracker@Tester", "Picked us: Kaliel's Tracker disabled for this character")
-check(ns.InitDB().conflicts.tracker_kt == "monra", "Choice kept: still running at the next login, it is turned off again")
+check(ns.InitDB().conflicts.tracker_kt == "us", "Choice kept: still running at the next login, it is turned off again")
 state.disabled = {}
 ns.Conflicts.Apply()
 check(state.disabled[1] == "!KalielsTracker@Tester", "Next login, Kaliel's Tracker still loaded: off again")
-ns.Conflicts.Choose("tracker_kt", "other", true)
+ns.Conflicts.Choose("tracker_kt", "them", true)
 check(ns.InitDB().quests.enabled == false and findEntry(_G.QuestTrackerProAPI.GetHandledConflicts(), "quest.tracker", "!KalielsTracker"),
     "Picked Kaliel's Tracker: our tracker off, reported")
 
@@ -778,7 +776,7 @@ check(ns.Conflicts.Undecided() == 1, "EllesmereUI Quest Tracker without settings
 check(#state.disabled == 0, "EllesmereUI Quest Tracker: nothing disabled before a choice")
 local realGUID = _G.UnitGUID
 _G.UnitGUID = function(u) if u == "player" then return "Player-1-00000001" end end
-ns.Conflicts.Choose("tracker_eui", "monra", true)
+ns.Conflicts.Choose("tracker_eui", "us", true)
 _G.UnitGUID = realGUID
 check(state.disabled[1] == "EllesmereUIQuestTracker@Player-1-00000001",
     "Picked us: the EllesmereUI Quest Tracker module off for this character, named by GUID as the game's list does")
@@ -827,8 +825,8 @@ check(type(prov.Rows) == "function" and type(prov.Choose) == "function" and type
 check(#prov.Rows() == 0, "Standalone: no rows")
 _G.MonraBagSystemAPI = mbsApi(true, true)
 local rows = prov.Rows()
-local r = rowOf(rows, "vendor.autoSell")
-check(r and r.auto == true and r.us == "Monra - Quest Buddy" and r.them == "Monra - EasyBags" and r.label == ns.L.CF_AUTO_SELL
+local r = rowOf(rows, "vendor.autoSell>QuestTrackerPro")
+check(r and r.auto == true and r.off == "Monra - Quest Buddy" and r.owner == "Monra - EasyBags" and r.label == ns.L.CF_AUTO_SELL
     and type(r.note) == "string" and r.note ~= "", "MBS hand-over: automatic row with a note")
 _G.MonraBagSystemAPI = nil
 
@@ -848,9 +846,9 @@ r = rowOf(rows, "tooltips")
 check(r and r.choice == "them", "Saved pick 'other' shown as 'them'")
 check(rowOf(rows, "announce") == nil, "Questie's side off and not picked: no row")
 check(prov.Choose("tracker", "us") == true, "Picking us for the tracker: reload needed")
-check(qprofile.trackerEnabled == false and qprofile.QuestTrackerProOff and qprofile.QuestTrackerProOff.tracker == true,
+check(qprofile.trackerEnabled == false and qprofile.QuestTrackerProOff and qprofile.QuestTrackerProOff.tracker.value == true,
     "Questie's tracker switched off, its old value kept")
-check(db.conflicts.tracker == "monra" and rowOf(prov.Rows(), "tracker").choice == "us", "Saved as 'monra', shown as 'us'")
+check(db.conflicts.tracker == "us" and rowOf(prov.Rows(), "tracker").choice == "us", "Saved and shown as 'us'")
 check(prov.Choose("tracker", "them") == true and qprofile.trackerEnabled == true and db.quests.enabled == false,
     "Picking Questie: its tracker back, ours off, reload needed")
 check(prov.Choose("tracker", nil) == false and db.conflicts.tracker == nil and db.quests.enabled == true,
@@ -881,7 +879,7 @@ check(trackerRow and trackerRow.us.label:GetText() == "Monra - Quest Buddy"
 check(db.conflictsAsked and db.conflictsAsked.tracker == true, "Center showed the row: marked asked")
 check(not frame.reload:IsShown(), "No reload button before a choice")
 trackerRow.us:FireScript("OnClick")
-check(db.conflicts.tracker == "monra" and qprofile.trackerEnabled == false, "Click on our side: picked, Questie's tracker off")
+check(db.conflicts.tracker == "us" and qprofile.trackerEnabled == false, "Click on our side: picked, Questie's tracker off")
 check(center.needReload == true and frame.reload:IsShown(), "Reload button shown")
 frame.reload:FireScript("OnClick")
 check(state.reloaded == true, "Reload button reloads")
@@ -894,7 +892,7 @@ _G.MonraBagSystemAPI = mbsApi(true, false)
 check(providerOf(_G.MonraConflictCenter).Busy() == true, "Busy while the setup guide is pending")
 fireEvent("PLAYER_ENTERING_WORLD")
 check(_G.MonraConflictCenterFrame == nil, "Setup guide pending: no question at login")
-check(#state.chat == 0 and db.conflictNotice == nil, "Setup guide pending: no chat line, notes not used up")
+check(#state.chat == 0 and next(db.conflictTold or {}) == nil, "Setup guide pending: no chat line, notes not used up")
 check(rowOf(providerOf(_G.MonraConflictCenter).Rows(), "tracker").asked == false, "Rows report the real asked mark")
 db.setupDone = true
 check(providerOf(_G.MonraConflictCenter).Busy() == false, "Not busy once the guide is done")
@@ -932,10 +930,10 @@ LOADED["Mastercraft"] = true
 _G.MastercraftDB = { settings = { nodesWhen = "always" } }
 ns = setupAddon({ setupDone = true })
 check(ns.Conflicts.Yields("gather") == true, "Mastercraft shows nodes, undecided: we yield")
-ns.Conflicts.Choose("gather_mastercraft", "monra", true)
+ns.Conflicts.Choose("gather_mastercraft", "us", true)
 check(_G.MastercraftDB.settings.nodesWhen == "never", "Picked us: Mastercraft's nodes off")
 check(ns.Conflicts.Yields("gather") == false, "Picked us: we draw them")
-ns.Conflicts.Choose("gather_mastercraft", "other", true)
+ns.Conflicts.Choose("gather_mastercraft", "them", true)
 check(_G.MastercraftDB.settings.nodesWhen == "always", "Picked Mastercraft: its own setting given back")
 check(ns.Conflicts.Yields("gather") == true, "Picked Mastercraft: we yield")
 
@@ -950,10 +948,10 @@ _G.LibStub = function(name)
 end
 ns = setupAddon({ setupDone = true })
 check(ns.Conflicts.Yields("gather") == true, "GatherMate2 shows nodes, undecided: we yield")
-ns.Conflicts.Choose("gather_gathermate", "monra", true)
+ns.Conflicts.Choose("gather_gathermate", "us", true)
 check(gmProfile.showMinimap == false and gmProfile.showWorldMap == false, "Picked us: GatherMate2's icons off")
 check(#gmMessages > 0, "Picked us: GatherMate2 told to draw again")
-ns.Conflicts.Choose("gather_gathermate", "other", true)
+ns.Conflicts.Choose("gather_gathermate", "them", true)
 check(gmProfile.showMinimap == true and gmProfile.showWorldMap == false, "Picked GatherMate2: minimap on, world map as it was")
 _G.LibStub = oldStub
 resetExternal()
@@ -966,14 +964,48 @@ ns = setupAddon({ setupDone = true })
 local engine
 ns.Auction = { SetEngine = function(id) engine = id end }
 check(not ns.Conflicts.Mine("ahScan") and not ns.Conflicts.Yields("ahScan"), "not picked: nothing changes")
-ns.Conflicts.Choose("upgradeTip_pawn", "monra", true)
+ns.Conflicts.Choose("upgradeTip_pawn", "us", true)
 check(_G.PawnCommon.ShowUpgradesOnTooltips == false and engine == "qtp", "picked us: Pawn's advice off, our weights")
-ns.Conflicts.Choose("upgradeTip_pawn", "other", true)
+ns.Conflicts.Choose("upgradeTip_pawn", "them", true)
 check(_G.PawnCommon.ShowUpgradesOnTooltips == true, "picked Pawn: its advice back")
-ns.Conflicts.Choose("ahScan_auctionator", "monra", true)
+ns.Conflicts.Choose("ahScan_auctionator", "us", true)
 check(ns.Conflicts.Mine("ahScan") and _G.AUCTIONATOR_CONFIG.autoscan_2 == false, "picked us: Auctionator's autoscan off")
-ns.Conflicts.Choose("ahScan_auctionator", "other", true)
+ns.Conflicts.Choose("ahScan_auctionator", "them", true)
 check(not ns.Conflicts.Mine("ahScan") and _G.AUCTIONATOR_CONFIG.autoscan_2 == true, "picked Auctionator: as before")
+resetExternal()
+
+-- GearQuest: its guide arrow, and its tooltip score and bag arrows beside our own weights.
+LOADED["GearQuestForever"] = true
+local gqSettings, repainted = {}, 0
+_G.GearQuestForeverDB = { settings = gqSettings }
+_G.GearQuest = { Indicator = { ApplyArrowVisibility = function() repainted = repainted + 1 end } }
+ns = setupAddon({ setupDone = true })
+local scorerId = "gearquest"
+ns.Auction = { Engine = function() return { id = scorerId } end }
+local function gqState(id)
+    for _, row in ipairs(ns.Conflicts.Rows()) do
+        if row.id == id then return row end
+    end
+end
+check(gqState("arrow_gearquest") ~= nil, "GearQuest: the arrow is asked about")
+check(gqState("upgradeTip_gearquest") == nil, "GearQuest scores: no question about upgrade marks")
+ns.Conflicts.Choose("arrow_gearquest", "them", true)
+check(ns.Conflicts.Yields("gearGuideArrow") and not ns.Conflicts.Yields("waypointArrow")
+    and ns.InitDB().quests.waypointArrow ~= false, "picked GearQuest's arrow: ours stays on for the route")
+ns.Conflicts.Choose("arrow_gearquest", "us", true)
+check(gqSettings.hideGuideArrow == true and not ns.Conflicts.Yields("gearGuideArrow"), "picked us: its arrow hidden")
+ns.Conflicts.Choose("arrow_gearquest", "them", true)
+check(gqSettings.hideGuideArrow == false, "picked GearQuest again: its arrow back")
+scorerId = "qtp"
+check(gqState("upgradeTip_gearquest") ~= nil, "our weights score: upgrade marks asked about")
+ns.Conflicts.Choose("upgradeTip_gearquest", "us", true)
+check(gqSettings.showGearScore == false and gqSettings.hideUpgradeArrows == true and repainted > 0,
+    "picked us: GearQuest's score and arrows off")
+ns.Conflicts.Choose("upgradeTip_gearquest", nil, true)
+check(gqSettings.showGearScore == true and gqSettings.hideUpgradeArrows == false, "asked again: both given back")
+ns.Conflicts.Choose("upgradeTip_gearquest", "them", true)
+check(ns.InitDB().quests.scoreMarks == false, "picked GearQuest's marks: ours off")
+_G.GearQuest, _G.GearQuestForeverDB = nil, nil
 resetExternal()
 
 print(("Conflict Tests finished: %d passed, %d failed"):format(passed, failed))

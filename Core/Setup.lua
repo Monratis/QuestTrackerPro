@@ -1198,7 +1198,8 @@ function Pages.scoring(p)
         p.y = p.y - 30
         Para(p, L["SU_SCORE_" .. engine.id:upper()], "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B, 12)
         p.paints[#p.paints + 1] = function()
-            local current = A.Engine()
+            local current
+            if A.AsGlobal then current = A.AsGlobal(A.Engine) else current = A.Engine() end
             button:SetText(current and current.id == engine.id and L.SU_SCORE_PICKED:format(engine.name) or engine.name)
         end
     end

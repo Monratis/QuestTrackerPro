@@ -248,8 +248,11 @@ do
         r, g, b_ = c[1], c[2], c[3]
         clear()
         if not path.straight then
-            walk(path, idx, p.wx, p.wy)
-            beads(path, idx, p.wx, p.wy, MINI_STEP / k, bead, onMap)
+            -- (meeting the path smoothly from where the player really is, not via the next corner)
+            local vp, vi = ns.Arrow.Lead and ns.Arrow.Lead(p.wx, p.wy), 1
+            if not vp then vp, vi = path, idx end
+            walk(vp, vi, p.wx, p.wy)
+            beads(vp, vi, p.wx, p.wy, MINI_STEP / k, bead, onMap)
         end
         -- The way's end, once it is on the minimap.
         local goal = path[#path]
@@ -475,10 +478,12 @@ do
         if not path.straight then
             -- (the line under the dots, cut to the box: scaled to a square of half side 1 to clip it)
             local mx, my, hx, hy = (cw0 + cw1) / 2, (ch0 + ch1) / 2, (cw1 - cw0) / 2, (ch1 - ch0) / 2
+            local vp, vi = ns.Arrow.Lead and ns.Arrow.Lead(p.wx, p.wy), 1
+            if not vp then vp, vi = path, idx end
             local ax, ay = here0x, here0y
-            for i = idx, #path do
-                local bx, by = proj(path[i].x, path[i].y)
-                if ax and bx and not (i > idx and path[i - 1].link) and used < MAP_MAX then
+            for i = vi, #vp do
+                local bx, by = proj(vp[i].x, vp[i].y)
+                if ax and bx and not (i > vi and vp[i - 1].link) and used < MAP_MAX then
                     local t0, t1 = inSquare((ax - mx) / hx, (ay - my) / hy, (bx - mx) / hx, (by - my) / hy, 1)
                     if t0 then
                         local l = line(-6)
@@ -494,7 +499,7 @@ do
             local x1, y1 = proj(p.wx + 100, p.wy)
             local perYard = x1 and sqrt((x1 - here0x) ^ 2 + (y1 - here0y) ^ 2) / 100 or 0
             if perYard > 0 then
-                beads(path, idx, p.wx, p.wy, STEP * ui / perYard, function(wx, wy)
+                beads(vp, vi, p.wx, p.wy, STEP * ui / perYard, function(wx, wy)
                     local x, y = proj(wx, wy)
                     if not x or x < cw0 or y < ch0 or x > cw1 or y > ch1 or usedDots >= MAP_MAX * 2 then return end
                     dot(x, y, RIM * ui, -4, 0, 0, 0, SHADE)

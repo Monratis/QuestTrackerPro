@@ -96,17 +96,24 @@ local ns = {
 assert(addonfile("AutoShare.lua"))("QuestTrackerPro", ns)
 local far = {}
 S.C.questDistance = function(id) return far[id] or 50 end
+local doingId
+S.C.doing = function() return doingId end
 S.C.setupAutoShare()
 far[1], far[2] = 900, 900
 tick()
 check(#pushed == 0, "nothing to do nearby: nothing is shared")
 far[1], far[2] = 150, 150
 tick()
-check(#pushed == 0, "150 yd is now too far (halved from 200 to 100)")
-far[1], far[2] = 80, 80
+check(#pushed == 0, "nothing counted up and nothing within 100 yd: no quest is being done")
+far[1], far[2] = 60, 80
+local squared = 31 * 31
+_G.UnitDistanceSquared = function() return squared, true end
+tick()
+check(#pushed == 0, "a member 31 yd away is too far")
+squared = 30 * 30
 
 tick()
-check(#pushed == 1 and pushed[1] == 1, "the first quest is shared")
+check(#pushed == 1 and pushed[1] == 1, "the closest quest, the one being done, is shared at once")
 check(said[1] == "Ann|One", "only the member whose level allows it is named")
 now = now + 4
 tick()
@@ -117,7 +124,10 @@ tick()
 check(#pushed == 1, "no second pop-up within the gap")
 now = now + 90
 tick()
-check(#pushed == 2 and pushed[2] == 2, "taken: the next quest follows")
+check(#pushed == 1, "and only that one")
+doingId = 2
+tick()
+check(#pushed == 2 and pushed[2] == 2, "working on another now: that one is shared")
 now = now + 90
 tick()
 check(#pushed == 2, "never offered twice (declined)")
@@ -125,6 +135,7 @@ check(#pushed == 2, "never offered twice (declined)")
 -- Just taken from an NPC: waits a moment.
 _G.UnitIsPlayer = function() return false end
 log[#log + 1] = { id = 4, info = { title = "Four" } }
+doingId = 4
 fire("QUEST_ACCEPTED", 4)
 tick()
 check(#pushed == 2, "a fresh quest waits")
@@ -143,6 +154,8 @@ visible.party1 = true
 now = now + 90
 tick()
 check(#pushed == 3 and pushed[3] == 4, "then it is shared")
+
+doingId, _G.UnitDistanceSquared = nil, nil
 
 -- Received from the party: not passed back to those standing here.
 _G.UnitIsPlayer = function() return true end

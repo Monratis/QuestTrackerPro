@@ -1,8 +1,12 @@
 -- Quest Tracker Pro, upgrades: a scan of our own, for players without an auction addon (or whose addon has no prices).
--- The whole house comes in one answer (C_AuctionHouse.ReplicateItems, allowed once in 15 minutes) with the exact link
--- of every auction, random suffixes included. The cheapest buyout of every item is kept (the upgrade search reads the
+-- The whole house comes in one answer (C_AuctionHouse.ReplicateItems, which the server throttles to about once in 15
+-- minutes) with the exact link of every auction, random suffixes included. The cheapest buyout of every item is kept (the upgrade search reads the
 -- gear among them; other addons ask for any price), and the level each piece of gear requires, per realm and faction,
 -- account wide (QuestTrackerProNodes.ahScan).
+--
+--
+-- When the server refuses that (or did answer one less than 15 minutes ago), the house is browsed page by page
+-- instead: one row per item with its lowest price, and no links. Gear variants keep what the last whole answer told.
 --
 -- Cost: nothing until a scan is asked for; its answer is read a few milliseconds per frame.
 local _, ns = ...
@@ -11,17 +15,18 @@ local A = ns.Auction
 local Scan = {}
 A.Scan = Scan
 
-local COOLDOWN = 15 * 60
 -- The answer comes in parts, over a minute or so on a full house, and its first event only after some 20 seconds: the
 -- rows are read once their count has stood still, at the latest MAX_RECEIVE seconds after the first one.
 local NO_ANSWER = 40    -- seconds the server is given to send its first rows
+local SERVER_LIMIT = 15 * 60 -- after an answer the server gives no other whole list for this long
+local PAGE_TIMEOUT = 10  -- seconds a page of the browse search is waited for
 local COUNT_EVERY = 1
 local SETTLED = 3       -- looks in a row with the same count
 local MAX_RECEIVE = 120
 local LOAD_WAIT = 8   -- seconds without a new item before the rest is left out
-local RETRY_EVERY = 0.2
-local BUDGET_MS = 8
-local ASKS_PER_FRAME = 20 -- items asked of the server per frame: thousands at once stall the game
+local RETRY_EVERY = 0.05
+local BUDGET_MS = 12
+local ASKS_PER_FRAME = 100 -- items asked of the server per frame: thousands at once stall the game
 local KEEP_HOUSES = 30 * 86400 -- a realm and faction not scanned for this long is dropped
 local GEAR_CLASS = { [2] = true, [4] = true, [6] = true, [11] = true } -- weapon, armor, projectile, quiver
 
@@ -29,6 +34,8 @@ local listeners = {}
 local run -- the scan in progress: { since, before, answered, first, look, count, same, n, i, p, items, pending, ... }
 local driver
 local built, builtFrom -- the database made last, and the saved scan it was made from
+local browsing -- true while we send a browse request of our own
+local hooked
 
 function Scan.Supported()
     local AH = C_AuctionHouse
@@ -146,12 +153,14 @@ function Scan.Price(link)
     return price, math.floor(mine.at / 86400)
 end
 
--- Seconds until the server allows the next full scan.
-function Scan.Wait()
-    local all = account()
-    local tried = all and all.tried
-    if not tried then return 0 end
-    return math.max(0, tried + COOLDOWN - time())
+-- What the running scan is doing and for how long, in words, or nil.
+function Scan.Status()
+    if not run then return nil end
+    local seconds = math.floor(GetTime() - run.started)
+    if run.left then return ns.L.AU_SCAN_LOADING:format(#run.pending, run.total or #run.pending, seconds) end
+    if run.browse then return ns.L.AU_SCAN_PAGES:format(run.browse.pages, #run.browse.rows, seconds) end
+    if run.n then return ns.L.AU_SCAN_READING:format(math.floor(run.i / math.max(1, run.n) * 100), seconds) end
+    return ns.L.AU_SCAN_ASKING:format(seconds)
 end
 
 -- The server's answer has been read; only item data is still loading, which a search or a buy does not disturb.
@@ -165,8 +174,31 @@ function Scan.Watch(listener)
 end
 
 local function tell(progress, completed)
+    if run then run.progress = progress end
     for _, listener in ipairs(listeners) do listener(progress, completed) end
 end
+
+-- Our keys in the shape of Monra - Libraries' ("123", "123+12754" with the bonus IDs sorted); pieces with a random
+-- suffix have no such key and are left out.
+local function sharedPrices(items)
+    local out = {}
+    for key, price in pairs(items) do
+        local id, token = key:match("^gr:(%d+):(%w+)$")
+        if not id then
+            out[key] = price
+        else
+            local numbers = {}
+            for n in token:gsub("^[nv]", ""):gmatch("%d+") do numbers[#numbers + 1] = tonumber(n) end
+            if numbers[1] == 0 and token:sub(1, 1) == "v" then
+                table.remove(numbers, 1)
+                table.sort(numbers)
+                out[id .. (#numbers > 0 and "+" .. table.concat(numbers, "+") or "")] = price
+            end
+        end
+    end
+    return out
+end
+Scan.SharedPrices = sharedPrices
 
 local function finish(completed)
     local this = run
@@ -183,6 +215,9 @@ local function finish(completed)
         end
         all[house()] = { at = now, items = this.items, levels = this.levels }
         built, builtFrom = nil, nil
+        -- (the library keeps it for other addons and hands it to Auctionator's database)
+        local lib = rawget(_G, "MonraAHData")
+        if type(lib) == "table" and type(lib.Submit) == "function" then pcall(lib.Submit, sharedPrices(this.items), now) end
     end
     tell(nil, completed)
 end
@@ -246,8 +281,110 @@ local function load(this, started)
         if this.p % 50 == 0 and debugprofilestop() - started >= BUDGET_MS then return end
     end
     this.pending, this.left, this.p = this.left, {}, 1
+    -- (the share of the gear whose data has come: the bar moves while the client loads it)
+    tell(0.7 + 0.3 * (1 - #this.pending / math.max(1, this.total)))
     this.retry = GetTime() + RETRY_EVERY
     if #this.pending == 0 then finish(true) end
+end
+
+local function canBrowse()
+    local AH = C_AuctionHouse
+    return AH.SendBrowseQuery ~= nil and AH.GetBrowseResults ~= nil and AH.HasFullBrowseResults ~= nil
+        and AH.RequestMoreBrowseResults ~= nil
+end
+
+local function browseFailed()
+    finish(false)
+    if ns.say then ns.say(ns.L.AU_SCAN_NO_ANSWER) end
+end
+
+-- The player's search (or another addon's) replaces the list being paged through.
+local function foreignSearch()
+    if run and run.browse and not browsing then browseFailed() end
+end
+
+local function startBrowse(this)
+    this.browse = { pages = 0, rows = {} }
+    for _, event in ipairs({ "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED",
+        "AUCTION_HOUSE_BROWSE_FAILURE", "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" }) do
+        driver:RegisterEvent(event)
+    end
+    if not hooked and hooksecurefunc then
+        hooked = true
+        for _, name in ipairs({ "SendBrowseQuery", "SearchForFavorites", "SearchForItemKeys" }) do
+            if C_AuctionHouse[name] then hooksecurefunc(C_AuctionHouse, name, foreignSearch) end
+        end
+    end
+end
+
+-- Asks for the next page once the server takes requests, and gives up on one that never comes.
+local function browse(this)
+    local b = this.browse
+    if b.asked then
+        if GetTime() - b.asked >= PAGE_TIMEOUT then browseFailed() end
+        return
+    end
+    local AH = C_AuctionHouse
+    if AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady() then
+        b.since = b.since or GetTime()
+        if GetTime() - b.since >= NO_ANSWER then browseFailed() end
+        return
+    end
+    b.since, b.asked, b.pages = nil, GetTime(), b.pages + 1
+    browsing = true
+    local ok, err = pcall(function()
+        if b.pages == 1 then
+            AH.SendBrowseQuery({ searchString = "", sorts = {}, filters = {}, itemClassFilters = {} })
+        else
+            AH.RequestMoreBrowseResults()
+        end
+    end)
+    browsing = false
+    if not ok then error(err, 0) end
+end
+
+-- The whole list is here: it becomes the scan.
+local function browsed(this)
+    local lowest = {} -- itemID -> lowest price of its row without a suffix
+    for _, row in ipairs(this.browse.rows) do
+        local key, price = row.itemKey, row.minPrice
+        if key and price and price > 0 and (row.totalQuantity or 1) > 0 then
+            local id, suffix = key.itemID, key.itemSuffix or 0
+            if suffix == 0 then
+                cheapest(this, tostring(id), price, 1)
+                lowest[id] = this.items[tostring(id)]
+            else
+                cheapest(this, "gr:" .. id .. ":" .. (suffix < 0 and "n" or "v") .. math.abs(suffix), price, 1)
+            end
+        end
+    end
+    local mine = saved()
+    if mine then
+        for key, price in pairs(mine.items) do
+            local id = tonumber(key:match("^gr:(%d+):"))
+            if id and lowest[id] and not this.items[key] then this.items[key] = math.max(price, lowest[id]) end
+        end
+        for id, level in pairs(mine.levels or {}) do this.levels[id] = level end
+    end
+    local found = this.found > 0
+    finish(true)
+    if found and ns.say then ns.say(ns.L.AU_SCAN_BROWSED) end
+end
+
+local function page(this, event, added)
+    local b = this.browse
+    if not b or not b.asked then return end
+    if event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
+        b.rows = {}
+        added = C_AuctionHouse.GetBrowseResults()
+    end
+    for _, row in ipairs(added or {}) do b.rows[#b.rows + 1] = row end
+    b.asked = nil
+    if C_AuctionHouse.HasFullBrowseResults() then
+        browsed(this)
+    else
+        tell(math.min(0.95, b.pages / (b.pages + 20)))
+    end
 end
 
 -- Waits for the whole answer: the rows count up while it comes.
@@ -260,7 +397,7 @@ local function receive(this)
     if count > 0 and (this.answered or count ~= this.before) then
         if not this.first then
             this.first = now
-            -- (only an answered request counts against the 15 minutes: an ignored one may be tried again)
+            -- (only an answered request starts the cooldown: an ignored one may be tried again)
             account(true).tried = time()
         end
         this.same = count == this.count and this.same + 1 or 0
@@ -271,11 +408,14 @@ local function receive(this)
             tell(math.min(0.1, (now - this.first) / 600))
         end
     elseif not this.first and now - this.since >= NO_ANSWER then
+        if canBrowse() then return startBrowse(this) end
         finish(false)
+        if ns.say then ns.say(ns.L.AU_SCAN_NO_ANSWER) end
     end
 end
 
 local function advance(this)
+    if this.browse then return browse(this) end
     if not this.n then return receive(this) end
     local started = debugprofilestop()
     if this.i < this.n then
@@ -285,9 +425,10 @@ local function advance(this)
             if this.i % 50 == 0 and debugprofilestop() - started >= BUDGET_MS then break end
         end
         this.since = GetTime()
-        tell(0.1 + 0.85 * this.i / this.n)
+        tell(0.1 + 0.6 * this.i / this.n)
         return
     end
+    this.total = this.total or #this.pending
     load(this, started)
 end
 
@@ -300,33 +441,52 @@ local function step()
         finish(false)
         if geterrorhandler then geterrorhandler()(err) end
     end
+    -- (told every second even while nothing moves, so that the windows show the scan is alive)
+    if run == this and GetTime() >= this.tick then
+        this.tick = GetTime() + 1
+        tell(this.progress or 0)
+    end
 end
 
-local function onEvent(_, event)
+local function onEvent(_, event, payload)
     local this = run
     if not this then return end
     if event == "AUCTION_HOUSE_CLOSED" then
         finish(false)
     elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
         this.answered = true
+    elseif event == "AUCTION_HOUSE_BROWSE_FAILURE" or event == "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" then
+        if this.browse and this.browse.asked then browseFailed() end
+    else
+        local ok, err = pcall(page, this, event, payload)
+        if not ok then
+            finish(false)
+            if geterrorhandler then geterrorhandler()(err) end
+        end
     end
 end
 
--- Starts a scan. False when it cannot now: no such API, one is running, or too soon after the last. The auction house
+-- Starts a scan. False when it cannot now: no such API, or one is running. The auction house
 -- has to be open (the caller checks).
 function Scan.Start()
-    if run or not Scan.Supported() or Scan.Wait() > 0 then return false end
+    if run or not Scan.Supported() then return false end
     if not driver then
         driver = CreateFrame("Frame")
         driver:SetScript("OnUpdate", step)
         driver:SetScript("OnEvent", onEvent)
     end
-    run = { since = GetTime(), before = C_AuctionHouse.GetNumReplicateItems() or 0, same = 0, items = {},
+    run = { since = GetTime(), started = GetTime(), tick = GetTime() + 1, before = C_AuctionHouse.GetNumReplicateItems() or 0, same = 0, items = {},
         levels = {}, pending = {}, asked = {}, found = 0 }
     driver:RegisterEvent("REPLICATE_ITEM_LIST_UPDATE")
     driver:RegisterEvent("AUCTION_HOUSE_CLOSED")
     driver:Show()
     tell(0)
+    local all = account()
+    -- (within the server's 15 minutes the whole list is not asked for: straight to the pages)
+    if canBrowse() and all and all.tried and time() - all.tried < SERVER_LIMIT then
+        startBrowse(run)
+        return true
+    end
     C_AuctionHouse.ReplicateItems()
     return true
 end

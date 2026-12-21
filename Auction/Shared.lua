@@ -173,7 +173,7 @@ local function search()
         S.job = current
         tell("progress")
     end, function(finished, result)
-        S.job = nil
+        S.job, S.rescoring = nil, nil
         if result == "done" then
             S.unread = finished.unread or 0
             -- (the server may just be slow: once more before anything is shown)
@@ -194,6 +194,16 @@ local function search()
         tell("done")
     end, { level = level, reuse = true, quests = madeQuests and questGear or nil, background = not watched() })
     tell("progress")
+end
+
+-- Another way of scoring: the old list's numbers mean nothing beside it, so it goes and the new one fills in as it is
+-- worked out. `name`: who scores now.
+function S.Rescore(name)
+    cancel()
+    S.found, S.questFound, S.worn, S.later, S.problem = nil, nil, nil, nil, nil
+    S.rescoring = name
+    S.Invalidate(0)
+    tell("done")
 end
 
 -- The prices, the gear, the quests or the choice of scale changed.

@@ -128,5 +128,59 @@ check(A.BuyHere(item) == false and A.WhyNotBuy(item) == "AU_BUY_NEED_TAB", "the 
 settings.ahUpgrades, houseOpen = true, false
 check(A.BuyHere(item) == false and A.WhyNotBuy(item) == "AU_SEARCH_FAILED", "the auction house closed")
 
+-- Without the tab library: a tab of our own in the auction window's row, after another addon's there.
+do
+    local function tabAt(left)
+        local t = widget()
+        t.GetTop = function() return 0 end
+        t.GetLeft = function() return left end
+        t.GetRight = function() return left + 80 end
+        t.GetObjectType = function() return "Button" end
+        t.GetChildren = function() end
+        t.IsForbidden = function() return false end
+        t.GetPoint = function() return "LEFT", nil, "RIGHT", 4, 0 end
+        t.SetPoint = function(self, _, to, _, x) self.after, self.gap = to, x end
+        return t
+    end
+    local native = { tabAt(0), tabAt(84), tabAt(168) }
+    local other = tabAt(252)
+    local house = widget()
+    house.Tabs = native
+    house.GetChildren = function() return native[1], native[2], native[3], other end
+    local hooks, tab, picked = {}, nil, {}
+    house.HookScript = function() end
+    house.SetDisplayMode = function(self, mode)
+        self.displayMode = mode
+        for _, fn in ipairs(hooks) do fn() end
+    end
+    _G.hooksecurefunc = function(_, _, fn) hooks[#hooks + 1] = fn end
+    _G.AuctionHouseFrame, _G.LibStub = house, nil
+    _G.PanelTemplates_TabResize = function() end
+    _G.PanelTemplates_SelectTab = function(t) picked[t] = true end
+    _G.PanelTemplates_DeselectTab = function(t) picked[t] = false end
+    local create = _G.CreateFrame
+    _G.CreateFrame = function(kind, name, parent, template)
+        if template == "AuctionHouseFrameDisplayModeTabTemplate" then
+            tab = tabAt(0)
+            return tab
+        end
+        return create(kind, name, parent, template)
+    end
+    _G.UnitClass = function() return "Mage", "MAGE" end
+    _G.RAID_CLASS_COLORS = { MAGE = { colorStr = "ff3fc7eb" } }
+    ns.Theme.SkinTab, ns.Theme.SetTabSelection = function() end, function() end
+    settings.ahUpgrades, houseOpen = true, true
+    A.Available = function() return true end
+    assert(addonfile("Tab.lua"))("QuestTrackerPro", ns)
+    check(A.BuyHere(item) == true, "a buy opens our own tab")
+    check(tab ~= nil and #house.Tabs == 4 and house.Tabs[4] == tab,
+        "a tab is made and listed with the game's own")
+    check(tab and tab.value == "|cff3fc7ebAU_TAB|r", "its name in the class colour")
+    check(tab and tab.after == other and tab.gap == 4, "it stands after the other addon's, spaced like the game's")
+    check(tab and picked[tab] == true and picked[native[1]] == false, "ours is the open one")
+    house:SetDisplayMode("buy")
+    check(tab and picked[tab] == false, "another tab closes it")
+end
+
 print(("Auction Tab Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

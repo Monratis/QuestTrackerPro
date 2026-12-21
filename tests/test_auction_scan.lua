@@ -93,10 +93,16 @@ local old = Scan.Key("item:9::::::-41:1234:14", 9)
 check(old == "gr:9:nv41" or old == "gr:9:n41", "an old negative suffix is kept")
 check(Scan.Link(9, (old:match("([^:]+)$"))) == "item:9::::::-41::::::0", "and goes back into the link")
 
+local shared = Scan.SharedPrices({ ["2"] = 4000, ["gr:9:v0x12753x100"] = 600, ["gr:9:v41x1"] = 7, ["gr:9:n41"] = 8 })
+check(shared["2"] == 4000 and shared["9+100+12753"] == 600, "the library gets plain keys and sorted bonus IDs")
+check(shared["gr:9:v41x1"] == nil and next(shared, next(shared, next(shared))) == nil, "random suffixes are left out")
+
 check(A.HasPriceSource() and A.CanScan(), "our own scan is a price source")
 
-local ends = {}
-Scan.Watch(function(progress, completed) if not progress then ends[#ends + 1] = completed end end)
+local submitted
+MonraAHData = { Submit = function(prices, at) submitted = { prices = prices, at = at } end }
+local ends, beat = {}, {}
+Scan.Watch(function(progress, completed) if progress then beat[#beat + 1] = progress else ends[#ends + 1] = completed end end)
 check(Scan.Start() and asked == 1, "the scan asks for the whole house once")
 check(not Scan.Start(), "not while one runs")
 local driver = frames[#frames]
@@ -117,6 +123,7 @@ spin(40)
 held = #auctions
 spin(2000)
 check(ends[1] == true, "the scan completes")
+check(submitted and submitted.at and submitted.prices["2"] == 4000, "the finished scan goes to the library")
 local db = Scan.Database()
 check(db["2"] and db["2"].m == 4000, "the cheapest buyout, bids without one ignored")
 check(db["5"] and db["5"].m == 5, "anything else is kept too, per piece")
@@ -125,7 +132,7 @@ check(Scan.Price("|Hitem:2::::::::14:::::|h[Good Helm]|h") == 4000 and Scan.Pric
 check(Scan.Price(belt) == 600 and Scan.Price("item:9") == nil, "a variant is only answered by itself")
 check(db["gr:9:v0x12753"] and db["gr:9:v0x12753"].l == "item:9::::::::::::1:12753",
     "an item whose data never completes is still taken in the end")
-check(not Scan.Start() and Scan.Wait() == 900, "the next full scan only after 15 minutes")
+check(Scan.Status() == nil, "nothing to say after the scan")
 
 -- The search reads it
 local result
@@ -148,13 +155,13 @@ local wanted = "item:9::::::::::::1:12729"
 check(Scan.SameVariant(wanted, "|Hitem:9::::::::14:1485::1:2:12729:999:1:28:5|h[x]|h"), "the scored variant")
 check(not Scan.SameVariant(wanted, "|Hitem:9::::::::14:1485::1:1:12688|h[x]|h"), "another of the same name")
 
--- A request the server ignores is given up and does not count against the 15 minutes (the rows of the last scan the
+-- A request the server ignores is given up and starts no cooldown (the rows of the last scan the
 -- client still holds are no answer).
 now = now + 1000
 check(Scan.Start(), "scanning once more")
 clock = clock + 45
 driver.scripts.OnUpdate()
-check(ends[#ends] == false and Scan.Wait() == 0, "no answer: dropped, and free to try again")
+check(ends[#ends] == false, "no answer: dropped")
 
 -- An error while reading ends the scan.
 local info = C_AuctionHouse.GetReplicateItemInfo
@@ -167,11 +174,58 @@ spin(200)
 check(ends[#ends] == false and not driver.shown, "a broken answer does not leave it scanning")
 C_AuctionHouse.GetReplicateItemInfo, _G.geterrorhandler = info, handler
 
+-- The server refuses the whole list: the house is browsed page by page instead.
+do
+    local AH, sent, more, full = C_AuctionHouse, 0, 0, false
+    local told = {}
+    ns.say = function(text) told[#told + 1] = text end
+    local hadL = ns.L
+    ns.L = setmetatable({}, { __index = function(_, k) return k end })
+    local rows = { { itemKey = { itemID = 5, itemSuffix = 0 }, minPrice = 3, totalQuantity = 10 },
+        { itemKey = { itemID = 9, itemSuffix = 0 }, minPrice = 700, totalQuantity = 1 } }
+    AH.SendBrowseQuery = function() sent = sent + 1 end
+    AH.RequestMoreBrowseResults = function() more = more + 1 end
+    AH.GetBrowseResults = function() return { rows[1] } end
+    AH.HasFullBrowseResults = function() return full end
+    now = now + 1000
+    local before = asked
+    check(Scan.Start(), "asking for the whole list first")
+    clock = clock + 45
+    driver.scripts.OnUpdate()
+    spin(1)
+    check(asked == before + 1 and sent == 1, "no answer: browsing starts")
+    driver.scripts.OnEvent(driver, "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    spin(1)
+    check(Scan.Status() == "AU_SCAN_PAGES", "it says which page it is on")
+    local beats = #beat
+    spin(60)
+    check(#beat > beats, "and tells every second while it waits")
+    check(more == 1, "the next page is asked for")
+    full = true
+    driver.scripts.OnEvent(driver, "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { rows[2] })
+    local db = Scan.Database()
+    check(ends[#ends] == true and db["5"].m == 3 and db["9"].m == 700, "the pages become the scan")
+    check(db["gr:9:v0x12753"] and db["gr:9:v0x12753"].m >= 700, "a known variant of a listed item is kept")
+    check(Scan.Levels()[2] == 18 and told[#told] == "AU_SCAN_BROWSED", "levels kept, said")
+
+    account = QuestTrackerProNodes.ahScan
+    account.tried = now - 200
+    full, before = false, asked
+    check(Scan.Start(), "again, soon after an answer")
+    spin(1)
+    check(asked == before and sent == 2, "browsing at once")
+    spin(400)
+    check(ends[#ends] == false and told[#told] == "AU_SCAN_NO_ANSWER" and Scan.Database()["5"].m == 3,
+        "a page that never comes: dropped, the prices stay")
+    AH.SendBrowseQuery, AH.RequestMoreBrowseResults, AH.GetBrowseResults, AH.HasFullBrowseResults = nil, nil, nil, nil
+    account.tried, ns.say, ns.L = nil, nil, hadL
+end
+
 -- Closing the auction house drops the scan, the old prices stay.
 now = now + 1000
 check(Scan.Start(), "scanning again after the wait")
 driver.scripts.OnEvent(driver, "AUCTION_HOUSE_CLOSED")
-check(ends[#ends] == false and Scan.Database()["2"].m == 4000, "a dropped scan keeps the old prices")
+check(ends[#ends] == false and Scan.Database()["5"].m == 3, "a dropped scan keeps the old prices")
 
 -- Picked as the scanner over Auctionator: our scan and our prices, though Auctionator is there.
 local mine, started = false, 0
@@ -184,6 +238,24 @@ Scan.Start = function() started = started + 1 return true end
 check(A.OwnScanner() and A.AutoScan() and started == 1, "picked: an old scan is made again at the auction house")
 Scan.Start, mine, ns.Conflicts = realStart, false, nil
 now = now - 4000
+
+-- Opening the tab reads the house, unless a scan did so lately; prices that come with an addon do not count.
+do
+    local started = 0
+    local realStart, realOpen = Scan.Start, A.HouseOpen
+    Scan.Start = function() started = started + 1 return true end
+    A.HouseOpen = function() return true end
+    _G.MonraAHData = { Prices = function() return { ["5"] = 1 }, now end }
+    local _, at = Scan.Database()
+    local real = now
+    now = at + 60
+    check(not A.ScanOnOpen() and started == 0, "scanned a minute ago: not again")
+    now = at + 4000
+    check(A.ScanOnOpen() and started == 1, "an old scan is made again, whatever an addon ships")
+    A.HouseOpen = function() return false end
+    check(not A.ScanOnOpen() and started == 1, "not with the auction house closed")
+    Scan.Start, A.HouseOpen, _G.MonraAHData, now = realStart, realOpen, nil, real
+end
 
 -- Gear in the bags is the gear to beat.
 _G.C_Container = {

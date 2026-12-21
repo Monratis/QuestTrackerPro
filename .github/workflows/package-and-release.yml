@@ -27,6 +27,9 @@ jobs:
       - name: Compile & Check Lua Syntax
         run: grep -v '^##' QuestTrackerPro.toc | tr -d '\r' | tr '\\' '/' | grep '\.lua$' | while read -r f; do echo "$f"; luac -p "$f" || exit 1; done
 
+      - name: Get Monra - Libraries (a required dependency; the tests load it)
+        run: git clone --depth 1 https://github.com/Monratis/MonraLibraries.git ../MonraLibraries
+
       - name: Local checks (Lua 5.1 syntax, locale keys, unit tests)
         run: lua tools/check.lua
 

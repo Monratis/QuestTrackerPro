@@ -84,6 +84,30 @@ local QUEST_FILL = {
 }
 ns.ExtraQuestIDs = { 84185 }
 
+-- Quest givers and turn-ins QuestieDB lacks, as Wowhead's WoW Forever pages list them (NPCs the database has
+-- spawns for): questID -> startedBy / finishedBy, used only while the database names nobody.
+local QUEST_PEOPLE = {
+    [8152] = { finishedBy = { { 16284 } } },          -- Rapid Escape: Argent Medic
+    [93226] = { startedBy = { { 5396 } } },           -- Buying Friendship: Magram: Captain Pentigast
+    [96265] = { startedBy = { { 268606 } }, finishedBy = { { 268606 } } }, -- Secret of the Barrow Deeps: Thera Duskwhisper
+    [96266] = { startedBy = { { 268606 } }, finishedBy = { { 268606 } } },
+    [96344] = { startedBy = { { 264797 } }, finishedBy = { { 264797 } } }, -- Friendly Advice: Aisarra Nightmeadow
+    [96351] = { startedBy = { { 255151 } }, finishedBy = { { 264797 } } }, -- Skill Issue: Rhylin Stonethorn -> Aisarra
+    [96404] = { startedBy = { { 264797 } }, finishedBy = { { 264797 } } }, -- A Useful Concoction
+    [98913] = { startedBy = { { 263569 } }, finishedBy = { { 263569 } } }, -- Theramore Basic Care Package: Bryanna Embreeze
+    [98915] = { startedBy = { { 263569 } }, finishedBy = { { 263569 } } }, -- Theramore Advanced Care Package
+    [98969] = { startedBy = { { 268044 } }, finishedBy = { { 268044 } } }, -- The Eyes of the Spire: Loren Ravenlock
+    [98970] = { startedBy = { { 268044 } }, finishedBy = { { 268044 } } },
+}
+
+local function nobody(by)
+    if type(by) ~= "table" then return true end
+    for _, list in pairs(by) do
+        if type(list) == "table" and next(list) then return false end
+    end
+    return true
+end
+
 local questFixCache = {}
 
 local function rawQuestField(questID, key)
@@ -127,6 +151,8 @@ function ns.FixItemField(itemID, key, value)
 end
 
 function ns.FixQuestField(questID, key, value)
+    local people = QUEST_PEOPLE[questID]
+    if people and people[key] and nobody(value) then return people[key] end
     local fill = value == nil and QUEST_FILL[questID]
     if fill then
         local from = fill[key]
@@ -197,14 +223,18 @@ function ns.InitDB()
     if q.levelUpScreen == nil then q.levelUpScreen = true end
     if not q.levelUpDefaultOn then
         q.levelUpDefaultOn = true
-        if not (db.conflicts and db.conflicts.levelUp_gnomelevelup == "other") then q.levelUpScreen = true end
+        local pick = db.conflicts and db.conflicts.levelUp_gnomelevelup
+        if pick ~= "other" and pick ~= "them" then q.levelUpScreen = true end
     end
     if q.trainerAnnounce == nil then q.trainerAnnounce = true end
     if q.spellBookPanel == nil then q.spellBookPanel = true end
+    if q.talentPlan == nil then q.talentPlan = true end
+    if q.talentAutoLearn == nil then q.talentAutoLearn = false end
     if q.autoRepair == nil then q.autoRepair = true end
     if q.autoSellJunk == nil then q.autoSellJunk = true end
     if q.autoAccept == nil then q.autoAccept = true end
     if q.autoTurnIn == nil then q.autoTurnIn = true end
+    if q.autoAbandonGrey == nil then q.autoAbandonGrey = true end
     if q.turnInAdvice == nil then q.turnInAdvice = true end
     if q.paceFooter == nil then q.paceFooter = true end
     if q.routeOrder == nil then q.routeOrder = true end

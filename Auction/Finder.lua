@@ -7,10 +7,10 @@ local A = ns.Auction
 local CALLER_ID = "QuestTrackerPro"
 -- Work per frame: full while the player waits for it (the auction tab, the open upgrade window), little for a search
 -- nobody is looking at (opts.background), least in combat - where a background search does not run at all.
-local BUDGET_MS = { full = 10, background = 1, combat = 1 }
+local BUDGET_MS = { full = 14, background = 1, combat = 1 }
 -- Items the client does not have yet, looked up per frame: each look-up asks the server, and thousands at once
 -- stall the game (every addon also hears about every answer).
-local ASKS_PER_FRAME = 10
+local ASKS_PER_FRAME = 50
 local ASKS_BACKGROUND = 3
 local WAIT_FOR_ITEM = 5 -- seconds an item is waited for before it is left out
 local RETRY_WAIT = 0.2 -- seconds between sweeps over items still waiting for the server
@@ -120,8 +120,6 @@ end
 
 -- What to say when Refresh said no with the auction house open.
 function A.RefreshProblem()
-    local wait = (not auctionator() or A.OwnScanner()) and A.Scan and A.Scan.Wait() or 0
-    if wait > 0 then return ns.L.AU_SCAN_SOON:format(math.ceil(wait / 60)) end
     return ns.L.AU_REFRESH_FAILED
 end
 
@@ -154,12 +152,29 @@ function A.WatchScan(listener)
     }, names)
 end
 
+local FRESH = 3600 -- prices read at the auction house this recently are not read again by themselves
+
 -- Picked as the scanner: a visit to the auction house scans, when the last scan is an hour old.
 function A.AutoScan()
-    if not A.OwnScanner() or A.Scan.Wait() > 0 then return false end
+    if not A.OwnScanner() then return false end
     local _, at = A.Scan.Database()
-    if at and time() - at < 3600 then return false end
+    if at and time() - at < FRESH then return false end
     return A.Scan.Start()
+end
+
+-- Opening our tab reads the auction house, unless a scan (ours, or Auctionator's) did so lately. Prices that come with
+-- an addon are no such thing, however new.
+function A.ScanOnOpen()
+    if not A.HouseOpen() or not A.CanScan() then return false end
+    local at
+    if A.Scan then at = select(2, A.Scan.Database()) end
+    local a = auctionator()
+    if a and not A.OwnScanner() then
+        local state = type(a.SavedState) == "table" and a.SavedState or {}
+        at = math.max(at or 0, state.TimeOfLastReplicateScan or 0, state.TimeOfLastBrowseScan or 0)
+    end
+    if at and time() - at < FRESH then return false end
+    return A.Refresh()
 end
 
 -- Any new prices in Auctionator's database (a scan, or an ordinary search at the auction house): listener().
@@ -334,7 +349,7 @@ local function carriedGear(worn, scorer, level, pole)
     for _, link in ipairs(bagLinks()) do
         local itemID, _, _, invType = getInstant(link)
         local name, _, _, _, required = getInfo(link)
-        if name and (required or 0) <= level then
+        if name and (required or 0) <= level and not A.NeverRanged(invType) then
             local usable, training = true, nil
             if canUse then usable, training = canUse(itemID, level) end
             -- (searched ahead: the tooltip is red for the level alone)
@@ -721,9 +736,45 @@ local function damageOf(link)
     return tooltipNumber(link, AMMO_DAMAGE_TEMPLATE, "Adds %s damage per second")
 end
 
+-- The ammo in the ammo slot. The client may give only the item's id for that slot, not its link.
+local function equippedAmmo()
+    local slot = INVSLOT_AMMO or 0
+    local link = GetInventoryItemLink("player", slot)
+    if link then return link end
+    local id = GetInventoryItemID and GetInventoryItemID("player", slot)
+    if not id then return nil end
+    local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local _, full = getInfo(id)
+    return full or ("item:" .. id)
+end
+
+-- With nothing to read in the ammo slot: the strongest ammo of the right kind in the bags that can be shot now.
+local function bagAmmo(subClass)
+    local container = C_Container
+    if not (container and container.GetContainerNumSlots and container.GetContainerItemLink) then return nil end
+    local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local best, most, seen = nil, 0, {}
+    for bag = 0, 4 do
+        for slot = 1, container.GetContainerNumSlots(bag) or 0 do
+            local link = container.GetContainerItemLink(bag, slot)
+            if link and not seen[link] then
+                seen[link] = true
+                local classID, subClassID = select(6, getInstant(link))
+                if classID == IC_PROJECTILE and subClassID == subClass and A.Wearable(link) then
+                    local damage = damageOf(link)
+                    if damage and damage > most then best, most = link, damage end
+                end
+            end
+        end
+    end
+    return best
+end
+
 -- What is carried now: for a hunter, the quiver, the ammo in use and what the ranged weapon shoots.
+-- A.carriedExtra keeps the quiver and ammo themselves, for the lists to show what is worn.
 local function carried(class)
     local out = {}
+    A.carriedExtra = {}
     if class ~= "HUNTER" then return out end
     local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
     local getSlots = C_Container and C_Container.GetContainerNumSlots
@@ -735,6 +786,7 @@ local function carried(class)
             if link then classID = select(6, getInstant(link)) end
             if classID == IC_QUIVER then
                 out.quiver = getSlots(bag)
+                A.carriedExtra.quiver = { link = link, itemID = getInstant(link), invType = "INVTYPE_QUIVER", score = 0 }
             end
         end
     end
@@ -743,8 +795,11 @@ local function carried(class)
         local classID, subClassID = select(6, getInstant(ranged))
         out.shoots = classID == IC_WEAPON and AMMO_FOR[subClassID] or nil
     end
-    local ammo = GetInventoryItemLink("player", 0)
+    local ammo = equippedAmmo() or (out.shoots and bagAmmo(out.shoots[1]))
     out.ammo = ammo and damageOf(ammo) or 0
+    if ammo then
+        A.carriedExtra.ammo = { link = ammo, itemID = getInstant(ammo), invType = "INVTYPE_AMMO", score = 0 }
+    end
     return out
 end
 
@@ -788,6 +843,8 @@ local function neverWearable(kind, class, level, heaviest, wields)
             and kind.subClassID > heaviest
     end
     if kind.classID == IC_WEAPON then
+        -- (a hunter shoots: a thrown weapon is never offered in place of a bow, gun or crossbow)
+        if class == "HUNTER" and kind.invType == "INVTYPE_THROWN" then return true end
         local dwLevel = DUAL_WIELD_LEVEL[class]
         if kind.invType == "INVTYPE_WEAPONOFFHAND" and (not dwLevel or level < dwLevel) then
             return true
@@ -1333,9 +1390,10 @@ function A.Rows(found, opts)
     return groups
 end
 
--- What is worn where `item` would go: the weaker of two rings or trinkets. Nil for an empty slot and for ammo.
+-- What is worn where `item` would go: the weaker of two rings or trinkets. Nil for an empty slot.
 function A.WornFor(item, worn)
-    if not item or item.extra then return nil end
+    if not item then return nil end
+    if item.extra then return A.carriedExtra and A.carriedExtra[item.extra] end
     local slots = A.SLOTS[item.invType]
     -- (a two-hander is what a one-hand weapon is measured against: the empty off hand is not "nothing worn")
     local main = worn and worn[16]

@@ -230,6 +230,17 @@ do
             if type(by) == "table" then
                 for _, id in ipairs(by[1] or {}) do entity(group(nil, field(QDB.Npc, id, "name")), QDB.Npc, id) end
                 for _, id in ipairs(by[2] or {}) do entity(group(nil, field(QDB.Object, id, "name")), QDB.Object, id) end
+                -- A quest an item starts (a dropped note, a map): where the item comes from.
+                if mode == "giver" then
+                    for _, id in ipairs(by[3] or {}) do
+                        local g = group(nil, field(QDB.Item, id, "name"))
+                        local from = C.stepSource(id) or id
+                        local npcs = field(QDB.Item, from, "npcDrops") or C.none
+                        for i = 1, math.min(#npcs, 15) do entity(g, QDB.Npc, npcs[i]) end
+                        local objects = field(QDB.Item, from, "objectDrops") or C.none
+                        for i = 1, math.min(#objects, 10) do entity(g, QDB.Object, objects[i]) end
+                    end
+                end
             end
         else
             local o = field(QDB.Quest, questID, "objectives")

@@ -1,4 +1,4 @@
--- Unit tests: the tracker drawn with a party member in the zone - the "Together" section, what they still need on
+-- Unit tests: the tracker drawn with a party member in the zone - in the usual list, what they still need on
 -- a finished quest, the quest only they have, the one to share, the notice and /qb party.
 -- Run with: lua.exe tests/test_together_render.lua
 
@@ -438,16 +438,35 @@ ns.QT_RefreshTheme()
 flushTimers()
 
 check(#errors == 0, "no errors: " .. table.concat(errors, " | "))
-check(has("TOGETHER WITH YOUR PARTY (3)"), "the section: one shared, one of theirs, one to share")
+check(not has("TOGETHER WITH YOUR PARTY"), "no section of its own")
 check(has("Ann: ") and has("3/8"), "a finished quest says what Ann still needs")
 check(has("Red Leather Bandanas") and has("Ann has it, you don't"), "the quest only Ann has")
 check(has("Ann lacks it - click to share"), "our quest Ann lacks")
+
+-- The quest being done (its objectives just counted up) is listed first.
+do
+    local function order()
+        for _, t in ipairs(drawn) do
+            if t:find("Goretusk Liver Pie", 1, true) then return "pie" end
+            if t:find("The People's Militia", 1, true) then return "militia" end
+        end
+    end
+    local got = 0
+    _G.C_QuestLog.GetQuestObjectives = function(id)
+        return id == 22 and { { text = "Liver: " .. got .. "/8", numFulfilled = got, numRequired = 8 } } or {}
+    end
+    render()
+    got = 1
+    render()
+    check(order() == "pie", "the quest being done comes first: " .. tostring(order()))
+    _G.C_QuestLog.GetQuestObjectives = function() return {} end
+end
 
 ns.QT_Refresh()
 drawn = {}
 _G.IsInGroup = function() return false end
 render()
-check(not has("TOGETHER WITH YOUR PARTY"), "alone again: the section is gone")
+check(not has("Ann lacks it") and not has("Ann has it"), "alone again: the party lines are gone")
 check(#errors == 0, "no errors alone: " .. table.concat(errors, " | "))
 
 _G.IsInGroup = function() return true end

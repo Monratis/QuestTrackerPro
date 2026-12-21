@@ -17,8 +17,9 @@ local QDB, field, playerPos = S.QDB, S.field, S.playerPos
 
 -- From this many players the zone's quests are not handed out (a pop-up per quest and member).
 local BIG_PARTY = 4
--- Yards: in the open world only a quest with something left to do this close is shared. A dungeon quest counts from
--- its entrance, so it goes out only next to the dungeon.
+-- Yards: a member this close gets the quest being done.
+local RANGE = 30
+-- Yards: with no objective counted up lately, the quest being done is the one with something left to do this close.
 local NEARBY = 100
 
 function C.setupAutoShare()
@@ -352,19 +353,19 @@ function C.setupAutoShare()
     end
 
     ---------------------------------------------------------------------------
-    -- Open world: a member standing with us lacks a quest of this zone that we still work on -> it is shared.
-    -- One quest at a time (a second offer while their window is open is lost), once per quest and member, never one
-    -- they cannot take, and not the very moment we took it (they are likely talking to the same NPC).
+    -- Open world: a member who comes within RANGE and lacks the quest being done gets it, and only that one. Once per
+    -- quest and member, never one they cannot take, and not the very moment we took it (they are likely talking to
+    -- the same NPC).
     ---------------------------------------------------------------------------
     do
-        local TICK = 4     -- seconds between two looks
+        local TICK = 2     -- seconds between two looks
         local ANSWER = 20  -- seconds the member gets to take a shared quest before the next one
         local FRESH = 12   -- seconds a quest just taken from an NPC waits
         local offered = {}   -- questID -> { [GUID] = true }: offered already (or they were there when we got it)
         local fresh = {}     -- questID -> GetTime() from which it may be shared
         local fromParty = {} -- questID -> true: its window was opened by a player's share
         local waiting        -- { id, units, guids, till }: the last share, not answered yet
-        local GAP = 90       -- seconds between two shares, whoever they go to (no pop-up after pop-up)
+        local GAP = 10       -- seconds between two shares, whoever they go to (no pop-up after pop-up)
         local MUTE = 600     -- seconds a member who let a share pass is left alone
         local lastShare = 0
         local mutedTill = {} -- GUID -> GetTime() until which they get none
@@ -374,9 +375,15 @@ function C.setupAutoShare()
                 and GetNumGroupMembers() < BIG_PARTY and not IsInInstance()
         end
 
-        -- A member close enough to get a share: in sight and, when the game says, in range.
+        -- A member close enough to get a share: in sight and within RANGE (as well as the game can tell).
         local function close(unit)
             if not (UnitIsVisible(unit) and UnitIsConnected(unit)) or UnitIsDeadOrGhost(unit) then return false end
+            if UnitDistanceSquared then
+                local squared, checked = UnitDistanceSquared(unit)
+                if not (issecretvalue and (issecretvalue(squared) or issecretvalue(checked))) and checked then
+                    return squared <= RANGE * RANGE
+                end
+            end
             if UnitInRange then
                 local inRange, checked = UnitInRange(unit)
                 if issecretvalue and (issecretvalue(inRange) or issecretvalue(checked)) then return true end
@@ -391,9 +398,24 @@ function C.setupAutoShare()
             return ok and on == false
         end
 
-        local function nearby(id, pos)
-            local d = pos and C.questDistance and C.questDistance(id, "objective", pos)
-            return d ~= nil and d <= NEARBY
+        -- The quest being done: the one that counted up last, else the closest one with something left to do.
+        local function current(pos)
+            local list = readLog()
+            local open = {}
+            for _, e in ipairs(list) do
+                if C.noteProgress then C.noteProgress(e.id) end
+                if not (C_QuestLog.IsComplete and C_QuestLog.IsComplete(e.id)) then open[#open + 1] = e end
+            end
+            local doing = C.doing and C.doing()
+            for _, e in ipairs(open) do
+                if e.id == doing then return e end
+            end
+            local best, least
+            for _, e in ipairs(open) do
+                local d = pos and C.questDistance and C.questDistance(e.id, "objective", pos)
+                if d and d <= NEARBY and (not least or d < least) then best, least = e, d end
+            end
+            return best
         end
 
         local function tick()
@@ -423,69 +445,43 @@ function C.setupAutoShare()
             if not members[1] or now - lastShare < GAP then return end
             table.sort(members, function(x, y) return x.unit < y.unit end)
             readHere()
-            local pos = playerPos()
-            -- Of everything a member lacks, the quest most of them lack goes first, then the one closest to the
-            -- members' levels (one quest at a time, so the order matters).
-            local best
-            for _, e in ipairs(readLog()) do
-                local id = e.id
-                if id and now >= (fresh[id] or 0)
-                    and not (C_QuestLog.IsComplete and C_QuestLog.IsComplete(id)) then
-                    local to, anyGrey = {}, false
-                    -- QuestLogPushQuest pushes to every nearby member: skip if grey for any visible member lacking it.
-                    for _, unit in pairs(partyGuids()) do
-                        -- Only call Together.Finished after lacks() confirms IsUnitOnQuest == false.
-                        if close(unit) and lacks(unit, id) and canTake(unit, id) and not excluded(unit, id)
-                            and trivial(unit, id, e.info) then
-                            local finished = ns.Together and ns.Together.Finished(id, UnitName(unit), false)
-                            if not finished then
-                                anyGrey = true
-                                break
-                            end
-                        end
-                    end
-                    if not anyGrey then
-                        for _, m in ipairs(members) do
-                            -- A member seen on the quest earlier who is not on it now has done it: not offered again.
-                            local ok, on = pcall(C_QuestLog.IsUnitOnQuest, m.unit, id)
-                            if not ok then on = nil end
-                            local finished = ns.Together and ns.Together.Finished(id, UnitName(m.unit), on)
-                            if not finished and not (offered[id] and offered[id][m.guid]) and lacks(m.unit, id)
-                                and canTake(m.unit, id) and not trivial(m.unit, id, e.info) and not excluded(m.unit, id) then
-                                to[#to + 1] = m
-                            end
-                        end
-                    end
-                    if to[1] then
-                        e.complete = false
-                        local idx = questLogIndex(id)
-                        if idx and idx > 0 and isPushable(id, idx) and nearby(id, pos) then
-                            local ql = field(QDB.Quest, id, "questLevel")
-                            local gap = 0
-                            if type(ql) == "number" and ql > 0 then
-                                for _, m in ipairs(to) do gap = gap + math.abs((UnitLevel(m.unit) or ql) - ql) end
-                            end
-                            local better = not best or #to > #best.to or (#to == #best.to and gap < best.gap)
-                            if better then best = { id = id, to = to, idx = idx, e = e, gap = gap } end
-                        end
-                    end
+            local e = current(playerPos())
+            local id = e and e.id
+            if not id or now < (fresh[id] or 0) then return end
+            -- QuestLogPushQuest pushes to every nearby member: not at all when it is grey for one who lacks it.
+            for _, unit in pairs(partyGuids()) do
+                -- Only call Together.Finished after lacks() confirms IsUnitOnQuest == false.
+                if UnitIsVisible(unit) and lacks(unit, id) and canTake(unit, id) and not excluded(unit, id)
+                    and trivial(unit, id, e.info) and not (ns.Together and ns.Together.Finished(id, UnitName(unit), false)) then
+                    return
                 end
             end
-            if best and pushQuest(best.id, best.idx) then
-                local id, e = best.id, best.e
-                offered[id] = offered[id] or {}
-                local names, units, guids = {}, {}, {}
-                for _, m in ipairs(best.to) do
-                    offered[id][m.guid] = true
-                    names[#names + 1] = UnitName(m.unit)
-                    units[#units + 1] = m.unit
-                    guids[#guids + 1] = m.guid
+            local to = {}
+            for _, m in ipairs(members) do
+                -- A member seen on the quest earlier who is not on it now has done it: not offered again.
+                local ok, on = pcall(C_QuestLog.IsUnitOnQuest, m.unit, id)
+                if not ok then on = nil end
+                local finished = ns.Together and ns.Together.Finished(id, UnitName(m.unit), on)
+                if not finished and not (offered[id] and offered[id][m.guid]) and lacks(m.unit, id)
+                    and canTake(m.unit, id) and not trivial(m.unit, id, e.info) and not excluded(m.unit, id) then
+                    to[#to + 1] = m
                 end
-                lastShare = now
-                waiting = { id = id, units = units, guids = guids, till = now + ANSWER }
-                if ns.Together then ns.Together.Pushed(id) end
-                ns.say(L.QT_SHARED_WITH:format(table.concat(names, ", "), e.info and e.info.title or ("#" .. id)))
             end
+            if not to[1] then return end
+            local idx = questLogIndex(id)
+            if not (idx and idx > 0 and isPushable(id, idx) and pushQuest(id, idx)) then return end
+            offered[id] = offered[id] or {}
+            local names, units, guids = {}, {}, {}
+            for _, m in ipairs(to) do
+                offered[id][m.guid] = true
+                names[#names + 1] = UnitName(m.unit)
+                units[#units + 1] = m.unit
+                guids[#guids + 1] = m.guid
+            end
+            lastShare = now
+            waiting = { id = id, units = units, guids = guids, till = now + ANSWER }
+            if ns.Together then ns.Together.Pushed(id) end
+            ns.say(L.QT_SHARED_WITH:format(table.concat(names, ", "), e.info and e.info.title or ("#" .. id)))
         end
 
         local z = CreateFrame("Frame")
@@ -510,6 +506,8 @@ function C.setupAutoShare()
                     fresh[id] = GetTime() + FRESH
                 end
             else
+                -- (someone may have just joined next to us: looked at right away)
+                if C_Timer and C_Timer.After then C_Timer.After(1, tick) end
                 -- Who left is offered everything again when back.
                 local here = partyGuids()
                 for _, guids in pairs(offered) do

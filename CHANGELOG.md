@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.210
+
+- Monra - Libraries is now a required dependency (install it from CurseForge); the addon's own copy of the "who does what" conflict handling is gone, the shared one is used.
+
 ## 1.0.0.209
 
 - With Monra - Libraries installed, its auction prices also fill in item values and costs when no price addon knows the item.

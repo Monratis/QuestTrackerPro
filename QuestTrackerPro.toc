@@ -1,31 +1,20 @@
 ## Interface: 16001
 ## Title: Monra - Quest Buddy
+## Category: Monra Addons
 ## Notes: Quest tracker for WoW Forever: quests of your zone or dungeon, turn-in advice, party progress, quest tooltips, chat links, objective hints, upgrade tags and dungeon reminders (from QuestieDB). /qb, /questbuddy
 ## Author: Monratis
 ## X-Credits: Forever dungeon maps by Santiago Reyes (Atlas de Azeroth: Forever, sreyesmaps.com), used with permission
-## Version: 1.0.0.209
+## Version: 1.0.0.210
 ## X-License: MIT
 ## X-Curse-Project-ID: 1842465
 ## X-Website: https://github.com/Monratis/QuestTrackerPro
-## Category: Quests
-## Category-deDE: Quests
-## Category-esES: Misiones
-## Category-esMX: Misiones
-## Category-frFR: Quêtes
-## Category-itIT: Missioni
-## Category-koKR: 퀘스트
-## Category-ptBR: Missões
-## Category-ruRU: Задания
-## Category-zhCN: 任务
-## Category-zhTW: 任務
 ## IconTexture: Interface\AddOns\QuestTrackerPro\Logo.tga
-## Dependencies: QuestieDB
-## OptionalDeps: MonraLibraries, WhoWonThat, MonraBagSystem, Pawn, GearQuestForever, GatherMate2_Data, Auctionator, Auc-Advanced, TradeSkillMaster
+## Dependencies: QuestieDB, MonraLibraries
+## OptionalDeps: WhoWonThat, MonraBagSystem, Pawn, GearQuestForever, GatherMate2_Data, Auctionator, Auc-Advanced, TradeSkillMaster
 ## X-Conflict-Handling: auto
 ## X-Handles-Conflicts-With: GnomeLevelUp, WhatsTraining, MonraBagSystem, Questie, EllesmereUIQuestTracker, EllesmereUIQoL, NDui, ElvUI, Mastercraft, Leatrix_Plus, AutoTurnIn, !KalielsTracker, GatherMate2
 ## SavedVariablesPerCharacter: QuestTrackerProDB
 ## SavedVariables: QuestTrackerProNodes
-libs\MonraConflictCenter.lua
 Core\Locales.lua
 Data\ForeverDrops.lua
 Data\ForeverHiddenQuests.lua
@@ -119,6 +108,7 @@ Trainer\TrainerPage.lua
 Auction\Tab.lua
 Auction\UpgradeWindow.lua
 Trainer\SpellBookPanel.lua
+Trainer\TalentPlan.lua
 Levelling\LevelUp.lua
 Core\Integrations.lua
 Core\Setup.lua

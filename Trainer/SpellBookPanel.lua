@@ -179,12 +179,15 @@ end
 
 local function scrollTo(y)
     local h = body:GetHeight()
-    local range = math.max(0, content:GetHeight() - h)
+    local total = content:GetHeight()
+    local range = math.max(0, total - h)
     offset = math.max(0, math.min(range, y))
+    -- (the scroll frame clamps to its own range, refreshed from the child's new height only on demand)
+    if body.UpdateScrollChildRect then body:UpdateScrollChildRect() end
     body:SetVerticalScroll(offset)
     frame.thumb:SetShown(range > 0)
     if range > 0 then
-        local size = math.max(20, h * h / content:GetHeight())
+        local size = math.max(20, h * h / total)
         frame.thumb:SetHeight(size)
         frame.thumb:ClearAllPoints()
         frame.thumb:SetPoint("TOPRIGHT", body, "TOPRIGHT", -1, -(h - size) * offset / range)
@@ -257,7 +260,7 @@ paint = function()
         frame.message:SetText(search ~= "" and L.TR_NO_MATCH or L.TR_NONE)
         color(frame.message, C.text)
     end
-    content:SetHeight(math.max(1, y))
+    content:SetHeight(math.max(1, y + PAD))
     scrollTo(offset)
 end
 
