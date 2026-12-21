@@ -531,16 +531,18 @@ function Looks.Build(values, kit)
         t.card = { bg = clear, border = clear, noTint = true, sheen = false, stripe = false }
     elseif v.card == "lines" then
         t.card = { bg = clear, border = rgba(v.cardedge), rule = true, sheen = false,
-            stripe = v.cardstripe and nil or false, noTint = (not v.cardtint) or nil }
+            noTint = (not v.cardtint) or nil }
     else
         t.card = { bg = rgba(v.cardbg), border = rgba(v.cardedge), sheen = false, tex = cardTex, grad = cardGrad,
-            stripe = v.cardstripe and nil or false, noTint = (not v.cardtint) or nil }
+            noTint = (not v.cardtint) or nil }
         if v.card == "framed" then
             t.card.edgeFile, t.card.edgeSize, t.card.edgeInset = TOOLTIP_EDGE, 12, 3
         elseif v.card == "round" then
             t.card.round = 6
         end
     end
+    -- (no stripe key: the card has one; not "x and nil or false", which is always false)
+    if v.card ~= "none" and not v.cardstripe then t.card.stripe = false end
     if v.cardshape ~= "auto" and (v.card == "box" or v.card == "round") then
         t.card.shape = { shape = v.cardshape, corners = v.cardcorners, size = tonumber(v.cardsize),
             edgeW = v.cardedgew }

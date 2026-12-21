@@ -21,6 +21,7 @@ local UNIT = 8               -- yards per unit in the subcell costs
 local UNKNOWN = 1.3          -- the straight line times this when the graph has no walk
 local SAME_AREA = 1.15       -- two points in one area of one tile: the straight line times this
 local BUDGET = 1             -- ms of search a frame (a long search goes on over more frames: smoother play)
+local PATH_BUDGET = 4        -- the same for a way to be drawn: the player waits for it (not in a fight)
 
 local byte, floor, sqrt, huge = string.byte, math.floor, math.sqrt, math.huge
 
@@ -482,7 +483,7 @@ function Nav.CostsNow(cont, x, y, targets)
     return out
 end
 
--- The queue of searches, one after the other, BUDGET ms a frame. The first search on a continent decodes its graph
+-- The queue of searches, one after the other, BUDGET ms a frame (PATH_BUDGET for a way to be drawn). The first search on a continent decodes its graph
 -- (a few dozen ms): never in combat.
 local queue, runner = {}, nil
 local measuredTick
@@ -491,7 +492,7 @@ local function finish(job, out)
     xpcall(function() job.done(out) end, geterrorhandler())
 end
 local function tick()
-    local deadline = debugprofilestop() + BUDGET
+    local start = debugprofilestop()
     while true do
         local job = queue[1]
         if not job then
@@ -506,6 +507,8 @@ local function tick()
             job = table.remove(queue, k)
             table.insert(queue, 1, job)
         end
+        local waited = job.path and not (InCombatLockdown and InCombatLockdown())
+        local deadline = start + (waited and PATH_BUDGET or BUDGET)
         if job.live and not job.live() then
             finish(job, nil)
         else
@@ -550,10 +553,14 @@ function Nav.PathNow(cont, x, y, tx, ty)
     return out.path, out[1]
 end
 
--- done(points, yards) later: the walk from (x, y) to (tx, ty) as world points (nil when given up).
+-- done(points, yards) later: the walk from (x, y) to (tx, ty) as world points (nil when given up). The player is
+-- waiting to see it: it goes before the searches for travel times (many, and long), after the ways asked for before
+-- it. A search it cuts in front of goes on from where it was.
 function Nav.Path(cont, x, y, tx, ty, done, live)
-    queue[#queue + 1] = { cont = cont, x = x, y = y, targets = { { x = tx, y = ty } }, path = true, live = live,
-        done = function(out) if out then done(out.path, out[1]) else done(nil) end end }
+    local at = 1
+    while queue[at] and queue[at].path do at = at + 1 end
+    table.insert(queue, at, { cont = cont, x = x, y = y, targets = { { x = tx, y = ty } }, path = true, live = live,
+        done = function(out) if out then done(out.path, out[1]) else done(nil) end end })
     if not runner then runner = CreateFrame("Frame") end
     runner:SetScript("OnUpdate", measuredTick)
 end

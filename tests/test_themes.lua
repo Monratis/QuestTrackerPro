@@ -1385,6 +1385,12 @@ do
     check(snapShape.cardshape == "chamfer" and snapShape.cardsize == "12" and snapShape.barshape == "slant",
         "A copy of a shaped look keeps its shapes")
     checkEq(Looks.Build(Looks.Clean({ card = "round" }), T.PresetKit).card.round, 6, "A rounded style is as before")
+    for _, card in ipairs({ "box", "lines" }) do
+        checkEq(Looks.Build(Looks.Clean({ card = card, cardstripe = true }), T.PresetKit).card.stripe, nil,
+            card .. " cards: the stripe switched on is drawn")
+        checkEq(Looks.Build(Looks.Clean({ card = card, cardstripe = false }), T.PresetKit).card.stripe, false,
+            card .. " cards: the stripe switched off is not")
+    end
 
     local boxes = {}
     local parent = { GetEffectiveScale = function() return 1 end }

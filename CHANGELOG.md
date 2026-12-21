@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.219
+
+- Much faster route to a quest you click: the way to be drawn no longer waits in line behind the travel time calculations, and gets more of each frame.
+- Auto abandon no longer drops quests that are still green: "grey" is now the game's own range, not a fixed 9 levels (it mattered from about level 45).
+- Look editor: the card stripe switch works.
+- Small arrow fix for targets in caves.
+
 ## 1.0.0.218
 
 - Talent plan: with "Spend planned points automatically" ticked, leaving plan mode now really spends the planned points, even with the talent window still open.

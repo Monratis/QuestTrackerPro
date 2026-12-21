@@ -54,5 +54,17 @@ check(C.abandonQuestNow(1) == false, "never in combat")
 combat = false
 check(C.abandonQuestNow(500) == false, "a quest not in the log is not touched")
 
+-- What counts as grey: the game's own range, not a fixed 9 levels (at level 55 it is 12).
+do
+    local bags = io.open("Tracker/Bags.lua"):read("a"):gsub("\r\n", "\n")
+    local a = assert(bags:find("local function isGrayQuest", 1, true))
+    local b = assert(bags:find("local function lowLevelQuestCandidates", 1, true))
+    local isGray = assert(load(bags:sub(a, b - 1) .. "return isGrayQuest", "gray", "t",
+        setmetatable({ ns = { QuestTrivialRange = function() return 12 end } }, { __index = _G })))()
+    check(not isGray(46, 55) and not isGray(43, 55), "within the game's range: still green, kept")
+    check(isGray(42, 55), "past the range: grey")
+    check(not isGray(0, 55) and not isGray(nil, 55), "no level known: never grey")
+end
+
 print(("Auto Abandon Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

@@ -14,7 +14,8 @@ ns.Mesh = Mesh
 local TILE = 1600 / 3
 local UNIT = TILE / 1024        -- yards per unit of a record's x and z
 local HEIGHT = 0.4              -- yards per unit of its heights
-local BUDGET = 1                -- ms of search a frame (the walking graph may take its own in the same one)
+local BUDGET = 3                -- ms of search a frame: the player waits to see the way (the walking graph may take
+local COMBAT_BUDGET = 1         -- its own in the same one); in a fight
 local KEEP = 9                  -- decoded tiles kept
 local MAX_EXPANDED = 30000      -- polygons one search looks at, at most
 local AROUND = 1                -- tiles past the rectangle of start and goal a search may go
@@ -701,7 +702,7 @@ local function finish(job, pts)
 end
 
 local function tick()
-    deadline = debugprofilestop() + BUDGET
+    deadline = debugprofilestop() + ((InCombatLockdown and InCombatLockdown()) and COMBAT_BUDGET or BUDGET)
     while true do
         local job = queue[1]
         if not job then

@@ -493,6 +493,8 @@ end
 ---------------------------------------------------------------------------
 -- The path
 ---------------------------------------------------------------------------
+local playerCave -- the cave the player is in (looked up as the arrow updates)
+
 local function usePath(pts)
     path, idx, rest = pts, 1, {}
     aimX, aimY, fx, fy = nil, nil, nil, nil
@@ -511,7 +513,6 @@ end
 -- The cave a target is in: its point in one, and for a step done over a wide area most of the step's mobs in it too
 -- (mobs round a mine's mouth, with the middle of them over the mine, are outside).
 local CAVE_SHARE, CAVE_SAMPLE = 0.5, 60
-local playerCave
 local function caveOf(Caves, t)
     local c = Caves.At(t.cont, t.x, t.y)
     if not c then return false end

@@ -163,6 +163,15 @@ local gotPts
 Nav.Path(0, ax, ay, bx, by, function(p, y) gotPts = p end)
 frames[1]()
 check(gotPts and #gotPts == #pts, "a path answered on the next frame")
+-- A way to be drawn does not stand behind the searches for travel times; ways keep their own order.
+do
+    local order = {}
+    Nav.Costs(0, ax, ay, { { x = bx, y = by } }, function() order[#order + 1] = "times" end)
+    Nav.Path(0, ax, ay, bx, by, function() order[#order + 1] = "way 1" end)
+    Nav.Path(0, ax, ay, bx, by, function() order[#order + 1] = "way 2" end)
+    frames[1]()
+    check(table.concat(order, ", ") == "way 1, way 2, times", "drawn ways first: " .. table.concat(order, ", "))
+end
 
 -- Version 3: a walk inside a tile drawn along its stored shape (a road), backwards when walked the other way; a
 -- step between two nodes of a tile with no walk listed is no walk (a hand link).

@@ -1344,18 +1344,11 @@ local cleanRows, cleanList, questList = {}, {}, {}
 local cleanTicks, questTicks = {}, {}
 local cleanTab = "items"
 
+-- Grey by the game's own trivial range (as auto accept counts it): quests of it are dropped by themselves, so never a
+-- guess of our own (from level 45 on a quest 9 levels below can still be green).
 local function isGrayQuest(qLevel, playerLevel)
     if type(qLevel) ~= "number" or qLevel <= 0 then return false end
-    if GetQuestDifficultyColor then
-        local c = GetQuestDifficultyColor(qLevel)
-        if c then
-            if c.font == "QuestDifficulty_Trivial" then return true end
-            if c.r and c.g and c.b and c.r <= 0.55 and c.g <= 0.55 and c.b <= 0.55 and math.abs(c.r - c.g) < 0.05 then
-                return true
-            end
-        end
-    end
-    return (playerLevel - qLevel) >= 9
+    return playerLevel - qLevel > ns.QuestTrivialRange()
 end
 
 local function lowLevelQuestCandidates()

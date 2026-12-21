@@ -91,6 +91,14 @@ do
     if fh then fh:close() end
     check(src ~= "" and not src:find("GetUnitSpeed%s*%(", 1), "Arrow.lua compares no GetUnitSpeed value")
 end
+-- The player's cave is a local of the file: declared below the code that reads it, the read was of a global (nil).
+do
+    local fh = assert(io.open("Levelling/Arrow.lua", "r"))
+    local src = fh:read("a")
+    fh:close()
+    check(assert(src:find("local playerCave", 1, true)) < assert(src:find("playerCave == target.cave", 1, true)),
+        "Arrow.lua declares playerCave before it reads it")
+end
 -- At the level cap there is no guide: the arrow leads only to the quest the player picked in the game.
 do
     local level, st, inLog = 59, 7, true
