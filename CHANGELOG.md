@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.215
+
+- Auto share in the open world is stricter: only a quest of the zone you are standing in is shared, and only with party members who are in that zone too.
+
 ## 1.0.0.214
 
 - Fixed the route arrow cutting through the wall when you get close to a tower with a winding ramp (e.g. the Orgrimmar flight master): the route now keeps to the level you are on, and the arrow no longer jumps a loop up the ramp.

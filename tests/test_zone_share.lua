@@ -73,7 +73,7 @@ local log = { { id = 1, info = { title = "One" } }, { id = 2, info = { title = "
 local questLevels = {}
 local S = {
     C = { onTaxi = function() return false end },
-    logQuestHere = function() return true end,
+    logQuestHere = function() return not _G.QTP_NOT_HERE end,
     readHere = function() end,
     readLog = function() return log end,
     settings = function() return settings end,
@@ -280,6 +280,35 @@ do
     run()
     check(#pushed == 1 and pushed[1] == 12, "dungeon: non-visible high-level member does not block share")
     visible.party2 = true
+end
+
+-- Zone rule: the quest must belong to the zone we stand in, and the member must be in that zone too.
+do
+    settings.autoShareZone, settings.autoShareDungeon = true, false
+    units.party1.level, units.party2.level = 20, 20
+    visible.party1, visible.party2 = true, false
+    _G.UnitDistanceSquared = function() return 100, true end
+    log = { { id = 20, info = { title = "Twenty" } } }
+    questLevels[20] = 20
+    onQuest.party1[20] = false
+    doingId = 20
+    local maps = { player = 1, party1 = 1 }
+    _G.C_Map = { GetBestMapForUnit = function(u) return maps[u] end }
+    inside, size, pushed = false, 3, {}
+    _G.QTP_NOT_HERE = true
+    now = now + 700
+    tick()
+    check(#pushed == 0, "a quest of another zone is not shared")
+    _G.QTP_NOT_HERE = nil
+    maps.party1 = 2
+    now = now + 700
+    tick()
+    check(#pushed == 0, "a member in another zone gets nothing")
+    maps.party1 = 1
+    now = now + 700
+    tick()
+    check(#pushed == 1 and pushed[1] == 20, "same zone, quest of this zone: shared")
+    _G.C_Map, _G.UnitDistanceSquared, doingId = nil, nil, nil
 end
 
 print(("Zone Share Tests finished: %d passed, %d failed"):format(passed, failed))

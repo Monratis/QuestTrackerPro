@@ -376,8 +376,19 @@ function C.setupAutoShare()
         end
 
         -- A member close enough to get a share: in sight and within RANGE (as well as the game can tell).
+        -- Same zone map as we are in (unknown on either side: not held against them).
+        local function sameZone(unit)
+            if not (C_Map and C_Map.GetBestMapForUnit) then return true end
+            local ok1, mine = pcall(C_Map.GetBestMapForUnit, "player")
+            local ok2, theirs = pcall(C_Map.GetBestMapForUnit, unit)
+            if not (ok1 and ok2) or type(mine) ~= "number" or type(theirs) ~= "number" then return true end
+            if issecretvalue and (issecretvalue(mine) or issecretvalue(theirs)) then return true end
+            return mine == theirs
+        end
+
         local function close(unit)
             if not (UnitIsVisible(unit) and UnitIsConnected(unit)) or UnitIsDeadOrGhost(unit) then return false end
+            if not sameZone(unit) then return false end
             if UnitDistanceSquared then
                 local squared, checked = UnitDistanceSquared(unit)
                 if not (issecretvalue and (issecretvalue(squared) or issecretvalue(checked))) and checked then
@@ -448,6 +459,8 @@ function C.setupAutoShare()
             local e = current(playerPos())
             local id = e and e.id
             if not id or now < (fresh[id] or 0) then return end
+            -- Only a quest of the zone we stand in (its objectives or turn-in here), not one carried from elsewhere.
+            if not logQuestHere(e) then return end
             -- QuestLogPushQuest pushes to every nearby member: not at all when it is grey for one who lacks it.
             for _, unit in pairs(partyGuids()) do
                 -- Only call Together.Finished after lacks() confirms IsUnitOnQuest == false.
