@@ -123,7 +123,7 @@ local function showTip(self)
         if text then GameTooltip:AddLine("  " .. text, 1, 1, 1) end
         addParty(e.questID, e.match)
     end
-    GameTooltip:AddLine(L.PM_CTRL_CLICK, 0.5, 0.5, 0.5)
+    GameTooltip:AddLine(L.PM_CLICK_GO, 0.5, 0.5, 0.5)
     GameTooltip:AddLine(L.PM_SHIFT_CLICK, 0.5, 0.5, 0.5)
     GameTooltip:Show()
 end
@@ -140,8 +140,8 @@ local function click(self)
         ns.QT_ShowDetails(e.questID)
         return
     end
-    -- Ctrl: a waypoint; a plain click does nothing (no waypoint by mistake).
-    if e and IsControlKeyDown() then QT.waypoint(p.map, p.x, p.y, e.label or questTitle(e.questID)) end
+    -- A click: the quest becomes the priority and the arrow leads there.
+    if e then QT.waypointFor(e.questID, p.map, p.x, p.y, e.label or questTitle(e.questID)) end
 end
 
 local TURNIN = { atlas = "QuestTurnin", texture = "Interface\\GossipFrame\\ActiveQuestIcon" }

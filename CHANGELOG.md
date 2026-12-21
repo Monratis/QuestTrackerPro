@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.213
+
+- Click a quest mark on the world map (objectives, party quests) to make that quest the priority: the arrow now leads you there. Shift-click still opens the quest details.
+
 ## 1.0.0.212
 
 - Fixed minimap marks (quest givers, objectives, gathering nodes, route line) sliding about instead of staying put: the minimap's real indoor/outdoor scale is now detected, not guessed from IsIndoors().

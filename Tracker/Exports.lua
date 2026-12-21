@@ -22,6 +22,14 @@ ns.QT = {
     toWorld = toWorld, nearbyNpcs = nearbyNpcs, showAlert = showAlert, tooHard = tooHard,
     distance = function(...) return C.questDistance(...) end,
     waypoint = function(...) return C.waypoint(...) end,
+    -- A waypoint made for a quest (it ends once that quest's objective moves on) and the game's priority pick of it.
+    waypointFor = function(questID, ...)
+        C.forQuest(questID, C.waypoint, ...)
+        local ST = C_SuperTrack
+        if ST and ST.SetSuperTrackedQuestID and C_QuestLog and C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(questID) then
+            pcall(ST.SetSuperTrackedQuestID, questID)
+        end
+    end,
     -- Where a quest is done (mode "objective" or "turnin"): groups { label, match, pts = { map, x, y } }.
     groups = function(...) return C.questGroups(...) end,
     -- Is the quest's objective of this name (a mob, an item) finished in the quest log?

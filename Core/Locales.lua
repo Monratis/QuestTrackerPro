@@ -239,6 +239,7 @@ local strings = {
         QG_CLICK = "Click: waypoint",
         PM_SHIFT_CLICK = "Shift-click: quest details",
         PM_CTRL_CLICK = "Ctrl-click: waypoint",
+        PM_CLICK_GO = "Click: make it the priority and lead me there",
         QG_DUNGEON = "Dungeon: %s",
         QG_PVP = "Battleground: %s",
         QG_TIP_GIVES = "Quests to take:",
