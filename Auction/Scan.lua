@@ -20,13 +20,14 @@ A.Scan = Scan
 local NO_ANSWER = 40    -- seconds the server is given to send its first rows
 local SERVER_LIMIT = 15 * 60 -- after an answer the server gives no other whole list for this long
 local PAGE_TIMEOUT = 10  -- seconds a page of the browse search is waited for
-local COUNT_EVERY = 1
-local SETTLED = 3       -- looks in a row with the same count
+local COUNT_EVERY = 0.5
+local SETTLED = 4       -- looks in a row with the same count
 local MAX_RECEIVE = 120
 local LOAD_WAIT = 8   -- seconds without a new item before the rest is left out
-local RETRY_EVERY = 0.05
-local BUDGET_MS = 12
-local ASKS_PER_FRAME = 100 -- items asked of the server per frame: thousands at once stall the game
+local RETRY_EVERY = 0.02
+local BUDGET_MS = 28   -- the player waits for the scan with the auction house open: most of a frame is ours
+local ASKS_PER_FRAME = 400 -- items asked of the server per frame: tens of thousands at once stall the game
+local CHECK_EVERY = 25  -- rows between two looks at the clock
 local KEEP_HOUSES = 30 * 86400 -- a realm and faction not scanned for this long is dropped
 local GEAR_CLASS = { [2] = true, [4] = true, [6] = true, [11] = true } -- weapon, armor, projectile, quiver
 
@@ -174,7 +175,12 @@ function Scan.Watch(listener)
 end
 
 local function tell(progress, completed)
-    if run then run.progress = progress end
+    if run then
+        run.progress = progress
+        -- (about ten times a second is plenty for a bar; the end of a scan is always told)
+        if progress and run.toldAt and GetTime() - run.toldAt < 0.1 then return end
+        run.toldAt = GetTime()
+    end
     for _, listener in ipairs(listeners) do listener(progress, completed) end
 end
 
@@ -222,6 +228,15 @@ local function finish(completed)
     tell(nil, completed)
 end
 
+local function keyOf(this, link, itemID)
+    local k = this.keys[link]
+    if not k then
+        k = Scan.Key(link, itemID)
+        this.keys[link] = k
+    end
+    return k
+end
+
 local function cheapest(this, key, buyout, count)
     local each = math.floor(buyout / math.max(1, count or 1))
     local have = this.items[key]
@@ -235,24 +250,44 @@ local function keep(this, index, itemID, final)
     local link = AH.GetReplicateItemLink(index)
     -- (the list can change under us, when another addon asks for it again)
     if not link or not buyout or buyout <= 0 or (not complete and not final) then return false end
-    cheapest(this, Scan.Key(link, itemID), buyout, count)
+    cheapest(this, keyOf(this, link, itemID), buyout, count)
     return true
 end
 
+local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
 local function read(this, index)
     local AH = C_AuctionHouse
-    local _, _, count, _, _, level, levelType, _, _, buyout, _, _, _, owner, _, _, itemID = AH.GetReplicateItemInfo(index)
+    local _, _, count, _, _, level, levelType, _, _, buyout, _, _, _, owner, _, _, itemID, complete = AH.GetReplicateItemInfo(index)
     if not itemID or not buyout or buyout <= 0 then return end
     -- (the player's own auctions are not something to buy)
-    if owner and UnitName and owner == UnitName("player") then return end
-    local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
-    local classID = select(6, getInstant(itemID))
+    if owner and owner == this.me then return end
+    local classID = this.classes[itemID]
+    if classID == nil then
+        classID = select(6, getInstant(itemID)) or false
+        this.classes[itemID] = classID
+    end
     -- (anything else has one kind per ID: its price needs no link, so nothing is loaded for it)
-    if not GEAR_CLASS[classID or -1] then return cheapest(this, tostring(itemID), buyout, count) end
+    if not GEAR_CLASS[classID or -1] then
+        local id = this.ids[itemID]
+        if not id then
+            id = tostring(itemID)
+            this.ids[itemID] = id
+        end
+        return cheapest(this, id, buyout, count)
+    end
     -- (only what the client names as the required level: the column can hold other numbers)
     if levelType == "REQ_LEVEL_ABBR" and type(level) == "number" then this.levels[itemID] = level end
-    if keep(this, index, itemID) then return end
+    if complete then
+        local link = AH.GetReplicateItemLink(index)
+        if link then return cheapest(this, keyOf(this, link, itemID), buyout, count) end
+    end
     this.pending[#this.pending + 1] = { index, itemID }
+    -- (the data is asked for while the rows are still read: the client loads it meanwhile, not after the reading)
+    if not this.asked[itemID] and this.readAsks < ASKS_PER_FRAME and C_Item and C_Item.RequestLoadItemDataByID then
+        this.asked[itemID] = true
+        this.readAsks = this.readAsks + 1
+        C_Item.RequestLoadItemDataByID(itemID)
+    end
 end
 
 -- One frame's share of the items the client did not have yet: each is asked for once, and swept until it is there.
@@ -263,10 +298,14 @@ local function load(this, started)
         this.late = GetTime() - this.since >= LOAD_WAIT
     end
     local asks = 0
-    while this.p <= #this.pending do
+    local isCached = C_Item and C_Item.IsItemDataCachedByID
+    local total = #this.pending
+    while this.p <= total do
         local wanted = this.pending[this.p]
         local itemID = wanted[2]
-        if keep(this, wanted[1], itemID, this.late) then
+        -- (an item the client does not hold yet is not looked at: the auction rows are costly to read)
+        local notYet = not this.late and isCached and this.asked[itemID] and not isCached(itemID)
+        if not notYet and keep(this, wanted[1], itemID, this.late) then
             if not this.late then this.since = GetTime() end
         elseif not this.late then
             this.left[#this.left + 1] = wanted
@@ -278,7 +317,7 @@ local function load(this, started)
             end
         end
         this.p = this.p + 1
-        if this.p % 50 == 0 and debugprofilestop() - started >= BUDGET_MS then return end
+        if this.p % CHECK_EVERY == 0 and debugprofilestop() - started >= BUDGET_MS then return end
     end
     this.pending, this.left, this.p = this.left, {}, 1
     -- (the share of the gear whose data has come: the bar moves while the client loads it)
@@ -419,10 +458,14 @@ local function advance(this)
     if not this.n then return receive(this) end
     local started = debugprofilestop()
     if this.i < this.n then
+        this.readAsks = 0
+        -- (more rows can still come in: they are read too)
+        local live = C_AuctionHouse.GetNumReplicateItems() or 0
+        if live > this.n then this.n = live end
         while this.i < this.n do
             read(this, this.i)
             this.i = this.i + 1
-            if this.i % 50 == 0 and debugprofilestop() - started >= BUDGET_MS then break end
+            if this.i % CHECK_EVERY == 0 and debugprofilestop() - started >= BUDGET_MS then break end
         end
         this.since = GetTime()
         tell(0.1 + 0.6 * this.i / this.n)
@@ -476,7 +519,7 @@ function Scan.Start()
         driver:SetScript("OnEvent", onEvent)
     end
     run = { since = GetTime(), started = GetTime(), tick = GetTime() + 1, before = C_AuctionHouse.GetNumReplicateItems() or 0, same = 0, items = {},
-        levels = {}, pending = {}, asked = {}, found = 0 }
+        levels = {}, pending = {}, asked = {}, found = 0, readAsks = 0, keys = {}, ids = {}, classes = {}, me = UnitName and UnitName("player") or nil }
     driver:RegisterEvent("REPLICATE_ITEM_LIST_UPDATE")
     driver:RegisterEvent("AUCTION_HOUSE_CLOSED")
     driver:Show()

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.211
+
+- Much faster auction house scan: rows are read with a bigger share of each frame, item data is requested while the rows are still being read, and the scan no longer re-reads rows whose data has not arrived.
+- Faster upgrade search: item data is requested in larger batches and retried more often.
+- A scan can no longer cut off the last part of the server's answer.
+
 ## 1.0.0.210
 
 - Monra - Libraries is now a required dependency (install it from CurseForge); the addon's own copy of the "who does what" conflict handling is gone, the shared one is used.

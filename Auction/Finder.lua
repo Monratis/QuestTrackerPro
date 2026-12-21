@@ -7,13 +7,13 @@ local A = ns.Auction
 local CALLER_ID = "QuestTrackerPro"
 -- Work per frame: full while the player waits for it (the auction tab, the open upgrade window), little for a search
 -- nobody is looking at (opts.background), least in combat - where a background search does not run at all.
-local BUDGET_MS = { full = 14, background = 1, combat = 1 }
+local BUDGET_MS = { full = 26, background = 1, combat = 1 }
 -- Items the client does not have yet, looked up per frame: each look-up asks the server, and thousands at once
 -- stall the game (every addon also hears about every answer).
-local ASKS_PER_FRAME = 50
+local ASKS_PER_FRAME = 300
 local ASKS_BACKGROUND = 3
 local WAIT_FOR_ITEM = 5 -- seconds an item is waited for before it is left out
-local RETRY_WAIT = 0.2 -- seconds between sweeps over items still waiting for the server
+local RETRY_WAIT = 0.05 -- seconds between sweeps over items still waiting for the server
 local SILENT_AFTER = 2 -- searches an item may be waited for in vain before later ones leave it out at once
 
 ---------------------------------------------------------------------------
@@ -1122,8 +1122,8 @@ local function run(job, pause)
                                 if not askedID[id] then
                                     askedID[id] = true
                                     if requestLoad then requestLoad(id) end
+                                    misses = misses + 1
                                 end
-                                misses = misses + 1
                             else
                                 levels[id] = required
                                 local usable, training = true, nil
@@ -1163,7 +1163,6 @@ local function run(job, pause)
                                 end
                             else
                                 unready[id] = true
-                                misses = misses + 1
                             end
                             if not read then
                                 waiting[#waiting + 1] = item
