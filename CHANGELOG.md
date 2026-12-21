@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.216
+
+- Auto share no longer assumes a party member is next to you when the game cannot measure the distance: it uses the map positions, and shares nothing if even those are unknown.
+
 ## 1.0.0.215
 
 - Auto share in the open world is stricter: only a quest of the zone you are standing in is shared, and only with party members who are in that zone too.

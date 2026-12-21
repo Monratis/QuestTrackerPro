@@ -308,6 +308,14 @@ do
     now = now + 700
     tick()
     check(#pushed == 1 and pushed[1] == 20, "same zone, quest of this zone: shared")
+    -- The game cannot measure the distance: not treated as close.
+    pushed = {}
+    _G.UnitDistanceSquared = function() return 0, false end
+    _G.UnitInRange = function() return false, false end
+    now = now + 700
+    tick()
+    check(#pushed == 0, "distance unknown: nothing is shared")
+    _G.UnitInRange = nil
     _G.C_Map, _G.UnitDistanceSquared, doingId = nil, nil, nil
 end
 

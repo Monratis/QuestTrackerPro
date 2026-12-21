@@ -397,10 +397,23 @@ function C.setupAutoShare()
             end
             if UnitInRange then
                 local inRange, checked = UnitInRange(unit)
-                if issecretvalue and (issecretvalue(inRange) or issecretvalue(checked)) then return true end
-                if checked and not inRange then return false end
+                if issecretvalue and (issecretvalue(inRange) or issecretvalue(checked)) then return false end
+                if checked then return inRange and true or false end
             end
-            return true
+            -- The game cannot tell: from the map positions (same zone map, in yards), else not close.
+            if C_Map and C_Map.GetPlayerMapPosition and C_Map.GetWorldPosFromMapPos then
+                local ok, d = pcall(function()
+                    local map = C_Map.GetBestMapForUnit("player")
+                    local a, b = C_Map.GetPlayerMapPosition(map, "player"), C_Map.GetPlayerMapPosition(map, unit)
+                    if not (map and a and b) then return nil end
+                    local _, wa = C_Map.GetWorldPosFromMapPos(map, a)
+                    local _, wb = C_Map.GetWorldPosFromMapPos(map, b)
+                    if not (wa and wb) then return nil end
+                    return (wa.x - wb.x) ^ 2 + (wa.y - wb.y) ^ 2
+                end)
+                if ok and type(d) == "number" then return d <= RANGE * RANGE end
+            end
+            return not (UnitDistanceSquared or UnitInRange)
         end
 
         local function lacks(unit, id)
