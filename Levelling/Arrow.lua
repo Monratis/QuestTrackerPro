@@ -384,9 +384,40 @@ local function dockButton()
     return pin
 end
 
+-- The arrow and its two lines: on screen and in the settings' picture.
+local function dressArrow(f)
+    local art = f:CreateTexture(nil, "ARTWORK")
+    art:SetAllPoints()
+    art:SetTexture(ART_ARROW)
+    local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+    local title = f:CreateFontString(nil, "OVERLAY")
+    title:SetFont(font, 13, "OUTLINE")
+    title:SetTextColor(1, 0.86, 0.35)
+    title:SetShadowOffset(1, -1)
+    title:SetShadowColor(0, 0, 0, 0.8)
+    title:SetPoint("TOP", f, "BOTTOM", 0, 2)
+    local under = f:CreateFontString(nil, "OVERLAY")
+    under:SetFont(font, 11, "OUTLINE")
+    under:SetTextColor(0.92, 0.92, 0.92)
+    under:SetPoint("TOP", title, "BOTTOM", 0, -3)
+    return art, title, under
+end
+
+-- A still copy of the floating arrow for the settings. Returns it and the height it takes with its lines.
+function ns.ArrowPicture(parent, title, under)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetSize(56, 56)
+    local art, line, sub = dressArrow(f)
+    art:SetVertexColor(MID[1], MID[2], MID[3])
+    line:SetText(title)
+    sub:SetText(under)
+    return f, 90
+end
+
 local function build()
     if frame then return end
     frame = CreateFrame("Frame", "QuestTrackerProArrow", UIParent)
+    if ns.PadWindow then ns.PadWindow(frame, { beside = true, withRoot = true, hint = false }) end
     frame:SetSize(56, 56)
     frame:SetFrameStrata("MEDIUM")
     local db = _G.QuestTrackerProDB
@@ -424,9 +455,7 @@ local function build()
         GameTooltip:Hide()
         if not pin:IsMouseOver() then pin:Hide() end
     end)
-    tex = frame:CreateTexture(nil, "ARTWORK")
-    tex:SetAllPoints()
-    tex:SetTexture(ART_ARROW)
+    tex, line1, line2 = dressArrow(frame)
     -- (the "there" mark breathes: one alpha animation, only while it shows)
     pulse = tex:CreateAnimationGroup()
     local a = pulse:CreateAnimation("Alpha")
@@ -436,17 +465,6 @@ local function build()
     a:SetSmoothing("IN_OUT")
     pulse:SetLooping("BOUNCE")
     if jumpUI then jumpUI.initArt() end
-    local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
-    line1 = frame:CreateFontString(nil, "OVERLAY")
-    line1:SetFont(font, 13, "OUTLINE")
-    line1:SetTextColor(1, 0.86, 0.35)
-    line1:SetShadowOffset(1, -1)
-    line1:SetShadowColor(0, 0, 0, 0.8)
-    line1:SetPoint("TOP", frame, "BOTTOM", 0, 2)
-    line2 = frame:CreateFontString(nil, "OVERLAY")
-    line2:SetFont(font, 11, "OUTLINE")
-    line2:SetTextColor(0.92, 0.92, 0.92)
-    line2:SetPoint("TOP", line1, "BOTTOM", 0, -3)
     -- Every frame while shown: turn toward the point aimed at, eased (the place comes from the tick); the colour
     -- says how far off the heading is: green ahead, gold to the side, red behind.
     frame:SetScript("OnUpdate", function(_, dt)

@@ -1921,6 +1921,7 @@ do
             if dismiss then dismiss:Hide() end
             activeAnchor = nil
         end)
+        if ns.PadWindow then ns.PadWindow(menu) end -- a drop-down list takes the pad over from its window
 
         menu.sf = CreateFrame("ScrollFrame", nil, menu, "UIPanelScrollFrameTemplate")
         menu.sf:SetPoint("TOPLEFT", 4, -4)

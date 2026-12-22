@@ -222,6 +222,113 @@ local function layoutToasts()
     if #toasts == 0 then toastFrame:Hide() end
 end
 
+local function makeRow(f)
+    local r = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    r:SetSize(TOAST_W, TOAST_H)
+    r:EnableMouse(false)
+    if r.SetBackdrop then
+        r:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        r:SetBackdropColor(C.bg[1], C.bg[2], C.bg[3], 0.93)
+        r:SetBackdropBorderColor(C.border[1], C.border[2], C.border[3], 0.35)
+    end
+    -- A soft light from the top edge, so the card is not a flat slab.
+    local sheen = r:CreateTexture(nil, "BACKGROUND", nil, 1)
+    r.sheen = sheen
+    sheen:SetPoint("TOPLEFT", 1, -1)
+    sheen:SetPoint("TOPRIGHT", -1, -1)
+    sheen:SetHeight(TOAST_H / 2)
+    sheen:SetColorTexture(1, 1, 1, 1)
+    if sheen.SetGradient and CreateColor then
+        sheen:SetGradient("VERTICAL", CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, 0.05))
+    else
+        sheen:SetAlpha(0.03)
+    end
+    -- An accent bar down the left edge in the toast's color (as on the alert).
+    r.stripe = r:CreateTexture(nil, "BORDER")
+    r.stripe:SetPoint("TOPLEFT", 1, -1)
+    r.stripe:SetPoint("BOTTOMLEFT", 1, 1)
+    r.stripe:SetWidth(3)
+    -- The item icon in a thin frame of the toast's color.
+    local isz = TOAST_PIC
+    r.frame = r:CreateTexture(nil, "BORDER")
+    r.frame:SetSize(isz + 2, isz + 2)
+    r.frame:SetPoint("LEFT", 12, 0)
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(isz, isz)
+    r.icon:SetPoint("CENTER", r.frame, "CENTER")
+    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    r.face = makePortrait(r, isz)
+    r.face:SetPoint("CENTER", r.frame, "CENTER")
+    r.face:Hide()
+    r.check = r:CreateTexture(nil, "OVERLAY")
+    r.check:SetTexture(C.check)
+    r.check:SetSize(15, 15)
+    r.right = r:CreateFontString(nil, "OVERLAY", C.nfont.count)
+    r.right:SetJustifyH("RIGHT")
+    r.right:SetWordWrap(false)
+    r.title = r:CreateFontString(nil, "OVERLAY", C.nfont.title)
+    r.title:SetJustifyH("LEFT")
+    r.title:SetWordWrap(false)
+    if r.title.SetMaxLines then r.title:SetMaxLines(1) end
+    r.title:SetTextColor(C.text[1], C.text[2], C.text[3])
+    r.sub = r:CreateFontString(nil, "OVERLAY", C.nfont.text)
+    r.sub:SetJustifyH("LEFT")
+    r.sub:SetWordWrap(false)
+    if r.sub.SetMaxLines then r.sub:SetMaxLines(1) end
+    r.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+    r.gain = r:CreateFontString(nil, "OVERLAY", C.nfont.text)
+    r.gain:Hide()
+    r.barBg = r:CreateTexture(nil, "ARTWORK")
+    r.barBg:SetHeight(TOAST_BAR_H)
+    r.barBg:SetColorTexture(C.barBg[1], C.barBg[2], C.barBg[3], C.barBg[4])
+    r.bar = r:CreateTexture(nil, "OVERLAY")
+    r.bar:SetPoint("TOPLEFT", r.barBg, "TOPLEFT")
+    r.bar:SetHeight(TOAST_BAR_H)
+    r.glow = r:CreateTexture(nil, "BACKGROUND", nil, 2)
+    r.glow:SetPoint("TOPLEFT", 1, -1)
+    r.glow:SetPoint("BOTTOMRIGHT", -1, 1)
+    r.glow:SetColorTexture(1, 1, 1, 1)
+    r.glow:SetAlpha(0)
+    r:Hide()
+    return r
+end
+
+-- The theme's colours and insets on one card.
+local function skinRow(r)
+    local hi = (C.backdrop and C.backdrop.headerInset) or 1
+    -- (a shaped window's corners: the stripe steps in further)
+    local side = C.backdrop and C.backdrop.stripeInset or hi
+    local bAlpha = math.max(0.35, C.border[4] or 0.35)
+    local lum = (C.border[1] or 0) + (C.border[2] or 0) + (C.border[3] or 0)
+    local brd = (lum < 0.25 or (C.border[4] or 0) < 0.12) and { 1, 1, 1, 0.16 }
+        or { C.border[1], C.border[2], C.border[3], bAlpha }
+    C.setBackdrop(r, math.max(0.88, C.bg[4] or 0.93), brd)
+    r.sheen:ClearAllPoints()
+    r.sheen:SetPoint("TOPLEFT", hi, -hi)
+    r.sheen:SetPoint("TOPRIGHT", -hi, -hi)
+    r.stripe:ClearAllPoints()
+    r.stripe:SetPoint("TOPLEFT", side, -side)
+    r.stripe:SetPoint("BOTTOMLEFT", side, side)
+    r.frame:ClearAllPoints()
+    r.frame:SetPoint("LEFT", 11 + hi, 0)
+    r.title:SetTextColor(C.text[1], C.text[2], C.text[3])
+    r.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+    r.barBg:SetColorTexture(C.barBg[1], C.barBg[2], C.barBg[3], C.barBg[4])
+end
+
+-- A still card for the settings, made, skinned and laid out like the ones on screen. Returns it and its size.
+function ns.ToastPicture(parent, e)
+    local r = makeRow(parent)
+    skinRow(r)
+    layoutRow(r, e)
+    if e.frac then
+        r.bar:SetShown(true)
+        r.bar:SetWidth(math.max(1, r.barW * e.frac))
+    end
+    r:Show()
+    return r, TOAST_W, r._h
+end
+
 function makeToasts()
     local f = CreateFrame("Frame", "QuestTrackerProToastFrame", UIParent)
     f:SetSize(TOAST_W, TOAST_H)
@@ -246,100 +353,15 @@ function makeToasts()
     end)
     f.rows = {}
     for i = 1, TOAST_ROWS do
-        local r = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        r:SetSize(TOAST_W, TOAST_H)
-        r:EnableMouse(false)
-        if r.SetBackdrop then
-            r:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-            r:SetBackdropColor(C.bg[1], C.bg[2], C.bg[3], 0.93)
-            r:SetBackdropBorderColor(C.border[1], C.border[2], C.border[3], 0.35)
-        end
-        -- A soft light from the top edge, so the card is not a flat slab.
-        local sheen = r:CreateTexture(nil, "BACKGROUND", nil, 1)
-        r.sheen = sheen
-        sheen:SetPoint("TOPLEFT", 1, -1)
-        sheen:SetPoint("TOPRIGHT", -1, -1)
-        sheen:SetHeight(TOAST_H / 2)
-        sheen:SetColorTexture(1, 1, 1, 1)
-        if sheen.SetGradient and CreateColor then
-            sheen:SetGradient("VERTICAL", CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, 0.05))
-        else
-            sheen:SetAlpha(0.03)
-        end
-        -- An accent bar down the left edge in the toast's color (as on the alert).
-        r.stripe = r:CreateTexture(nil, "BORDER")
-        r.stripe:SetPoint("TOPLEFT", 1, -1)
-        r.stripe:SetPoint("BOTTOMLEFT", 1, 1)
-        r.stripe:SetWidth(3)
-        -- The item icon in a thin frame of the toast's color.
-        local isz = TOAST_PIC
-        r.frame = r:CreateTexture(nil, "BORDER")
-        r.frame:SetSize(isz + 2, isz + 2)
-        r.frame:SetPoint("LEFT", 12, 0)
-        r.icon = r:CreateTexture(nil, "ARTWORK")
-        r.icon:SetSize(isz, isz)
-        r.icon:SetPoint("CENTER", r.frame, "CENTER")
-        r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        r.face = makePortrait(r, isz)
-        r.face:SetPoint("CENTER", r.frame, "CENTER")
-        r.face:Hide()
-        r.check = r:CreateTexture(nil, "OVERLAY")
-        r.check:SetTexture(C.check)
-        r.check:SetSize(15, 15)
-        r.right = r:CreateFontString(nil, "OVERLAY", C.nfont.count)
-        r.right:SetJustifyH("RIGHT")
-        r.right:SetWordWrap(false)
-        r.title = r:CreateFontString(nil, "OVERLAY", C.nfont.title)
-        r.title:SetJustifyH("LEFT")
-        r.title:SetWordWrap(false)
-        if r.title.SetMaxLines then r.title:SetMaxLines(1) end
-        r.title:SetTextColor(C.text[1], C.text[2], C.text[3])
-        r.sub = r:CreateFontString(nil, "OVERLAY", C.nfont.text)
-        r.sub:SetJustifyH("LEFT")
-        r.sub:SetWordWrap(false)
-        if r.sub.SetMaxLines then r.sub:SetMaxLines(1) end
-        r.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
-        r.gain = r:CreateFontString(nil, "OVERLAY", C.nfont.text)
-        r.gain:Hide()
-        r.barBg = r:CreateTexture(nil, "ARTWORK")
-        r.barBg:SetHeight(TOAST_BAR_H)
-        r.barBg:SetColorTexture(C.barBg[1], C.barBg[2], C.barBg[3], C.barBg[4])
-        r.bar = r:CreateTexture(nil, "OVERLAY")
-        r.bar:SetPoint("TOPLEFT", r.barBg, "TOPLEFT")
-        r.bar:SetHeight(TOAST_BAR_H)
-        r.glow = r:CreateTexture(nil, "BACKGROUND", nil, 2)
-        r.glow:SetPoint("TOPLEFT", 1, -1)
-        r.glow:SetPoint("BOTTOMRIGHT", -1, 1)
-        r.glow:SetColorTexture(1, 1, 1, 1)
-        r.glow:SetAlpha(0)
-        r:Hide()
-        f.rows[i] = r
+        f.rows[i] = makeRow(f)
     end
     f:SetScript("OnUpdate", layoutToasts)
     f:Hide()
     toastFrame = f
     function C.skinToasts()
         if not toastFrame then return end
-        local hi = (C.backdrop and C.backdrop.headerInset) or 1
-        -- (a shaped window's corners: the stripe steps in further)
-        local side = C.backdrop and C.backdrop.stripeInset or hi
-        local bAlpha = math.max(0.35, C.border[4] or 0.35)
-        local lum = (C.border[1] or 0) + (C.border[2] or 0) + (C.border[3] or 0)
-        local brd = (lum < 0.25 or (C.border[4] or 0) < 0.12) and { 1, 1, 1, 0.16 }
-            or { C.border[1], C.border[2], C.border[3], bAlpha }
         for _, r in ipairs(toastFrame.rows) do
-            C.setBackdrop(r, math.max(0.88, C.bg[4] or 0.93), brd)
-            r.sheen:ClearAllPoints()
-            r.sheen:SetPoint("TOPLEFT", hi, -hi)
-            r.sheen:SetPoint("TOPRIGHT", -hi, -hi)
-            r.stripe:ClearAllPoints()
-            r.stripe:SetPoint("TOPLEFT", side, -side)
-            r.stripe:SetPoint("BOTTOMLEFT", side, side)
-            r.frame:ClearAllPoints()
-            r.frame:SetPoint("LEFT", 11 + hi, 0)
-            r.title:SetTextColor(C.text[1], C.text[2], C.text[3])
-            r.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
-            r.barBg:SetColorTexture(C.barBg[1], C.barBg[2], C.barBg[3], C.barBg[4])
+            skinRow(r)
             r.entry = nil -- the font may have changed: lay the card out again
         end
     end
@@ -533,6 +555,7 @@ local function makeLootBanner()
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
+    if ns.PadWindow then ns.PadWindow(f, { beside = true, withRoot = true, onCancel = function() f:Hide() end }) end
 
     -- Outer soft aura behind the card
     f.aura = f:CreateTexture(nil, "BACKGROUND", nil, -1)

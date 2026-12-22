@@ -1550,6 +1550,23 @@ end
 local MARKER_TEX = { square = [[Interface\TargetingFrame\UI-RaidTargetingIcon_6]],
     star = [[Interface\TargetingFrame\UI-RaidTargetingIcon_1]] }
 local plateMarks = {} -- nameplate frame -> our marker frame
+local function newMark(parent)
+    local m = CreateFrame("Frame", nil, parent)
+    m:EnableMouse(false)
+    m:SetSize(20, 20)
+    m.icon = m:CreateTexture(nil, "ARTWORK")
+    m.icon:SetAllPoints(m)
+    return m
+end
+-- The mark as it sits left of a health bar, for the settings' picture (nil for "off").
+function ns.QuestMarkPicture(bar, id)
+    if not MARKER_TEX[id] then return end
+    local m = newMark(bar)
+    m:SetPoint("RIGHT", bar, "LEFT", -4, 0)
+    m.icon:SetTexture(MARKER_TEX[id])
+    return m
+end
+-- (for the settings' pictures)
 
 -- Rare and scarce quest mobs in sight together get different raid marks, to tell them apart: a skull for the
 -- first, then a star, then the others.
@@ -1592,15 +1609,11 @@ end
 local function showPlateMark(plate, anchor, tex)
     local m = plateMarks[plate]
     if not m then
-        m = CreateFrame("Frame", nil, plate)
-        m:EnableMouse(false)
-        m.icon = m:CreateTexture(nil, "ARTWORK")
-        m.icon:SetAllPoints(m)
+        m = newMark(plate)
         plateMarks[plate] = m
     end
     m:SetFrameStrata("HIGH")
     m:SetFrameLevel(10)
-    m:SetSize(20, 20)
     m:ClearAllPoints()
     if anchor ~= plate then
         m:SetPoint("RIGHT", anchor, "LEFT", -4, 0)

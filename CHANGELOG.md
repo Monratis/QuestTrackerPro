@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.221
+
+- Controller: the windows you open (upgrades, quest details, cleanup, settings and look editor, sections, setup guide, drop-down lists) can be used with a gamepad: D-pad, A, X, LT/RT, LB/RB and B (needs Monra - Libraries 1.3.0).
+- Controller: the panels next to the spellbook, talents and auction house, the arrow panel, the dungeon map and the pop-ups can be used too: run `/mlib pad` (put it in a macro) or bind "use Monra panels and pop-ups", and B gives the pad back.
+- Settings (Monra Addons hub): pictures for the theme, the nameplate quest marker, the waypoint arrow, the big quest item button and the loot notifications.
+
 ## 1.0.0.220
 
 - Faster, smaller navigation data with fewer dead ends.

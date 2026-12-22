@@ -134,13 +134,8 @@ function C.shapeIcon(owner, ...)
     end
 end
 
-local function makeItemButton(name, size)
-    local b = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
-    b:SetSize(size, size)
-    b:SetFrameStrata("MEDIUM")
-    -- The secure template picks the down or up edge itself, following the ActionButtonUseKeyDown setting.
-    b:RegisterForClicks("AnyUp", "AnyDown")
-    b:SetAttribute("type", "item")
+-- What a quest item button looks like: on screen and in the settings' picture.
+local function dressItemButton(b, size)
     local bg = b:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(C.itemBorder[1], C.itemBorder[2], C.itemBorder[3], C.itemBorder[4] or 1)
@@ -168,6 +163,16 @@ local function makeItemButton(name, size)
     fade:SetFromAlpha(1)
     fade:SetToAlpha(0.25)
     fade:SetDuration(0.5)
+end
+
+local function makeItemButton(name, size)
+    local b = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
+    b:SetSize(size, size)
+    b:SetFrameStrata("MEDIUM")
+    -- The secure template picks the down or up edge itself, following the ActionButtonUseKeyDown setting.
+    b:RegisterForClicks("AnyUp", "AnyDown")
+    b:SetAttribute("type", "item")
+    dressItemButton(b, size)
     b:SetScript("OnEnter", itemEnter)
     b:SetScript("OnLeave", ns.HideTooltip)
     b:Hide()
@@ -215,6 +220,21 @@ local function refreshGlows()
         setGlow(C.big, nowState[C.big.questID])
         bigLabel()
     end
+end
+
+-- A still copy of the big button for the settings, glowing as when the item is to be used. Returns it and the
+-- height it takes with its label.
+function ns.ItemButtonPicture(parent, icon)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(BIG_SIZE, BIG_SIZE)
+    dressItemButton(b, BIG_SIZE)
+    b.icon:SetTexture(icon)
+    b.label = b:CreateFontString(nil, "OVERLAY", FONT_TITLE)
+    b.label:SetPoint("BOTTOM", b, "TOP", 0, 6)
+    b.label:SetText(L.QT_USE_NOW)
+    b.label:SetTextColor(0.3, 1, 0.3)
+    setGlow(b, true)
+    return b, BIG_SIZE
 end
 
 function placeBig()

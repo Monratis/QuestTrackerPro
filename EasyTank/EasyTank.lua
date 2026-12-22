@@ -1560,6 +1560,7 @@ local function showExportDialog(text)
         f:SetScript("OnDragStart", f.StartMoving)
         f:SetScript("OnDragStop", f.StopMovingOrSizing)
         tinsert(UISpecialFrames, "QuestTrackerProEasyTankExport")
+        if ns.PadWindow then ns.PadWindow(f) end
         if f.TitleText then f.TitleText:SetText("Dungeon Map Route Export (Lua)") end
 
         local sf = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
@@ -1622,6 +1623,7 @@ end
 local function buildEditorToolbar()
     if editorWin then return editorWin end
     local f = CreateFrame("Frame", "QuestTrackerProEasyTankEditor", UIParent, "BackdropTemplate")
+    if ns.PadWindow then ns.PadWindow(f, { beside = true, hint = false }) end
     f:SetSize(458, 70)
     f:SetPoint("TOP", UIParent, "TOP", 0, -40)
     f:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -2200,6 +2202,7 @@ local function buildGPSFrame()
     if gpsFrame then return gpsFrame end
     local s = S()
     local f = CreateFrame("Frame", "QuestTrackerProEasyTankGPS", UIParent, "BackdropTemplate")
+    if ns.PadWindow then ns.PadWindow(f, { beside = true, hint = false }) end
     local sz = type(s.easyTankSize) == "table" and s.easyTankSize or {}
     f:SetSize(sz.w or DEFAULT_W, sz.h or DEFAULT_H)
     f:SetResizable(true)

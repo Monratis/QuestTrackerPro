@@ -263,6 +263,7 @@ local function buildMenu()
     menu.title:SetWordWrap(false)
     -- (Escape closes it; a click anywhere else too)
     if UISpecialFrames then table.insert(UISpecialFrames, "QuestTrackerProStepMenu") end
+    if ns.PadWindow then ns.PadWindow(menu) end
     menu:RegisterEvent("GLOBAL_MOUSE_DOWN")
     menu:SetScript("OnEvent", function(self)
         if self:IsShown() and not self:IsMouseOver() then self:Hide() end
@@ -332,6 +333,7 @@ local function build()
     panel:EnableMouse(true)
     panel:SetClampedToScreen(true)
     panel:Hide()
+    if ns.PadWindow then ns.PadWindow(panel, { beside = true, hint = false }) end
     -- The header bar, drawn as the tracker's (QT.skin): its band, the accent line under it, its font.
     head = CreateFrame("Button", nil, panel)
     head:RegisterForClicks("LeftButtonUp")

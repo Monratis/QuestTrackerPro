@@ -455,6 +455,7 @@ local function MiniTracker(parent, x, y, w, h, opts)
     end
     return pv
 end
+ns.MiniTracker = MiniTracker -- the theme cards of the settings (PanelPictures.lua)
 
 local function AddonLoaded(name)
     local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
@@ -1350,6 +1351,7 @@ local function Build()
     if ns.Theme and ns.Theme.RegisterDialog then
         ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset })
     end
+    if ns.PadWindow then ns.PadWindow(f, { onTab = function(delta) f:Go(step + delta) end }) end
     return f
 end
 

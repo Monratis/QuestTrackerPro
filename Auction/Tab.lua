@@ -189,6 +189,7 @@ local function openDropdown(owner, list, get, set)
         dropdownMenu:SetClampedToScreen(true)
         dropdownMenu:EnableMouse(true)
         dropdownMenu.items = {}
+        if ns.PadWindow then ns.PadWindow(dropdownMenu) end
         dropdownMenu:SetScript("OnHide", function(self)
             dropdownCatcher:Hide()
             if self.owner and self.owner.arrow and self.owner.arrow.SetRotation then
@@ -1352,6 +1353,7 @@ local function build()
     frame:SetPoint("BOTTOMRIGHT", -6, 30)
     frame:SetFrameLevel(AuctionHouseFrame:GetFrameLevel() + 10)
     frame:EnableMouse(true)
+    if ns.PadWindow then ns.PadWindow(frame, { beside = true }) end
 
     -- One row: who scores and the filters on the left, the prices' refresh on the right.
     local refresh = button(frame, 120, function() refreshPrices() end, true)

@@ -182,6 +182,30 @@ function ns.say(msg)
     print("|cff66ccffQTP:|r " .. msg)
 end
 
+-- With a controller (Monra - Libraries' MonraGamepad) a window of ours is walked with the D-pad: A clicks, X
+-- right-clicks, LT / RT scroll, B closes, and LB / RB turn its tabs when opts.onTab is given. Attached a frame
+-- later, when the window is built (a script set after the helper's hooks would take their place).
+-- opts.beside: a pop-up, a HUD panel or a panel next to a window of the game; it takes the pad only when the
+-- player hands it over (Monra - Libraries' key binding, or /mlib pad) and B hands it back.
+function ns.PadWindow(frame, opts)
+    local pad = _G.MonraGamepad
+    if not (pad and pad.AttachNav) or frame.padWanted then return end
+    frame.padWanted = true
+    local function attach()
+        opts = opts or {}
+        opts.auto = true
+        if frame.CloseButton then frame.CloseButton.padSkip = true end
+        if pad.CreatePromptBar then
+            local prompts = { { key = "A", label = "Select" }, { key = "X", label = "Right-click" },
+                { key = "LT/RT", label = "Scroll" }, { key = "B", label = opts.beside and "Back" or "Close" } }
+            if opts.onTab then table.insert(prompts, 3, { key = "LB/RB", label = "Tab" }) end
+            opts.promptBar = pad.CreatePromptBar(frame, prompts, { height = 24, below = true })
+        end
+        frame.gamepadNav = pad.AttachNav(frame, opts)
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(0, attach) else attach() end
+end
+
 -- Safe to call more than once; every module that needs the settings calls it on ADDON_LOADED.
 function ns.InitDB()
     if ns.db then return ns.db end
@@ -604,6 +628,7 @@ local function createOptionsWindow()
     end)
     f:Hide()
     tinsert(UISpecialFrames, "QuestTrackerProOptionsFrame")
+    if ns.PadWindow then ns.PadWindow(f) end
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     title:SetPoint("TOP", 8, UI and -8 or -5)
@@ -778,6 +803,7 @@ do
             w:SetBackdropBorderColor(0.85, 0.3, 0.3, 1)
         end
         if type(UISpecialFrames) == "table" then tinsert(UISpecialFrames, "QuestTrackerProErrors") end
+        if ns.PadWindow then ns.PadWindow(w) end
         local title = w:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         title:SetPoint("TOPLEFT", 10, -9)
         title:SetText("Monra - Quest Buddy - Lua errors")

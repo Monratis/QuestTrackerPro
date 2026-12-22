@@ -76,6 +76,7 @@ local function buildSectionsWindow()
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     tinsert(UISpecialFrames, "QuestTrackerProSectionsFrame")
+    if ns.PadWindow then ns.PadWindow(f) end
     if f.TitleText then f.TitleText:SetText(L.SEC_TITLE) end
 
     local hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -291,6 +292,26 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
                 DEFAULTS[key])
         end
 
+        -- A setting picked from pictures (PanelPictures.lua): only the hub draws them, and only from Monra -
+        -- Libraries 1.3 on. Returns the row, or nil where the plain control is wanted.
+        local function AddPicture(category, setting, cards, tooltip)
+            local layout = api and api.CreatePictureChoiceInitializer and ns.PanelPictures and Layout(category)
+            if not layout then return nil end
+            local row = api.CreatePictureChoiceInitializer(setting, cards(), tooltip)
+            layout:AddInitializer(row)
+            return row
+        end
+
+        -- A checkbox shown as two pictures, on and off.
+        local function AddShown(category, key, kind, label, tooltip)
+            local setting = register(category, key, Settings.VarType.Boolean, label)
+            setting:SetValueChangedCallback(changed(key))
+            local row = AddPicture(category, setting, function() return ns.PanelPictures.OnOff(kind) end, tooltip)
+            if not row then return Settings.CreateCheckbox(category, setting, tooltip) end
+            row.offValue = false -- the module's switch turns it off too
+            return row
+        end
+
         local function AddBool(category, key, label, tooltip, onChange)
             local setting = register(category, key, Settings.VarType.Boolean, label)
             setting:SetValueChangedCallback(onChange or changed(key))
@@ -340,7 +361,10 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
                 end
                 return container:GetData()
             end
-            Settings.CreateDropdown(main, theme, Options, L.OPT_THEME_TIP)
+            local themes = function() return ns.PanelPictures.Themes(db.theme) end
+            if not AddPicture(main, theme, themes, L.OPT_THEME_TIP) then
+                Settings.CreateDropdown(main, theme, Options, L.OPT_THEME_TIP)
+            end
         end
         AddButton(main, L.OPT_LOOK_EDITOR, L.OPT_OPEN, function()
             if ns.OpenLookWindow then ns.OpenLookWindow() end
@@ -392,14 +416,14 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
         AddBool(way, "routeOrder", L.OPT_ROUTE, L.QT_ROUTE_OPT)
         AddBool(way, "routePickups", L.OPT_PICKUP, L.QT_PICKUP_OPT)
         AddBool(way, "realPaths", L.OPT_REAL_PATHS, L.QT_REAL_PATHS)
-        local arrow = AddBool(way, "waypointArrow", L.OPT_ARROW, L.QT_ARROW)
+        local arrow = AddShown(way, "waypointArrow", "arrow", L.OPT_ARROW, L.QT_ARROW)
         AddSub(way, arrow, "waypointArrow", "routeTrail", L.OPT_ROUTE_TRAIL, L.QT_ROUTE_TRAIL)
         AddSub(way, arrow, "waypointArrow", "arrowSound", L.OPT_ARROW_SOUND, L.QT_ARROW_SOUND)
 
         local items = Module(L.SU_ITEMS_TITLE, "items")
-        AddBool(items, "itemButton", L.OPT_ITEM_BIG, L.QT_ITEM_BIG)
+        AddShown(items, "itemButton", "itemButton", L.OPT_ITEM_BIG, L.QT_ITEM_BIG)
         AddBool(items, "itemAlert", L.OPT_ITEM_ALERT, L.QT_ITEM_ALERT)
-        local toast = AddBool(items, "lootToast", L.OPT_LOOT_TOAST, L.QT_LOOT_TOAST)
+        local toast = AddShown(items, "lootToast", "lootToast", L.OPT_LOOT_TOAST, L.QT_LOOT_TOAST)
         AddSub(items, toast, "lootToast", "hideBlizzMsgs", L.OPT_HIDE_BLIZZ, L.QT_HIDE_BLIZZ)
         AddBool(items, "dropRates", L.OPT_DROP_RATES, L.QT_DROP_RATES)
         AddBool(items, "hintsEverywhere", L.OPT_HINTS, L.QT_HINTS)
@@ -440,7 +464,8 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
             marker:SetValueChangedCallback(function()
                 if ns.PlateIcons_Refresh then ns.PlateIcons_Refresh() end
             end)
-            local row = Settings.CreateDropdown(map, marker, function()
+            local row = AddPicture(map, marker, function() return ns.PanelPictures.Marker() end, L.QT_QUEST_MARKER_OPT)
+                or Settings.CreateDropdown(map, marker, function()
                 local container = Settings.CreateControlTextContainer()
                 container:Add("square", "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_6:0|t " .. L.OPT_MARKER_SQUARE)
                 container:Add("star", "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:0|t " .. L.OPT_MARKER_STAR)

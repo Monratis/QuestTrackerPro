@@ -275,6 +275,7 @@ local function build()
     frame:SetClampedToScreen(true)
     frame:EnableMouse(true)
     frame:Hide()
+    if ns.PadWindow then ns.PadWindow(frame, { beside = true }) end
 
     head = CreateFrame("Frame", nil, frame)
     head.band = head:CreateTexture(nil, "BACKGROUND")

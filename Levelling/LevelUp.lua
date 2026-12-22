@@ -705,6 +705,7 @@ local function build()
     frame:EnableMouse(true)
     frame:Hide()
     if UISpecialFrames then table.insert(UISpecialFrames, "QuestTrackerProLevelUp") end
+    if ns.PadWindow then ns.PadWindow(frame, { beside = true, withRoot = true, onCancel = close }) end
 
     -- (soft to every side: it reaches past the panel, so that the texts stand on its solid middle)
     frame.ground = frame:CreateTexture(nil, "BACKGROUND")

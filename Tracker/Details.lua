@@ -1655,6 +1655,7 @@ function C.setupDetails()
         line:SetHeight(1)
         win.line = line
         win.close = makeCloseButton(win)
+        win.close.padSkip = true
         -- Top right, beside the close button: share the quest with the party.
         win.share = makeDetailButton(win, L.QT_D_SHARE, 60, "secondary")
         win.share:SetHeight(24)
@@ -1799,6 +1800,7 @@ function C.setupDetails()
             end
         end
         scrollBar.thumb = thumb
+        scrollBar.padSkip, thumb.padSkip = true, true -- LT / RT scroll
         scrollBar:Tint(false)
         thumb:SetScript("OnEnter", function() scrollBar:Tint(true) end)
         thumb:SetScript("OnLeave", function(self) if not self.dragging then scrollBar:Tint(false) end end)
@@ -1964,6 +1966,7 @@ function C.setupDetails()
         end)
         win:SetScript("OnEvent", function() refresh() end)
         tinsert(UISpecialFrames, "QuestTrackerProDetailsFrame")
+        if ns.PadWindow then ns.PadWindow(win) end
         win:Hide()
         function C.skinDetails()
             if not win then return end

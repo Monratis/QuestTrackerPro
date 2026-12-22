@@ -1162,6 +1162,7 @@ local function buildPanel()
     frame:SetClampedToScreen(true)
     frame:EnableMouse(true)
     frame:Hide()
+    if ns.PadWindow then ns.PadWindow(frame, { beside = true }) end
     head = CreateFrame("Button", nil, frame)
     head.band = head:CreateTexture(nil, "BACKGROUND")
     head.band:SetAllPoints()

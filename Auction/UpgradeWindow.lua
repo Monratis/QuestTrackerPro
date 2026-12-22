@@ -861,6 +861,19 @@ local function build()
     frame:EnableMouse(true)
     frame:Hide()
     if UISpecialFrames then table.insert(UISpecialFrames, "QuestTrackerProUpgradeWindow") end
+    if ns.PadWindow then
+        ns.PadWindow(frame, { onTab = function(delta)
+            local open, at = {}, 1
+            for _, key in ipairs(PAGES) do
+                local tab = frame.tabs[key]
+                if tab:IsShown() then
+                    open[#open + 1] = tab
+                    if key == quests().upgradePage then at = #open end
+                end
+            end
+            if #open > 1 then open[(at - 1 + delta) % #open + 1]:Click() end
+        end })
+    end
 
     head = CreateFrame("Button", nil, frame)
     head.band = head:CreateTexture(nil, "BACKGROUND")
@@ -886,6 +899,7 @@ local function build()
     x:SetScript("OnEnter", function() local C = look() frame.close:SetVertexColor(C.accent[1], C.accent[2], C.accent[3]) end)
     x:SetScript("OnLeave", function() local C = look() frame.close:SetVertexColor(C.dim[1], C.dim[2], C.dim[3]) end)
     x:SetScript("OnClick", function() frame:Hide() end)
+    x.padSkip, head.padSkip = true, true -- B closes; a right click on the head only moves the window back
     head:RegisterForDrag("LeftButton")
     head:RegisterForClicks("RightButtonUp")
     head:SetScript("OnDragStart", function() frame:StartMoving() end)
@@ -988,6 +1002,7 @@ local function build()
     content = CreateFrame("Frame", nil, body)
     content:SetSize(width - 2, 1)
     body:SetScrollChild(content)
+    body.padScroll = function(_, to) scrollTo(to) end -- the D-pad brings a row into view
     body:EnableMouseWheel(true)
     body:SetScript("OnMouseWheel", function(_, delta) scrollTo(offset - delta * 40) end)
     -- (its height is known only once laid out)

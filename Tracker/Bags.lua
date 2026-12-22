@@ -1685,6 +1685,12 @@ function openCleanup()
         local pos = settings().cleanPos
         if pos then f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else f:SetPoint("CENTER") end
         tinsert(UISpecialFrames, "QuestTrackerProCleanupFrame")
+        if ns.PadWindow then
+            ns.PadWindow(f, { onTab = function()
+                local tab = f.tabItems:IsEnabled() and f.tabItems or f.tabQuests
+                tab:Click()
+            end })
+        end
         local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         title:SetPoint("TOP", 0, -5)
         title:SetText(L.QC_TITLE)
