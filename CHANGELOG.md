@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0.220
+
+- Faster, smaller navigation data with fewer dead ends.
+- A quest you click on the other continent now gets a route (hearthstone, teleport, boat, zeppelin, tram).
+- Upgrade percentages are counted the same way Pawn counts them.
+- Settings grouped into modules that can be switched off as a whole.
+- In the Gamepad interface style the tracker steps aside for the game's own.
+- Fixes in the tracker, auto abandon, routing, auction, talents, loot reminder, gathering and quest links.
+
 ## 1.0.0.219
 
 - Much faster route to a quest you click: the way to be drawn no longer waits in line behind the travel time calculations, and gets more of each frame.
