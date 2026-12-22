@@ -490,7 +490,8 @@ function C.setupMerchant()
             end
             return 0
         end
-        return owned(c.id) and 0 or 1
+        -- (a part already used up moved the quest on: not bought again)
+        return (owned(c.id) or C.anyObjectiveDone(questID)) and 0 or 1
     end
 
     -- itemID -> { count = still missing, quests = { title, ... } } over every unfinished quest of the log.
@@ -1095,7 +1096,8 @@ end
 
 local function isProtectedItem(id, equipLoc, bindType)
     if PROTECTED_KEY_ITEMS[id] then return true end
-    if type(equipLoc) == "string" and equipLoc ~= "" then return true end
+    -- (the game says "INVTYPE_NON_EQUIP..." for what cannot be worn)
+    if type(equipLoc) == "string" and equipLoc ~= "" and not equipLoc:find("^INVTYPE_NON_EQUIP") then return true end
     if type(bindType) == "number" and bindType >= 7 then return true end
     return false
 end
@@ -1227,7 +1229,8 @@ local function judgeQuestItem(id, need, level, startsID, active)
     local rewardQuests = field(QDB.Item, id, "questRewards") or {}
     local itemName = itemLabel(id)
     local keyLike = isKeyOrAttunementName(itemName)
-    local hasOnUse = (GetItemSpell and GetItemSpell(id) ~= nil) or false
+    local itemSpell = (C_Item and C_Item.GetItemSpell) or GetItemSpell
+    local hasOnUse = (itemSpell and itemSpell(id) ~= nil) or false
     if keyLike and (#rewardQuests > 0 or hasOnUse) then return nil end
     if active then return nil end
     for _, q in ipairs(related) do

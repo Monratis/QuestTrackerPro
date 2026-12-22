@@ -633,6 +633,13 @@ got = search({ [16] = "item:23" }, sale({ [25] = 10 }))
 check(not got[25] and result.job.worn[16].itemID == 24, "while fishing, nothing worse than the carried blade")
 bag = {}
 
+-- One one-hander in the bags of a dual wielder is not a pair: the staff is still what there is to beat.
+_G.CanDualWield = function() return true end
+bag = { "item:24" }
+got = search({ [16] = "item:20" }, sale({ [25] = 10 }))
+check(got[25] and got[25].delta == 4, "carried blade 25 + auction blade 9 beat the staff 30")
+bag, _G.CanDualWield = {}, function() return false end
+
 -- A rogue with Backstab is told when a weapon would cost the dagger.
 _G.UnitClass = function() return "Rogue", "ROGUE" end
 _G.IsPlayerSpell = function(id) return id == 53 end
@@ -849,8 +856,9 @@ A.Scorer = function() return function(link) return items[idOf(link)][6] end end
 A.SetEngine("qtp")
 ns.TrackerShare.C.canUse = nil
 local said = A.Marks.Check("2")
-local helmPct = items[1][6] / (items[1][6] + 20) -- (a point per level beside the worn helm, at level 20)
-check(said and math.abs(said.pct - helmPct) < 0.001, "a helm twice as good, less than +100% with the level's floor")
+local helmPct = (items[2][6] - items[1][6]) / items[1][6] -- (of the worn helm alone, as Pawn counts it)
+check(said and math.abs(said.pct - helmPct) < 0.001, "a helm twice as good is +100%")
+check(A.Percent(10, 2) == 5 and A.Percent(500, 1) == 9.99, "of the replaced item's score, capped at +999%")
 check(not A.Marks.Check("4").pct, "a worse helm is no upgrade")
 check(not A.Marks.Check("1").pct, "what is worn is no upgrade on itself")
 check(A.Marks.Check("6").level == 60 and level < 60, "a later level is said")

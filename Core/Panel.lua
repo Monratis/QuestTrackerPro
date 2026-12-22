@@ -271,6 +271,21 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
             return main
         end
 
+        -- With the hub the settings are modules on one page, folded until clicked. Without it (the game's panel, or
+        -- an older library) each keeps its own page: `page` puts it on one that is already there.
+        local modular = api and api.CreateModuleInitializer
+        local modules
+        local function Module(name, key, page)
+            if not modular then
+                if not page then return Page(name) end
+                if page ~= main then Header(page, name) end
+                return page
+            end
+            modules = modules or Page(L.OPT_PAGE_MODULES)
+            Layout(modules):AddInitializer(api.CreateModuleInitializer(name, nil, "qtp." .. key))
+            return modules
+        end
+
         local function register(category, key, varType, label)
             return Settings.RegisterAddOnSetting(category, "QTP_" .. key:upper(), key, db, varType, label,
                 DEFAULTS[key])
@@ -295,58 +310,6 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
         Header(main, L.OPT_GENERAL)
         AddBool(main, "enabled", L.OPT_ENABLE, L.QT_ENABLE)
         AddBool(main, "locked", L.OPT_LOCK, L.QT_LOCK)
-        do
-            AddBool(main, "ahUpgrades", L.OPT_AH_UPGRADES, L.QT_AH_UPGRADES, function()
-                if ns.Auction then ns.Auction.Update() end
-            end)
-        end
-        do
-            AddBool(main, "upgradeWindow", L.OPT_UPGRADE_WINDOW, L.QT_UPGRADE_WINDOW, function()
-                if ns.UpgradeWindow then ns.UpgradeWindow.Update() end
-            end)
-        end
-        -- Who scores gear: only a question when a scoring addon is there beside our own weights.
-        local A = ns.Auction
-        if A and A.Engines and #A.Engines() > 1 then
-            local scoring = Settings.RegisterAddOnSetting(main, "QTP_SCORING", "engine", A.Settings(),
-                Settings.VarType.String, L.OPT_SCORING, "")
-            scoring:SetValueChangedCallback(function() A.EngineChanged() end)
-            Settings.CreateDropdown(main, scoring, function()
-                local container = Settings.CreateControlTextContainer()
-                container:Add("", L.OPT_SCORING_AUTO)
-                for _, engine in ipairs(A.Engines()) do container:Add(engine.id, engine.name) end
-                return container:GetData()
-            end, L.OPT_SCORING_TIP)
-        end
-        AddBool(main, "scoreMarks", L.OPT_SCORE_MARKS, L.QT_SCORE_MARKS, function()
-            if ns.Auction and ns.Auction.Marks then ns.Auction.Marks.Forget() end
-        end)
-        do
-            local trainer = AddBool(main, "trainerList", L.OPT_TRAINER, L.QT_TRAINER, function()
-                if ns.Conflicts then ns.Conflicts.Apply() end
-                if ns.UpgradeWindow then ns.UpgradeWindow.Update() end
-            end)
-            AddSub(main, trainer, "trainerList", "trainerAnnounce", L.OPT_TRAINER_ANNOUNCE, L.QT_TRAINER_ANNOUNCE)
-            AddSub(main, trainer, "trainerList", "spellBookPanel", L.OPT_SPELLBOOK_PANEL, L.QT_SPELLBOOK_PANEL, function()
-                if ns.SpellBookPanel then ns.SpellBookPanel.Update() end
-            end)
-        end
-        do
-            local plan = AddBool(main, "talentPlan", L.OPT_TALENT_PLAN, L.QT_TALENT_PLAN, function()
-                if ns.TalentPlan then ns.TalentPlan.Update() end
-            end)
-            AddSub(main, plan, "talentPlan", "talentAutoLearn", L.OPT_TALENT_AUTO, L.QT_TALENT_AUTO, function()
-                if ns.TalentPlan then ns.TalentPlan.Update() end
-            end)
-        end
-        AddBool(main, "levelUpScreen", L.OPT_LEVELUP, L.QT_LEVELUP, function()
-            if not ns.Conflicts then return end
-            -- (ticked: ours again if it was left to the other addon)
-            if ns.InitDB().quests.levelUpScreen then ns.Conflicts.OurSettingOn("levelUpScreen") end
-            ns.Conflicts.Apply()
-            if ns.Auction and ns.Auction.Shared then ns.Auction.Shared.Update() end
-            if ns.LevelUp then ns.LevelUp.LookAhead(2) end
-        end)
         if hasSlider then
             local size = register(main, "fontSize", Settings.VarType.Number, L.OPT_FONT_SIZE)
             size:SetValueChangedCallback(function()
@@ -401,20 +364,12 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
         end, L.OPT_SETUP_TIP)
 
         -- ===== The tracker =====
-        local tracker = Page(L.SU_TRACKER_TITLE)
+        local tracker = Module(L.SU_TRACKER_TITLE, "tracker")
         AddBool(tracker, "turnInAdvice", L.OPT_TURNIN, L.QT_TURNIN_OPT)
         AddBool(tracker, "paceFooter", L.OPT_PACE, L.QT_PACE_OPT)
-        AddBool(tracker, "routeOrder", L.OPT_ROUTE, L.QT_ROUTE_OPT)
-        AddBool(tracker, "routePickups", L.OPT_PICKUP, L.QT_PICKUP_OPT)
-        local arrow = AddBool(tracker, "waypointArrow", L.OPT_ARROW, L.QT_ARROW)
-        AddSub(tracker, arrow, "waypointArrow", "arrowRoute", L.OPT_ARROW_ROUTE, L.QT_ARROW_ROUTE)
-        AddSub(tracker, arrow, "waypointArrow", "arrowAttached", L.OPT_ARROW_ATTACHED, L.QT_ARROW_ATTACHED)
-        AddSub(tracker, arrow, "waypointArrow", "routeTrail", L.OPT_ROUTE_TRAIL, L.QT_ROUTE_TRAIL)
-        AddSub(tracker, arrow, "waypointArrow", "arrowSound", L.OPT_ARROW_SOUND, L.QT_ARROW_SOUND)
         AddBool(tracker, "hearthHint", L.OPT_HEARTH, L.QT_HEARTH_OPT)
         AddBool(tracker, "flightReminder", L.OPT_FLIGHT, L.QT_FLIGHT_OPT)
         AddBool(tracker, "whereNext", L.OPT_NEXT, L.QT_NEXT_OPT)
-        AddBool(tracker, "realPaths", L.OPT_REAL_PATHS, L.QT_REAL_PATHS)
         AddBool(tracker, "reminders", L.OPT_REMINDERS, L.QT_REMINDERS)
         local bagsFull = AddBool(tracker, "bagsFullReminder", L.OPT_BAGS_FULL, L.QT_BAGS_FULL_OPT)
         if hasSlider then
@@ -430,49 +385,53 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
             end
         end
         AddBool(tracker, "mapAreas", L.OPT_MAP_AREAS, L.QT_MAP_AREAS)
-        -- Sections that come and go (important quests, weekly): a switch each, the same as the sections window's.
-        for _, sec in ipairs({ { "important", L.OPT_HIDE_IMPORTANT, L.QT_HIDE_IMPORTANT },
-            { "weekly", L.OPT_HIDE_WEEKLY, L.QT_HIDE_WEEKLY } }) do
-            local ok, setting = pcall(Settings.RegisterAddOnSetting, tracker, "QTP_HIDE_" .. sec[1]:upper(), sec[1],
-                S().sectionHidden, Settings.VarType.Boolean, sec[2], false)
-            if ok and setting then
-                setting:SetValueChangedCallback(sectionsChanged)
-                Settings.CreateCheckbox(tracker, setting, sec[3])
-            end
-        end
-        AddBool(tracker, "weeklyHideDone", L.OPT_WEEKLY_HIDE_DONE, L.QT_WEEKLY_HIDE_DONE, sectionsChanged)
         AddButton(tracker, L.OPT_SECTIONS, L.OPT_OPEN, function() ns.OpenSectionsWindow() end, L.OPT_SECTIONS_TIP)
 
         -- ===== Quest items =====
-        local items = Page(L.SU_ITEMS_TITLE)
+                local way = Module(L.MOD_ARROW, "arrow", tracker)
+        AddBool(way, "routeOrder", L.OPT_ROUTE, L.QT_ROUTE_OPT)
+        AddBool(way, "routePickups", L.OPT_PICKUP, L.QT_PICKUP_OPT)
+        AddBool(way, "realPaths", L.OPT_REAL_PATHS, L.QT_REAL_PATHS)
+        local arrow = AddBool(way, "waypointArrow", L.OPT_ARROW, L.QT_ARROW)
+        AddSub(way, arrow, "waypointArrow", "routeTrail", L.OPT_ROUTE_TRAIL, L.QT_ROUTE_TRAIL)
+        AddSub(way, arrow, "waypointArrow", "arrowSound", L.OPT_ARROW_SOUND, L.QT_ARROW_SOUND)
+
+        local items = Module(L.SU_ITEMS_TITLE, "items")
         AddBool(items, "itemButton", L.OPT_ITEM_BIG, L.QT_ITEM_BIG)
         AddBool(items, "itemAlert", L.OPT_ITEM_ALERT, L.QT_ITEM_ALERT)
         local toast = AddBool(items, "lootToast", L.OPT_LOOT_TOAST, L.QT_LOOT_TOAST)
         AddSub(items, toast, "lootToast", "hideBlizzMsgs", L.OPT_HIDE_BLIZZ, L.QT_HIDE_BLIZZ)
         AddBool(items, "dropRates", L.OPT_DROP_RATES, L.QT_DROP_RATES)
         AddBool(items, "hintsEverywhere", L.OPT_HINTS, L.QT_HINTS)
-        AddBool(items, "shopHighlight", L.OPT_SHOP_HIGHLIGHT, L.QT_SHOP_HIGHLIGHT)
-        AddBool(items, "shopAutoBuy", L.OPT_SHOP_AUTOBUY, L.QT_SHOP_AUTOBUY)
-        AddBool(items, "autoRepair", L.OPT_AUTO_REPAIR, ns.VendorNote(L.QT_AUTO_REPAIR))
-        AddBool(items, "autoSellJunk", L.OPT_AUTO_SELL_JUNK, ns.VendorNote(L.QT_AUTO_SELL_JUNK))
+
+        -- ===== At the vendor =====
+        local vendor = Module(L.MOD_VENDOR, "vendor", items)
+        AddBool(vendor, "shopHighlight", L.OPT_SHOP_HIGHLIGHT, L.QT_SHOP_HIGHLIGHT)
+        AddBool(vendor, "shopAutoBuy", L.OPT_SHOP_AUTOBUY, L.QT_SHOP_AUTOBUY)
+        -- Monra Bag System repairs and sells while its own options are on: theirs are the only switches then.
+        local bags = _G.MonraBagSystemAPI
+        local function BagsDo(name)
+            local fn = type(bags) == "table" and bags[name]
+            if type(fn) ~= "function" then return false end
+            local ok, on = pcall(fn)
+            return ok and on and true or false
+        end
+        if not BagsDo("Repairs") then
+            AddBool(vendor, "autoRepair", L.OPT_AUTO_REPAIR, ns.VendorNote(L.QT_AUTO_REPAIR))
+        end
+        if not BagsDo("SellsJunk") then
+            AddBool(vendor, "autoSellJunk", L.OPT_AUTO_SELL_JUNK, ns.VendorNote(L.QT_AUTO_SELL_JUNK))
+        end
 
         -- ===== Map and minimap: quests to take =====
-        local map = Page(L.OPT_PAGE_MAP)
+        local map = Module(L.OPT_PAGE_MAP, "map")
         local objectives = AddBool(map, "objectiveMap", L.OPT_OBJ_MAP, L.QT_OBJ_MAP)
-        AddSub(map, objectives, "objectiveMap", "objectiveMapMinimap", L.OPT_GIVERS_MINIMAP, L.QT_GIVERS_MINIMAP)
         local routeMap = AddBool(map, "routeMap", L.OPT_ROUTE_MAP, L.QT_ROUTE_MAP)
-        AddSub(map, routeMap, "routeMap", "routeMapMinimap", L.OPT_GIVERS_MINIMAP, L.QT_GIVERS_MINIMAP)
         local givers = AddBool(map, "questGivers", L.OPT_GIVERS, L.QT_GIVERS .. "\n\n" .. L.OPT_GIVERS_LEGEND)
         AddSub(map, givers, "questGivers", "questGiversMinimap", L.OPT_GIVERS_MINIMAP, L.QT_GIVERS_MINIMAP)
         AddSub(map, givers, "questGivers", "questGiversRepeat", L.OPT_GIVERS_REPEAT, L.QT_GIVERS_REPEAT)
         AddSub(map, givers, "questGivers", "questGiversProf", L.OPT_GIVERS_PROF, L.QT_GIVERS_PROF)
         AddSub(map, givers, "questGivers", "questGiversLow", L.OPT_GIVERS_LOW, L.QT_GIVERS_LOW)
-        local gather = AddBool(map, "gatherNodes", L.OPT_GATHER, L.QT_GATHER)
-        AddSub(map, gather, "gatherNodes", "gatherMinimap", L.OPT_GIVERS_MINIMAP, L.QT_GATHER_MINIMAP)
-        AddSub(map, gather, "gatherNodes", "gatherWorldMap", L.OPT_GATHER_WORLD, L.QT_GATHER_WORLD)
-        AddSub(map, gather, "gatherNodes", "gatherOnlyCan", L.OPT_GATHER_CAN, L.QT_GATHER_CAN)
-        AddSub(map, gather, "gatherNodes", "gatherGatherMate", L.OPT_GATHER_GM, L.QT_GATHER_GM)
-        AddSub(map, gather, "gatherNodes", "gatherMastercraft", L.OPT_GATHER_MC, L.QT_GATHER_MC)
         AddBool(map, "escortAlert", L.OPT_ESCORT, L.QT_ESCORT_OPT)
         AddBool(map, "rareAlert", L.OPT_RARE, L.QT_RARE_OPT)
         AddBool(map, "plateIcons", L.OPT_PLATE_ICONS, L.QT_PLATE_ICONS_OPT)
@@ -481,18 +440,23 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
             marker:SetValueChangedCallback(function()
                 if ns.PlateIcons_Refresh then ns.PlateIcons_Refresh() end
             end)
-            Settings.CreateDropdown(map, marker, function()
+            local row = Settings.CreateDropdown(map, marker, function()
                 local container = Settings.CreateControlTextContainer()
                 container:Add("square", "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_6:0|t " .. L.OPT_MARKER_SQUARE)
                 container:Add("star", "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:0|t " .. L.OPT_MARKER_STAR)
                 container:Add("off", L.OPT_MARKER_OFF)
                 return container:GetData()
             end, L.QT_QUEST_MARKER_OPT)
+            if modular then row.offValue = "off" end -- the module's switch turns it off too
         end
         AddBool(map, "lootReminder", L.OPT_LOOT_REMIND, L.QT_LOOT_REMIND_OPT)
 
+        -- ===== Gathering =====
+        local herbs = Module(L.MOD_GATHER, "gather", map)
+        AddBool(herbs, "gatherNodes", L.OPT_GATHER, L.QT_GATHER)
+
         -- ===== Quests on autopilot =====
-        local auto = Page(L.SU_AUTO_TITLE)
+        local auto = Module(L.SU_AUTO_TITLE, "auto")
         AddBool(auto, "autoAccept", L.OPT_AUTO_ACCEPT, L.QT_AUTO_ACCEPT)
         AddBool(auto, "autoTurnIn", L.OPT_AUTO_TURNIN, L.QT_AUTO_TURNIN)
         AddBool(auto, "autoAbandonGrey", L.OPT_AUTO_ABANDON, L.QT_AUTO_ABANDON)
@@ -500,24 +464,75 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
         AddBool(auto, "autoShareZone", L.OPT_AUTO_SHARE_ZONE, L.QT_AUTO_SHARE_ZONE)
 
         -- ===== Party and chat =====
-        local group = Page(L.SU_GROUP_TITLE)
+        local group = Module(L.SU_GROUP_TITLE, "group")
         local party = AddBool(group, "partyProgress", L.OPT_PARTY, L.QT_PARTY_OPT)
         AddSub(group, party, "partyProgress", "partyTogether", L.OPT_PARTY_TOGETHER, L.QT_TOGETHER_OPT)
-        local partyMap = AddSub(group, party, "partyProgress", "partyMap", L.OPT_PARTY_MAP, L.QT_PARTY_MAP)
-        local partyMini = AddBool(group, "partyMapMinimap", L.OPT_GIVERS_MINIMAP, L.QT_GIVERS_MINIMAP)
-        if partyMini and partyMini.SetParentInitializer and partyMap then
-            partyMini:SetParentInitializer(partyMap, function()
-                return S().partyProgress and S().partyMap and true or false
-            end)
-        end
+        AddSub(group, party, "partyProgress", "partyMap", L.OPT_PARTY_MAP, L.QT_PARTY_MAP)
         AddBool(group, "announceProgress", L.OPT_ANNOUNCE, L.QT_ANNOUNCE_OPT)
         AddSub(group, party, "partyProgress", "lootReminderParty", L.OPT_LOOT_PARTY, L.QT_LOOT_PARTY_OPT)
         AddBool(group, "questTooltips", L.OPT_TOOLTIPS, L.QT_TOOLTIPS_OPT)
         AddBool(group, "questLinks", L.OPT_LINKS, L.QT_LINKS_OPT)
         AddBool(group, "linkWindow", L.OPT_LINK_WINDOW, L.QT_LINK_WINDOW)
 
+        -- ===== Trainer and talents =====
+        local trainer_page = Module(L.MOD_TRAINER, "trainer", main)
+        do
+            local list = AddBool(trainer_page, "trainerList", L.OPT_TRAINER, L.QT_TRAINER, function()
+                if ns.Conflicts then ns.Conflicts.Apply() end
+                if ns.UpgradeWindow then ns.UpgradeWindow.Update() end
+            end)
+            AddSub(trainer_page, list, "trainerList", "trainerAnnounce", L.OPT_TRAINER_ANNOUNCE, L.QT_TRAINER_ANNOUNCE)
+            AddSub(trainer_page, list, "trainerList", "spellBookPanel", L.OPT_SPELLBOOK_PANEL, L.QT_SPELLBOOK_PANEL, function()
+                if ns.SpellBookPanel then ns.SpellBookPanel.Update() end
+            end)
+        end
+        do
+            local plan = AddBool(trainer_page, "talentPlan", L.OPT_TALENT_PLAN, L.QT_TALENT_PLAN, function()
+                if ns.TalentPlan then ns.TalentPlan.Update() end
+            end)
+            AddSub(trainer_page, plan, "talentPlan", "talentAutoLearn", L.OPT_TALENT_AUTO, L.QT_TALENT_AUTO, function()
+                if ns.TalentPlan then ns.TalentPlan.Update() end
+            end)
+        end
+        AddBool(trainer_page, "levelUpScreen", L.OPT_LEVELUP, L.QT_LEVELUP, function()
+            if not ns.Conflicts then return end
+            -- (ticked: ours again if it was left to the other addon)
+            if ns.InitDB().quests.levelUpScreen then ns.Conflicts.OurSettingOn("levelUpScreen") end
+            ns.Conflicts.Apply()
+            if ns.Auction and ns.Auction.Shared then ns.Auction.Shared.Update() end
+            if ns.LevelUp then ns.LevelUp.LookAhead(2) end
+        end)
+        -- ===== Gear upgrades =====
+        local upgrades_page = Module(L.MOD_UPGRADES, "upgrades", main)
+        do
+            AddBool(upgrades_page, "ahUpgrades", L.OPT_AH_UPGRADES, L.QT_AH_UPGRADES, function()
+                if ns.Auction then ns.Auction.Update() end
+            end)
+        end
+        do
+            AddBool(upgrades_page, "upgradeWindow", L.OPT_UPGRADE_WINDOW, L.QT_UPGRADE_WINDOW, function()
+                if ns.UpgradeWindow then ns.UpgradeWindow.Update() end
+            end)
+        end
+        -- Who scores gear: only a question when a scoring addon is there beside our own weights.
+        local A = ns.Auction
+        if A and A.Engines and #A.Engines() > 1 then
+            local scoring = Settings.RegisterAddOnSetting(upgrades_page, "QTP_SCORING", "engine", A.Settings(),
+                Settings.VarType.String, L.OPT_SCORING, "")
+            scoring:SetValueChangedCallback(function() A.EngineChanged() end)
+            Settings.CreateDropdown(upgrades_page, scoring, function()
+                local container = Settings.CreateControlTextContainer()
+                container:Add("", L.OPT_SCORING_AUTO)
+                for _, engine in ipairs(A.Engines()) do container:Add(engine.id, engine.name) end
+                return container:GetData()
+            end, L.OPT_SCORING_TIP)
+        end
+        AddBool(upgrades_page, "scoreMarks", L.OPT_SCORE_MARKS, L.QT_SCORE_MARKS, function()
+            if ns.Auction and ns.Auction.Marks then ns.Auction.Marks.Forget() end
+        end)
+
         -- ===== EasyTank =====
-        local et = Page(L.OPT_PAGE_EASYTANK)
+        local et = Module(L.OPT_PAGE_EASYTANK, "easytank")
         local etOn = AddBool(et, "easyTank", L.OPT_ET_ENABLE, L.OPT_ET_ENABLE_TIP)
         AddSub(et, etOn, "easyTank", "easyTankGPS", L.OPT_ET_GPS, L.OPT_ET_GPS_TIP)
         AddSub(et, etOn, "easyTank", "easyTankOpenMap", L.OPT_ET_OPENMAP, L.OPT_ET_OPENMAP_TIP)
@@ -529,7 +544,7 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
         end, L.OPT_ET_RESET_POS_TIP)
 
         -- ===== Other addons =====
-        local addons = Page(L.SU_ADDONS_TITLE)
+        local addons = Module(L.SU_ADDONS_TITLE, "addons")
         AddBool(addons, "wwtIntegration", L.OPT_WWT, L.QT_WWT_OPT)
         AddBool(addons, "plater", L.OPT_PLATER, L.QT_PLATER_OPT)
 

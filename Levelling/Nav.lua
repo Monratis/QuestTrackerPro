@@ -507,7 +507,7 @@ local function tick()
             job = table.remove(queue, k)
             table.insert(queue, 1, job)
         end
-        local waited = job.path and not (InCombatLockdown and InCombatLockdown())
+        local waited = (job.path or job.urgent) and not (InCombatLockdown and InCombatLockdown())
         local deadline = start + (waited and PATH_BUDGET or BUDGET)
         if job.live and not job.live() then
             finish(job, nil)
@@ -565,8 +565,14 @@ function Nav.Path(cont, x, y, tx, ty, done, live)
     runner:SetScript("OnUpdate", measuredTick)
 end
 
-function Nav.Costs(cont, x, y, targets, done, live)
-    queue[#queue + 1] = { cont = cont, x = x, y = y, targets = targets, done = done, live = live }
+-- urgent: the player's arrow is waiting for it (walk or fly): after the ways to be drawn, before the rest.
+function Nav.Costs(cont, x, y, targets, done, live, urgent)
+    local at = #queue + 1
+    if urgent then
+        at = 1
+        while queue[at] and (queue[at].path or queue[at].urgent) do at = at + 1 end
+    end
+    table.insert(queue, at, { cont = cont, x = x, y = y, targets = targets, done = done, live = live, urgent = urgent })
     if not runner then runner = CreateFrame("Frame") end
     runner:SetScript("OnUpdate", measuredTick)
 end

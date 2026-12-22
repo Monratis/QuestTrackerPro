@@ -41,7 +41,13 @@ function C.renderBody()
     local s = settings()
     wipe(wants)
     C.hideBlizzQuestMessages(not dbError and s.enabled and s.lootToast and s.hideBlizzMsgs)
-    if dbError or not s.enabled then
+    local yieldingToGamepad = type(_G.MonraGamepad) == "table"
+        and type(_G.MonraGamepad.IsGamepadStyle) == "function"
+        and (function()
+            local ok, isPad = pcall(_G.MonraGamepad.IsGamepadStyle)
+            return ok and isPad == true
+        end)()
+    if dbError or not s.enabled or yieldingToGamepad then
         C.cancelFoldAnim()
         C.clearTimerLines()
         C.armWeeklyTick(nil)
@@ -221,6 +227,7 @@ function C.renderBody()
         if s.routeOrder ~= false and not here.inInstance then
             ns.Route.Order(C.routeQuests(all), pos, here.area)
         else
+            C.routeQuests(all) -- (still marks the quests too hard yet: greyed and last)
             for _, e in ipairs(mine) do e.routeStep = nil end
             ns.Route.Clear()
         end

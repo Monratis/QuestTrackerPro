@@ -171,6 +171,12 @@ do
     Nav.Path(0, ax, ay, bx, by, function() order[#order + 1] = "way 2" end)
     frames[1]()
     check(table.concat(order, ", ") == "way 1, way 2, times", "drawn ways first: " .. table.concat(order, ", "))
+    order = {}
+    Nav.Costs(0, ax, ay, { { x = bx, y = by } }, function() order[#order + 1] = "times" end)
+    Nav.Costs(0, ax, ay, { { x = bx, y = by } }, function() order[#order + 1] = "arrow" end, nil, true)
+    Nav.Path(0, ax, ay, bx, by, function() order[#order + 1] = "way" end)
+    frames[1]()
+    check(table.concat(order, ", ") == "way, arrow, times", "the arrow's times next: " .. table.concat(order, ", "))
 end
 
 -- Version 3: a walk inside a tile drawn along its stored shape (a road), backwards when walked the other way; a

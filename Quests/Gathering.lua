@@ -465,16 +465,20 @@ local function readLoot()
     if not node or node.stored or node.item then return end
     if GetTime() - node.at > 12 then return end
     local info = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local other
     for slot = 1, (GetNumLootItems and GetNumLootItems() or 0) do
         local ok, link = pcall(GetLootSlotLink, slot)
         if ok and usable(link) and type(link) == "string" and info then
             local id, _, _, _, _, classID = info(link)
-            if id and (BY_ITEM[id] or classID == 7) then
+            if id and BY_ITEM[id] then
                 node.item = id
                 break
             end
+            -- (an ore or herb we do not know: any trade good, unless a later slot is a known one - stone lies with ore)
+            if id and classID == 7 then other = other or id end
         end
     end
+    node.item = node.item or other
     if node.done then store(node) end
 end
 

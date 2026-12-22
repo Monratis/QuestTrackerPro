@@ -368,11 +368,17 @@ function ns.AnnounceProgress(questID, text, count)
     local msg = ("[QTP] %s %s"):format(ns.QuestChatLink(questID), grammar(text or "", count or 0))
     local qSaid = said[questID]
     if qSaid and qSaid[msg] then return end
+    -- (the game may hold addon chat back, and a failed line must not break the party update that called us)
+    local C = C_ChatInfo
+    if C and C.InChatMessagingLockdown and C.InChatMessagingLockdown() then return end
+    local send = (C and C.SendChatMessage) or SendChatMessage
+    if not (send and pcall(send, msg, IsInGroup(LE_PARTY_CATEGORY_INSTANCE) and not IsInGroup(LE_PARTY_CATEGORY_HOME)
+        and "INSTANCE_CHAT" or "PARTY")) then
+        return
+    end
     qSaid = qSaid or {}
     said[questID] = qSaid
     qSaid[msg] = true
-    SendChatMessage(msg, IsInGroup(LE_PARTY_CATEGORY_INSTANCE) and not IsInGroup(LE_PARTY_CATEGORY_HOME)
-        and "INSTANCE_CHAT" or "PARTY")
 end
 
 ---------------------------------------------------------------------------

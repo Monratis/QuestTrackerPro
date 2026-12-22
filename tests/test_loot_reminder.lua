@@ -642,6 +642,21 @@ advanceTime(30)
 check(#state.chatSent == 1 and state.chatSent[1].msg:find("Bob forgot to pick up", 1, true) ~= nil,
     "Custom boss with proven drop reminds remaining party member after 30s")
 
+-- 10b. An earlier drop says nothing about a later corpse: nobody is told off for an item that was not there
+resetState()
+fireEvent("PLAYER_ENTERING_WORLD")
+remote = ns.PartyProgress.All()
+remote[900] = {
+    Alice = { [1] = { ful = 0, req = 5, fin = false, id = 9999, typ = "i" } },
+    Bob = { [1] = { ful = 0, req = 5, fin = false, id = 9999, typ = "i" } },
+}
+fireEvent("CHAT_MSG_LOOT", "Alice receives loot: " .. state.items[9999].link, "Alice", nil, nil, "Alice")
+advanceTime(60)
+state.units.target = { guid = "Creature-0-1-36-1-9001-2", name = "Custom Forever Boss", dead = true, cls = "elite" }
+fireEvent("PLAYER_TARGET_CHANGED")
+advanceTime(40)
+check(#state.chatSent == 0, "an item seen dropping a minute ago: no 'forgot' for the next corpse")
+
 -- 11. Raid instance: self reminder works (e.g. Onyxia/Hakkar head), party chat does NOT spam raid
 resetState()
 state.instType = "raid"

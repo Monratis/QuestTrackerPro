@@ -207,7 +207,10 @@ function C.abandonQuestNow(questID)
     if Q.SetSelectedQuest then Q.SetSelectedQuest(questID) end
     if Q.SetAbandonQuest then Q.SetAbandonQuest() end
     if SetAbandonQuest and SetAbandonQuest ~= Q.SetAbandonQuest then SetAbandonQuest() end
-    local ok = pcall(run)
+    -- (only ever the quest meant: the game says which one it would drop)
+    local aimed = Q.GetAbandonQuest and Q.GetAbandonQuest()
+    local ok = false
+    if not aimed or aimed == 0 or aimed == questID then ok = pcall(run) end
     if prevIdx and prevIdx > 0 and SelectQuestLogEntry then SelectQuestLogEntry(prevIdx) end
     if prev and prev ~= 0 and Q.SetSelectedQuest then Q.SetSelectedQuest(prev) end
     return ok
@@ -228,7 +231,11 @@ function C.greyToAbandon(mine)
     local list = C.lowLevelQuestCandidates and C.lowLevelQuestCandidates() or {}
     for _, r in ipairs(list) do
         local id = r.id
-        local keep = not r.sure -- (repeatable and group quests)
+        -- (no objectives to read - a delivery, or the log not loaded yet: nothing says it is untouched, so it stays)
+        local objs = C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(id)
+        local keep = not r.sure -- (group quests and dailies)
+            or type(objs) ~= "table" or #objs == 0
+            or (C.keptKind and C.keptKind(id)) -- (repeatable and dungeon quests)
             or (mine and mine[id])
             or C.hasProgress(id)
             or C.isImportant(id) or (C.isWeekly and C.isWeekly(id))
@@ -238,8 +245,19 @@ function C.greyToAbandon(mine)
     return out
 end
 
+function C.keptKind(id)
+    local flags = field(QDB.Quest, id, "specialFlags")
+    if type(flags) == "number" and flags % 2 == 1 then return true end
+    return C.questDungeon ~= nil and C.questDungeon(id) ~= nil
+end
+
 function C.setupAutoAbandon()
-    local mine = {}   -- quests taken this session (by hand or by auto accept): the player wanted them
+    -- Quests taken (by hand or by auto accept): the player wanted them. Saved, so a reload does not forget.
+    local function taken()
+        local db = ns.InitDB()
+        db.takenQuests = db.takenQuests or {}
+        return db.takenQuests
+    end
     local running = false
     local function step(queue, i)
         local q = queue[i]
@@ -251,17 +269,23 @@ function C.setupAutoAbandon()
             running = false
             return
         end
-        if C.abandonQuestNow(q.id) then ns.say(L.QT_ABANDONED_GREY:format(q.title or ("#" .. q.id))) end
+        -- (looked at again now: progress since the list was made, rewards that have loaded meanwhile)
+        local ok, now = pcall(C.greyToAbandon, taken())
+        local still = false
+        for _, r in ipairs(ok and type(now) == "table" and now or {}) do
+            if r.id == q.id then still = true end
+        end
+        if still and C.abandonQuestNow(q.id) then ns.say(L.QT_ABANDONED_GREY:format(q.title or ("#" .. q.id))) end
         C_Timer.After(ABANDON_GAP, function() step(queue, i + 1) end)
     end
     local function sweep()
         if running or dbError or not settings().autoAbandonGrey then return end
         if InCombatLockdown() or IsInInstance() then return end
-        local ok, queue = pcall(C.greyToAbandon, mine) -- (a quest log read that fails must not be an error screen)
+        local ok, queue = pcall(C.greyToAbandon, taken()) -- (a quest log read that fails must not be an error screen)
         if not (ok and type(queue) == "table") then return end
         if #queue == 0 then return end
         running = true
-        step(queue, 1)
+        C_Timer.After(ABANDON_DELAY, function() step(queue, 1) end)
     end
     local f = CreateFrame("Frame")
     for _, e in ipairs({ "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD", "QUEST_ACCEPTED" }) do pcall(f.RegisterEvent, f, e) end
@@ -269,7 +293,7 @@ function C.setupAutoAbandon()
         if event == "QUEST_ACCEPTED" then
             -- (classic clients pass the log index first, retail the quest ID)
             local id = b or a
-            if type(id) == "number" then mine[id] = true end
+            if type(id) == "number" then taken()[id] = true end
         else
             C_Timer.After(ABANDON_DELAY, sweep)
         end

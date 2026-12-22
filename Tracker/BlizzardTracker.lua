@@ -120,7 +120,20 @@ local function blizzardTracker()
     return _G.ObjectiveTrackerFrame or _G.QuestWatchFrame
 end
 
+local function isGamepadStyle()
+    local mg = _G.MonraGamepad
+    if type(mg) == "table" and type(mg.IsGamepadStyle) == "function" then
+        local ok, isPad = pcall(mg.IsGamepadStyle)
+        if ok then return isPad == true end
+    end
+    return false
+end
+
+local wantBlizzardMuted = false
+
 function setBlizzardMuted(on)
+    wantBlizzardMuted = on and true or false
+    if on and isGamepadStyle() then on = false end
     local otf = blizzardTracker()
     if not otf then return end
     if not on and not muted then return end
@@ -204,8 +217,17 @@ end
 function C.flushBlizzardMute()
     if muteCombatPending then
         muteCombatPending = false
-        setBlizzardMuted(muted)
+        setBlizzardMuted(wantBlizzardMuted)
     end
+end
+if type(_G.MonraGamepad) == "table" and type(_G.MonraGamepad.OnStyleChanged) == "function" then
+    _G.MonraGamepad.OnStyleChanged(function()
+        if C.renderBody then
+            C.renderBody()
+        else
+            setBlizzardMuted(wantBlizzardMuted)
+        end
+    end)
 end
 end -- muting
 

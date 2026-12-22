@@ -403,6 +403,8 @@ local function leftOut(memo, id, cost, worth, QT)
     memo[id] = out
     return out
 end
+local wanted -- the quest the player picked in the game: planned whatever it is worth or how hard it is
+
 local function buildStops(list, pos)
     local QT = ns.QT
     local raw = {}
@@ -419,7 +421,7 @@ local function buildStops(list, pos)
     for _, e in ipairs(list) do
         -- (objectives a party member here still needs are gone to as well, the player's own done or not)
         local helps = e.together and e.together.helps
-        if not e.later and (not e.complete or helps) then
+        if (not e.later or e.id == wanted) and (not e.complete or helps) then
             local mine = {}
             for _, g in ipairs(QT.groups(e.id, "objective")) do
                 -- (a place to use an item: not before the player has it - made or bought first)
@@ -478,7 +480,7 @@ local function buildStops(list, pos)
                     local ok, v = pcall(GetQuestLogRewardXP, e.id)
                     xp = ok and v or nil
                 end
-                if started or (QT.isImportant and QT.isImportant(e.id)) then
+                if started or e.id == wanted or (QT.isImportant and QT.isImportant(e.id)) then
                     verdictLog[e.id] = false
                 elseif leftOut(verdictLog, e.id, cost, worthYards(ql, level, xp), QT) then
                     notWorth[e.id] = true
@@ -540,7 +542,7 @@ local function buildStops(list, pos)
         chosenSpot[en.ck] = en.spot
     end
     for _, e in ipairs(list) do
-        if not e.later then
+        if not e.later or e.id == wanted then
             local id = e.id
             local objs = 0
             for _, en in ipairs(objOf[id] or {}) do
@@ -650,6 +652,7 @@ local function buildStops(list, pos)
             -- (the log's quests first: a follow-up only fills what is left)
             local va, vb = virtual[a.q] or false, virtual[b.q] or false
             if va ~= vb then return vb end
+            if (a.q == wanted) ~= (b.q == wanted) then return a.q == wanted end
             if a.d ~= b.d then return a.d < b.d end
             return a.q < b.q
         end)
@@ -1309,7 +1312,7 @@ local function planRoute(list, pos, area)
         if any then
             local kept2 = {}
             for _, e in ipairs(list) do
-                if not isProf(e.id) then kept2[#kept2 + 1] = e end
+                if not isProf(e.id) or e.id == wanted then kept2[#kept2 + 1] = e end
             end
             list = kept2
         end
@@ -1784,6 +1787,34 @@ local function stopStep(s)
         areas = areas, doing = seenObj, takes = takes, followUp = s.virtual, after = after, with = s.with }
 end
 
+-- A step to a picked quest the plan has no stop for - on another continent above all, or in a dungeon (its
+-- entrance): where it is handed in once complete, else where the first thing left to do is; on `cont` when it is
+-- there too. The arrow takes the player to it by hearthstone, teleport, ship, zeppelin or tram, whatever is
+-- quickest (Walk.lua). nil when nothing says where it is.
+local CONTS = { 0, 1 }
+function Route.PickStep(q, cont)
+    local QT = ns.QT
+    if not (QT and QT.groups) then return nil end
+    local complete = C_QuestLog and C_QuestLog.IsComplete and C_QuestLog.IsComplete(q)
+    local kind = complete and "turnin" or "objective"
+    local order = { cont }
+    for _, c in ipairs(CONTS) do
+        if c ~= cont then order[#order + 1] = c end
+    end
+    for _, c in ipairs(order) do
+        for _, g in ipairs(QT.groups(q, kind)) do
+            if complete or not (g.key and QT.objectiveDone and QT.objectiveDone(q, g.key)) then
+                local spot = cluster(g, c)
+                if spot and spot.map and spot.mx then
+                    return stopStep({ x = spot.x, y = spot.y, map = spot.map, mx = spot.mx, my = spot.my,
+                        label = spot.label, members = { { q = q, kind = complete and "turnin" or "obj", g = g } } })
+                end
+            end
+        end
+    end
+    return nil
+end
+
 -- Whether (x, y) on cont is inside the area of one of the step's objectives (Arrow.lua: there already, wherever
 -- among the mobs the player stands).
 function Route.Inside(step, cont, x, y)
@@ -1818,6 +1849,11 @@ local function walkSteps(withPickups, fn)
             urgent = r.urgent, quests = {} })
     end
     if repair and repair.urgent and mend() then return end
+    -- (the quests to take on the way are worked out here when the tracker has not: folded, or that section hidden)
+    if withPickups and kept and not (picked and picked.plan == planId) then
+        local me = ns.QT and ns.QT.playerPos and ns.QT.playerPos({})
+        if me then Route.Pickups(me, UnitLevel and UnitLevel("player") or 1) end
+    end
     if not (kept and kept.order) then
         if repair then mend() end
         return
@@ -1939,6 +1975,15 @@ function Route.StopFor(q)
     return nil
 end
 
+-- The player picked quest q: the plan is made again with it in (when it was left out).
+function Route.Want(q)
+    if q == wanted then return end
+    wanted = q
+    if Route.StopFor(q) then return end
+    if kept then kept.dirty, kept.sig = true, nil end
+    if ns.QT_Refresh then ns.QT_Refresh() end
+end
+
 -- No route now (the option off, inside an instance): the plan goes, and so do its marks.
 function Route.Clear()
     if not kept then return end
@@ -1961,4 +2006,4 @@ end
 Route._test = { addJumps = addJumps, cluster = cluster, clusters = clusters, exact = exact, heuristic = heuristic, buildStops = buildStops,
     pathCost = pathCost, feasible = feasible, detour = detour, inArea = inArea, localSpot = localSpot,
     stopStep = stopStep, together = together, keepHead = keepHead, noteHead = noteHead,
-    reset = function() kept, picked, head = nil, nil, nil end }
+    reset = function() kept, picked, head, wanted = nil, nil, nil, nil end }

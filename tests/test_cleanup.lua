@@ -329,13 +329,13 @@ _G.C_Item = {
     GetItemInfoInstant = function(id)
         local it = state.items[id]
         if not it then return nil end
-        return id, "Quest", "Quest", it.equipLoc or "", 134400, it.classID or 12, 0
+        return id, "Quest", "Quest", it.equipLoc or "INVTYPE_NON_EQUIP_IGNORE", 134400, it.classID or 12, 0
     end,
     GetItemInfo = function(id)
         local it = state.items[id]
         if not it then return nil end
         return it.name, "|Hitem:" .. id .. "|h[" .. it.name .. "]|h", 1, 1, 0, "Quest", "Quest",
-            1, it.equipLoc or "", 134400, it.sellPrice, it.classID or 12, 0, it.bindType
+            1, it.equipLoc or "INVTYPE_NON_EQUIP_IGNORE", 134400, it.sellPrice, it.classID or 12, 0, it.bindType
     end,
 }
 

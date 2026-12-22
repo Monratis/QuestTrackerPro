@@ -551,11 +551,14 @@ do
                 for _, pin in ipairs(list) do
                     local cont2, wx, wy = QT.toWorld(m, pin.x, pin.y)
                     if cont2 == cont and wx then
-                        pinBuf[#pinBuf + 1] = { step = pin.step, x = wx, y = wy }
+                        pinBuf[#pinBuf + 1] = { step = pin.step, at = #pinBuf, x = wx, y = wy }
                     end
                 end
             end
-            table.sort(pinBuf, function(a, b) return a.step < b.step end)
+            table.sort(pinBuf, function(a, b)
+                if a.step ~= b.step then return a.step < b.step end
+                return a.at < b.at
+            end)
             local started = false
             for _, pin in ipairs(pinBuf) do
                 local near = target.x and (pin.x - target.x) ^ 2 + (pin.y - target.y) ^ 2 < 30 * 30

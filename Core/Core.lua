@@ -285,6 +285,11 @@ function ns.InitDB()
     if q.lootReminder == nil then q.lootReminder = true end
     if q.lootReminderParty == nil then q.lootReminderParty = true end
     if q.weeklyHideDone == nil then q.weeklyHideDone = true end
+    -- No longer switches in the settings: always at their best value, whatever was saved.
+    q.arrowRoute, q.weeklyHideDone = true, true
+    q.objectiveMapMinimap, q.routeMapMinimap, q.partyMapMinimap = true, true, true
+    q.gatherMinimap, q.gatherWorldMap, q.gatherOnlyCan = true, true, false
+    q.gatherMastercraft, q.gatherGatherMate = true, true
     if type(q.vendorPrices) ~= "table" then q.vendorPrices = {} end
     -- Dungeon Map (EasyTank) is off by default. It used to be switched on for everyone: switch it off once for every
     -- character (1.0.0.108); turned on again after that, it stays on.

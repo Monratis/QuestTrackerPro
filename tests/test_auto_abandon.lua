@@ -27,7 +27,7 @@ local C = {
 }
 local selected = 0
 local env = setmetatable({
-    C = C, ns = { L = {} },
+    C = C, ns = { L = {} }, QDB = {}, field = function() end,
     InCombatLockdown = function() return combat end,
     C_QuestLog = {
         GetLogIndexForQuestID = function(id) return id < 100 and id or 0 end,
@@ -45,6 +45,15 @@ assert(load(src:sub(from, to - 1), "autoAbandon", "t", env))()
 progress[2] = 3
 local out = C.greyToAbandon({ [7] = true })
 check(#out == 1 and out[1].id == 1, "only the plain grey quest goes (got " .. #out .. ")")
+do
+    local read = env.C_QuestLog.GetQuestObjectives
+    env.C_QuestLog.GetQuestObjectives = function() return {} end
+    check(#C.greyToAbandon({}) == 0, "no objectives to read (a delivery, or not loaded): kept")
+    env.C_QuestLog.GetQuestObjectives = read
+    C.keptKind = function(id) return id == 1 end
+    check(#C.greyToAbandon({ [7] = true }) == 0, "a repeatable or dungeon quest: kept")
+    C.keptKind = nil
+end
 check(C.greyToAbandon(nil)[2] and C.greyToAbandon(nil)[2].id == 7, "a quest not taken by hand this session goes too")
 
 check(C.abandonQuestNow(1) == true and calls[#calls] == "abandon:1", "abandons through the game's own call: " .. tostring(calls[#calls]))

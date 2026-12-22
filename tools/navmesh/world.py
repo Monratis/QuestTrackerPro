@@ -102,6 +102,7 @@ def one(tile):
 
 
 def main(args):
+    broken = []
     jobs = max(1, os.cpu_count() // 2)
     if "--jobs" in args:
         at = args.index("--jobs")
@@ -126,6 +127,9 @@ def main(args):
                           flush=True)
         print(name, "done:", len(tiles), "tiles,", polys, "new polygons, %.1f MB," % (total / 1e6),
               len(failed), "failed, %.0f s" % (time.time() - begin), flush=True)
+        broken += failed
+    if broken:
+        sys.exit("%d tiles failed: do not run emit.py" % len(broken))
 
 
 if __name__ == "__main__":

@@ -353,6 +353,7 @@ local function plannable(m, steps)
 end
 
 function P.Add(nodeID)
+    P.Resume()
     local m = getModel()
     if not (m and m.nodes[nodeID]) then return false end
     local new = copy(current().steps)
@@ -391,6 +392,7 @@ function P.Add(nodeID)
 end
 
 function P.Remove(index)
+    P.Resume()
     local steps = current().steps
     if not steps[index] then return false end
     local new = copy(steps)
@@ -399,6 +401,7 @@ function P.Remove(index)
 end
 
 function P.RemoveNode(nodeID)
+    P.Resume()
     local steps = current().steps
     for i = #steps, 1, -1 do
         if steps[i] == nodeID then
@@ -447,6 +450,7 @@ function P.AutoOrder()
 end
 
 function P.Clear()
+    P.Resume()
     current().steps = {}
     changed()
 end
@@ -455,6 +459,7 @@ end
 function P.Presets() local b = book() return b.list, b.active end
 
 function P.Select(i)
+    P.Resume()
     local b = book()
     if b.list[i] then b.active = i; changed() end
 end
@@ -568,6 +573,20 @@ function confirm(m, got, silent, refused, waited)
     changed()
 end
 
+-- How many points are in the talents now.
+local function spentPoints(m)
+    local total = 0
+    for nodeID in pairs(m.nodes) do total = total + liveRank(m.cid, nodeID) end
+    return total
+end
+
+-- The player acts on the plan (Learn next, an edit, another preset): auto-learn goes on after a talent reset.
+function P.Resume()
+    local b = book()
+    b.reset, b.spent = nil, nil
+    if halted == L.TP_HALT_RESET then halted = nil end
+end
+
 -- Spends as many free points as the plan has next steps for, strictly in the plan's order: the first point not
 -- learned yet must be one the game takes. By itself ("silent") it is also careful: never while the talent window is
 -- open (unless the player has just left plan mode in it: "fromPlan"), in plan mode, in a fight or dead, and it stops
@@ -582,8 +601,17 @@ function P.Learn(silent, fromPlan)
         if not silent then say(L.TP_ACTIVATE) end
         return 0
     end
+    -- (points came back: the talents were reset, the player may be after another build - never put back by itself.
+    -- Kept with the plans, so it holds over a reload.)
+    local b, spent = book(), spentPoints(m)
+    if b.spent and spent < b.spent and unspent(m) > 0 then b.reset, b.spent = true, spent end
+    if not b.spent or spent > b.spent then b.spent = spent end
     if not silent then
         halted = nil -- (the player asked for it)
+        b.reset = nil
+    elseif b.reset then
+        if not halted then halt(L.TP_HALT_RESET) end
+        return 0
     elseif halted or planning or (not fromPlan and tfFrame and tfFrame:IsShown())
         or (_G.UnitIsDeadOrGhost and _G.UnitIsDeadOrGhost("player")) then
         return 0

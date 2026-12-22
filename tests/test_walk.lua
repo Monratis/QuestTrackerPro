@@ -232,6 +232,15 @@ do
         "the mesh's points first, the graph's after them: " .. tostring(far and #far))
     meshAnswer = false
     check(#way(500) == 11 and #way(3000) == 11 and not way(3000).refined, "no answer from the mesh: the graph's way")
+    -- The graph's way is there before the mesh has answered.
+    local meshDone
+    ns.Mesh.Path = function(_, _, _, _, _, done) meshDone = done end
+    local early, final
+    Walk.Path({ cont = 1, x = 0, y = 0 }, { cont = 1, x = 500, y = 0, noCave = true }, function(p) final = p end, nil,
+        function(p) early = p end)
+    check(early and #early == 11 and not final, "the graph's way shown while the mesh still searches")
+    meshDone({ { x = 0, y = 0 }, { x = 500, y = 0 } })
+    check(final and #final == 2, "then the mesh's way")
     ns.Mesh, nav.Path = nil, nil
 end
 

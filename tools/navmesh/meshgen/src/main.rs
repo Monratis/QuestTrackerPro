@@ -52,7 +52,7 @@ fn build(geo: &Geo, tx: usize, tz: usize) -> Option<PolygonNavmesh> {
         min_region_size: 8,
         merge_region_size: 20,
         edge_max_len_factor: 40,
-        max_simplification_error: std::env::var("MESH_ERR").ok().and_then(|v| v.parse().ok()).unwrap_or(1.1),
+        max_simplification_error: std::env::var("MESH_ERR").ok().and_then(|v| v.parse().ok()).unwrap_or(1.5),
         max_vertices_per_polygon: 6,
         tile_size: BUILD_VOXELS,
         tiling: true,
@@ -103,7 +103,9 @@ fn build(geo: &Geo, tx: usize, tz: usize) -> Option<PolygonNavmesh> {
         .expect("heightfield");
     field.rasterize_triangles(&mesh, config.walkable_climb).expect("rasterize");
     field.filter_low_hanging_walkable_obstacles(config.walkable_climb);
-    field.filter_ledge_spans(config.walkable_height, config.walkable_climb);
+    // (one cell more for ledges alone: with cells this small, two of them across a walkable slope rise past the climb,
+    // and slopes from about 44 degrees were cut off as ledges)
+    field.filter_ledge_spans(config.walkable_height, config.walkable_climb + 1);
     field.filter_walkable_low_height_spans(config.walkable_height);
     let mut compact = field.into_compact(config.walkable_height, config.walkable_climb).expect("compact");
     compact.erode_walkable_area(config.walkable_radius);

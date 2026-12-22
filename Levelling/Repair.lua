@@ -179,8 +179,18 @@ local function choose(me, stops)
 end
 
 local NONE = {}
+local skipped -- the level the player said no to (a right-click on the arrow)
+function R.Skip()
+    skipped = level
+    chosen, step = nil, nil
+end
+
 function R.Step(stops, gen)
-    if level == 0 then return nil end
+    if level == 0 then
+        skipped = nil
+        return nil
+    end
+    if skipped and level <= skipped then return nil end
     if not places then
         scan()
         if not places then return nil end

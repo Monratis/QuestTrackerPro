@@ -2,7 +2,7 @@
 ## Title: Monra - Quest Buddy - Maps (Kalimdor)
 ## Category: Monra Addons
 ## Notes: The navigation mesh of Kalimdor for Monra - Quest Buddy's drawn routes. Loaded when needed.
-## Version: 1.0.0.162
+## Version: 1.0.0.219
 ## Author: Monratis
 ## LoadOnDemand: 1
 ## Dependencies: QuestTrackerPro
@@ -16,9 +16,3 @@ data_06.lua
 data_07.lua
 data_08.lua
 data_09.lua
-data_10.lua
-data_11.lua
-data_12.lua
-data_13.lua
-data_14.lua
-data_15.lua

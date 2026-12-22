@@ -275,5 +275,23 @@ P.Select(2)
 check(#P.Steps() == 2, "with the same steps")
 group = 1
 
+-- (k) a talent reset: the points that came back are never put into the old plan by themselves
+do
+    quests.talentAutoLearn = true
+    reset({ 1, 1, 1 })
+    free = 2
+    check(P.Learn(true) == 2, "learns by itself before the reset")
+    free = 1
+    P.Learn(true)
+    for id in pairs(ranks) do ranks[id] = 0 end
+    free, purchases, pending = 3, {}, {}
+    clock = clock + 200
+    check(P.Learn(true) == 0 and #purchases == 0 and P.Halted() == "TP_HALT_RESET", "after a reset: paused")
+    P.Update() -- (an option changed: the reset still holds, as after a reload)
+    check(P.Learn(true) == 0 and #purchases == 0, "and stays paused")
+    check(P.Learn(false) == 3, "Learn next: the player wants it")
+    quests.talentAutoLearn = nil
+end
+
 print(("Talent Plan Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

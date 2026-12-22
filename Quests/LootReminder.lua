@@ -188,6 +188,13 @@ local function handledSince(itemID, since)
     return t ~= nil and t >= (since or 0) - 5
 end
 
+-- Seen looted for this kill (at `since`, a few seconds of slack: the loot can come just before the death is noticed).
+-- An earlier drop says nothing about this corpse.
+local function seenSince(itemID, since)
+    local t = observedLootedItems[itemID]
+    return t ~= nil and t >= (since or 0) - 3
+end
+
 local function isGuaranteedDrop(itemID, npcID, req, fromBossEvent, confirmedDropped, inInstance)
     local rate = ns.DropRate and ns.DropRate(itemID, npcID)
     if type(rate) == "number" then
@@ -233,7 +240,7 @@ local function neededSelfDrops(npcID, fromBossEvent, inInstance)
         if r[3] then
             local o = (C_QuestLog.GetQuestObjectives(r[1]) or {})[r[2]]
             if o and not o.finished and not handledSince(r[3], GetTime()) then
-                local seen = observedLootedItems[r[3]] ~= nil
+                local seen = seenSince(r[3], GetTime())
                 local ok, rate = isGuaranteedDrop(r[3], npcID, o.numRequired, fromBossEvent, seen, inInstance)
                 if ok then
                     local iname, ilink, title, icon = dropDisplayInfo(r[3], r[1])
@@ -280,7 +287,7 @@ local function neededPartyDrops(npcID, fromBossEvent)
             if not isMe(playerName) and inGroup(playerName) and isMemberConnected(playerName) then
                 for objIdx, po in pairs(objs) do
                     if po.typ == "i" and po.id and po.id > 0 and not done(po) and itemDropsFromNpc(po.id, npcID) then
-                        local seen = observedLootedItems[po.id] ~= nil
+                        local seen = seenSince(po.id, GetTime())
                         local ok, rate = isGuaranteedDrop(po.id, npcID, po.req, fromBossEvent, seen, true)
                         if ok then
                             out[#out + 1] = {
@@ -664,7 +671,7 @@ local function checkPartyReminder(key)
             local objs = pMap and pMap[c.player]
             local po = objs and objs[c.objIdx]
             if po and not done(po) and (po.ful or 0) <= c.startFul then
-                local confirmed = (not c.needsProof) or (observedLootedItems[c.itemID] ~= nil)
+                local confirmed = (not c.needsProof) or seenSince(c.itemID, entry.diedAt)
                 if confirmed then
                     local ckey = partyClaimKey(entry.npcID, c.itemID)
                     local recentClaim = partyClaims[ckey] and (now - partyClaims[ckey] < 90)

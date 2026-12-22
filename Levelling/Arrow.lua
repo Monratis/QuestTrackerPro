@@ -585,6 +585,8 @@ end
 local jump -- { way, cont, x, y }: the way to use and where the player stood when told
 local JUMPED = 200 -- yards: moved this far from there, the way is looked at again
 local function worthLong()
+    -- (another continent: a hearthstone or a gadget to there is always worth it)
+    if target and lastCont and target.cont ~= lastCont then return true end
     local st = target and target.step
     -- (with a route: the stop it planned the Hearthstone for; else any step with two hand-ins)
     if st and st.quests and ns.Route then return st.hearth == true end
@@ -592,8 +594,19 @@ local function worthLong()
 end
 
 local repath
+local timing -- the last way asked for: { at, early, done, found, searches }, seconds (at: from the click, when picked)
 local function plan()
     repath(true)
+end
+
+-- The step to the quest the player picked: the plan's stop for it, else straight to where it is (another
+-- continent, a dungeon).
+local function pickStep(q)
+    local Route = ns.Route
+    local nx = Route and Route.StopFor and Route.StopFor(q)
+    if nx or not (Route and Route.PickStep) then return nx end
+    local me = ns.QT and ns.QT.playerPos and ns.QT.playerPos({})
+    return Route.PickStep(q, me and me.cont or lastCont)
 end
 
 -- A new way from the player: to the dock first when the way starts with a ride, else straight to the target.
@@ -605,8 +618,9 @@ function repath(fromPlan)
     local newGoal, newRide = target, nil
     pending = false
     local newJump
-    if Walk and Walk.SecondsMany then
-        local out, plans = Walk.SecondsMany(here, { target }, plan, worthLong())
+    local ghost = target.key == "corpse" -- (a ghost walks: no flight, teleport or flight path to learn)
+    if Walk and Walk.SecondsMany and not ghost then
+        local out, plans = Walk.SecondsMany(here, { target }, plan, worthLong(), true)
         local rides = plans and plans[1]
         if rides and rides[1] and rides[1].teleport then
             newJump = { way = rides[1].teleport, cont = here.cont, x = here.x, y = here.y }
@@ -619,7 +633,7 @@ function repath(fromPlan)
     end
     -- A flight path still to learn close to the way: there first, then on.
     local QT = ns.QT
-    if not newJump and newGoal.cont == here.cont and QT and QT.flightDetour then
+    if not ghost and not newJump and newGoal.cont == here.cont and QT and QT.flightDetour then
         local fm = QT.flightDetour(here.cont, px, py, newGoal.x, newGoal.y)
         if fm then newGoal, newRide = fm, nil end
     end
@@ -653,11 +667,24 @@ function repath(fromPlan)
     if not (path and sameGoal) then usePath({ { x = px, y = py }, { x = goal.x, y = goal.y }, straight = true }) end
     if Walk and Walk.Path then
         inFlight = true
+        -- (how long the way took, for "/qb way time")
+        local took = timing
+        if not (took and took.picked and GetTime() - took.at < 60 and (fromPlan or not took.done)) then
+            took = { at = GetTime(), searches = 0 }
+            timing = took
+        end
+        took.searches = took.searches + 1
         Walk.Path(here, wayTo(), function(pts)
             if my ~= token then return end
             inFlight = false
+            took.done, took.found = GetTime() - took.at, pts and #pts or 0
             if pts and #pts >= 2 then usePath(pts) end
-        end, function() return my == token end)
+        end, function() return my == token end, function(pts)
+            if my ~= token or #pts < 2 then return end
+            took.early = took.early or GetTime() - took.at
+            -- (over the straight placeholder only: a shaped way to the same goal stays until the new one comes)
+            if not path or path.straight then usePath(pts) end
+        end)
     end
 end
 if ns.Measured then repath = ns.Measured("arrow repath", repath) end
@@ -1032,6 +1059,14 @@ end
 
 -- /qb way [x y [title]]: on the player's map; nothing: clears.
 function A.Slash(rest)
+    if (rest or ""):match("^%s*time%s*$") then
+        local t = timing
+        local function sec(v) return v and ("%.1f s"):format(v) or "not yet" end
+        ns.say(t and ("Last way%s: rough line after %s, final after %s (%s points, %d searches)"):format(
+            t.picked and " (from the click)" or "", sec(t.early), sec(t.done), tostring(t.found or "-"), t.searches)
+            or "No way asked for yet")
+        return
+    end
     local x, y, title = (rest or ""):match("^%s*([%d%.]+)[%s,]+([%d%.]+)%s*(.*)$")
     if not x then
         if target and target.auto then
@@ -1196,7 +1231,7 @@ function follow()
         -- (the level cap: only the quest the player picked, no route, no pickups, no pinned step)
         pinned, chosen = nil, nil
         local q = pickedQuest()
-        nx = q and Route.StopFor and Route.StopFor(q)
+        nx = q and pickStep(q)
         if not nx then
             if target then A.Clear() end
             return
@@ -1214,7 +1249,7 @@ function follow()
             chosen = nil
             stOurs = true
         end
-        if chosen and Route.StopFor then nx = Route.StopFor(chosen) end
+        if chosen then nx = pickStep(chosen) end
         if not nx then
             local withPicks = settings().routePickups ~= false
             nx = Route.Next(withPicks, skips)
@@ -1406,15 +1441,15 @@ if CreateFrame then
             return
         end
         stOurs = false
-        local nx = ns.Route.StopFor and ns.Route.StopFor(q)
-        if not nx then
-            -- (no place for it in the plan - another continent, too hard yet: the game keeps it, the arrow the route)
-            chosen = nil
-            return
-        end
+        timing = { at = GetTime(), searches = 0, picked = true }
+        -- (no place for it in the plan - another continent, too hard yet, the plan not made: the pick is kept, the
+        -- arrow stays on the route until the plan has it)
+        -- (the planner keeps a picked quest in, whatever it is worth)
+        if ns.Route.Want then ns.Route.Want(q) end
+        if pickStep(q) then pinned = nil end
         -- (a waypoint of the player's - a trainer, a pin on the map - stays the priority: the pick is remembered and
         -- leads once that waypoint is reached or cleared)
-        chosen, pinned = q, nil
+        chosen = q
         follow()
     end)
 end
@@ -1539,6 +1574,8 @@ end
 
 function skipCurrent()
     if target and target.auto then
+        -- (a repair: skipped until the gear is mended or gets worse, whichever repairer is nearest later)
+        if target.step and target.step.kind == "repair" and ns.Repair and ns.Repair.Skip then ns.Repair.Skip() end
         skips[target.key], chosen = true, nil
         if pinned == target.key then pinned = nil end
     end

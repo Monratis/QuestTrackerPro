@@ -687,5 +687,25 @@ do
     ns.Hearth = old
 end
 
+-- A picked quest the plan has no stop for (the other continent): a step straight to it, the near continent first.
+do
+    local function group(list)
+        local out = {}
+        for _, c in ipairs(list) do out[#out + 1] = { cont = c[3], wx = c[1], wy = c[2], map = 100 + c[3], x = 50, y = 40 } end
+        return { { label = "there", pts = out } }
+    end
+    local groups = ns.QT.groups
+    local far = group({ { 300, 300, 0 } })
+    local both = group({ { 300, 300, 0 }, { 700, 700, 1 } })
+    ns.QT.groups = function(id) return id == 901 and far or both end
+    local nx = R.PickStep(901, 1)
+    check(nx and nx.map == 100 and nx.quests[1] == 901 and nx.kind == "obj", "only on the other continent: led there")
+    nx = R.PickStep(902, 1)
+    check(nx and nx.map == 101, "also on this continent: this one")
+    ns.QT.groups = function() return {} end
+    check(R.PickStep(903, 1) == nil, "nowhere known: no step")
+    ns.QT.groups = groups
+end
+
 print(("Route Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

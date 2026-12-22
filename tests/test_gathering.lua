@@ -181,6 +181,19 @@ G.onCast("UNIT_SPELLCAST_SENT", "player", "Hogger", "Cast-4", 133)
 check(G.gatherProf(133) == nil and G.gatherProf(2575) == "Mining" and G.gatherProf(10248) == "Mining",
     "only the gather casts (all ranks) count")
 
+-- Stone lies with the ore in an earlier slot: the vein is its ore.
+do
+    local info = _G.C_Item and _G.C_Item.GetItemInfoInstant or _G.GetItemInfoInstant
+    state.pos = { 0.1, 0.1 }
+    G.onCast("UNIT_SPELLCAST_SENT", "player", "Copper Vein", "Cast-9", 2575)
+    G.onCast("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-9", 2575)
+    state.loot = { "|Hitem:2835:::|h[Rough Stone]|h", "|Hitem:2770:::|h[Copper Ore]|h" }
+    G.readLoot()
+    flush()
+    check(zone[#zone].n == "Copper Vein" and zone[#zone].i == 2770, "copper vein: the ore, not the stone")
+    table.remove(zone)
+end
+
 -- 2. A zone from every source: GatherMate2_Data read from its tables, Mastercraft's nodes, ours first.
 _G.MastercraftDB = { nodes = { [1429] = {
     { x = 0.401, y = 0.50, n = "Peacebloom", p = "Herbalism", i = 2447 },  -- ours (4 yards): the same one

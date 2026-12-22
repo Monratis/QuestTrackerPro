@@ -276,7 +276,7 @@ local hearthSpell
 local function isHearth(spellID)
     if spellID == HEARTH_SPELL or spellID == ASTRAL_RECALL then return true end
     if hearthSpell == nil then
-        local ok, _, sid = pcall(GetItemSpell or function() end, HEARTHSTONE)
+        local ok, _, sid = pcall((C_Item and C_Item.GetItemSpell) or GetItemSpell or function() end, HEARTHSTONE)
         hearthSpell = ok and type(sid) == "number" and sid or false
     end
     return hearthSpell and spellID == hearthSpell or false

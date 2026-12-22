@@ -133,7 +133,7 @@ Walk._enclosureOf = enclosureOf
 
 -- Nav.Costs with the cities and caves inside: done(yards) for (x, y) on `cont` to each of `targets`.
 -- player: (x, y) is where the player stands.
-local function costs(nav, cont, x, y, targets, done, live, player)
+local function costs(nav, cont, x, y, targets, done, live, player, urgent)
     local here = { cont = cont, x = x, y = y }
     local hc = enclosureOf(here, nil, player)
     local function inside(c, p)
@@ -171,7 +171,7 @@ local function costs(nav, cont, x, y, targets, done, live, player)
     if #list == 0 then return finish(nil) end
     local fx, fy = x, y
     if hc then fx, fy = hc.entrance.x, hc.entrance.y end
-    nav.Costs(cont, fx, fy, list, finish, live)
+    nav.Costs(cont, fx, fy, list, finish, live, urgent)
 end
 
 local MESH_REACH = 1200  -- yards straight up to which the mesh finds the whole drawn way
@@ -201,8 +201,9 @@ end
 
 -- The walk from `from` to `to` (same continent) as world points, for the arrow: done(points, yards), nil when
 -- given up. Through a city's entrance when either end is inside one; the straight line with no graph - such a guess
--- is marked points.straight (no way to draw on the maps, Trail.lua).
-function Walk.Path(from, to, done, live)
+-- is marked points.straight (no way to draw on the maps, Trail.lua). early(points): the graph's way at once, when
+-- the mesh is still to shape it (done follows with the final one).
+function Walk.Path(from, to, done, live, early)
     local nav = Walk.Api(from.cont)
     local fc, tc = enclosureOf(from, to, true), enclosureOf(to, from)
     local a = fc and fc.entrance or from
@@ -276,42 +277,52 @@ function Walk.Path(from, to, done, live)
         end, live)
     end
     if same(fc, tc) then return known() end
-    -- A long way: the graph finds it, the mesh shapes its first stretch (the arrow asks again near that stretch's
-    -- end, see Arrow.lua).
-    local function long(skipMesh)
-        nav.Path(from.cont, a.x, a.y, b.x, b.y, function(coarse, yards)
-            if not coarse then return finish(nil) end
-            if skipMesh then return finish(coarse, yards) end
-            local cut = ahead(coarse, MESH_AHEAD)
-            if not cut then return finish(coarse, yards) end
-            local c = coarse[cut]
-            Mesh.Path(from.cont, a.x, a.y, c.x, c.y, function(fine)
-                if not fine then return finish(coarse, yards) end
-                local joined = {}
-                for i, p in ipairs(fine) do joined[i] = p end
-                local refined = #joined
-            -- (cut where one gets on a lift or the tram: the ride goes on from there)
-            if c.link then
-                local p = joined[refined]
-                joined[refined] = { x = p.x, y = p.y, z = p.z, link = c.link }
-            end
-                for i = cut + 1, #coarse do joined[#joined + 1] = coarse[i] end
-                finish(joined, yards, refined)
+    -- (the graph answers in moments, the mesh may take long, longest when it finds nothing: the graph's way is shown
+    -- meanwhile. Not with a cave or a lift at an end: those legs are put together at the end.)
+    local function shape()
+        -- A long way: the graph finds it, the mesh shapes its first stretch (the arrow asks again near that stretch's
+        -- end, see Arrow.lua).
+        local function long(skipMesh)
+            nav.Path(from.cont, a.x, a.y, b.x, b.y, function(coarse, yards)
+                if not coarse then return finish(nil) end
+                if skipMesh then return finish(coarse, yards) end
+                local cut = ahead(coarse, MESH_AHEAD)
+                if not cut then return finish(coarse, yards) end
+                local c = coarse[cut]
+                Mesh.Path(from.cont, a.x, a.y, c.x, c.y, function(fine)
+                    if not fine then return finish(coarse, yards) end
+                    local joined = {}
+                    for i, p in ipairs(fine) do joined[i] = p end
+                    local refined = #joined
+                -- (cut where one gets on a lift or the tram: the ride goes on from there)
+                if c.link then
+                    local p = joined[refined]
+                    joined[refined] = { x = p.x, y = p.y, z = p.z, link = c.link }
+                end
+                    for i = cut + 1, #coarse do joined[#joined + 1] = coarse[i] end
+                    finish(joined, yards, refined)
+                end, live)
             end, live)
+        end
+        if distance(a, b) > MESH_REACH then return long() end
+        -- (near as the crow flies can still be far round a canyon: then the graph's way, without running the mesh again)
+        Mesh.Path(from.cont, a.x, a.y, b.x, b.y, function(pts)
+            if pts then return finish(pts) end
+            long(true)
         end, live)
     end
-    if distance(a, b) > MESH_REACH then return long() end
-    -- (near as the crow flies can still be far round a canyon: then the graph's way, without running the mesh again)
-    Mesh.Path(from.cont, a.x, a.y, b.x, b.y, function(pts)
-        if pts then return finish(pts) end
-        long(true)
+    if not early or fc or tc then return shape() end
+    nav.Path(from.cont, a.x, a.y, b.x, b.y, function(coarse)
+        -- (two points are a guess or a hop across one spot: not worth showing before the mesh)
+        if coarse and #coarse > 2 and (not live or live()) then early(coarse) end
+        shape()
     end, live)
 end
 
 -- The walks from place `from` to each of `targets` that are not known yet; done(ok) once they are. live(): still
 -- wanted when its turn comes. Walks already asked for (another request on its way) are not asked again.
 local asking = {} -- key(from) .. ">" .. key(to) -> true while on its way
-function Walk.Need(from, targets, done, live)
+function Walk.Need(from, targets, done, live, urgent)
     local nav = Walk.Api(from.cont)
     local missing, fk = {}, key(from)
     for _, t in ipairs(targets) do
@@ -331,7 +342,7 @@ function Walk.Need(from, targets, done, live)
             for i, t in ipairs(missing) do remember(from, t, out[i]) end
         end
         done(out ~= nil)
-    end, live)
+    end, live, nil, urgent)
 end
 
 -- The walks from `here` (where the player stands) to each of `targets`: done(row) with row[i] yards, or nil.
@@ -520,7 +531,7 @@ function Walk.WithFlight(a, b, yards)
     return yards
 end
 
-function Walk.SecondsMany(here, targets, onReady, useLong)
+function Walk.SecondsMany(here, targets, onReady, useLong, urgent)
     local out = {}
     if not (here and here.cont) then return out end
     local nav = Walk.Api(here.cont)
@@ -688,7 +699,8 @@ function Walk.SecondsMany(here, targets, onReady, useLong)
             -- (a flight master only as where a flight lands, and only when clearly quicker than walking there)
             local landing = not d.fly or (pred[d] and pred[d].leg and pred[d].leg.fly)
             -- (not before the walk there is known: it would be offered and taken back a moment later)
-            if d.fly and unknown then landing = false end
+            -- (and while it is not, no dock is asked about: each would be a search of its own)
+            if unknown then landing = false end
             if at[d] and d.cont == t.cont and landing
                 and not (not d.fly and best and at[d] + ROADS * sqrt((d.x - t.x) ^ 2 + (d.y - t.y) ^ 2) / sp >= best)
             then
@@ -722,12 +734,12 @@ function Walk.SecondsMany(here, targets, onReady, useLong)
                 if res then tab[key(p)] = res[i] end
             end
             if res then ready() end
-        end, function() return times == tab end, true)
+        end, function() return times == tab end, true, urgent)
     end
     for from, list in pairs(need) do
         Walk.Need(from, list, function(ok, fresh)
             if ok and fresh ~= false then ready() end
-        end)
+        end, nil, urgent)
     end
     if waiting then
         for i, t in ipairs(targets) do

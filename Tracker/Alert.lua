@@ -311,17 +311,27 @@ function makeAlert()
             b:SetAttribute("type", "item")
             b:SetAttribute("item", "item:" .. a.useItemID)
         end
+        -- (by screen coordinates, never anchored to the alert: a secure button anchored to a frame makes that frame
+        -- protected too, and it could then not be shown or hidden in a fight)
+        local left, bottom, height = a:GetLeft(), a:GetBottom(), a:GetHeight()
+        if left and bottom and height then
+            local s = a:GetEffectiveScale() / b:GetEffectiveScale()
+            local x, y = (left + 10 + (b.hi or 1) + 21) * s, (bottom + height / 2) * s
+            if b.px ~= x or b.py ~= y then
+                b.px, b.py = x, y
+                b:ClearAllPoints()
+                b:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+            end
+        end
         b:SetFrameStrata(a:GetFrameStrata())
         b:SetFrameLevel(a:GetFrameLevel() + 10)
         b:SetAlpha(a:GetAlpha())
         if not b:IsShown() then b:Show() end
     end
     C.syncAlertBtn = syncAlertBtn
-    -- (a secure button cannot anchor to a region - the icon is a texture: it anchors to the alert's frame, at the
-    -- icon's place)
+    -- (where on the alert the button goes; syncAlertBtn puts it there)
     local function placeAlertBtn(b, hi)
-        b:ClearAllPoints()
-        b:SetPoint("CENTER", f, "LEFT", 10 + (hi or 1) + 21, 0)
+        b.hi, b.px = hi or 1, nil
     end
     C.placeAlertBtn = placeAlertBtn
     function C.ensureAlertBtn()

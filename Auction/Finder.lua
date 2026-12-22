@@ -405,7 +405,7 @@ end
 local function addSets(job, halves, worn, scorer, level, dual, wearsIt)
     local main = worn[16]
     if not main or main.invType ~= "INVTYPE_2HWEAPON" then return end
-    local mains, offs, ownMain, ownOff = {}, {}, 0, 0
+    local mains, offs = {}, {}
     table.sort(halves, function(a, b)
         if a.score ~= b.score then return a.score > b.score end
         if a.price ~= b.price then return a.price < b.price end
@@ -447,18 +447,23 @@ local function addSets(job, halves, worn, scorer, level, dual, wearsIt)
                     quality = quality, icon = icon, score = score, price = 0, bag = true, required = required }
                 if isMainHalf(invType) then
                     bagMains[#bagMains + 1] = own
-                    ownMain = math.max(ownMain, score)
                 end
                 if isOffHalf(invType, dual) then
                     bagOffs[#bagOffs + 1] = own
-                    ownOff = math.max(ownOff, asOff(own))
                 end
             end
         end
     end
     -- what there is to beat: the two-hander, or a pair that is already carried
     local base = main.score
-    if ownMain > 0 and ownOff > 0 then base = math.max(base, ownMain + ownOff) end
+    -- (two different things from the bags: one one-hander is not a pair)
+    for _, m in ipairs(bagMains) do
+        for _, o in ipairs(bagOffs) do
+            if m ~= o and not (m.link == o.link and m.itemID == o.itemID and A.OneOnly(m.link)) then
+                base = math.max(base, m.score + asOff(o))
+            end
+        end
+    end
 
     local function fits(m, o)
         if m.bag and o.bag then return false end

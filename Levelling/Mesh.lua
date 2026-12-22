@@ -71,6 +71,27 @@ end
 ---------------------------------------------------------------------------
 -- A tile
 ---------------------------------------------------------------------------
+-- The four sides: the record's coordinate and its value on that side, and the neighbour's key step. (col grows with
+-- smaller world y, row with smaller world x)
+local SIDES = {
+    { along = "uz", across = "ux", at = 0, step = 1 },       -- towards col + 1
+    { along = "uz", across = "ux", at = 1024, step = -1 },   -- towards col - 1
+    { along = "ux", across = "uz", at = 0, step = 64 },      -- towards row + 1
+    { along = "ux", across = "uz", at = 1024, step = -64 },  -- towards row - 1
+}
+
+-- The middle of a polygon (worked out when asked: few are).
+local function centre(t, p)
+    if t.ch then return nil, nil, t.ch[p] end -- (the tests' tiles)
+    local f, n = t.first[p], t.count[p]
+    local sx, sy, sh = 0, 0, 0
+    for k = f + 1, f + n do
+        local i = t.idx[k]
+        sx, sy, sh = sx + t.x[i], sy + t.y[i], sh + t.h[i]
+    end
+    return sx / n, sy / n, sh / n
+end
+
 -- (world: x grows north, y west. A record's x runs along world y, its z along world x, from the tile's corner with
 -- the smallest of both)
 local function unpackTile(cont, key, pause)
@@ -84,37 +105,60 @@ local function unpackTile(cont, key, pause)
     pause()
     local row, col = floor(key / 64), key % 64
     local x0, y0 = (31 - row) * TILE, (31 - col) * TILE
-    local t = { key = key, x0 = x0, y0 = y0, ux = {}, uz = {}, x = {}, y = {}, h = {}, extra = {}, stitched = {} }
+    local X, Y, H, rim, UX, UZ = {}, {}, {}, {}, {}, {}
+    local sides = { {}, {}, {}, {} }
+    local t = { key = key, x0 = x0, y0 = y0, ux = UX, uz = UZ, x = X, y = Y, h = H, extra = {}, stitched = {},
+        sides = sides, border = {} }
     local dx, dz, dy = r[1], r[2], r[3]
     local u, v, w = 0, 0, 0
     for i = 1, #dx do
         u, v, w = u + dx[i], v + dz[i], w + dy[i]
-        t.ux[i], t.uz[i] = u, v
-        t.y[i], t.x[i], t.h[i] = y0 + u * UNIT, x0 + v * UNIT, w * HEIGHT
+        Y[i], X[i], H[i] = y0 + u * UNIT, x0 + v * UNIT, w * HEIGHT
+        if u <= 1 or u >= 1023 or v <= 1 or v >= 1023 then rim[i], UX[i], UZ[i] = true, u, v end
         if i % 2000 == 0 then pause() end
     end
     pause()
     local sizes, codes, near = r[4], r[5], r[6]
-    local first, count, water, road, cx, cy, ch, idx = {}, {}, {}, {}, {}, {}, {}, {}
+    local first, count, water, road = {}, {}, {}, {}
+    local idx = {}
+    local border = t.border
     local at, high = 0, 0
     for p = 1, #sizes do
         local n = sizes[p]
         if n >= 16 then road[p], n = true, n - 16 end
         if n >= 8 then water[p], n = true, n - 8 end
         first[p], count[p] = at, n
-        local sx, sy, sh = 0, 0, 0
-        for k = 1, n do
-            local i = high - codes[at + k]
+        local out
+        for k = at + 1, at + n do
+            local i = high - codes[k]
             if i == high then high = high + 1 end
             i = i + 1
-            idx[at + k] = i
-            sx, sy, sh = sx + t.x[i], sy + t.y[i], sh + t.h[i]
+            idx[k] = i
+            if rim[i] and near[k] == 0 then out = true end
         end
-        cx[p], cy[p], ch[p] = sx / n, sy / n, sh / n
+        if out then
+            for k = 0, n - 1 do
+                if near[at + k + 1] == 0 then
+                    local a, b = idx[at + k + 1], idx[at + (k + 1) % n + 1]
+                    if rim[a] and rim[b] then
+                        for side = 1, 4 do
+                            local S = SIDES[side]
+                            local across, along = t[S.across], t[S.along]
+                            if abs(across[a] - S.at) <= 1 and abs(across[b] - S.at) <= 1 then
+                                local l = sides[side]
+                                if along[a] > along[b] then l[#l + 1] = { p, b, a } else l[#l + 1] = { p, a, b } end
+                                local bp = border[p]
+                                if bp then bp[#bp + 1] = side else border[p] = { side } end
+                            end
+                        end
+                    end
+                end
+            end
+        end
         at = at + n
         if p % 800 == 0 then pause() end
     end
-    t.first, t.count, t.water, t.cx, t.cy, t.ch, t.idx, t.near = first, count, water, cx, cy, ch, idx, near
+    t.first, t.count, t.water, t.idx, t.near = first, count, water, idx, near
     t.road = road
     t.polys = #sizes
     -- (edges that only partly lie on each other: links of their own, with the stretch they share)
@@ -191,20 +235,28 @@ local function buckets(t, pause)
     if b then return b end
     b = {}
     local size = TILE / BUCKETS
-    local function slot(v, v0) return max(0, min(BUCKETS - 1, floor((v - v0) / size))) end
+    local X, Y, idx, first, count, x0, y0 = t.x, t.y, t.idx, t.first, t.count, t.x0, t.y0
     for p = 1, t.polys do
-        local f, n = t.first[p], t.count[p]
-        local ax, ay, bx, by = huge, huge, -huge, -huge
-        for k = 1, n do
-            local i = t.idx[f + k]
-            ax, bx = min(ax, t.x[i]), max(bx, t.x[i])
-            ay, by = min(ay, t.y[i]), max(by, t.y[i])
+        local f = first[p]
+        local i = idx[f + 1]
+        local ax, ay = X[i], Y[i]
+        local bx, by = ax, ay
+        for k = f + 2, f + count[p] do
+            i = idx[k]
+            local x, y = X[i], Y[i]
+            if x < ax then ax = x elseif x > bx then bx = x end
+            if y < ay then ay = y elseif y > by then by = y end
         end
-        for i = slot(ax, t.x0), slot(bx, t.x0) do
-            for j = slot(ay, t.y0), slot(by, t.y0) do
-                local l = b[i * BUCKETS + j]
-                if not l then l = {} b[i * BUCKETS + j] = l end
-                l[#l + 1] = p
+        ax, bx, ay, by = (ax - x0) / size, (bx - x0) / size, (ay - y0) / size, (by - y0) / size
+        ax, bx, ay, by = ax - ax % 1, bx - bx % 1, ay - ay % 1, by - by % 1
+        if ax < 0 then ax = 0 end
+        if ay < 0 then ay = 0 end
+        if bx > BUCKETS - 1 then bx = BUCKETS - 1 end
+        if by > BUCKETS - 1 then by = BUCKETS - 1 end
+        for c = ax, bx do
+            for j = ay, by do
+                local l = b[c * BUCKETS + j]
+                if l then l[#l + 1] = p else b[c * BUCKETS + j] = { p } end
             end
         end
         if p % 800 == 0 then pause() end
@@ -241,6 +293,10 @@ local function gap(t, p, x, y)
     return sqrt(best)
 end
 
+-- How far beside the point a polygon still counts as under it: the simplified edge of a floor can end just short of a
+-- spot by the wall, and a roof above would then be the only thing "under" it.
+local BESIDE = 1
+
 -- The polygons under (x, y) - one per level there is - or the nearest one within `snap` yards.
 local function locate(cont, x, y, snap, pause)
     local key = keyOf(x, y)
@@ -260,7 +316,7 @@ local function locate(cont, x, y, snap, pause)
                     if not seen[p] then
                         seen[p] = true
                         local d = gap(t, p, x, y)
-                        if d == 0 then
+                        if d <= BESIDE then
                             under[#under + 1] = p
                         elseif d < nearD then
                             nearest, nearD = p, d
@@ -280,39 +336,7 @@ Mesh._locate = locate
 ---------------------------------------------------------------------------
 -- Tiles side by side
 ---------------------------------------------------------------------------
--- The four sides: the record's coordinate and its value on that side, and the neighbour's key step. (col grows with
--- smaller world y, row with smaller world x)
-local SIDES = {
-    { along = "uz", across = "ux", at = 0, step = 1 },       -- towards col + 1
-    { along = "uz", across = "ux", at = 1024, step = -1 },   -- towards col - 1
-    { along = "ux", across = "uz", at = 0, step = 64 },      -- towards row + 1
-    { along = "ux", across = "uz", at = 1024, step = -64 },  -- towards row - 1
-}
 local OPPOSITE = { 2, 1, 4, 3 }
-
--- A tile's open edges on a side: { polygon, from, to (vertex, along the side growing) }.
-local function sideEdges(t, side)
-    t.sides = t.sides or {}
-    local list = t.sides[side]
-    if list then return list end
-    list = {}
-    local S = SIDES[side]
-    local across, along = t[S.across], t[S.along]
-    for p = 1, t.polys do
-        local f, n = t.first[p], t.count[p]
-        for k = 0, n - 1 do
-            if t.near[f + k + 1] == 0 then
-                local a, b = t.idx[f + k + 1], t.idx[f + (k + 1) % n + 1]
-                if abs(across[a] - S.at) <= 1 and abs(across[b] - S.at) <= 1 then
-                    if along[a] > along[b] then a, b = b, a end
-                    list[#list + 1] = { p, a, b }
-                end
-            end
-        end
-    end
-    t.sides[side] = list
-    return list
-end
 
 -- The ways from tile t over one of its sides into the next tile, added to t's polygons.
 local function stitch(cont, t, side, pause)
@@ -325,7 +349,7 @@ local function stitch(cont, t, side, pause)
         t.stitched[side] = true
         return
     end
-    local mine, theirs = sideEdges(t, side), sideEdges(other, OPPOSITE[side])
+    local mine, theirs = t.sides[side], other.sides[OPPOSITE[side]]
     pause()
     local a1, a2 = t[S.along], other[S.along]
     local found = {} -- added at the end: a search given up half way leaves the tile as it was
@@ -366,7 +390,7 @@ end
 local function push(heap, keys, n, k)
     local i = #heap + 1
     while i > 1 do
-        local p = floor(i / 2)
+        local p = (i - i % 2) / 2
         if keys[p] <= k then break end
         heap[i], keys[i] = heap[p], keys[p]
         i = p
@@ -422,18 +446,18 @@ local function prefer(t, polys, height, level, tol)
         -- (no height known - the client hides it: outdoors the player stands on the top level, in a cave on the lowest)
         local top, low = -huge, huge
         for _, p in ipairs(polys) do
-            top, low = max(top, t.ch[p]), min(low, t.ch[p])
+            top, low = max(top, select(3, centre(t, p))), min(low, select(3, centre(t, p)))
         end
         local want, near = level == "up" and top or low, {}
         for _, p in ipairs(polys) do
-            if abs(t.ch[p] - want) < 3 then near[#near + 1] = p end
+            if abs(select(3, centre(t, p)) - want) < 3 then near[#near + 1] = p end
         end
         return #near > 0 and near or polys
     end
     if not height then return polys end
     local near, low, lowD = {}, nil, huge
     for _, p in ipairs(polys) do
-        local d = abs(t.ch[p] - height)
+        local d = abs(select(3, centre(t, p)) - height)
         if d < (tol or 3) then near[#near + 1] = p end
         if d < lowD then low, lowD = p, d end
     end
@@ -452,7 +476,7 @@ local function astar(cont, x, y, tx, ty, height, pause, level, tol)
     local goal = {}
     for _, p in ipairs(goals) do goal[goalTile.key * ID + p] = true end
     local g, atX, atY, from, done = {}, {}, {}, {}, {}
-    local pa, pb, pc, pd, pn = {}, {}, {}, {}, {} -- the crossing into a node: its two ends, a link's name
+    local via = {} -- the crossing into a node: the edge of the polygon it came from, or { a, b, c, d, name }
     local heap, keys = {}, {}
     for _, p in ipairs(prefer(startTile, starts, height, level, tol)) do
         local n = startTile.key * ID + p
@@ -463,7 +487,7 @@ local function astar(cont, x, y, tx, ty, height, pause, level, tol)
     local k1, k2 = keyOf(x, y), keyOf(tx, ty)
     local row1, row2 = min(floor(k1 / 64), floor(k2 / 64)) - AROUND, max(floor(k1 / 64), floor(k2 / 64)) + AROUND
     local col1, col2 = min(k1 % 64, k2 % 64) - AROUND, max(k1 % 64, k2 % 64) + AROUND
-    local function reach(n, m, x2, y2, step, a, b, c, d, name)
+    local function reach(n, m, x2, y2, step, cross, name)
         if done[m] then return end
         -- (a link may lead far; the walk itself keeps to the tiles round start and goal)
         if not name then
@@ -473,10 +497,10 @@ local function astar(cont, x, y, tx, ty, height, pause, level, tol)
         end
         local cost = g[n] + step
         if g[m] and g[m] <= cost then return end
-        g[m], atX[m], atY[m], from[m] = cost, x2, y2, n
-        pa[m], pb[m], pc[m], pd[m], pn[m] = a, b, c, d, name
+        g[m], atX[m], atY[m], from[m], via[m] = cost, x2, y2, n, cross
         push(heap, keys, m, cost + sqrt((tx - x2) ^ 2 + (ty - y2) ^ 2) * AIM)
     end
+    local lastKey, t, base, near, idx, X, Y, first, counts, water, road, border, extra, links
     while heap[1] do
         local n = pop(heap, keys)
         if not done[n] then
@@ -487,50 +511,73 @@ local function astar(cont, x, y, tx, ty, height, pause, level, tol)
                 while from[n] do
                     local pk, pp = floor(from[n] / ID), from[n] % ID
                     local pt = tiles[cont * 4096 + pk]
-                    way[#way + 1] = { pa[n], pb[n], pc[n], pd[n], pn[n], pt.cx[pp], pt.cy[pp], pt.ch[pp] }
+                    local e = via[n]
+                    local cx, cy, ch = centre(pt, pp)
+                    if type(e) == "number" then
+                        local f = pt.first[pp]
+                        local a, b = pt.idx[f + e + 1], pt.idx[f + (e + 1) % pt.count[pp] + 1]
+                        way[#way + 1] = { pt.x[a], pt.y[a], pt.x[b], pt.y[b], nil, cx, cy, ch }
+                    else
+                        way[#way + 1] = { e[3], e[4], e[5], e[6], e.name, cx, cy, ch }
+                    end
                     n = from[n]
                 end
                 for i = 1, floor(#way / 2) do way[i], way[#way - i + 1] = way[#way - i + 1], way[i] end
-                return way, tiles[cont * 4096 + floor(n / ID)].ch[n % ID], tiles[cont * 4096 + key].ch[p], last
+                return way, select(3, centre(tiles[cont * 4096 + floor(n / ID)], n % ID)), select(3, centre(tiles[cont * 4096 + key], p)), last
             end
             expanded = expanded + 1
             if expanded > MAX_EXPANDED then return nil end
-            local key, p = floor(n / ID), n % ID
-            local t = tiles[cont * 4096 + key] or tileAt(cont, key, pause)
-            local f, count = t.first[p], t.count[p]
-            local weight = t.water[p] and WATER_COST or t.road[p] and ROAD_COST or 1
-            local hx, hy = atX[n], atY[n]
+            local p = n % ID
+            local key = (n - p) / ID
+            if key ~= lastKey then
+                lastKey = key
+                t = tiles[cont * 4096 + key] or tileAt(cont, key, pause)
+                base, near, idx, X, Y, first, counts = key * ID, t.near, t.idx, t.x, t.y, t.first, t.count
+                water, road, border, extra = t.water, t.road, t.border, t.extra
+                links = linksOf(cont, t, pause)
+            end
+            local f, count = first[p], counts[p]
+            local weight = water[p] and WATER_COST or road[p] and ROAD_COST or 1
+            local hx, hy, gn = atX[n], atY[n], g[n]
             for k = 0, count - 1 do
-                local m = t.near[f + k + 1]
-                local a, b = t.idx[f + k + 1], t.idx[f + (k + 1) % count + 1]
+                local m = near[f + k + 1]
                 if m ~= 0 then
-                    local ax, ay, bx, by = t.x[a], t.y[a], t.x[b], t.y[b]
-                    local mx, my = (ax + bx) / 2, (ay + by) / 2
-                    reach(n, n + m, mx, my, sqrt((mx - hx) ^ 2 + (my - hy) ^ 2) * weight, ax, ay, bx, by)
-                else
-                    -- (an open edge on the tile's border: the next tile may go on there)
-                    for side = 1, 4 do
-                        local S = SIDES[side]
-                        if not t.stitched[side] and abs(t[S.across][a] - S.at) <= 1
-                            and abs(t[S.across][b] - S.at) <= 1 then
-                            stitch(cont, t, side, pause)
+                    m = n + m
+                    if not done[m] then
+                        local a, b = idx[f + k + 1], idx[k + 1 == count and f + 1 or f + k + 2]
+                        local mx, my = (X[a] + X[b]) / 2, (Y[a] + Y[b]) / 2
+                        local cost = gn + ((mx - hx) ^ 2 + (my - hy) ^ 2) ^ 0.5 * weight
+                        local old = g[m]
+                        if not old or cost < old then
+                            g[m], atX[m], atY[m], from[m], via[m] = cost, mx, my, n, k
+                            push(heap, keys, m, cost + ((tx - mx) ^ 2 + (ty - my) ^ 2) ^ 0.5 * AIM)
                         end
                     end
                 end
             end
-            for _, e in ipairs(t.extra[p] or EMPTY) do
-                local mx, my = (e[3] + e[5]) / 2, (e[4] + e[6]) / 2
-                if tiles[cont * 4096 + e[1]] or tileAt(cont, e[1], pause) then
-                    reach(n, e[1] * ID + e[2], mx, my, sqrt((mx - hx) ^ 2 + (my - hy) ^ 2) * weight,
-                        e[3], e[4], e[5], e[6])
+            -- (an open edge on the tile's border: the next tile may go on there)
+            if border[p] then
+                for _, side in ipairs(border[p]) do
+                    if not t.stitched[side] then stitch(cont, t, side, pause) end
                 end
             end
-            local links = linksOf(cont, t, pause)[p]
-            for _, l in ipairs(links or EMPTY) do
-                local at, other = locate(cont, l.x, l.y, 40, pause)
-                for _, q in ipairs(at or EMPTY) do
-                    reach(n, other.key * ID + q, l.x, l.y, sqrt((l.x - hx) ^ 2 + (l.y - hy) ^ 2),
-                        l.x, l.y, l.fx, l.fy, l.name)
+            local more = extra[p]
+            if more then
+                for i = 1, #more do
+                    local e = more[i]
+                    local mx, my = (e[3] + e[5]) / 2, (e[4] + e[6]) / 2
+                    if tiles[cont * 4096 + e[1]] or tileAt(cont, e[1], pause) then
+                        reach(n, e[1] * ID + e[2], mx, my, sqrt((mx - hx) ^ 2 + (my - hy) ^ 2) * weight, e)
+                    end
+                end
+            end
+            if links[p] then
+                for _, l in ipairs(links[p]) do
+                    local at, other = locate(cont, l.x, l.y, 40, pause)
+                    for _, q in ipairs(at or EMPTY) do
+                        reach(n, other.key * ID + q, l.x, l.y, sqrt((l.x - hx) ^ 2 + (l.y - hy) ^ 2),
+                            { 0, 0, l.x, l.y, l.fx, l.fy, name = l.name }, l.name)
+                    end
                 end
             end
             pause()

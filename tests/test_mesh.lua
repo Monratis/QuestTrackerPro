@@ -260,5 +260,17 @@ do
     check(#wide == 2, "a wider tolerance after the player has moved: the levels it reaches")
 end
 
+-- A floor ending just short of the spot, with a roof right over it: both are offered.
+do
+    local verts, polys = squares({ { 0, 0, 100, 100 }, { 101, 0, 200, 100 } })
+    load({ [KEY] = record("eaves", verts, polys) })
+    local x, y = world(50, 101 - 0.5 / UNIT)
+    local under = Mesh._locate(0, x, y, 12, function() end)
+    check(under and #under == 2, "within a yard beside counts as under: " .. tostring(under and #under))
+    x, y = world(50, 50)
+    under = Mesh._locate(0, x, y, 12, function() end)
+    check(under and #under == 1, "further off it does not")
+end
+
 print(string.format("Mesh Tests finished: %d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

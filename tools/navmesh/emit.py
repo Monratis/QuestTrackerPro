@@ -3,6 +3,7 @@
 Usage: python tools/navmesh/emit.py
 """
 import glob
+import json
 import os
 import shutil
 import sys
@@ -16,8 +17,9 @@ ADDONS = {"azeroth": ("QuestTrackerPro_Nav_EK", 0, "Eastern Kingdoms"),
 PART = 1_500_000      # bytes of data a file, about
 
 TOC = """## Interface: 16001
-## Title: Quest Tracker Pro - Maps (%s)
-## Notes: The navigation mesh of %s for Quest Tracker Pro's drawn routes. Loaded when needed.
+## Title: Monra - Quest Buddy - Maps (%s)
+## Category: Monra Addons
+## Notes: The navigation mesh of %s for Monra - Quest Buddy's drawn routes. Loaded when needed.
 ## Author: Monratis
 ## LoadOnDemand: 1
 ## Dependencies: QuestTrackerPro
@@ -37,6 +39,12 @@ def quoted(data):
 def main():
     version = next(line.split(":", 1)[1].strip() for line in open("QuestTrackerPro.toc", encoding="utf-8")
                    if line.startswith("## Version:"))
+    # (nothing is touched until both continents have a record for every tile)
+    for name in ADDONS:
+        tiles = json.load(open(os.path.join(grid.CACHE, name, "tiles.json")))
+        have = len(glob.glob(os.path.join(grid.CACHE, "packed", name, "*.bin")))
+        if have < len(tiles):
+            sys.exit("%s: %d records for %d tiles; run world.py first" % (name, have, len(tiles)))
     for name, (addon, cont, title) in ADDONS.items():
         folder = os.path.join("Nav", addon)
         shutil.rmtree(folder, ignore_errors=True)
