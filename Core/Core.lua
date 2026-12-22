@@ -300,6 +300,7 @@ function ns.InitDB()
     if q.linkWindow == nil then q.linkWindow = true end
     if q.mapAreas == nil then q.mapAreas = true end
     if q.objectiveMap == nil then q.objectiveMap = true end
+    if q.dungeonEntrances == nil then q.dungeonEntrances = true end
     if q.objectiveMapMinimap == nil then q.objectiveMapMinimap = true end
     if q.gatherNodes == nil then q.gatherNodes = true end
     if q.gatherMinimap == nil then q.gatherMinimap = true end

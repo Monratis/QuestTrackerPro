@@ -13,7 +13,7 @@ end
 -- The defaults of InitDB (Core.lua), for the panel's "Defaults" button.
 local DEFAULTS = {
     enabled = true, locked = false, fontSize = 13, theme = "auto",
-    turnInAdvice = true, paceFooter = true, routeOrder = true, routePickups = true, hearthHint = true, flightReminder = true, whereNext = true, realPaths = true, routeMap = true, routeMapMinimap = true, waypointArrow = true, arrowRoute = true, arrowSound = false, arrowTracks = false, arrowAttached = true, arrowPanelOpen = false, routeTrail = true, reminders = true, bagsFullReminder = true, bagsFullThreshold = 6, mapAreas = true, objectiveMap = true, objectiveMapMinimap = true,
+    turnInAdvice = true, paceFooter = true, routeOrder = true, routePickups = true, hearthHint = true, flightReminder = true, whereNext = true, realPaths = true, routeMap = true, routeMapMinimap = true, waypointArrow = true, arrowRoute = true, arrowSound = false, arrowTracks = false, arrowAttached = true, arrowPanelOpen = false, routeTrail = true, reminders = true, bagsFullReminder = true, bagsFullThreshold = 6, mapAreas = true, dungeonEntrances = true, objectiveMap = true, objectiveMapMinimap = true,
     gatherNodes = true, gatherMinimap = true, gatherWorldMap = true, gatherOnlyCan = false,
     gatherMastercraft = true, gatherGatherMate = true,
     itemButton = true, itemAlert = true, lootToast = true, hideBlizzMsgs = true, dropRates = true,
@@ -461,6 +461,7 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
         AddSub(map, givers, "questGivers", "questGiversRepeat", L.OPT_GIVERS_REPEAT, L.QT_GIVERS_REPEAT)
         AddSub(map, givers, "questGivers", "questGiversProf", L.OPT_GIVERS_PROF, L.QT_GIVERS_PROF)
         AddSub(map, givers, "questGivers", "questGiversLow", L.OPT_GIVERS_LOW, L.QT_GIVERS_LOW)
+        AddBool(map, "dungeonEntrances", L.OPT_DUNGEONS_MAP, L.QT_DUNGEONS_MAP)
         AddBool(map, "escortAlert", L.OPT_ESCORT, L.QT_ESCORT_OPT)
         AddBool(map, "rareAlert", L.OPT_RARE, L.QT_RARE_OPT)
         AddBool(map, "plateIcons", L.OPT_PLATE_ICONS, L.QT_PLATE_ICONS_OPT)

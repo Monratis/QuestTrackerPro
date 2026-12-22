@@ -131,6 +131,8 @@ local function setupWorldMap(layer)
         local gap = layer.gap and layer.gap * ui
         local grid = gap and {}
         local function put(p, x, y)
+            -- (p.plain: a place OpenMap's own map marks itself, so ours stays off it)
+            if api and p.plain then return end
             if used >= MAX_MAP or x < x0 or x > x1 or y < y0 or y > y1 then return end
             local px, py = x * w, y * h
             -- (a solo mark - a turn-in among objective dots - never joins a dot, nor takes one in)
@@ -464,7 +466,7 @@ local function setupMinimap(layer)
                         local cont, wx, wy = toWorld(q.map, q.x, q.y)
                         q.cont, q.wx, q.wy = cont or false, wx, wy
                     end
-                    if q.cont == p.cont and q.wx and (q.wx - p.wx) ^ 2 + (q.wy - p.wy) ^ 2 <= r2 then
+                    if not q.noMini and q.cont == p.cont and q.wx and (q.wx - p.wx) ^ 2 + (q.wy - p.wy) ^ 2 <= r2 then
                         local f = mark()
                         if hbd then f:SetSize(MINI_PIN, MINI_PIN) end
                         setMark(f, q)

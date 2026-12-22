@@ -147,6 +147,7 @@ function C.settingsChanged(changes)
     if ns.ObjectiveMap_Refresh then ns.ObjectiveMap_Refresh() end
     if ns.Gather_Refresh then ns.Gather_Refresh() end
     if ns.RouteMap_Refresh then ns.RouteMap_Refresh() end
+    if ns.DungeonDoors_Refresh then ns.DungeonDoors_Refresh() end
     -- (the route is planned again over the other kind of distance)
     if (changes.realPaths ~= nil or changes.routeOrder ~= nil) and ns.Route then ns.Route.Clear() end
     if ns.Arrow and (changes.arrowRoute ~= nil or changes.waypointArrow ~= nil or changes.routePickups ~= nil) then ns.Arrow.Follow(true) end

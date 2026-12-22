@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.223
+
+- World map and minimap: every dungeon and raid entrance is named, Forever's new ones too, and pointing at one lists its bosses where known; Dire Maul's three wings are told apart. Turn it off with "Dungeon entrances on the map". On OpenMap's map, single entrances are left to its own icons.
+
 ## 1.0.0.222
 
 - Dungeon Map: floor maps are built in (OpenMap is no longer needed), bosses show their faces and a tick when dead, with advice for the tank.
