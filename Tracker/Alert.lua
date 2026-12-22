@@ -191,7 +191,8 @@ end
 
 function makeAlert()
     local f = CreateFrame("Frame", "QuestTrackerProAlertFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    if ns.PadWindow then ns.PadWindow(f, { beside = true, withRoot = true, onCancel = function() f:Hide() end }) end
+    if ns.PadWindow then ns.PadWindow(f, { beside = true, withRoot = true, onCancel = function() f:Hide() end,
+        secureButton = function() return C.alertBtn end }) end
     f:SetSize(420, 60)
     f:SetFrameStrata("HIGH")
     f:SetClampedToScreen(true)

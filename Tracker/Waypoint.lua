@@ -257,7 +257,7 @@ do
         if not (focus and map and map:IsShown()) then return end
         if GetTime() - focus.at > KEEP then return clear() end
         if not beacon then beacon = make(map:GetCanvas()) end
-        local level = map:GetCanvas():GetFrameLevel() + 50
+        local level = ns.MapGround(map) + 50
         local api = _G.OpenMapAPI
         if api and api.ArtTopLevel then
             local ok, top = pcall(api.ArtTopLevel)

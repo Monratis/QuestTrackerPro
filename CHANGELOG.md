@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0.222
+
+- Dungeon Map: floor maps are built in (OpenMap is no longer needed), bosses show their faces and a tick when dead, with advice for the tank.
+- World map and minimap: the four Scarlet Monastery wings and Stratholme's two sides are named at their entrances.
+- Arrow: clicking a quest (tracker or the world map's list) makes the arrow lead to it; a quest you stopped tracking is left out of the route; a new setting lets the arrow set the tracked quest.
+- Controller: the quest item button of the pop-up and of the arrow can be pressed with the pad once you give the pad to that panel.
+- Setup guide translated into all supported languages, and tidied up (cards, long texts, one guide at a time).
+- Fixed: double frames on some windows with the stock interface, and textures disappearing under EllesmereUI's skin.
+- Fixed: our drawings on the world map no longer hide under the game's explored areas and quest shading.
+
 ## 1.0.0.221
 
 - Controller: the windows you open (upgrades, quest details, cleanup, settings and look editor, sections, setup guide, drop-down lists) can be used with a gamepad: D-pad, A, X, LT/RT, LB/RB and B (needs Monra - Libraries 1.3.0).

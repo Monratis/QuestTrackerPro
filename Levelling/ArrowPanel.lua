@@ -183,16 +183,18 @@ local function makeRow(i)
         local step = self.step
         if not step then return end
         if IsShiftKeyDown() then
-            if not self.current then A.Pin(step.key) end
+            A.Pin(step.key)
             return
         end
-        -- (the quest's window, with its description; a stop of several: the one handed in first)
+        -- (the arrow goes there, and the quest's window opens; a stop of several: the one handed in first)
         local id = step.turnins and step.turnins[1] or step.quests and step.quests[1]
         local show = ns.TrackerShare and ns.TrackerShare.showDetails
+        local closed
         if id and show then
             GameTooltip:Hide()
-            show(id)
+            closed = show(id)
         end
+        A.Pin(step.key, closed)
     end)
     r:SetScript("OnEnter", function(self)
         local step = self.step

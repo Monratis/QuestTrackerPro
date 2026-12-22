@@ -2046,7 +2046,7 @@ function C.setupDetails()
         if not win then build() end
         if win:IsShown() and current == id then
             win:Hide()
-            return
+            return true -- (closed)
         end
         current = id
         place()

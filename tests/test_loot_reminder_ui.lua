@@ -457,8 +457,8 @@ if ns.EasyTank and ns.EasyTank.RefreshAll then
     check(okET, "EasyTank.RefreshAll(true) runs cleanly: " .. tostring(errET))
 end
 local gps = _G.QuestTrackerProEasyTankGPS
-if gps and gps.floorNext then
-    pcall(gps.floorNext.FireScript, gps.floorNext, "OnClick")
+if gps and gps.floorBtns and gps.floorBtns[2] then
+    pcall(gps.floorBtns[2].FireScript, gps.floorBtns[2], "OnClick")
 end
 local foundBossPin = false
 if gps and gps.routeLayer and gps.routeLayer.pins then

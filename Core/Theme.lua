@@ -1639,8 +1639,11 @@ end
 
 local function setBlizzChromeShown(frame, parts, show)
     local keys = { "NineSlice", "Bg", "TitleBg", "TopTileStreaks",
-        "TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner",
-        "TopBorder", "BottomBorder", "LeftBorder", "RightBorder" }
+        "TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner", "BotLeftCorner", "BotRightCorner",
+        "TopBorder", "BottomBorder", "LeftBorder", "RightBorder",
+        -- BasicFrameTemplateWithInset keeps its inner box on the window itself
+        "InsetBg", "InsetBorderTop", "InsetBorderBottom", "InsetBorderLeft", "InsetBorderRight",
+        "InsetBorderTopLeft", "InsetBorderTopRight", "InsetBorderBottomLeft", "InsetBorderBottomRight" }
     local function toggle(container, keyList)
         for _, key in ipairs(keyList) do
             local reg = container[key]

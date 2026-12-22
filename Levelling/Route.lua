@@ -1975,6 +1975,9 @@ function Route.StopFor(q)
     return nil
 end
 
+-- The quest the player picked (nil: none).
+function Route.Wanted() return wanted end
+
 -- The player picked quest q: the plan is made again with it in (when it was left out).
 function Route.Want(q)
     if q == wanted then return end

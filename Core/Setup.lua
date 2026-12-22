@@ -505,7 +505,7 @@ function Pages.welcome(p)
     p.y = p.y - 66
 
     local GAP = 10
-    local CW = math.floor((INNER_W - 3 * GAP) / 4)
+    local CW = math.floor((INNER_W - 2 * GAP) / 3) -- three cards
     local CH = 168
 
     -- Card 1: Smart tracker mini-scene
@@ -513,7 +513,7 @@ function Pages.welcome(p)
     local c1Head = Text(c1, "GameFontNormal", GOLD_R, GOLD_G, GOLD_B)
     c1Head:SetPoint("TOPLEFT", 10, -10)
     c1Head:SetText(L.SU_CARD_TRACKER)
-    local mini = MiniTracker(c1, 8, -30, CW - 16, 100, {})
+    local mini = MiniTracker(c1, 5, -30, CW - 10, 100, { noTurnIn = true }) -- no room for the pill here
     p.paints[#p.paints + 1] = function() mini:Paint() end
     local c1Sub = Text(c1, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
     c1Sub:SetPoint("BOTTOMLEFT", 10, 8)
@@ -932,13 +932,7 @@ function Pages.dungeon(p)
         local on = settings().easyTank and true or false
         gps:SetState(on, GOLD_R, GOLD_G, GOLD_B)
         needOM:SetShown(not OpenMapPresent())
-        if OpenMapPresent() then
-            art:SetText(L.SU_DM_ART_OPENMAP)
-        elseif type(_G.ForeverDungeonJournal_NS) == "table" then
-            art:SetText(L.SU_DM_ART_FDJ)
-        else
-            art:SetText(L.SU_DM_ART_NONE)
-        end
+        art:SetText(OpenMapPresent() and L.SU_DM_ART_OPENMAP or L.SU_DM_ART_GAME)
     end
 end
 
@@ -1239,7 +1233,10 @@ local function MakeDots(f)
     local SIZE, span = 20, 310
     local first = -span / 2
     local spacing = span / (#steps - 1)
-    local line = f:CreateTexture(nil, "ARTWORK")
+    -- (on a frame of its own: a UI skin fades the textures of the window itself)
+    local rail = CreateFrame("Frame", nil, f)
+    rail:SetAllPoints()
+    local line = rail:CreateTexture(nil, "ARTWORK")
     line:SetColorTexture(ACCENT_R, ACCENT_G, ACCENT_B, 0.35)
     line:SetHeight(1)
     line:SetPoint("LEFT", f, "TOP", first, DOTS_Y)
@@ -1294,7 +1291,9 @@ local function Build()
     local title = Text(f, "GameFontHighlight")
     title:SetPoint("TOP", 8, -5)
     title:SetText(L.TITLE .. " - " .. L.SU_TITLE)
-    local logo = IconTex(f, LOGO, 16)
+    local mark = CreateFrame("Frame", nil, f) -- (a UI skin fades the textures of the window itself)
+    mark:SetAllPoints()
+    local logo = IconTex(mark, LOGO, 16)
     logo:SetPoint("RIGHT", title, "LEFT", -6, 0)
 
     f.count = Text(f, "GameFontHighlightSmall", MUTED_R, MUTED_G, MUTED_B)
@@ -1382,7 +1381,7 @@ local function ShowSetupSoon()
     end
     C_Timer.After(LOGIN_DELAY, function()
         if ns.InitDB().setupDone or (win and win:IsShown()) then return end
-        if InCombatLockdown and InCombatLockdown() then
+        if (InCombatLockdown and InCombatLockdown()) or (_G.MonraGuideOpen and _G.MonraGuideOpen()) then
             ShowSetupSoon()
             return
         end

@@ -13,7 +13,7 @@ end
 -- The defaults of InitDB (Core.lua), for the panel's "Defaults" button.
 local DEFAULTS = {
     enabled = true, locked = false, fontSize = 13, theme = "auto",
-    turnInAdvice = true, paceFooter = true, routeOrder = true, routePickups = true, hearthHint = true, flightReminder = true, whereNext = true, realPaths = true, routeMap = true, routeMapMinimap = true, waypointArrow = true, arrowRoute = true, arrowSound = false, arrowAttached = true, arrowPanelOpen = false, routeTrail = true, reminders = true, bagsFullReminder = true, bagsFullThreshold = 6, mapAreas = true, objectiveMap = true, objectiveMapMinimap = true,
+    turnInAdvice = true, paceFooter = true, routeOrder = true, routePickups = true, hearthHint = true, flightReminder = true, whereNext = true, realPaths = true, routeMap = true, routeMapMinimap = true, waypointArrow = true, arrowRoute = true, arrowSound = false, arrowTracks = false, arrowAttached = true, arrowPanelOpen = false, routeTrail = true, reminders = true, bagsFullReminder = true, bagsFullThreshold = 6, mapAreas = true, objectiveMap = true, objectiveMapMinimap = true,
     gatherNodes = true, gatherMinimap = true, gatherWorldMap = true, gatherOnlyCan = false,
     gatherMastercraft = true, gatherGatherMate = true,
     itemButton = true, itemAlert = true, lootToast = true, hideBlizzMsgs = true, dropRates = true,
@@ -144,6 +144,10 @@ local function buildSectionsWindow()
         sectionsChanged()
     end)
     checks[#checks + 1] = f.group
+    -- the label wraps inside the window
+    f.group.label:SetPoint("RIGHT", f, "RIGHT", -10, 0)
+    f.group.label:SetJustifyH("LEFT")
+    f.group.label:SetWordWrap(true)
     f.group:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(L.SEC_GROUP, 1, 1, 1)
@@ -419,6 +423,7 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
         local arrow = AddShown(way, "waypointArrow", "arrow", L.OPT_ARROW, L.QT_ARROW)
         AddSub(way, arrow, "waypointArrow", "routeTrail", L.OPT_ROUTE_TRAIL, L.QT_ROUTE_TRAIL)
         AddSub(way, arrow, "waypointArrow", "arrowSound", L.OPT_ARROW_SOUND, L.QT_ARROW_SOUND)
+        AddSub(way, arrow, "waypointArrow", "arrowTracks", L.OPT_ARROW_TRACKS, L.QT_ARROW_TRACKS)
 
         local items = Module(L.SU_ITEMS_TITLE, "items")
         AddShown(items, "itemButton", "itemButton", L.OPT_ITEM_BIG, L.QT_ITEM_BIG)

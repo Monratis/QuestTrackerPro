@@ -14,9 +14,9 @@ ns.EasyTank = ET
 
 local PIC_W, PIC_H = 1002, 668
 local RESET_AFTER = 30 * 60
-local DEFAULT_W, DEFAULT_H = 316, 330
-local MIN_W, MIN_H = 240, 240
-local MAX_W, MAX_H = 680, 680
+local DEFAULT_W, DEFAULT_H = 390, 420 -- (the height follows the width once the window is drawn: fitWindow)
+local MIN_W, MIN_H = 300, 240
+local MAX_W, MAX_H = 900, 900
 local atan2 = math.atan2 or math.atan
 
 local function S()
@@ -99,6 +99,7 @@ local function etTheme()
         band = t and t.band or { 0.12, 0.14, 0.18, 0.95 },
         text = t and t.text or { 0.94, 0.94, 0.96 },
         dim = t and t.dim or { 0.60, 0.62, 0.66 },
+        title = t and t.title or { 1, 0.82, 0 },
         dot = "Interface\\Buttons\\WHITE8X8",
         fontPath = t and t.font and t.font.path,
         fontFlags = (t and t.font and t.font.flags) or "",
@@ -191,8 +192,8 @@ local function makeCloseGlyphBtn(parent, size, onClick, tip)
         local function diag(x1, y1, x2, y2)
             local ln = b:CreateLine(nil, "ARTWORK")
             ln:SetThickness(1.5)
-            ln:SetStartPoint("CENTER", x1, y1)
-            ln:SetEndPoint("CENTER", x2, y2)
+            ln:SetStartPoint("CENTER", b, x1, y1)
+            ln:SetEndPoint("CENTER", b, x2, y2)
             return ln
         end
         b.x1 = diag(-half, half, half, -half)
@@ -495,11 +496,24 @@ local function detectFloorFromSubZone(instID)
     return nil
 end
 
+-- A step can stand for one of several NPCs (`npcIDs`: the Ring of Law sends out one of six).
+local function isStepNPC(step, npcID)
+    if not npcID then return false end
+    if step.npcID == npcID then return true end
+    for _, id in ipairs(step.npcIDs or {}) do
+        if id == npcID then return true end
+    end
+    return false
+end
+
 local function isBossKilled(instID, step)
     if not step then return false end
     local run = getRun()
     if run.map ~= instID or runExpired(run) then return false end
     if step.npcID and run.killed[step.npcID] then return true end
+    for _, id in ipairs(step.npcIDs or {}) do
+        if run.killed[id] then return true end
+    end
     if step.name and run.killed["n:" .. normName(step.name)] then return true end
     return false
 end
@@ -514,6 +528,7 @@ local function toggleBossKilled(instID, step)
     local was = isBossKilled(instID, step)
     local val = not was or nil
     if step.npcID then run.killed[step.npcID] = val end
+    for _, id in ipairs(step.npcIDs or {}) do run.killed[id] = val end
     if step.name then run.killed["n:" .. normName(step.name)] = val end
     run.stepOverride = nil
 end
@@ -781,6 +796,10 @@ local FAN_ART = {
 local FAN_CREDIT = "Map: Santiago Reyes, Atlas de Azeroth: Forever"
 local fanCache = {}
 
+-- Routes drawn on the game's own pictures where OpenMap shows another layout: Scholomance's is on the original
+-- dungeon's maps, OpenMap has the Mists remake, on which none of it fits.
+local OWN_ART_ONLY = { [289] = true }
+
 local function getDungeonFloors(instID)
     local fan = FAN_ART[instID]
     if fan then
@@ -796,7 +815,7 @@ local function getDungeonFloors(instID)
         end
         return out, "fan"
     end
-    local om = _G.OpenMap
+    local om = not OWN_ART_ONLY[instID] and _G.OpenMap
     if om then
         if type(om.MapDungeonMaps) == "table" and type(om.MapDungeonMaps[instID]) == "table" then
             return om.MapDungeonMaps[instID], "tiles"
@@ -805,6 +824,8 @@ local function getDungeonFloors(instID)
             return om.MapDungeonDrawn[instID], "tiles"
         end
     end
+    -- (no OpenMap: the game's own dungeon maps)
+    if ns.DungeonMapArt and ns.DungeonMapArt[instID] then return ns.DungeonMapArt[instID], "tiles" end
     local fdj = _G.ForeverDungeonJournal_NS
     local fdjName = FDJ_NAME_BY_ID[instID]
     if fdj and fdjName and type(fdj.DUNGEON_MAPS) == "table" and type(fdj.DUNGEON_MAPS[fdjName]) == "table" then
@@ -1140,12 +1161,17 @@ local function getOrMakePin(pool, idx, onPinClick)
     p.label:SetPoint("CENTER")
     p.label:SetJustifyH("CENTER")
 
+    -- Marks over the pin, above a boss's face too.
+    p.top = CreateFrame("Frame", nil, p)
+    p.top:SetAllPoints()
+    p.top:SetFrameLevel((p:GetFrameLevel() or 1) + 6)
+
     -- A quest needs this NPC: a small "!" (objective) or "?" (turn in) at the pin's top right.
-    p.badge = p:CreateTexture(nil, "OVERLAY", nil, 5)
+    p.badge = p.top:CreateTexture(nil, "OVERLAY", nil, 5)
     p.badge:SetPoint("CENTER", p, "TOPRIGHT", -2, -2)
     p.badge:Hide()
 
-    p.lootGlow = p:CreateTexture(nil, "OVERLAY", nil, 4)
+    p.lootGlow = p.top:CreateTexture(nil, "OVERLAY", nil, 4)
     p.lootGlow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
     p.lootGlow:SetBlendMode("ADD")
     p.lootGlow:SetVertexColor(1.0, 0.82, 0.12, 1)
@@ -1170,6 +1196,9 @@ local function getOrMakePin(pool, idx, onPinClick)
         GameTooltip:SetText(title, 1, 0.85, 0.2)
         if d.tip and d.tip ~= "" then
             GameTooltip:AddLine(d.tip, 1, 1, 1, true)
+        end
+        if d.tank then
+            GameTooltip:AddLine(L.ET_TANK_TIP:format(d.tank), 1, 0.82, 0.35, true)
         end
         if d.kind == "boss" then
             if d.killed then
@@ -1205,6 +1234,58 @@ local function getOrMakePin(pool, idx, onPinClick)
     end)
     pool.pins[idx] = p
     return p
+end
+
+-- A boss pin shows the boss's face (as the tracker draws it), its number in the corner, and a tick once it is dead.
+-- false when there is no face to show: the pin keeps its plain number then.
+local function bossFace(p, npcID, sz, order, killed)
+    local share = ns.TrackerShare
+    if not (npcID and share and share.makePortrait) then return false end
+    if not p.face then
+        p.face = share.makePortrait(p, sz)
+        p.face:SetPoint("CENTER")
+        p.numBg = p.top:CreateTexture(nil, "ARTWORK")
+        p.numBg:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+        p.numBg:SetVertexColor(0, 0, 0, 0.92)
+        p.num = p.top:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        p.num:SetPoint("CENTER", p.numBg)
+        p.dead = p.top:CreateTexture(nil, "OVERLAY")
+        p.dead:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+        p.dead:SetPoint("CENTER")
+        p.face.none:SetAlpha(0)
+        -- (the face may come later: the number moves to the corner then)
+        local refresh = p.face.refresh
+        p.face.refresh = function(self, force)
+            refresh(self, force)
+            local has = not self.none:IsShown()
+            p.numBg:SetShown(has)
+            p.num:SetShown(has)
+            p.label:SetShown(not has)
+        end
+    end
+    local inner = math.floor(sz * 0.86)
+    p.face:SetSize(inner, inner)
+    share.setPortrait(p.face, npcID)
+    p.face.refresh(p.face)
+    if p.face.tex.SetDesaturated then p.face.tex:SetDesaturated(killed and true or false) end
+    local bs = math.max(11, math.floor(sz * 0.48))
+    p.numBg:SetSize(bs, bs)
+    p.numBg:ClearAllPoints()
+    p.numBg:SetPoint("CENTER", p, "BOTTOMLEFT", 3, 3)
+    p.num:SetText(tostring(order))
+    p.dead:SetSize(math.floor(sz * 0.7), math.floor(sz * 0.7))
+    p.dead:SetShown(killed and true or false)
+    p.face:Show()
+    return true
+end
+
+local function hideFace(p)
+    if p.face then
+        p.face:Hide()
+        p.numBg:Hide()
+        p.num:Hide()
+        p.dead:Hide()
+    end
 end
 
 -- Quest state of a route's branches as drawn last time ("" when it has none): redraw only when it changes.
@@ -1263,9 +1344,14 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
     end
     local pinned = {} -- NPCs that have a route pin already: no spot of their own
 
+    local lastBoss = 1
+    for i = 1, (targetIdx or 1) - 1 do
+        if steps[i].kind == "boss" then lastBoss = i end
+    end
+
     for i, st in ipairs(steps) do
         local prev = steps[i - 1]
-        if prev and st.floor == shownFloor and prev.floor == shownFloor then
+        if targetIdx and i > lastBoss and prev and st.floor == shownFloor and prev.floor == shownFloor then
             local chain = { { prev.x, prev.y } }
             if type(st.pts) == "table" then
                 for _, pt in ipairs(st.pts) do
@@ -1274,25 +1360,20 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
             end
             chain[#chain + 1] = { st.x, st.y }
 
-            local isDone = (targetIdx == nil) or (i < targetIdx) or (st.kind == "boss" and isBossKilled(instID, st))
-            local isActive = (i == navIdx) or (i == targetIdx and not isDone)
-
+            local isActive = i <= targetIdx
             local r, g, b, a, thick
             if isActive then
-                r, g, b, a, thick = 0.15, 0.92, 1.0, 0.96, math.max(3, 3.6 * scale)
-            elseif isDone then
-                r, g, b, a, thick = 0.48, 0.50, 0.54, 0.42, math.max(1.5, 2.0 * scale)
+                r, g, b, a, thick = 0.15, 0.92, 1.0, 0.96, math.max(2.6, 3.2 * scale)
             else
-                r, g, b, a, thick = 0.35, 0.68, 0.95, 0.65, math.max(2, 2.4 * scale)
+                r, g, b, a, thick = 0.75, 0.85, 0.95, 0.30, math.max(1.2, 1.4 * scale)
             end
 
             for k = 1, #chain - 1 do
                 local x1, y1 = chain[k][1] * pw, chain[k][2] * ph
                 local x2, y2 = chain[k + 1][1] * pw, chain[k + 1][2] * ph
                 usedLines = drawSegmentWithHalo(pool, usedLines, pool, x1, y1, x2, y2, thick, r, g, b, a)
-                if isActive or not isDone then
-                    usedArrows = drawDirectionArrow(pool, usedArrows, pool, x1, y1, x2, y2,
-                        isActive and arrowSize or math.floor(arrowSize * 0.8), r, g, b, isActive and 0.98 or 0.72)
+                if isActive then
+                    usedArrows = drawDirectionArrow(pool, usedArrows, pool, x1, y1, x2, y2, arrowSize, r, g, b, 0.98)
                 end
             end
         end
@@ -1307,8 +1388,10 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
         local killed = isBossKilled(instID, br)
         if br.npcID then pinned[br.npcID] = true end
         if br.floor == shownFloor and not killed then
-            local anchor = steps[br.after or 1]
-            if anchor and anchor.floor == shownFloor then
+            local anchor = br.after and steps[br.after] -- no line from the start: it would cross walls
+            local dx, dy = 0, 0
+            if anchor then dx, dy = br.x - anchor.x, (br.y - anchor.y) * PIC_H / PIC_W end
+            if anchor and anchor.floor == shownFloor and dx * dx + dy * dy < 0.12 * 0.12 then
                 usedLines = drawSegmentWithHalo(pool, usedLines, pool,
                     anchor.x * pw, anchor.y * ph, br.x * pw, br.y * ph,
                     math.max(1.8, 2.2 * scale),
@@ -1317,7 +1400,8 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
             end
             usedPins = usedPins + 1
             local p = getOrMakePin(pool, usedPins, opts.onPinClick)
-            local sz = math.floor(pinSize * 0.92)
+            hideFace(p)
+            local sz = math.floor(pinSize * 0.7)
             p:SetSize(sz, sz)
             p:ClearAllPoints()
             p:SetPoint("CENTER", pool, "TOPLEFT", br.x * pw, -br.y * ph)
@@ -1332,7 +1416,7 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
             if p.lootPulse then p.lootPulse:Stop() end
             if p.lootGlow then p.lootGlow:Hide() end
             p.data = {
-                instID = instID, kind = "quest", name = br.name, tip = br.tip,
+                instID = instID, kind = "quest", name = br.name, tip = br.tip, tank = br.tank,
                 npcID = br.npcID, questID = br.questID, questActive = qActive, quests = quests,
             }
             p:Show()
@@ -1346,7 +1430,11 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
             local p = getOrMakePin(pool, usedPins, opts.onPinClick)
             local killed = (st.kind == "boss") and isBossKilled(instID, st)
             local isNext = (i == navIdx) or (i == targetIdx)
-            local sz = isNext and math.floor(pinSize * 1.2) or pinSize
+            local sz = isNext and math.floor(pinSize * 1.35) or pinSize
+            if st.kind ~= "boss" then sz = math.floor(sz * 0.72) end
+            hideFace(p)
+            -- (the next one on top of its neighbours)
+            p:SetFrameLevel((pool:GetFrameLevel() or 1) + (isNext and 20 or 5))
             p:SetSize(sz, sz)
             p:ClearAllPoints()
             p:SetPoint("CENTER", pool, "TOPLEFT", st.x * pw, -st.y * ph)
@@ -1390,6 +1478,7 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
                 p.label:SetText(killed and "v" or tostring(bossOrder))
                 p.label:SetTextColor(killed and 1 or 0.05, killed and 1 or 0.05, killed and 1 or 0.05)
                 p.label:Show()
+                bossFace(p, st.npcID, sz, bossOrder, killed)
             end
 
             local quests = st.npcID and needs[st.npcID] or nil
@@ -1415,7 +1504,7 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
             end
             p.data = {
                 instID = instID, index = i, order = (st.kind == "boss") and bossOrder or nil,
-                kind = st.kind, name = st.name, tip = st.tip, npcID = st.npcID,
+                kind = st.kind, name = st.name, tip = st.tip, tank = st.tank, npcID = st.npcID,
                 toFloor = st.toFloor, killed = killed, isNext = isNext, step = st, quests = quests,
                 unlootedDrops = unlooted,
             }
@@ -1430,7 +1519,8 @@ local function renderRoute(pool, pw, ph, instID, route, shownFloor, opts)
         if quests and sp.floor == shownFloor and not pinned[sp.npcID] then
             usedPins = usedPins + 1
             local p = getOrMakePin(pool, usedPins, opts.onPinClick)
-            local sz = math.floor(pinSize * 0.8)
+            hideFace(p)
+            local sz = math.floor(pinSize * 0.65)
             p:SetSize(sz, sz)
             p:ClearAllPoints()
             p:SetPoint("CENTER", pool, "TOPLEFT", sp.x * pw, -sp.y * ph)
@@ -1511,10 +1601,12 @@ local function serializeStepList(tblName, list)
         }
         if st.name then p[#p + 1] = ('name = "%s"'):format(st.name:gsub('"', '\\"')) end
         if st.npcID then p[#p + 1] = ("npcID = %d"):format(st.npcID) end
+        if st.npcIDs then p[#p + 1] = ("npcIDs = { %s }"):format(table.concat(st.npcIDs, ", ")) end
         if st.toFloor then p[#p + 1] = ("toFloor = %d"):format(st.toFloor) end
         if st.questID then p[#p + 1] = ("questID = %d"):format(st.questID) end
         if st.optional then p[#p + 1] = "optional = true" end
         if st.tip then p[#p + 1] = ('tip = "%s"'):format(st.tip:gsub('"', '\\"')) end
+        if st.tank then p[#p + 1] = ('tank = "%s"'):format(st.tank:gsub('"', '\\"')) end
         if st.pts and #st.pts > 0 then
             local ptsStr = {}
             for _, pt in ipairs(st.pts) do
@@ -1798,7 +1890,7 @@ openMapRedraw = function()
         omPool = createOverlayPool(view.page, 18)
     end
     local instID, fl, hint = resolveOpenMapViewInfo(view)
-    local route = instID and getActiveRoute(instID, nil, fl, hint)
+    local route = instID and not OWN_ART_ONLY[instID] and getActiveRoute(instID, nil, fl, hint)
     if not route then
         omPool:Hide()
         if omEditBtn then omEditBtn:Hide() end
@@ -1983,28 +2075,120 @@ local function applyGPSTheme()
     gpsFrame:SetBackdropColor(c.bg[1], c.bg[2], c.bg[3], math.max(0.88, c.bg[4] or 0.92))
     gpsFrame:SetBackdropBorderColor(c.hb[1], c.hb[2], c.hb[3], c.hb[4])
     gpsFrame.headerBg:SetColorTexture(c.band[1], c.band[2], c.band[3], math.max(0.88, c.band[4] or 0.95))
-    gpsFrame.bannerBg:SetColorTexture(c.acc[1] * 0.16, c.acc[2] * 0.16, c.acc[3] * 0.16, 0.92)
-    gpsFrame.bannerLine:SetColorTexture(c.acc[1], c.acc[2], c.acc[3], 0.85)
-    safeSetFont(gpsFrame.titleText, c.fontPath, 12, c.fontFlags)
-    gpsFrame.titleText:SetTextColor(c.text[1], c.text[2], c.text[3])
-    safeSetFont(gpsFrame.nextTitle, c.fontPath, 13, "OUTLINE")
+    local function mix(r, g, b, k)
+        return c.bg[1] + (r - c.bg[1]) * k, c.bg[2] + (g - c.bg[2]) * k, c.bg[3] + (b - c.bg[3]) * k
+    end
+    local r, g, b = mix(c.text[1], c.text[2], c.text[3], 0.055)
+    gpsFrame.bannerBg:SetColorTexture(r, g, b, 0.96)
+    r, g, b = mix(1, 0.74, 0.20, 0.13)
+    gpsFrame.tankBg:SetColorTexture(r, g, b, 1)
+    gpsFrame.bannerLine:SetColorTexture(c.hb[1], c.hb[2], c.hb[3], c.hb[4])
+    safeSetFont(gpsFrame.titleText, c.fontPath, 14, c.fontFlags)
+    gpsFrame.titleText:SetTextColor(c.title[1], c.title[2], c.title[3])
+    safeSetFont(gpsFrame.eyebrow, c.fontPath, 10, c.fontFlags)
+    gpsFrame.eyebrow:SetTextColor(c.acc[1], c.acc[2], c.acc[3])
+    safeSetFont(gpsFrame.nextTitle, c.fontPath, 16, c.fontFlags)
+    gpsFrame.nextTitle:SetTextColor(c.text[1], c.text[2], c.text[3])
     safeSetFont(gpsFrame.nextSub, c.fontPath, 11, c.fontFlags)
-    gpsFrame.nextSub:SetTextColor(c.text[1] * 0.88, c.text[2] * 0.88, c.text[3] * 0.88)
+    gpsFrame.nextSub:SetTextColor(c.dim[1], c.dim[2], c.dim[3])
+    safeSetFont(gpsFrame.nextTank, c.fontPath, 11, c.fontFlags)
+    gpsFrame.nextTank:SetTextColor(c.text[1], c.text[2], c.text[3])
+    safeSetFont(gpsFrame.tankBadge, c.fontPath, 10, "")
     safeSetFont(gpsFrame.floorText, c.fontPath, 11, c.fontFlags)
     gpsFrame.floorText:SetTextColor(c.text[1] * 0.90, c.text[2] * 0.90, c.text[3] * 0.90)
     safeSetFont(gpsFrame.progText, c.fontPath, 11, c.fontFlags)
-    gpsFrame.progText:SetTextColor(c.acc[1], c.acc[2], c.acc[3])
+    gpsFrame.progText:SetTextColor(c.text[1], c.text[2], c.text[3])
 
     if gpsFrame.closeBtn then gpsFrame.closeBtn:Paint() end
     if gpsFrame.resetBtn then gpsFrame.resetBtn:Paint() end
     if gpsFrame.lockBtn then gpsFrame.lockBtn:SetSelected(S().easyTankLocked == true) end
     if gpsFrame.stepPrev then gpsFrame.stepPrev:Paint() end
     if gpsFrame.stepNext then gpsFrame.stepNext:Paint() end
-    if gpsFrame.floorPrev then gpsFrame.floorPrev:Paint() end
-    if gpsFrame.floorNext then gpsFrame.floorNext:Paint() end
+    for _, b in ipairs(gpsFrame.floorBtns or {}) do b:Paint() end
     for _, b in ipairs(gpsFrame.wingBtns or {}) do
         if b.Paint then b:Paint() end
     end
+end
+
+-- The window's parts, top to bottom: header, wing tabs, the "next" card, the map, the footer.
+local HEADER_H, WINGS_H, CARD_H, FOOT_H = 28, 22, 60, 20
+
+-- The window is as tall as its parts and the map picture at this width need: no bars beside the map.
+local function fitWindow()
+    local f = gpsFrame
+    if not (f and f.banner and f.port) or f.sizing then return end
+    local w = f:GetWidth() or DEFAULT_W
+    local chrome = 2 + HEADER_H + (f.wingBar:IsShown() and WINGS_H or 0) + 2 + (f.cardH or CARD_H) + 4 + 4 + FOOT_H + 4
+    local maxH = (UIParent:GetHeight() or 768) * 0.92
+    local h = math.floor(math.min(maxH, chrome + (w - 12) * PIC_H / PIC_W) + 0.5)
+    if math.abs((f:GetHeight() or 0) - h) < 1 then return end
+    -- Grow and shrink downwards: the header stays where you put it.
+    local point = f:GetPoint(1)
+    local left, top = f:GetLeft(), f:GetTop()
+    if type(point) == "string" and not point:find("^TOP") and left and top then
+        f:ClearAllPoints()
+        f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+        if S().easyTankPos then S().easyTankPos = { point = "TOPLEFT", relPoint = "BOTTOMLEFT", x = left, y = top } end
+    end
+    f:SetHeight(h)
+end
+
+-- The "next" card: the tank's advice sits under the boss's name. A dungeon that has advice keeps room for two
+-- lines of it on every step, so the window does not jump from boss to boss.
+local function layoutCard()
+    local f = gpsFrame
+    if not (f and f.tankBox) then return end
+    local width = f.banner:GetWidth()
+    f.cardWidth = width
+    if not width or width < 100 then width = (f:GetWidth() or DEFAULT_W) - 4 end
+    local h = CARD_H
+    if f.hasAdvice then
+        local textH = 26
+        if f.tankText then
+            f.nextTank:SetWidth(width - 70)
+            f.nextTank:SetText(f.tankText)
+            textH = math.max(textH, math.ceil(f.nextTank:GetStringHeight() or 12))
+        end
+        f.tankBox:SetHeight(textH + 10)
+        h = h + textH + 10 + 6
+    end
+    f.tankBox:SetShown(f.tankText ~= nil)
+    f.cardH = h
+    f.banner:SetHeight(h)
+    fitWindow()
+end
+
+-- One segment a boss beside the count: green when down, the accent for the next one. Returns the width used.
+local function paintPips(f, eval, instID, room)
+    local c = etTheme()
+    local total = eval.totalBosses or 0
+    local w = total > 0 and math.min(10, math.floor(room / total) - 2) or 0
+    local shown = w >= 3 and total or 0
+    local order = 0
+    for i, st in ipairs(eval.steps) do
+        if st.kind == "boss" and order < shown then
+            order = order + 1
+            local pip = f.pips[order]
+            if not pip then
+                pip = f.foot:CreateTexture(nil, "ARTWORK")
+                pip:SetHeight(6)
+                f.pips[order] = pip
+            end
+            pip:SetWidth(w)
+            pip:ClearAllPoints()
+            pip:SetPoint("RIGHT", f.progText, "LEFT", -8 - (shown - order) * (w + 2), 0)
+            if isBossKilled(instID, st) then
+                pip:SetColorTexture(0.30, 0.82, 0.40, 1)
+            elseif i == (eval.navIdx or eval.targetIdx) then
+                pip:SetColorTexture(c.acc[1], c.acc[2], c.acc[3], 1)
+            else
+                pip:SetColorTexture(c.dim[1], c.dim[2], c.dim[3], 0.35)
+            end
+            pip:Show()
+        end
+    end
+    for i = order + 1, #f.pips do f.pips[i]:Hide() end
+    return order > 0 and order * (w + 2) + 8 or 0
 end
 
 local function layoutGPSMap(panOnly)
@@ -2050,7 +2234,7 @@ local function layoutGPSMap(panOnly)
 
     if gpsView.route and hereID then
         renderRoute(gpsFrame.routeLayer, pw, ph, hereID, gpsView.route, gpsView.floor, {
-            pinSize = 18, arrowSize = 12,
+            pinSize = 28, arrowSize = 11,
             onPinClick = function(data, btn)
                 if data.kind == "boss" then
                     if btn == "RightButton" or IsShiftKeyDown() then
@@ -2125,7 +2309,7 @@ local function renderGPSContent()
     gpsView.artKey = artKey
     gpsFrame.creditText:SetShown(artMode == "fan")
 
-    gpsFrame.titleText:SetText("Dungeon Map  |cffffd100" .. (route.name or hereName or "") .. "|r")
+    gpsFrame.titleText:SetText(route.name or hereName or "Dungeon Map")
     local wingBtns = gpsFrame.wingBtns
     if route.wings and #route.wings > 1 then
         local xOff = 6
@@ -2164,38 +2348,111 @@ local function renderGPSContent()
         gpsFrame.banner:SetPoint("TOPRIGHT", gpsFrame.header, "BOTTOMRIGHT", 0, -2)
     end
 
+    local face = targetStep and targetStep.kind == "boss" and targetStep.npcID
+    local share = ns.TrackerShare
+    if face and share and share.makePortrait then
+        if not gpsFrame.nextFace then
+            gpsFrame.nextFace = share.makePortrait(gpsFrame.banner, 42)
+            gpsFrame.nextFace:SetPoint("TOPLEFT", 11, -9)
+        end
+        share.setPortrait(gpsFrame.nextFace, face)
+        gpsFrame.nextFace:Show()
+    elseif gpsFrame.nextFace then
+        gpsFrame.nextFace:Hide()
+    end
+    local textLeft = (face and gpsFrame.nextFace) and 62 or 12
+    gpsFrame.eyebrow:SetPoint("TOPLEFT", textLeft, -8)
+    gpsFrame.nextTitle:SetPoint("TOPLEFT", textLeft, -22)
+    gpsFrame.nextSub:SetPoint("TOPLEFT", textLeft, -43)
+
+    local c = etTheme()
+    local stripe = c.acc
     if targetStep then
-        local prefix = ""
+        local eyebrow = L.ET_NEXT:upper()
         if targetStep.kind == "boss" then
             local order = 0
             for idx = 1, eval.navIdx or eval.targetIdx do
                 if eval.steps[idx] and eval.steps[idx].kind == "boss" then order = order + 1 end
             end
-            prefix = ("[%d] "):format(order)
-        elseif targetStep.kind == "stairs" then
-            prefix = (targetStep.toFloor and targetStep.toFloor > targetStep.floor) and "^ " or "v "
+            eyebrow = ("%s   %d / %d"):format(eyebrow, order, eval.totalBosses)
+        elseif targetStep.kind == "stairs" or targetStep.kind == "jump" then
+            stripe = { 0.68, 0.35, 0.95 } -- (the colour of the stairs on the map)
         end
-        gpsFrame.nextTitle:SetText("|cff26ebff" .. L.ET_NEXT .. ":|r " .. prefix .. (targetStep.name or "?"))
+        gpsFrame.eyebrow:SetText(eyebrow)
+        gpsFrame.nextTitle:SetText(targetStep.name or "?")
         local sub = targetStep.tip or ""
         if targetStep.floor ~= fl then
             sub = ("|cffffb040" .. L.ET_ON_FLOOR:format(targetStep.floor) .. "|r  ") .. sub
         end
         gpsFrame.nextSub:SetText(sub ~= "" and sub or L.ET_FOLLOW_ARROWS)
     else
-        gpsFrame.nextTitle:SetText("|cff40ff60" .. L.ET_COMPLETE .. "|r")
+        stripe = { 0.30, 0.82, 0.40 }
+        gpsFrame.eyebrow:SetText(("%d / %d"):format(eval.killedBosses, eval.totalBosses))
+        gpsFrame.nextTitle:SetText(L.ET_COMPLETE)
         gpsFrame.nextSub:SetText(L.ET_COMPLETE_SUB)
     end
+    gpsFrame.stripe:SetColorTexture(stripe[1], stripe[2], stripe[3], 1)
+
+    local hasAdvice = false
+    for _, st in ipairs(eval.steps) do
+        if st.kind == "boss" and st.tank then hasAdvice = true break end
+    end
+    gpsFrame.textLeft, gpsFrame.hasAdvice = textLeft, hasAdvice
+    gpsFrame.tankText = targetStep and targetStep.tank or nil
+    layoutCard()
 
     local flName = (floors and floors[fl] and floors[fl].name) or (L.ET_FLOOR .. " " .. fl)
-    gpsFrame.floorText:SetText(numFloors > 1 and ("%s (%d/%d)"):format(flName, fl, numFloors) or flName)
-    gpsFrame.floorPrev:SetShown(numFloors > 1)
-    gpsFrame.floorNext:SetShown(numFloors > 1)
+    gpsFrame.floorText:SetText(flName ~= route.name and flName or "") -- (the header already says it)
+    local wingIsFloor = route.wings and #route.wings == numFloors -- (the wing tabs already pick those)
+    local shown = (numFloors > 1 and not wingIsFloor) and numFloors or 0
+    for i = 1, math.max(shown, #gpsFrame.floorBtns) do
+        local b = gpsFrame.floorBtns[i]
+        if not b and i <= shown then
+            b = makeFlatBtn(gpsFrame.foot, 22, 20, tostring(i), function(self)
+                manualFloor = self.floor
+                ET.RefreshAll()
+            end, 11)
+            b.floor = i
+            b.tipFn = function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                local list = hereID and getDungeonFloors(hereID)
+                GameTooltip:SetText(list and list[self.floor] and list[self.floor].name or L.ET_ON_FLOOR:format(self.floor))
+                GameTooltip:Show()
+            end
+            b:SetPoint("LEFT", (i - 1) * 25, 0)
+            gpsFrame.floorBtns[i] = b
+        end
+        if b then
+            b:SetShown(i <= shown)
+            if b.selected ~= (i == fl) then b:SetSelected(i == fl) end
+        end
+    end
+    gpsFrame.progText:SetText(L.ET_PROGRESS:format(eval.killedBosses, eval.totalBosses))
+    local footW = (gpsFrame:GetWidth() or DEFAULT_W) - 22
+    local progW = gpsFrame.progText:GetStringWidth() or 60
+    local pipsW = paintPips(gpsFrame, eval, hereID, math.min(130, footW - shown * 25 - progW - 80))
     gpsFrame.floorText:ClearAllPoints()
-    gpsFrame.floorText:SetPoint("LEFT", numFloors > 1 and 44 or 4, 0)
-    gpsFrame.floorText:SetPoint("RIGHT", -46, 0)
-    gpsFrame.progText:SetText(("%d/%d"):format(eval.killedBosses, eval.totalBosses))
+    gpsFrame.floorText:SetPoint("LEFT", shown * 25 + 6, 0)
+    gpsFrame.floorText:SetPoint("RIGHT", -(progW + pipsW + 8), 0)
 
     layoutGPSMap()
+end
+
+-- Where the window starts out: left of the tracker when that is on the right side, else left of the minimap, below
+-- the buffs.
+local function placeDefault(f)
+    f:ClearAllPoints()
+    local C = ns.TrackerShare and ns.TrackerShare.C
+    local tracker = C and C.frame
+    local left = tracker and tracker:IsShown() and tracker:GetLeft()
+    if left then
+        left = left * tracker:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    end
+    if left and left > UIParent:GetWidth() / 2 then
+        f:SetPoint("TOPRIGHT", UIParent, "TOPLEFT", left - 12, -110)
+    else
+        f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -260, -110)
+    end
 end
 
 local function buildGPSFrame()
@@ -2204,7 +2461,7 @@ local function buildGPSFrame()
     local f = CreateFrame("Frame", "QuestTrackerProEasyTankGPS", UIParent, "BackdropTemplate")
     if ns.PadWindow then ns.PadWindow(f, { beside = true, hint = false }) end
     local sz = type(s.easyTankSize) == "table" and s.easyTankSize or {}
-    f:SetSize(sz.w or DEFAULT_W, sz.h or DEFAULT_H)
+    f:SetSize(math.max(MIN_W, sz.w or DEFAULT_W), DEFAULT_H)
     f:SetResizable(true)
     if f.SetResizeBounds then
         f:SetResizeBounds(MIN_W, MIN_H, MAX_W, MAX_H)
@@ -2216,6 +2473,7 @@ local function buildGPSFrame()
     f:SetMovable(true)
     f:EnableMouse(true)
     f:SetFrameStrata("MEDIUM")
+    if f.SetToplevel then f:SetToplevel(true) end -- (over the tracker where they meet)
     f:SetBackdrop({
         bgFile = "Interface\\Buttons\\WHITE8X8",
         edgeFile = "Interface\\Buttons\\WHITE8X8",
@@ -2226,13 +2484,16 @@ local function buildGPSFrame()
     if pos and pos.point then
         f:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
     else
-        f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -24, -24)
+        placeDefault(f)
     end
+    f:SetScript("OnShow", function(self)
+        if self.Raise then self:Raise() end
+    end)
 
     local hdr = CreateFrame("Frame", nil, f)
     hdr:SetPoint("TOPLEFT", 2, -2)
     hdr:SetPoint("TOPRIGHT", -2, -2)
-    hdr:SetHeight(24)
+    hdr:SetHeight(HEADER_H)
     hdr:EnableMouse(true)
     hdr:RegisterForDrag("LeftButton")
     hdr:SetScript("OnDragStart", function()
@@ -2248,7 +2509,7 @@ local function buildGPSFrame()
     f.headerBg:SetAllPoints()
 
     f.titleText = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    f.titleText:SetPoint("LEFT", 6, 0)
+    f.titleText:SetPoint("LEFT", 10, 0)
     f.titleText:SetPoint("RIGHT", -68, 0)
     f.titleText:SetJustifyH("LEFT")
     f.titleText:SetWordWrap(false)
@@ -2259,13 +2520,24 @@ local function buildGPSFrame()
     end, L.ET_CLOSE_TIP)
     f.closeBtn:SetPoint("RIGHT", -3, 0)
 
-    f.resetBtn = makeFlatBtn(hdr, 18, 18, "R", function()
+    -- (icons, not letters)
+    local function iconOn(b, texture)
+        b.icon = b:CreateTexture(nil, "OVERLAY")
+        b.icon:SetPoint("CENTER")
+        b.icon:SetSize(16, 16)
+        b.icon:SetTexture(texture)
+        return b
+    end
+    local LOCKED, UNLOCKED = "Interface\\Buttons\\LockButton-Locked-Up", "Interface\\Buttons\\LockButton-Unlocked-Up"
+
+    f.resetBtn = makeFlatBtn(hdr, 18, 18, "", function()
         if hereID then
             resetRun(hereID, getRun().zone)
             manualFloor = nil
             ET.RefreshAll()
         end
     end, 10)
+    iconOn(f.resetBtn, "Interface\\Buttons\\UI-RefreshButton")
     f.resetBtn:SetPoint("RIGHT", -24, 0)
     f.resetBtn.tipFn = function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
@@ -2273,12 +2545,14 @@ local function buildGPSFrame()
         GameTooltip:Show()
     end
 
-    f.lockBtn = makeFlatBtn(hdr, 18, 18, "L", function(self)
+    f.lockBtn = makeFlatBtn(hdr, 18, 18, "", function(self)
         local locked = not S().easyTankLocked
         S().easyTankLocked = locked
         self:SetSelected(locked)
+        self.icon:SetTexture(locked and LOCKED or UNLOCKED)
         ns.say("Dungeon Map GPS: " .. (locked and L.ET_LOCKED or L.ET_UNLOCKED))
     end, 10)
+    iconOn(f.lockBtn, s.easyTankLocked and LOCKED or UNLOCKED)
     f.lockBtn:SetPoint("RIGHT", -45, 0)
     f.lockBtn.tipFn = function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
@@ -2293,20 +2567,35 @@ local function buildGPSFrame()
     f.wingBar:Hide()
     f.wingBtns = {}
 
+    -- The "next" card: a stripe and a soft sheen, the boss's face and name, the tank's advice under them.
     local ban = CreateFrame("Frame", nil, f)
     ban:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", 0, -2)
     ban:SetPoint("TOPRIGHT", hdr, "BOTTOMRIGHT", 0, -2)
-    ban:SetHeight(38)
+    ban:SetHeight(CARD_H)
     f.banner = ban
     f.bannerBg = ban:CreateTexture(nil, "BACKGROUND")
     f.bannerBg:SetAllPoints()
+    local sheen = ban:CreateTexture(nil, "BACKGROUND", nil, 1)
+    sheen:SetPoint("TOPLEFT")
+    sheen:SetPoint("TOPRIGHT")
+    sheen:SetHeight(24)
+    sheen:SetColorTexture(1, 1, 1, 1)
+    if sheen.SetGradient and CreateColor then
+        pcall(sheen.SetGradient, sheen, "VERTICAL", CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, 0.06))
+    else
+        sheen:SetColorTexture(1, 1, 1, 0.02)
+    end
+    f.stripe = ban:CreateTexture(nil, "BORDER")
+    f.stripe:SetPoint("TOPLEFT")
+    f.stripe:SetPoint("BOTTOMLEFT")
+    f.stripe:SetWidth(3)
     f.bannerLine = ban:CreateTexture(nil, "ARTWORK")
     f.bannerLine:SetPoint("BOTTOMLEFT")
     f.bannerLine:SetPoint("BOTTOMRIGHT")
     f.bannerLine:SetHeight(1)
 
-    local function stepBtn(lbl, pt, x, delta)
-        local b = makeFlatBtn(ban, 18, 28, lbl, function()
+    local function stepBtn(lbl, x, delta)
+        local b = makeFlatBtn(ban, 22, 18, lbl, function()
             if not (hereID and gpsView.route) then return end
             local eval = evaluateRoute(hereID, gpsView.route, gpsView.floor)
             local steps = eval.steps
@@ -2321,42 +2610,64 @@ local function buildGPSFrame()
             manualFloor = steps[nxt].floor
             ET.RefreshAll()
         end, 12)
-        b:SetPoint(pt, x, 0)
+        b:SetPoint("TOPRIGHT", x, -5)
         return b
     end
-    f.stepPrev = stepBtn("<", "LEFT", 3, -1)
-    f.stepNext = stepBtn(">", "RIGHT", -3, 1)
+    f.stepPrev = stepBtn("<", -30, -1)
+    f.stepNext = stepBtn(">", -6, 1)
+    for b, tip in pairs({ [f.stepPrev] = L.ET_PREV_TIP, [f.stepNext] = L.ET_NEXT_TIP }) do
+        b.tipFn = function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:SetText(tip)
+            GameTooltip:Show()
+        end
+    end
 
-    f.nextTitle = ban:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    f.nextTitle:SetPoint("TOPLEFT", 24, -4)
-    f.nextTitle:SetPoint("TOPRIGHT", -24, -4)
-    f.nextTitle:SetJustifyH("CENTER")
-    f.nextTitle:SetWordWrap(false)
+    local function line(template, rightInset)
+        local fs = ban:CreateFontString(nil, "OVERLAY", template)
+        fs:SetPoint("TOPLEFT", 12, -8)
+        fs:SetPoint("RIGHT", ban, "RIGHT", -rightInset, 0)
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(false)
+        return fs
+    end
+    f.eyebrow = line("GameFontNormalSmall", 58)
+    f.nextTitle = line("GameFontNormal", 8)
+    f.nextSub = line("GameFontHighlightSmall", 8)
 
-    f.nextSub = ban:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.nextSub:SetPoint("BOTTOMLEFT", 24, 4)
-    f.nextSub:SetPoint("BOTTOMRIGHT", -24, 4)
-    f.nextSub:SetJustifyH("CENTER")
-    f.nextSub:SetWordWrap(false)
+    local box = CreateFrame("Frame", nil, ban)
+    box:SetPoint("BOTTOMLEFT", 9, 6)
+    box:SetPoint("BOTTOMRIGHT", -5, 6)
+    box:SetHeight(36)
+    box:Hide()
+    f.tankBox = box
+    local boxBg = box:CreateTexture(nil, "BACKGROUND")
+    boxBg:SetAllPoints()
+    f.tankBg = boxBg -- (coloured with the theme)
+    local badge = box:CreateTexture(nil, "ARTWORK")
+    badge:SetPoint("LEFT", 6, 0)
+    badge:SetSize(36, 14)
+    badge:SetColorTexture(1, 0.76, 0.28, 1)
+    f.tankBadge = box:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    f.tankBadge:SetPoint("CENTER", badge, "CENTER", 0, 0)
+    f.tankBadge:SetTextColor(0.13, 0.08, 0.01)
+    f.tankBadge:SetShadowColor(0, 0, 0, 0)
+    f.tankBadge:SetText("TANK")
+    f.nextTank = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.nextTank:SetPoint("LEFT", 49, 0)
+    f.nextTank:SetJustifyH("LEFT")
+    f.nextTank:SetWordWrap(true)
+
+    ban:SetScript("OnSizeChanged", function(_, width)
+        if width ~= f.cardWidth then layoutCard() end -- (a new width wraps the advice differently)
+    end)
 
     local foot = CreateFrame("Frame", nil, f)
     foot:SetPoint("BOTTOMLEFT", 4, 4)
     foot:SetPoint("BOTTOMRIGHT", -18, 4)
     foot:SetHeight(20)
 
-    local function flBtn(lbl, pt, x, dir)
-        local b = makeFlatBtn(foot, 18, 18, lbl, function()
-            if not hereID then return end
-            local floors = getDungeonFloors(hereID)
-            local n = floors and #floors or 1
-            manualFloor = ((gpsView.floor - 1 + dir) % n) + 1
-            ET.RefreshAll()
-        end, 11)
-        b:SetPoint(pt, x, 0)
-        return b
-    end
-    f.floorPrev = flBtn("<", "LEFT", 2, -1)
-    f.floorNext = flBtn(">", "LEFT", 22, 1)
+    f.foot, f.floorBtns, f.pips = foot, {}, {}
 
     f.floorText = foot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.floorText:SetPoint("LEFT", 44, 0)
@@ -2625,12 +2936,16 @@ local function buildGPSFrame()
     grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
     grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
     grip:SetScript("OnMouseDown", function()
-        if not S().easyTankLocked then f:StartSizing("BOTTOMRIGHT") end
+        if not S().easyTankLocked then
+            f.sizing = true
+            f:StartSizing("RIGHT") -- (width only: the height follows the map picture)
+        end
     end)
     grip:SetScript("OnMouseUp", function()
         f:StopMovingOrSizing()
-        S().easyTankSize = { w = math.floor(f:GetWidth() + 0.5), h = math.floor(f:GetHeight() + 0.5) }
-        layoutGPSMap()
+        f.sizing = nil
+        S().easyTankSize = { w = math.floor(f:GetWidth() + 0.5) }
+        ET.RefreshAll(false)
     end)
 
     f:Hide()
@@ -2642,6 +2957,22 @@ end
 ---------------------------------------------------------------------------
 -- Public Refresh & State Sync
 ---------------------------------------------------------------------------
+
+-- The trash warning of the dungeon, or of the wing you are in, once a run. A wing not recognised yet says
+-- nothing rather than warn about another one's monks.
+local function warnTrash(instID, run)
+    if not isEnabled() then return end
+    local base = getBaseRoute(instID)
+    if not base or (base.wings and not activeWingId) then return end
+    local route = getActiveRoute(instID, activeWingId)
+    local first = route and route.steps and route.steps[1]
+    local text = first and first.tank
+    if not text then return end
+    if type(run.tankSaid) ~= "table" then run.tankSaid = {} end
+    if run.tankSaid[text] then return end
+    run.tankSaid[text] = true
+    ns.say(L.ET_TANK_TIP:format(text))
+end
 
 local function syncInstanceState()
     local id, name = instanceInfo()
@@ -2672,6 +3003,7 @@ local function syncInstanceState()
                 manualFloor = nil
             end
         end
+        warnTrash(id, getRun())
     end
 end
 
@@ -2702,7 +3034,7 @@ function ET.ShowBoss(npcID, name)
     local wanted = name and normName(name) or nil
     local function find(route)
         for i, st in ipairs(route and route.steps or {}) do
-            if st.kind == "boss" and ((npcID and st.npcID == npcID)
+            if st.kind == "boss" and (isStepNPC(st, npcID)
                 or (wanted and st.name and normName(st.name) == wanted)) then
                 return i, st
             end
@@ -2757,8 +3089,8 @@ function ET.ResetPosition()
     s.easyTankSize = nil
     if gpsFrame then
         gpsFrame:SetSize(DEFAULT_W, DEFAULT_H)
-        gpsFrame:ClearAllPoints()
-        gpsFrame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -24, -24)
+        placeDefault(gpsFrame)
+        fitWindow()
         layoutGPSMap()
     end
 end
@@ -2790,7 +3122,7 @@ local function markKilled(npcID, name)
         end
     end
     local function hit(entry)
-        if (npcID and entry.npcID == npcID) or (nKey and entry.name and ("n:" .. normName(entry.name)) == nKey) then
+        if isStepNPC(entry, npcID) or (nKey and entry.name and ("n:" .. normName(entry.name)) == nKey) then
             if entry.npcID then mark(entry.npcID) end
             if entry.name then mark("n:" .. normName(entry.name)) end
             return true

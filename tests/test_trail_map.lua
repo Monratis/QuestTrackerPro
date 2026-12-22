@@ -95,6 +95,7 @@ local ns = {
         toWorld = toWorld,
         playerPos = function() return player end,
     },
+    MapGround = function() return 0 end,
     Arrow = {
         Path = function() return path, 2, { key = "k", x = path[2].x, y = path[2].y, cont = 1 }, nil, 1 end,
     },

@@ -111,7 +111,7 @@ local function setupWorldMap(layer)
         local ui = UIParent:GetEffectiveScale() / canvas:GetEffectiveScale() -- canvas units of one UI unit
         local size = PIN * ui
         drawnUi = ui
-        local level = canvas:GetFrameLevel() + 2
+        local level = ns.MapGround(map) + 2 -- (over Blizzard's map art)
         if api and api.ArtTopLevel then
             local ok, top = pcall(api.ArtTopLevel)
             if ok and type(top) == "number" then level = math.max(level, top + 1) end

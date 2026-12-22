@@ -316,7 +316,9 @@ local function lineClick(self, mouse)
             end
         end
     else
-        showDetails(id)
+        -- (a click on a quest leads there too)
+        local closed = showDetails(id)
+        if ns.Arrow and ns.Arrow.Choose then ns.Arrow.Choose(id, closed) end
     end
 end
 

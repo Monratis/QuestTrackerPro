@@ -187,6 +187,19 @@ end
 -- later, when the window is built (a script set after the helper's hooks would take their place).
 -- opts.beside: a pop-up, a HUD panel or a panel next to a window of the game; it takes the pad only when the
 -- player hands it over (Monra - Libraries' key binding, or /mlib pad) and B hands it back.
+-- The frame level on the world map that Blizzard's own art reaches, for our drawings to count up from. The map's
+-- explored ground, quest blobs and highlights are pins with fixed levels from 2000: a few levels over the canvas
+-- is under all of them. Without the game's level manager: the canvas's own level.
+function ns.MapGround(map)
+    local level = map:GetCanvas():GetFrameLevel()
+    local levels = map.GetPinFrameLevelsManager and map:GetPinFrameLevelsManager()
+    if levels and levels.GetValidFrameLevel then
+        local ok, top = pcall(levels.GetValidFrameLevel, levels, "PIN_FRAME_LEVEL_MAP_HIGHLIGHT")
+        if ok and type(top) == "number" then level = math.max(level, top - 1) end
+    end
+    return level
+end
+
 function ns.PadWindow(frame, opts)
     local pad = _G.MonraGamepad
     if not (pad and pad.AttachNav) or frame.padWanted then return end
@@ -271,6 +284,7 @@ function ns.InitDB()
     if q.routeMapMinimap == nil then q.routeMapMinimap = true end
     if q.waypointArrow == nil then q.waypointArrow = true end
     if q.arrowSound == nil then q.arrowSound = false end
+    if q.arrowTracks == nil then q.arrowTracks = false end
     if q.arrowRoute == nil then q.arrowRoute = true end
     if q.arrowAttached == nil then q.arrowAttached = true end
     if q.routeTrail == nil then q.routeTrail = true end
@@ -633,7 +647,10 @@ local function createOptionsWindow()
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     title:SetPoint("TOP", 8, UI and -8 or -5)
     title:SetText(L.TITLE)
-    local logo = f:CreateTexture(nil, "ARTWORK")
+    -- (on a frame of its own: a UI skin fades the textures of the window itself)
+    local mark = CreateFrame("Frame", nil, f)
+    mark:SetAllPoints()
+    local logo = mark:CreateTexture(nil, "ARTWORK")
     logo:SetSize(16, 16)
     logo:SetPoint("RIGHT", title, "LEFT", -6, 0)
     logo:SetTexture("Interface\\AddOns\\QuestTrackerPro\\Logo.tga")

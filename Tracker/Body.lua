@@ -17,17 +17,43 @@ local toldStarter = {} -- quest item -> true: the "use it" alert came, once per 
 
 
 
+-- The quests the player stopped tracking in the game ({ [questID] = true }, kept per character): "not now", so the
+-- route leaves them out until they are tracked again. Told from the game's own calls - a quest that was never
+-- tracked (automatic tracking off, the watch list full) is not one of them.
+function C.untracked()
+    local db = ns.InitDB and ns.InitDB()
+    if not db then return {} end
+    db.untracked = db.untracked or {}
+    return db.untracked
+end
+if hooksecurefunc and C_QuestLog and C_QuestLog.RemoveQuestWatch and C_QuestLog.AddQuestWatch then
+    local function mark(questID, off)
+        if not questID then return end
+        C.untracked()[questID] = off
+        -- (the pick itself untracked: let go, or the route would keep it in)
+        if off and ns.Arrow and ns.Arrow.Release then ns.Arrow.Release(questID) end
+        if ns.Route and ns.Route.Forget then ns.Route.Forget() end
+        if C.queueRender then C.queueRender() end
+    end
+    hooksecurefunc(C_QuestLog, "RemoveQuestWatch", function(questID) mark(questID, true) end)
+    hooksecurefunc(C_QuestLog, "AddQuestWatch", function(questID) mark(questID, nil) end)
+end
+
 -- The route goes through every quest of the log, whatever zone its log header names: hand-ins and objectives alike.
 -- The planner's order decides what comes first (what is near), and Route.lua keeps the nearest places when there are
 -- very many; a quest with no place on this continent gets no stop. Left out: quests too hard yet, and unfinished
--- dungeon quests (not done on the way).
+-- dungeon quests (not done on the way), and quests the player stopped tracking (unless picked).
 function C.routeQuests(all)
     local level = UnitLevel("player")
+    local off = C.untracked()
+    local wanted = ns.Route and ns.Route.Wanted and ns.Route.Wanted()
     local list = {}
     for _, e in ipairs(all) do
         local z = not e.complete and questZone(e.id)
         e.later = not e.complete and tooHard(e.info.level or e.info.difficultyLevel, level) or false
-        if not (z and S.zone.dungeons[z]) then list[#list + 1] = e end
+        -- (tracked again by a way that did not tell us: the game's word counts)
+        if off[e.id] and isTracked(e) then off[e.id] = nil end
+        if not (z and S.zone.dungeons[z]) and (not off[e.id] or e.id == wanted) then list[#list + 1] = e end
     end
     return list
 end

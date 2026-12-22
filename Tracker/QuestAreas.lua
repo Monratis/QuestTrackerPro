@@ -343,7 +343,7 @@ function C.setupMapAreas()
         end
         local api = stitched()
         -- Over the map art: OpenMap's reaches up to its own level.
-        local level = canvas:GetFrameLevel() + 2
+        local level = ns.MapGround(map) + 2
         if api and api.ArtTopLevel then
             local ok, top = pcall(api.ArtTopLevel)
             if ok and type(top) == "number" then level = math.max(level, top + 1) end

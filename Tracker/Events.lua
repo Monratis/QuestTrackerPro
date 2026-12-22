@@ -261,6 +261,10 @@ function C.onTrackerEvent(self, event, arg1)
         local flags = field(QDB.Quest, arg1, "specialFlags")
         if not (type(flags) == "number" and flags % 2 == 1) then turnedIn[arg1] = true end
     end
+    -- (a quest gone: what was once untracked no longer counts, should it be taken again)
+    if event == "QUEST_REMOVED" and arg1 and C.untracked then
+        C.untracked()[arg1] = nil
+    end
     if event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN"
         or event == "PLAYER_LEVEL_UP" then
         C.spotDirty = true

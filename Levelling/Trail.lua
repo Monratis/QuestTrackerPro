@@ -446,7 +446,7 @@ do
             local gok, u, v, z = pcall(om.GetView)
             viewKey = gok and ("%.4f:%.4f:%.3f"):format(u or 0, v or 0, z or 0) or ""
             local top = om.ArtTopLevel and om.ArtTopLevel()
-            local want = math.max(canvas:GetFrameLevel() + 3, (tonumber(top) or 0) + 1)
+            local want = math.max(ns.MapGround(map) + 3, (tonumber(top) or 0) + 1)
             if layer:GetFrameLevel() ~= want then layer:SetFrameLevel(want) end
         elseif not om then
             local c = mapID and cornersOf(mapID)
@@ -603,7 +603,7 @@ do
         layer = CreateFrame("Frame", nil, canvas)
         layer:SetAllPoints(canvas)
         -- (under the route's medals and the givers: they sit some levels over the map art)
-        layer:SetFrameLevel(canvas:GetFrameLevel() + 3)
+        layer:SetFrameLevel(ns.MapGround(map) + 3)
         local elapsed = 0
         local watch = CreateFrame("Frame", nil, map)
         watch:SetScript("OnUpdate", function(_, dt)

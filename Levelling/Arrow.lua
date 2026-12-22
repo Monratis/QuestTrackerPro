@@ -70,6 +70,7 @@ local THERE = 40       -- yards from a route step: there (an objective's spot is
 local inside           -- the player is among the mobs of the step's objective (Route.Inside): there, no trail
 local skips = {}       -- the keys of the route steps the player skipped ({ [key] = true }), while the route has them
 local chosen           -- the quest the player picked in the game (the arrow goes to it first)
+local onPick           -- the arrow leads to that quest now (not to the body or the repairer, which come first)
 local lastST           -- the game's chosen quest as last seen (an event that does not change it is no pick)
 local stOurs = true    -- the game's chosen quest is the arrow's to set (not a pick of the player's it must keep)
 local follow           -- forward declaration: the route's next step
@@ -417,7 +418,8 @@ end
 local function build()
     if frame then return end
     frame = CreateFrame("Frame", "QuestTrackerProArrow", UIParent)
-    if ns.PadWindow then ns.PadWindow(frame, { beside = true, withRoot = true, hint = false }) end
+    if ns.PadWindow then ns.PadWindow(frame, { beside = true, withRoot = true, hint = false,
+        secureButton = function() return jumpUI and jumpUI.btn() end }) end
     frame:SetSize(56, 56)
     frame:SetFrameStrata("MEDIUM")
     local db = _G.QuestTrackerProDB
@@ -1088,7 +1090,8 @@ function A.Slash(rest)
     local x, y, title = (rest or ""):match("^%s*([%d%.]+)[%s,]+([%d%.]+)%s*(.*)$")
     if not x then
         if target and target.auto then
-            skips[target.key], chosen = true, nil
+            skips[target.key] = true
+            setChosen(nil)
             if pinned == target.key then pinned = nil end
         end
         A.Clear()
@@ -1204,8 +1207,15 @@ local function corpseSpot()
     return nil
 end
 
+-- The player's pick (nil: none). The planner keeps the picked quest in, so it is told of every change.
+local function setChosen(q)
+    chosen = q
+    if ns.Route and ns.Route.Want then ns.Route.Want(q) end
+end
+
 function follow()
     local Route = ns.Route
+    onPick = false
     -- (the arrow switched off: gone at once, a waypoint of the player's too)
     if settings().waypointArrow == false then
         if target then A.Clear() end
@@ -1244,12 +1254,13 @@ function follow()
         A.Clear()
     end
     local QT = ns.QT
-    local nx
+    local nx, byPick
     if routeOn() and capped() then
         -- (the level cap: only the quest the player picked, no route, no pickups, no pinned step)
-        pinned, chosen = nil, nil
-        local q = pickedQuest()
-        nx = q and pickStep(q)
+        pinned = nil
+        if chosen and not (QT and QT.onQuest and QT.onQuest(chosen)) then setChosen(nil) end
+        nx = chosen and pickStep(chosen)
+        onPick = nx ~= nil
         if not nx then
             if target then A.Clear() end
             return
@@ -1264,10 +1275,12 @@ function follow()
         -- The quest the player picked in the game first, while it is open and the plan has a place for it; once it
         -- is done, the game's choice is the arrow's again.
         if chosen and not (QT and QT.onQuest and QT.onQuest(chosen)) then
-            chosen = nil
+            setChosen(nil)
             stOurs = true
         end
         if chosen then nx = pickStep(chosen) end
+        byPick = nx ~= nil
+        onPick = byPick
         if not nx then
             local withPicks = settings().routePickups ~= false
             nx = Route.Next(withPicks, skips)
@@ -1282,6 +1295,8 @@ function follow()
         return
     end
     local title = stepTitle(nx)
+    -- (said under the arrow: it leads there because the player asked)
+    if byPick then title = L.ARROW_PICKED:format(title) end
     if target and target.key == nx.key then
         -- (the same place: the path stays; the step's quests may have changed)
         target.step = nx
@@ -1301,7 +1316,8 @@ function follow()
     local ST = C_SuperTrack
     -- (the player's pick done and handed in: the choice is the arrow's again)
     if not stOurs and lastST and lastST ~= 0 and QT and QT.onQuest and not QT.onQuest(lastST) then stOurs = true end
-    if stOurs and ST and ST.SetSuperTrackedQuestID then
+    -- (only when asked for in the settings: the game's chosen quest is the player's)
+    if settings().arrowTracks and stOurs and ST and ST.SetSuperTrackedQuestID then
         for _, q in ipairs(nx.quests) do
             if QT and QT.onQuest and QT.onQuest(q) then
                 local now = ST.GetSuperTrackedQuestID and ST.GetSuperTrackedQuestID()
@@ -1382,7 +1398,8 @@ function A.OnGossipPoi()
 end
 
 -- The player picks a quest in the game (the quest log, the map, the objective tracker): the arrow goes to it at once;
--- once it is done, back to the route. A waypoint the player set by hand (a trainer, a map pin) stays first.
+-- once it is done, back to the route. The newest choice wins: a pick takes an older waypoint away, a waypoint set
+-- later comes before the pick.
 if CreateFrame then
     local ev = CreateFrame("Frame")
     ev:RegisterEvent("SUPER_TRACKING_CHANGED")
@@ -1396,9 +1413,46 @@ if CreateFrame then
     pcall(ev.RegisterEvent, ev, "USER_WAYPOINT_UPDATED")
     pcall(ev.RegisterEvent, ev, "DYNAMIC_GOSSIP_POI_UPDATED")
     ev:RegisterEvent("PLAYER_LOGIN")
-    local gearHooked
-    ev:SetScript("OnEvent", function(_, event, unit)
+    -- (the game may choose a quest by itself right after taking it, or on a loading screen: no pick of the player's)
+    pcall(ev.RegisterEvent, ev, "QUEST_ACCEPTED")
+    local accepted, acceptedAt, enteredAt = nil, -10, -10
+    local gearHooked, listHooked
+    -- A click on a quest in the world map's list (M) only opens its description in the game: it is a pick all
+    -- the same. Each row is hooked once, so only a real click counts, never the game redrawing the list.
+    local function hookQuestList()
+        if listHooked or not (hooksecurefunc and type(_G.QuestLogQuests_Update) == "function") then return end
+        listHooked = true
+        local rows = setmetatable({}, { __mode = "k" })
+        local function clicked(row, button)
+            if button ~= "RightButton" and not IsShiftKeyDown() then A.Choose(row.questID) end
+        end
+        local function hookRows()
+            local pool = _G.QuestScrollFrame and _G.QuestScrollFrame.titleFramePool
+            if not pool then return end
+            for row in pool:EnumerateActive() do
+                if not rows[row] then
+                    rows[row] = true
+                    row:HookScript("OnClick", clicked)
+                end
+            end
+        end
+        hooksecurefunc("QuestLogQuests_Update", hookRows)
+        hookRows()
+    end
+    ev:SetScript("OnEvent", function(_, event, unit, second)
+        if event == "QUEST_ACCEPTED" then
+            -- (classic clients give the log index first, retail the quest)
+            accepted, acceptedAt = second or unit, GetTime()
+            return
+        end
+        if event == "PLAYER_ENTERING_WORLD" then
+            enteredAt = GetTime()
+            -- (the level cap: the quest the game still has chosen from before is the player's pick)
+            local tracked = not chosen and capped() and pickedQuest()
+            if tracked then setChosen(tracked) end
+        end
         if event == "PLAYER_LOGIN" then
+            hookQuestList()
             -- GearQuest starting or closing its guide: our arrow steps aside, or comes back.
             local guide = type(_G.GearQuest) == "table" and _G.GearQuest.Guide
             if guide and guide.Apply and not gearHooked and hooksecurefunc then
@@ -1446,15 +1500,27 @@ if CreateFrame then
             lastST = q
             return
         end
+        local before = lastST
         lastST = q
         if q == 0 then
-            -- (nothing chosen now: the arrow may choose again; a pick of the player's still open stays)
+            -- (nothing chosen now: the arrow may choose again. The pick itself deselected - not moved to a map
+            -- pin - is let go)
             stOurs = true
+            if chosen and before == chosen and not (ST.IsSuperTrackingAnything and ST.IsSuperTrackingAnything()) then
+                A.Release(chosen)
+            end
             return
         end
+        -- (the game's own choice of the quest just taken, or on a loading screen, is no pick)
+        if (q == accepted and GetTime() - acceptedAt <= 2) or GetTime() - enteredAt <= 2 then return end
         if not routeOn() then return end
+        -- (the newest choice wins: an older waypoint goes - not one just set for this very quest)
+        if target and not target.auto and target.forQuest ~= q and not (IsInInstance and IsInInstance()) then
+            A.Clear()
+        end
         if capped() then
-            -- (the level cap: the arrow follows the game's pick alone; a waypoint of the player's still comes first)
+            -- (the level cap: the arrow follows the player's pick alone)
+            setChosen(q)
             follow()
             return
         end
@@ -1463,11 +1529,8 @@ if CreateFrame then
         -- (no place for it in the plan - another continent, too hard yet, the plan not made: the pick is kept, the
         -- arrow stays on the route until the plan has it)
         -- (the planner keeps a picked quest in, whatever it is worth)
-        if ns.Route.Want then ns.Route.Want(q) end
+        setChosen(q)
         if pickStep(q) then pinned = nil end
-        -- (a waypoint of the player's - a trainer, a pin on the map - stays the priority: the pick is remembered and
-        -- leads once that waypoint is reached or cleared)
-        chosen = q
         follow()
     end)
 end
@@ -1492,12 +1555,60 @@ function A.RouteOn()
 end
 
 -- The arrow goes to the route step with this key first (a click in the panel), while the route still has it.
-function A.Pin(key)
+-- release: the click also closed the quest's window - on the step the arrow is on by that click, back to the route.
+function A.Pin(key, release)
     if not routeOn() or capped() then return end
-    pinned, chosen = key, nil
+    if release and pinned == key and target and target.key == key then
+        pinned = nil
+        follow()
+        return
+    end
+    pinned, stOurs = key, true
+    setChosen(nil)
     if target and not target.auto then A.Clear() end
     skips[key] = nil
     follow()
+end
+
+-- The player no longer wants quest q (the pick): untracked or deselected in the game.
+function A.Release(q)
+    if not q or chosen ~= q then return end
+    stOurs = true
+    setChosen(nil)
+    local ST = C_SuperTrack
+    if ST and ST.GetSuperTrackedQuestID and ST.GetSuperTrackedQuestID() == q then
+        lastST = 0
+        pcall(ST.SetSuperTrackedQuestID, 0)
+    end
+    follow()
+end
+
+-- The player clicked quest q (the tracker, the world map's list): the arrow goes there at once, whatever it was
+-- leading to - the newest choice wins. release: the click also closed the quest's window - on the picked quest the
+-- arrow is on, the pick is let go. false when the arrow cannot lead there; nothing changes then.
+function A.Choose(q, release)
+    local QT, ST = ns.QT, C_SuperTrack
+    if not (q and routeOn() and QT and QT.onQuest and QT.onQuest(q)) then return false end
+    if IsInInstance and IsInInstance() then return false end
+    if release and chosen == q and onPick and target and target.auto then
+        A.Release(q)
+        return true
+    end
+    local nx = pickStep(q)
+    if not nx then
+        ns.say(L.ARROW_NO_PLACE:format(questName(q)))
+        return false
+    end
+    if target and not target.auto then A.Clear() end
+    pinned, stOurs = nil, false
+    skips[nx.key] = nil
+    setChosen(q)
+    if ST and ST.SetSuperTrackedQuestID then
+        lastST = q
+        pcall(ST.SetSuperTrackedQuestID, q)
+    end
+    follow()
+    return true
 end
 
 -- The steps the player skipped ({ [key] = true }).
@@ -1511,7 +1622,7 @@ function A.Skip(key, on)
     skips[key] = on ~= false or nil
     if on ~= false and pinned == key then pinned = nil end
     if target and target.auto and target.key == key and on ~= false then
-        chosen = nil
+        setChosen(nil)
         A.Clear()
     end
     follow()
@@ -1594,7 +1705,8 @@ function skipCurrent()
     if target and target.auto then
         -- (a repair: skipped until the gear is mended or gets worse, whichever repairer is nearest later)
         if target.step and target.step.kind == "repair" and ns.Repair and ns.Repair.Skip then ns.Repair.Skip() end
-        skips[target.key], chosen = true, nil
+        skips[target.key] = true
+            setChosen(nil)
         if pinned == target.key then pinned = nil end
     end
     A.Clear()
