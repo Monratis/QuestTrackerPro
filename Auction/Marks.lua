@@ -256,8 +256,13 @@ local function paintButton(button)
         arrows[button] = arrow
     end
     if arrow then arrow:SetShown(show and true or false) end
-    -- (nil: the item cannot be read yet, asked again next time)
-    if said ~= nil then seenLink[button], seenIcon[button] = link, texture end
+    -- (nil: the item cannot be read yet, asked again next time - and the item shown before is forgotten too, or
+    -- coming back to it would leave its arrow hidden)
+    if said == nil then
+        seenLink[button], seenIcon[button] = nil, nil
+    else
+        seenLink[button], seenIcon[button] = link, texture
+    end
 end
 
 function M.Tick()

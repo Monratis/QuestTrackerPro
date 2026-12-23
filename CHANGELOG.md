@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.228
+
+- Fixed: a bag upgrade arrow could stay missing after an item that was still loading.
+
 ## 1.0.0.227
 
 - Performance: the upgrade arrows in bags are worked out only when something changes (another item in a slot, other gear, level or talents), and the interface's frames are no longer walked through over and over.

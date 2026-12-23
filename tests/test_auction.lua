@@ -920,6 +920,14 @@ _G.C_Container = { GetContainerItemInfo = function() return { hyperlink = "4", i
 for _ = 1, 3 do A.Marks.Tick() end
 check(asked > 0 and late.arrow.shown == false, "another item in the slot is scored at once")
 A.Marks.Check = check0
+-- an item that cannot be read yet, then the one from before again: its arrow comes back
+local function holds(link) _G.C_Container = { GetContainerItemInfo = function() return { hyperlink = link, iconFileID = 134 } end } for _ = 1, 3 do A.Marks.Tick() end end
+holds("2")
+A.Marks.Check = function(link) if link == "unread" then return nil end return check0(link) end
+holds("unread")
+holds("2")
+check(late.arrow.shown == true, "the arrow returns after an unread item")
+A.Marks.Check = check0
 _G.C_Container = { GetContainerItemInfo = function() return { hyperlink = "2", iconFileID = 134 } end }
 for _ = 1, 3 do A.Marks.Tick() end
 A.SetEngine("pawn")
