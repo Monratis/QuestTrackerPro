@@ -66,6 +66,7 @@ local said, asks, auctionator, houseOpen = {}, {}, true, true
 local settings = { ahUpgrades = true }
 local options = { maxGold = 0, maxSilver = 0, topN = 5, scale = {} }
 local A = {
+    PercentText = function(pct) return ("+%d%%"):format(math.floor(pct * 100 + 0.5)) end,
     SLOTS = { INVTYPE_HEAD = { 1 } },
     Settings = function() return options end,
     HasPriceSource = function() return true end,

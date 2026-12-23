@@ -135,7 +135,7 @@ local function upgrades(data)
         if not item.extra and not item.partner then
             local delta, base = A.Compare(item, worn, dual)
             if not delta or delta <= 0.001 then return end
-            item.delta, item.pct = delta, A.Percent(delta, base)
+            item.delta, item.pct = delta, A.Percent(delta, base, worn)
             if A.Wearable and A.Wearable(item.link) == false then return end
         end
         all[#all + 1] = item
@@ -379,7 +379,7 @@ local function gearRow(item, C, y)
     if item.extra and item.extra ~= "ammo" then
         gain = ("+%d"):format(math.floor(item.delta + 0.5))
     elseif item.pct then
-        gain = ("+%d%%"):format(math.floor(item.pct * 100 + 0.5))
+        gain = ns.Auction.PercentText(item.pct)
     end
     b.right:SetText(gain)
     b.right:SetTextColor(C.done[1], C.done[2], C.done[3])

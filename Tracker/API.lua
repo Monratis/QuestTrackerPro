@@ -590,6 +590,26 @@ function C.setupWWTBridge()
             if said == nil then return nil end
             return (said and (said.pct or said.empty) and (anyLevel or not said.level)) and true or false
         end,
+        -- How big an upgrade it is by those weights, for addons that show it themselves: { pct = 0.45 (of the item
+        -- replaced, at most 3), text = "+45%" or ">+300%", empty = true when the slot is empty, level = the level it
+        -- can be worn from, when later than now }, false when it is no upgrade (or no gear this character can use),
+        -- nil when the item cannot be read yet or our weights are not the ones scoring.
+        GetUpgradeInfo = function(link)
+            local marks = ns.Auction and ns.Auction.Marks
+            if not marks or not marks.Active() then return nil end
+            local said = marks.Check(link)
+            if said == nil then return nil end
+            if not said or not (said.pct or said.empty) then return false end
+            return {
+                pct = said.pct, empty = said.empty and true or nil, level = said.level,
+                text = said.pct and ns.Auction.PercentText(said.pct) or nil,
+            }
+        end,
+        -- Fires when the answers above may have changed (gear, level, talents or the scoring chosen).
+        OnUpgradesChanged = function(fn)
+            local marks = ns.Auction and ns.Auction.Marks
+            if marks and type(fn) == "function" then marks.OnChanged(fn) end
+        end,
         -- Auction prices from our own scan: copper for one item and the scan's day (days since 1970), or nil. A link
         -- with a suffix is answered only by that variant.
         GetAuctionPrice = function(link)
@@ -615,6 +635,14 @@ function C.setupWWTBridge()
             if marks and type(listener) == "function" then marks.OnChanged(listener) end
         end,
         GetItemQuestInfo = getItemQuestInfo,
+        -- Where a dungeon boss is on the dungeon map: { floor, floorName, x, y (0..1), tip, mode, files, ... } (see
+        -- EasyTank.BossMap), or nil when the routes do not know the boss or have no picture of its floor.
+        GetBossMap = function(npcID, name)
+            local et = ns.EasyTank
+            if not (et and et.BossMap) then return nil end
+            local ok, info = pcall(et.BossMap, npcID, name)
+            return ok and info or nil
+        end,
         GetDungeonQuests = getDungeonQuests,
         OpenQuestDetails = function(questID)
             if not dbError and type(questID) == "number" then showDetails(questID) end

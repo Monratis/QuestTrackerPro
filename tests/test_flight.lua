@@ -101,5 +101,24 @@ QuestTrackerProDB.flightNodes = {
 local directTrip = ns.Flight.Trip(here, goal, 7)
 check(directTrip and directTrip.from.id == 1 and directTrip.to.id == 3, "direct nodeID matching ignores stale coords")
 
+-- Nothing saved at the flight map, but the game says the points are discovered: they count.
+QuestTrackerProDB.flightNodes = {}
+_G.C_TaxiMap = { GetTaxiNodesForMap = function(map)
+    if map ~= 1414 then return {} end
+    return { { nodeID = 1, isUndiscovered = false }, { nodeID = 3, isUndiscovered = false }, { nodeID = 2, isUndiscovered = false }, { nodeID = 4, isUndiscovered = true } }
+end }
+now = now + 100 -- (past the kept answer)
+local liveTrip = ns.Flight.Trip(here, goal, 7)
+check(liveTrip and liveTrip.from.id == 1 and liveTrip.to.id == 3, "points the game lists as discovered are known without the saved list")
+_G.C_TaxiMap = nil
+
+-- Riding learned: timed mounted before ever being seen on a mount.
+QuestTrackerProDB.rider = nil
+check(ns.Walk.Speed() == 7, "no riding skill: on foot")
+_G.IsPlayerSpell = function(id) return id == 33388 end
+now = now + 100
+check(ns.Walk.Speed() == 11, "riding skill learned: mounted speed")
+_G.IsPlayerSpell = nil
+
 print(("Flight Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

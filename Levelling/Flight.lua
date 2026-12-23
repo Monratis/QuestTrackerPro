@@ -16,7 +16,29 @@ local TALK = 8       -- seconds: talking to the flight master and taking off
 local NEAR = 150     -- yards: a saved flight point is that flight master
 local WALKED = 1.3   -- a walk against the straight line
 
-local known, byCont, times, savedFor, sideFor
+local LIVE_TTL = 15  -- seconds the game's own list of discovered flight points is kept
+local MAPS = { 1414, 1415 } -- Kalimdor, Eastern Kingdoms: the maps whose flight points the game lists
+
+local known, byCont, times, savedFor, sideFor, liveAt, liveSet, liveSeen
+
+-- Flight points the game itself says are discovered (nodeID -> true), without the flight map being open: saved
+-- nodes only come from opening that map, a flight master talked to later would be missing until then.
+local function live()
+    local now = GetTime and GetTime() or 0
+    if liveSet and now - liveAt < LIVE_TTL and now >= liveAt then return liveSet end
+    liveAt, liveSet = now, {}
+    if C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap then
+        for _, map in ipairs(MAPS) do
+            local ok, list = pcall(C_TaxiMap.GetTaxiNodesForMap, map)
+            if ok and type(list) == "table" then
+                for _, n in ipairs(list) do
+                    if n.nodeID and n.isUndiscovered == false then liveSet[n.nodeID] = true end
+                end
+            end
+        end
+    end
+    return liveSet
+end
 
 local function sqdist(x, y, x2, y2) return (x - x2) * (x - x2) + (y - y2) * (y - y2) end
 
@@ -25,10 +47,17 @@ local function refresh()
     local saved = type(d) == "table" and d.flightNodes or nil
     local faction = UnitFactionGroup and UnitFactionGroup("player")
     local side = faction == "Alliance" and 1 or faction == "Horde" and 2 or nil
-    if known and saved == savedFor and side == sideFor then return end
-    savedFor, sideFor, known, byCont, times = saved, side, {}, {}, {}
-    if not (side and type(saved) == "table" and ns.FlightNodes) then return end
-    for _, s in ipairs(saved) do
+    local seen = live()
+    if known and saved == savedFor and side == sideFor and seen == liveSeen then return end
+    savedFor, sideFor, liveSeen, known, byCont, times = saved, side, seen, {}, {}, {}
+    if not (side and ns.FlightNodes) then return end
+    local list = {}
+    for _, s in ipairs(type(saved) == "table" and saved or {}) do list[#list + 1] = s end
+    for id in pairs(seen) do
+        local n = ns.FlightNodes[id]
+        if n then list[#list + 1] = { nodeID = id, cont = n[1], wx = n[2], wy = n[3], name = n[5] } end
+    end
+    for _, s in ipairs(list) do
         local best
         local direct = s.nodeID and ns.FlightNodes[s.nodeID]
         if direct and direct[1] == s.cont and (direct[4] == side or direct[4] == 3) then

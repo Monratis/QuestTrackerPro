@@ -13,6 +13,8 @@ ns.Walk = Walk
 local MAX_KEPT = 4000      -- walks kept at most (all forgotten past it)
 local RUN = 7              -- yards a second on foot
 local FLY_GAIN = 20        -- seconds a flight must save to be taken
+local FLY_TARGETS = 40     -- targets of one call a flight is looked at for (each adds at most two flight masters)
+local FLY_WINDING = 2      -- a flight is looked at when it beats the straight line this many times over (real walks wind: cliffs, rivers); the real walks then decide
 local ROAD_REAL = 1.2      -- a walk's real length against the graph's yards, which count roads short (a flight does not)
 local MOUNT = 11           -- yards a second mounted (60%)
 local ROADS = 0.6          -- a road walk's yards in the graph against its length (tools/navgen/build.py ROAD)
@@ -491,11 +493,34 @@ end
 local UNKNOWN = 1.3        -- no graph: the straight line times this
 -- (a character who has been seen riding is timed mounted: getting off to talk or loot must not flip a close call
 -- between riding and flying)
+-- Riding learned (Apprentice, Journeyman, Expert, Artisan Riding): a character that has never been seen on a mount yet
+-- is still timed riding. Looked at once a few seconds (the spell book does not change often).
+local RIDING = { 33388, 33391, 34090, 34091 }
+local ridingAt, ridingYes = -100, false
+local function canRide()
+    local now = GetTime and GetTime() or 0
+    if now - ridingAt < 10 and now >= ridingAt then return ridingYes end
+    ridingAt, ridingYes = now, false
+    for _, name in ipairs({ "IsSpellKnown", "IsPlayerSpell" }) do
+        local fn = rawget(_G, name)
+        for _, id in ipairs(RIDING) do
+            if fn then
+                local ok, known = pcall(fn, id)
+                if ok and known then ridingYes = true end
+            end
+        end
+    end
+    if ridingYes then
+        local db = rawget(_G, "QuestTrackerProDB")
+        if type(db) == "table" then db.rider = true end
+    end
+    return ridingYes
+end
 local function speed()
     local db = rawget(_G, "QuestTrackerProDB")
     local mounted = IsMounted and IsMounted()
     if mounted and type(db) == "table" then db.rider = true end
-    return (mounted or type(db) == "table" and db.rider) and MOUNT or RUN
+    return (mounted or type(db) == "table" and db.rider or canRide()) and MOUNT or RUN
 end
 local landings = {} -- the way's key .. place -> its dock (kept: walks from it are kept by place)
 local function jumps(useLong)
@@ -519,7 +544,7 @@ Walk.Speed = speed
 
 -- The cost of a leg for ordering a route, in the walking graph's yards: the walk's (yards; nil not known yet, false
 -- no way), or the flight's where a known flight path makes it clearly quicker (straight lines, no searches).
-local FLY_FROM = 1500 -- yards: a shorter leg is never flown
+local FLY_FROM = 800 -- yards: a shorter leg is never flown (the graph counts roads short: 800 is up to ~1300 walked)
 function Walk.WithFlight(a, b, yards)
     if not (ns.Flight and a.cont == b.cont) then return yards end
     local straight = sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
@@ -554,10 +579,10 @@ function Walk.SecondsMany(here, targets, onReady, useLong, urgent)
     -- the docks, the flight a trip between them. The walks to and from them are measured like any dock's.
     if ns.Flight then
         local copied = false
-        for i = 1, math.min(#targets, 8) do
+        for i = 1, math.min(#targets, FLY_TARGETS) do
             local t = targets[i]
             local f = ns.Flight.Trip(here, t, sp)
-            if f and f.sec < UNKNOWN * sqrt((t.x - here.x) ^ 2 + (t.y - here.y) ^ 2) / sp - FLY_GAIN then
+            if f and f.sec < FLY_WINDING * sqrt((t.x - here.x) ^ 2 + (t.y - here.y) ^ 2) / sp - FLY_GAIN then
                 if not copied then
                     copied = true
                     local l2, d2, c2 = {}, {}, {}

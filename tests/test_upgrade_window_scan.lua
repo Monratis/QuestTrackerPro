@@ -47,6 +47,7 @@ _G.C_Timer = { After = function() end }
 
 local asked, said = 0, nil
 local A = {
+    PercentText = function(pct) return ("+%d%%"):format(math.floor(pct * 100 + 0.5)) end,
     CanScore = function() return true end,
     HasAuctionator = function() return true end,
     HouseOpen = function() return false end,

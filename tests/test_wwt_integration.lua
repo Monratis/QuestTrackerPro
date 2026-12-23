@@ -441,6 +441,30 @@ do
     check(dq and dq.counts.total >= 2, "GetDungeonQuests returns Deadmines quests")
     checkEq(_G.QuestTrackerProAPI.IsBossNPC(639), true, "IsBossNPC recognizes FDJ boss without WWT")
     checkEq(_G.QuestTrackerProAPI.IsBossNPC(645), false, "Non-FDJ boss unknown without WWT")
+
+    -- upgrades by our own weights, for the Loot Book of Who Won That
+    local api = _G.QuestTrackerProAPI
+    local said = { ["item:1"] = { score = 11, pct = 0.45 }, ["item:2"] = { score = 9, empty = true },
+        ["item:3"] = { score = 5, pct = 3, level = 33 }, ["item:4"] = false }
+    local active, heard = true, 0
+    ns.Auction = ns.Auction or {}
+    ns.Auction.PercentText = function(pct) return pct >= 3 and ">+300%" or ("+%d%%"):format(math.floor(pct * 100 + 0.5)) end
+    ns.Auction.Marks = {
+        Active = function() return active end,
+        Check = function(link) return said[link] end,
+        OnChanged = function() heard = heard + 1 end,
+    }
+    local info = api.GetUpgradeInfo("item:1")
+    check(info and info.pct == 0.45 and info.text == "+45%" and not info.empty, "GetUpgradeInfo: percent and text")
+    check(api.GetUpgradeInfo("item:2").empty == true, "GetUpgradeInfo: an empty slot")
+    check(api.GetUpgradeInfo("item:3").level == 33 and api.GetUpgradeInfo("item:3").text == ">+300%",
+        "GetUpgradeInfo: a later level and the capped percent")
+    checkEq(api.GetUpgradeInfo("item:4"), false, "GetUpgradeInfo: no upgrade")
+    checkEq(api.GetUpgradeInfo("item:5"), nil, "GetUpgradeInfo: not readable yet")
+    active = false
+    checkEq(api.GetUpgradeInfo("item:1"), nil, "GetUpgradeInfo: silent while our weights are not the ones scoring")
+    api.OnUpgradesChanged(function() end)
+    checkEq(heard, 1, "OnUpgradesChanged listens to the marks")
 end
 
 -- 2. Full integration with WhoWonThatAPI

@@ -86,7 +86,7 @@ local function judge(link)
         local delta, base = A.Compare({ itemID = itemID, invType = invType, link = link, score = score }, now,
             CanDualWield and CanDualWield())
         if delta and delta > 0.001 then
-            if base > 0 then said.pct = A.Percent(delta, base) else said.empty = true end
+            if base > 0 then said.pct = A.Percent(delta, base, now) else said.empty = true end
         end
     end
     known[link] = said
@@ -132,7 +132,7 @@ function M.AddLines(tip, link)
     if said.empty then
         verdict = "  |cff40ff40" .. L.MARK_EMPTY .. "|r"
     elseif said.pct then
-        verdict = "  |cff40ff40" .. L.MARK_UPGRADE:format(math.floor(said.pct * 100 + 0.5)) .. "|r"
+        verdict = "  |cff40ff40" .. A.PercentText(said.pct, L.MARK_UPGRADE) .. "|r"
     end
     if verdict ~= "" and said.level then verdict = verdict .. " " .. L.MARK_LEVEL:format(said.level) end
     tip:AddLine(L.MARK_SCORE:format(said.score) .. verdict, 0.55, 0.85, 1)

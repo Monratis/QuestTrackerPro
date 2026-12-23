@@ -449,7 +449,7 @@ do
         if u.empty then
             text = a .. L.QT_UP_EMPTY
         elseif u.pct then
-            text = a .. ("+%d%%"):format(math.floor(u.pct * 100 + 0.5))
+            text = a .. (ns.Auction and ns.Auction.PercentText(u.pct) or ("+%d%%"):format(math.floor(u.pct * 100 + 0.5)))
         else
             text = plain and L.QT_UP_GQ or (L.QT_UP_GQ .. GQ_BADGE)
             if u.needsTrain then text = text .. " (" .. L.QT_UP_TRAIN .. ")" end

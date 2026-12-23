@@ -111,7 +111,8 @@ find()
 check(result and result.how == "done", "the search finishes")
 local byID = {}
 for _, item in ipairs(result.job.found) do byID[item.itemID] = item end
-check(byID[2] and byID[2].delta == 10 and byID[2].pct == 1, "a better helm: +100%")
+check(byID[2] and byID[2].delta == 10 and math.abs(byID[2].pct - 10 / 11) < 1e-9,
+    "a better helm: its gain over an ordinary worn piece (the helm 10, the sword 12), not over the helm alone")
 check(byID[3] and byID[3].delta == 3, "a slightly better helm")
 check(not byID[4] and not byID[5] and not byID[6] and not byID[7],
     "worse, not gear, too high a level and no longer seen are left out")
@@ -856,9 +857,11 @@ A.Scorer = function() return function(link) return items[idOf(link)][6] end end
 A.SetEngine("qtp")
 ns.TrackerShare.C.canUse = nil
 local said = A.Marks.Check("2")
-local helmPct = (items[2][6] - items[1][6]) / items[1][6] -- (of the worn helm alone, as Pawn counts it)
+local helmPct = (items[2][6] - items[1][6]) / items[1][6] -- (only the helm is worn: it is the ordinary piece)
 check(said and math.abs(said.pct - helmPct) < 0.001, "a helm twice as good is +100%")
-check(A.Percent(10, 2) == 5 and A.Percent(500, 1) == 9.99, "of the replaced item's score, capped at +999%")
+check(A.Percent(10, 5) == 2 and A.Percent(500, 1) == 3 and A.PercentText(3) == ">+300%" and A.PercentText(0.5) == "+50%"
+    and A.Percent(10, 1, { { score = 9 }, { score = 11 } }) == 1 and A.Percent(10, 20, { { score = 9 } }) == 0.5,
+    "of the replaced item's score, capped at +300% (shown as more than that)")
 check(not A.Marks.Check("4").pct, "a worse helm is no upgrade")
 check(not A.Marks.Check("1").pct, "what is worn is no upgrade on itself")
 check(A.Marks.Check("6").level == 60 and level < 60, "a later level is said")

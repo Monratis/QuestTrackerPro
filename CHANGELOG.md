@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.224
+
+- Gear upgrades: a share over +300% now reads ">+300%" and a good item over a worthless one (spirit and intellect on a hunter) is measured against an ordinary piece of what you wear, not as +1000% of nothing.
+- Who Won That can ask Quest Buddy how big an upgrade an item is (and be told when it changes), and where a dungeon boss stands on the dungeon map, for its Loot Book.
+- Arrow and routes: flight points the game says you have discovered count at once, without opening the flight map first; a character that knows riding is timed on a mount; flights are weighed against winding walks more fairly.
+
 ## 1.0.0.223
 
 - World map and minimap: every dungeon and raid entrance is named, Forever's new ones too, and pointing at one lists its bosses where known; Dire Maul's three wings are told apart. Turn it off with "Dungeon entrances on the map". On OpenMap's map, single entrances are left to its own icons.

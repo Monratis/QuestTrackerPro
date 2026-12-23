@@ -88,7 +88,7 @@ end
 ---------------------------------------------------------------------------
 local function gainText(item)
     if item.extra and item.extra ~= "ammo" then return ("+%d"):format(item.delta) end
-    if item.pct then return ("+%d%%"):format(math.floor(item.pct * 100 + 0.5)) end
+    if item.pct then return A.PercentText(item.pct) end
     return L.UP_EMPTY_SLOT
 end
 

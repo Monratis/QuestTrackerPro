@@ -731,10 +731,31 @@ end
 -- How big an upgrade is, as a share of what is replaced - the same way Pawn and the other upgrade addons count it,
 -- so the numbers can be compared. Weak gear scores next to nothing, so the share is capped. nil when nothing is
 -- replaced.
-local MOST = 9.99
-function A.Percent(delta, base)
+-- A share over +300% only says that the worn item is next to worthless for this build (a cloth helm with spirit on
+-- a hunter), not how good the new one is: it is shown as "more than +300%". Lists break the tie by the gain itself.
+local MOST = 3
+A.PERCENT_MOST = MOST
+-- The score of an ordinary piece of what is worn: the mean of the scored items.
+local function typical(worn)
+    local sum, n = 0, 0
+    for _, have in pairs(worn or {}) do
+        if type(have) == "table" and (have.score or 0) > 0 then sum, n = sum + have.score, n + 1 end
+    end
+    return n > 0 and sum / n or 0
+end
+
+-- `worn` (optional) makes the share honest: the item replaced counts for no less than an ordinary piece of what is
+-- worn, so a good item over a worthless one (spirit and intellect on a hunter) reads as what it adds to the whole
+-- set, not as +1000% of nothing.
+function A.Percent(delta, base, worn)
     if not base or base <= 0 then return nil end
-    return math.min(MOST, delta / base)
+    return math.min(MOST, delta / math.max(base, typical(worn)))
+end
+
+-- "+45%", or ">+300%" at the cap. `format` takes the number ("+%d%% upgrade").
+function A.PercentText(pct, format)
+    local text = (format or "+%d%%"):format(math.floor(math.min(pct, MOST) * 100 + 0.5))
+    return pct >= MOST and ">" .. text or text
 end
 
 function A.Compare(item, worn, dualWield)

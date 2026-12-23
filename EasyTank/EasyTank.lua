@@ -3058,6 +3058,54 @@ function ET.ShowBoss(npcID, name)
     return true
 end
 
+-- Where a dungeon boss stands, for addons that draw a piece of the map themselves (Who Won That's loot book): the
+-- floor, the spot on it (0..1 over the picture) and the picture's files. Found by NPC id, else by name, in any
+-- dungeon or wing the routes know. Nil when no route has that boss or the dungeon has no map picture.
+-- { instID, dungeon, floor, floorName, x, y, tip, mode = "fan" (3 x 2 pictures) | "tiles" (4 x 3 pictures of 256
+--   pixels over a 1002 x 668 map) | "single" (one picture, cut at texRight / texBottom), files = { ... }, credit }
+function ET.BossMap(npcID, name)
+    local routes = ns.EasyTankRoutes
+    if type(routes) ~= "table" or not (type(npcID) == "number" or type(name) == "string") then return nil end
+    local wanted = type(name) == "string" and normName(name) or nil
+    local function search(byName)
+        for instID, base in pairs(routes) do
+            if type(instID) == "number" and type(base) == "table" then
+                local parts = { base }
+                for _, w in ipairs(base.wings or {}) do parts[#parts + 1] = w end
+                for _, part in ipairs(parts) do
+                    for _, st in ipairs(part.steps or {}) do
+                        if st.kind == "boss" and (byName and wanted and st.name and normName(st.name) == wanted
+                            or not byName and isStepNPC(st, npcID)) then
+                            return instID, base, st
+                        end
+                    end
+                end
+            end
+        end
+    end
+    local instID, base, step = search(false)
+    if not instID then instID, base, step = search(true) end
+    if not instID then return nil end
+    local floors, mode = getDungeonFloors(instID)
+    local index = step.floor or 1
+    local f = floors and floors[index]
+    if not f then return nil end
+    local files
+    if mode == "fan" then
+        files = f.fanTiles
+    elseif mode == "tiles" then
+        files = f.tiles
+    elseif f.singleTexture then
+        files = { f.singleTexture }
+    end
+    if type(files) ~= "table" or #files == 0 then return nil end
+    return {
+        instID = instID, dungeon = base.name, floor = index, floorName = f.name, x = step.x, y = step.y, tip = step.tip,
+        mode = mode, files = files, texRight = f.texRight, texBottom = f.texBottom, picW = PIC_W, picH = PIC_H,
+        credit = mode == "fan" and FAN_CREDIT or nil,
+    }
+end
+
 function ET.ToggleGPS()
     local s = S()
     if not s.easyTank then
