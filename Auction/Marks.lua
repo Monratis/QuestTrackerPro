@@ -12,6 +12,8 @@ A.Marks = M
 -- link -> what was said about it; worn = the equipment compared against, scored. Both until Forget.
 local known, worn, scorer = {}, nil, nil
 local listeners = {} -- bag addons that draw the arrows themselves
+-- button -> the item and icon it showed when its arrow was last worked out (false: none)
+local seenLink, seenIcon = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 
 local function secret(v)
     return issecretvalue and issecretvalue(v) or false
@@ -113,6 +115,7 @@ local function scaleNow() return A.AsGlobal(generalScale) end
 -- Gear, level, talents or the choice of scoring changed.
 function M.Forget()
     wipe(known)
+    wipe(seenLink) -- (the same item may now be worth something else)
     worn, scorer = nil, nil
     for _, listener in ipairs(listeners) do pcall(listener) end
 end
@@ -165,12 +168,17 @@ end
 -- Bags: the game's and any addon's
 ---------------------------------------------------------------------------
 -- A bag addon cannot let an item be used without the game's own item button, so those are what is looked for, a few
--- frames at a time (there is no list of them, and no event when one is made).
+-- frames at a time (there is no list of them, and no event when one is made). The game lists frames in the order
+-- they were made and never drops one: after the first walk only those past the last one seen are new. Walking all of
+-- them again and again cost slow computers steady time, so that is done once in a long while, a little at a time
+-- (for a frame that became an item button after it was passed).
 local PER_TICK, REST, PAINT_EVERY = 1000, 20, 3
+local PER_TICK_AGAIN, FULL_EVERY = 200, 600 -- frames a tick on a repeat walk; ticks between two (a minute)
 local buttons = setmetatable({}, { __mode = "k" })
 -- (our own table: nothing is written on the game's buttons)
 local arrows = setmetatable({}, { __mode = "k" })
 local cursor, resting, ticks, drawn = nil, 0, 0, false
+local walked, sinceFull, again = false, 0, false
 
 local function isItemButton(frame)
     if frame.IsForbidden and frame:IsForbidden() then return false end
@@ -180,41 +188,65 @@ local function isItemButton(frame)
 end
 
 local function look()
+    sinceFull = sinceFull + 1
     if resting > 0 then
         resting = resting - 1
         return
     end
-    for _ = 1, PER_TICK do
-        cursor = EnumerateFrames(cursor)
-        if not cursor then
-            resting = REST
+    if walked and sinceFull >= FULL_EVERY then
+        cursor, walked, sinceFull, again = nil, false, 0, true
+    end
+    for _ = 1, again and PER_TICK_AGAIN or PER_TICK do
+        local frame = EnumerateFrames(cursor)
+        if not frame then
+            resting, walked, again = REST, true, false
             return
         end
-        if isItemButton(cursor) then buttons[cursor] = true end
+        cursor = frame
+        if isItemButton(frame) then buttons[frame] = true end
     end
 end
 
--- The item the button shows. A button away from a bag frame (another character's view, a kept bank) may name a slot
--- that holds something else: the icons then differ.
-local function shownLink(button)
+-- What the button shows now: the item's link and the icon on it. Both are plain values (no table is made), so
+-- this is cheap enough to ask a few times a second.
+local function shown(button)
     local ok, bag = pcall(button.GetBagID, button)
     if not ok or type(bag) ~= "number" then return nil end
     local slot = button:GetID()
-    local got, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
-    if not got or type(info) ~= "table" then return nil end
+    local link
+    if C_Container.GetContainerItemLink then
+        local got, value = pcall(C_Container.GetContainerItemLink, bag, slot)
+        if got then link = value end
+    else
+        local got, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+        if got and type(info) == "table" then link = info.hyperlink end
+    end
+    if secret(link) then link = nil end
     local name = button.GetName and button:GetName()
     local icon = button.icon or button.Icon or (name and _G[name .. "IconTexture"])
-    local shown = icon and icon.GetTexture and icon:GetTexture()
-    if type(shown) == "number" and type(info.iconFileID) == "number" and not secret(shown)
-        and shown ~= info.iconFileID then
-        return nil
-    end
-    return info.hyperlink
+    local texture = icon and icon.GetTexture and icon:GetTexture()
+    if secret(texture) then texture = nil end
+    return link, texture, bag, slot
 end
 
+-- A button away from a bag frame (another character's view, a kept bank) may name a slot that holds something
+-- else: the icons then differ.
+local function sameIcon(bag, slot, texture)
+    if type(texture) ~= "number" then return true end
+    local got, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+    local file = got and type(info) == "table" and info.iconFileID
+    return type(file) ~= "number" or secret(file) or file == texture
+end
+
+-- Worked out again only when the button shows another item (a new one, a moved one, another tab) or after
+-- Forget (other gear, level or talents).
 local function paintButton(button)
-    local link = shownLink(button)
-    local said = link and M.Check(link)
+    -- (Pawn lights the game's own arrow by its weights, again with every bag change: ours are the ones chosen)
+    if button.UpgradeIcon then button.UpgradeIcon:Hide() end
+    local link, texture, bag, slot = shown(button)
+    link, texture = link or false, texture or false
+    if seenLink[button] == link and seenIcon[button] == texture then return end
+    local said = link and sameIcon(bag, slot, texture) and M.Check(link)
     local show = said and (said.pct or said.empty) and not said.level
     local arrow = arrows[button]
     if show and not arrow then
@@ -224,8 +256,8 @@ local function paintButton(button)
         arrows[button] = arrow
     end
     if arrow then arrow:SetShown(show and true or false) end
-    -- (Pawn lights the game's own arrow by its weights: ours are the ones chosen)
-    if button.UpgradeIcon then button.UpgradeIcon:Hide() end
+    -- (nil: the item cannot be read yet, asked again next time)
+    if said ~= nil then seenLink[button], seenIcon[button] = link, texture end
 end
 
 function M.Tick()
@@ -233,6 +265,7 @@ function M.Tick()
     if not select(2, M.Active()) then
         if drawn then
             for _, arrow in pairs(arrows) do arrow:Hide() end
+            wipe(seenLink)
             drawn = false
         end
         return

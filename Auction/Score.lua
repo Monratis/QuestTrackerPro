@@ -521,11 +521,15 @@ end
 function A.Engine()
     local s = A.Settings()
     local chosen = not general and s.ahEngine or s.engine
-    local list = A.Engines()
-    for _, engine in ipairs(list) do
-        if engine.id == chosen then return engine end
+    -- (no list built: the bag marks ask many times a second)
+    local first
+    for _, engine in ipairs(ENGINES) do
+        if engine.present() then
+            if engine.id == chosen then return engine end
+            first = first or engine
+        end
     end
-    return list[1]
+    return first
 end
 
 -- Is there a scoring addon to choose instead of our own weights?

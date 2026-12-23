@@ -9,6 +9,7 @@ local MINI_PIN = 12         -- UI units: a mark on the minimap
 local MIN_ZONE = 220        -- UI units: a zone shown smaller than this on the world map gets no marks
 local MAX_MAP = 800         -- marks on the world map at most
 local MINI_RANGE = 600      -- yards: givers this close are put on the minimap
+local MINI_PER_FRAME = 20   -- marks made or placed in one frame
 local MINI_MOVE = 150       -- yards walked before the minimap's set is chosen again
 
 ---------------------------------------------------------------------------
@@ -380,7 +381,9 @@ local function setupMinimap(layer)
         return f
     end
 
+    local batch = 0             -- the set being made; a newer one (or clear) ends an older one
     local function clear()
+        batch = batch + 1
         if hbd then pcall(hbd.RemoveAllMinimapIcons, hbd, REF) end
         for i = 1, used do pool[i]:Hide() end
         used = 0
@@ -459,6 +462,7 @@ local function setupMinimap(layer)
         from, fromGen = p, generation
         clear()
         local r2 = MINI_RANGE * MINI_RANGE
+        local found, away = {}, {}
         for mapID, list in pairs(byMap) do
             if continent(mapID) == p.cont then
                 for _, q in ipairs(list) do
@@ -466,23 +470,42 @@ local function setupMinimap(layer)
                         local cont, wx, wy = toWorld(q.map, q.x, q.y)
                         q.cont, q.wx, q.wy = cont or false, wx, wy
                     end
-                    if not q.noMini and q.cont == p.cont and q.wx and (q.wx - p.wx) ^ 2 + (q.wy - p.wy) ^ 2 <= r2 then
-                        local f = mark()
-                        if hbd then f:SetSize(MINI_PIN, MINI_PIN) end
-                        setMark(f, q)
-                        if hbd then
-                            pcall(hbd.AddMinimapIconMap, hbd, REF, f, q.map, q.x / 100, q.y / 100, false, false)
-                        else
-                            f:Hide()
-                            near[#near + 1] = f
+                    if not q.noMini and q.cont == p.cont and q.wx then
+                        local d = (q.wx - p.wx) ^ 2 + (q.wy - p.wy) ^ 2
+                        if d <= r2 then
+                            found[#found + 1] = q
+                            away[q] = d
                         end
                     end
                 end
             end
         end
-        nearGen = nearGen + 1
-        -- (our own placing runs only while there is a mark around to place)
-        if hbd or #near == 0 then placer:Hide() else placer:Show() end
+        -- A full quest log can ask for hundreds of marks, and making them all in one frame stops a slow computer
+        -- for a moment: the nearest first, a few more each frame.
+        table.sort(found, function(u, v) return away[u] < away[v] end)
+        local token, i = batch, 0
+        local function more()
+            if token ~= batch then return end
+            for _ = 1, MINI_PER_FRAME do
+                i = i + 1
+                local q = found[i]
+                if not q then break end
+                local f = mark()
+                if hbd then f:SetSize(MINI_PIN, MINI_PIN) end
+                setMark(f, q)
+                if hbd then
+                    pcall(hbd.AddMinimapIconMap, hbd, REF, f, q.map, q.x / 100, q.y / 100, false, false)
+                else
+                    f:Hide()
+                    near[#near + 1] = f
+                end
+            end
+            nearGen = nearGen + 1
+            -- (our own placing runs only while there is a mark around to place)
+            if hbd or #near == 0 then placer:Hide() else placer:Show() end
+            if i < #found then C_Timer.After(0, more) end
+        end
+        more()
     end
     C_Timer.NewTicker(2, function() update(false) end)
     return update

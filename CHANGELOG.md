@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.227
+
+- Performance: the upgrade arrows in bags are worked out only when something changes (another item in a slot, other gear, level or talents), and the interface's frames are no longer walked through over and over.
+- Performance: with a full quest log the minimap marks appear over a few frames (nearest first) instead of stopping the game for a moment after login.
+
 ## 1.0.0.226
 
 - Controller Forever: its auto accept and turn in stand down while ours is on.

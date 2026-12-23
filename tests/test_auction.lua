@@ -902,6 +902,26 @@ A.Marks.Forget()
 for _ = 1, 3 do A.Marks.Tick() end
 check(up.arrow and up.arrow.shown == true, "an upgrade in any bag gets the arrow")
 check(not own.arrow, "a bag addon drawing its own is left alone")
+-- the walk goes on from the last frame seen: a bag made later is found, and the old frames are not walked again
+local calls, plain = 0, _G.EnumerateFrames
+_G.EnumerateFrames = function(after) calls = calls + 1 return plain(after) end
+for _ = 1, 30 do A.Marks.Tick() end
+check(calls <= 3, "a finished walk costs next to nothing, was " .. calls)
+local late = button(1)
+chain[#chain + 1] = late
+for _ = 1, 30 do A.Marks.Tick() end
+check(late.arrow and late.arrow.shown == true, "a bag made later gets the arrow")
+-- the arrows are worked out again only when a button shows something else
+local asked, check0 = 0, A.Marks.Check
+A.Marks.Check = function(link) asked = asked + 1 return check0(link) end
+for _ = 1, 30 do A.Marks.Tick() end
+check(asked == 0, "unchanged bags are not scored again, was " .. asked)
+_G.C_Container = { GetContainerItemInfo = function() return { hyperlink = "4", iconFileID = 134 } end }
+for _ = 1, 3 do A.Marks.Tick() end
+check(asked > 0 and late.arrow.shown == false, "another item in the slot is scored at once")
+A.Marks.Check = check0
+_G.C_Container = { GetContainerItemInfo = function() return { hyperlink = "2", iconFileID = 134 } end }
+for _ = 1, 3 do A.Marks.Tick() end
 A.SetEngine("pawn")
 A.Marks.Tick()
 check(up.arrow.shown == false, "the arrow goes when Pawn scores")
