@@ -32,7 +32,7 @@ local beads = ns.Trail._beads
 local path = { { x = 0, y = 0 }, { x = 50, y = 0 }, { x = 100, y = 0 } }
 local function at(px, p)
     local got = {}
-    beads(p or path, 2, px, 0, 30, function(x) got[#got + 1] = x end)
+    beads(p or path, 2, px, 0, 30, function(x) got[#got + 1] = ("%.1f"):format(x) end) -- same text on every Lua
     return table.concat(got, ",")
 end
 check(at(0) == "100.0,70.0,40.0,10.0", "from the end, across the corner: " .. at(0))
