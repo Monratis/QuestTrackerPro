@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.226
+
+- Controller Forever: its auto accept and turn in stand down while ours is on.
+- Controller: the tracker and its route stay on screen in the Gamepad interface style (setting "Show with a controller"). `/mlib pad`, or the "use Monra panels and pop-ups" binding, takes the pad to the tracker.
+
 ## 1.0.0.225
 
 - Quest rewards show the same upgrade share as the tooltip and Who Won That; of two rewards over +300% the one that adds more is marked.

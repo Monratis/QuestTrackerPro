@@ -73,7 +73,7 @@ function C.renderBody()
             local ok, isPad = pcall(_G.MonraGamepad.IsGamepadStyle)
             return ok and isPad == true
         end)()
-    if dbError or not s.enabled or yieldingToGamepad then
+    if dbError or not s.enabled or (yieldingToGamepad and s.padShow == false) then
         C.cancelFoldAnim()
         C.clearTimerLines()
         C.armWeeklyTick(nil)

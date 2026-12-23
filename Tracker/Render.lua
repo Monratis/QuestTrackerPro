@@ -290,6 +290,8 @@ local function createFrame()
     -- Unnamed frame so WoW's layout-local.txt never reads stale cached dimensions (e.g. a 22px height) or saves it.
     C.frame = CreateFrame("Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     _G.QuestTrackerProFrame = C.frame
+    -- With a controller the tracker takes the pad when asked (/mlib pad): D-pad between its lines, A clicks, B back.
+    if ns.PadWindow then ns.PadWindow(C.frame, { beside = true, hint = false }) end
     C.frame:SetSize(C.WIDTH, C.HEADER_H)
     C.frame:SetFrameStrata("MEDIUM")
     C.frame:SetClampedToScreen(true)

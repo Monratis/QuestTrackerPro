@@ -335,6 +335,7 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
         Header(main, L.OPT_GENERAL)
         AddBool(main, "enabled", L.OPT_ENABLE, L.QT_ENABLE)
         AddBool(main, "locked", L.OPT_LOCK, L.QT_LOCK)
+        AddBool(main, "padShow", L.OPT_PAD_SHOW, L.QT_PAD_SHOW)
         if hasSlider then
             local size = register(main, "fontSize", Settings.VarType.Number, L.OPT_FONT_SIZE)
             size:SetValueChangedCallback(function()

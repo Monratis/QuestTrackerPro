@@ -287,6 +287,23 @@ function C.onTrackerEvent(self, event, arg1)
     refreshPage()
 end
 
+-- Controller Forever can accept and turn in quests by itself and knows only EllesmereUI as another addon doing
+-- that: while ours is on for either, tell it the job is taken.
+do
+    local claim = CreateFrame("Frame")
+    claim:RegisterEvent("PLAYER_LOGIN")
+    claim:SetScript("OnEvent", function()
+        local compat = _G.ControllerForever and _G.ControllerForever.Compat
+        if not (compat and compat.takenBy) then return end
+        local theirs = compat.takenBy
+        compat.takenBy = function(part)
+            local q = ns.db and ns.db.quests
+            if part == "quests" and q and (q.autoAccept or q.autoTurnIn) then return "Quest Tracker Pro" end
+            return theirs(part)
+        end
+    end)
+end
+
 -- Key binding (Bindings.xml): clicks the big quest item button.
 BINDING_HEADER_QUESTTRACKERPRO = L.TITLE
 _G["BINDING_NAME_CLICK QuestTrackerProItemNow:LeftButton"] = L.QT_BIND_USE

@@ -234,6 +234,7 @@ function ns.InitDB()
     local q = type(db.quests) == "table" and db.quests or {}
     if q.enabled == nil then q.enabled = true end
     if q.itemButton == nil then q.itemButton = true end
+    if q.padShow == nil then q.padShow = true end
     if q.itemAlert == nil then q.itemAlert = true end
     if q.hintsEverywhere == nil then q.hintsEverywhere = false end
     if q.dropRates == nil then q.dropRates = true end

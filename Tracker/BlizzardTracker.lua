@@ -133,7 +133,8 @@ local wantBlizzardMuted = false
 
 function setBlizzardMuted(on)
     wantBlizzardMuted = on and true or false
-    if on and isGamepadStyle() then on = false end
+    local q = ns.db and ns.db.quests
+    if on and q and q.padShow == false and isGamepadStyle() then on = false end
     local otf = blizzardTracker()
     if not otf then return end
     if not on and not muted then return end

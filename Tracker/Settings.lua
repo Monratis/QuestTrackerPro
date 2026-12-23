@@ -264,6 +264,7 @@ local function build(p, width)
     if not native then
     check("enabled", L.QT_ENABLE)
     check("locked", L.QT_LOCK)
+    check("padShow", L.QT_PAD_SHOW)
     check("itemButton", L.QT_ITEM_BIG)
     check("itemAlert", L.QT_ITEM_ALERT)
     check("hintsEverywhere", L.QT_HINTS)
