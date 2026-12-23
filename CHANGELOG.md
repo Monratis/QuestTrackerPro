@@ -3,6 +3,7 @@
 ## 1.0.0.228
 
 - Fixed: a bag upgrade arrow could stay missing after an item that was still loading.
+- Fixed: the arrow on a newly opened bag could be late by several seconds now and then.
 
 ## 1.0.0.227
 

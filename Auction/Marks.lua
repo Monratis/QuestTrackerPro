@@ -178,7 +178,8 @@ local buttons = setmetatable({}, { __mode = "k" })
 -- (our own table: nothing is written on the game's buttons)
 local arrows = setmetatable({}, { __mode = "k" })
 local cursor, resting, ticks, drawn = nil, 0, 0, false
-local walked, sinceFull, again = false, 0, false
+-- (the repeat walk has a place of its own: new frames are still looked for past `cursor` while it goes on)
+local walked, sinceFull, again, back = false, 0, false, nil
 
 local function isItemButton(frame)
     if frame.IsForbidden and frame:IsForbidden() then return false end
@@ -187,23 +188,32 @@ local function isItemButton(frame)
     return (frame.UpdateNewItem or frame.UpdateJunkItem or frame.UpdateExtended) ~= nil
 end
 
+-- Looks at up to `count` frames after `from`: the last one seen, and whether that was the end of the list.
+local function walk(from, count)
+    for _ = 1, count do
+        local frame = EnumerateFrames(from)
+        if not frame then return from, true end
+        from = frame
+        if isItemButton(frame) then buttons[frame] = true end
+    end
+    return from, false
+end
+
 local function look()
+    local done
     sinceFull = sinceFull + 1
     if resting > 0 then
         resting = resting - 1
-        return
+    else
+        cursor, done = walk(cursor, PER_TICK)
+        if done then resting, walked = REST, true end
     end
     if walked and sinceFull >= FULL_EVERY then
-        cursor, walked, sinceFull, again = nil, false, 0, true
+        back, sinceFull, again = nil, 0, true
     end
-    for _ = 1, again and PER_TICK_AGAIN or PER_TICK do
-        local frame = EnumerateFrames(cursor)
-        if not frame then
-            resting, walked, again = REST, true, false
-            return
-        end
-        cursor = frame
-        if isItemButton(frame) then buttons[frame] = true end
+    if again then
+        back, done = walk(back, PER_TICK_AGAIN)
+        again = not done
     end
 end
 

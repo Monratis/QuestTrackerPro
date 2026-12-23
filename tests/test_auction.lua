@@ -911,6 +911,17 @@ local late = button(1)
 chain[#chain + 1] = late
 for _ = 1, 30 do A.Marks.Tick() end
 check(late.arrow and late.arrow.shown == true, "a bag made later gets the arrow")
+-- a long repeat walk (many frames) does not hold back a bag made while it goes on
+for i = 1, 20000 do table.insert(chain, 2, { GetBagID = false }) end
+-- (ticks until the repeat walk has begun: far more calls in one tick than before)
+for _ = 1, 1400 do calls = 0 A.Marks.Tick() if calls > 100 then break end end
+calls = 0
+local during = button(1)
+chain[#chain + 1] = during
+for _ = 1, 25 do A.Marks.Tick() end
+check(calls > 1000 and calls < 10000, "the repeat walk is still under way, was " .. calls)
+check(during.arrow and during.arrow.shown == true, "a bag made during the repeat walk gets the arrow soon")
+for _ = 1, 700 do A.Marks.Tick() end
 -- the arrows are worked out again only when a button shows something else
 local asked, check0 = 0, A.Marks.Check
 A.Marks.Check = function(link) asked = asked + 1 return check0(link) end
