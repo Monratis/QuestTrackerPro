@@ -110,6 +110,15 @@ end }
 now = now + 100 -- (past the kept answer)
 local liveTrip = ns.Flight.Trip(here, goal, 7)
 check(liveTrip and liveTrip.from.id == 1 and liveTrip.to.id == 3, "points the game lists as discovered are known without the saved list")
+-- A point of the other faction next to one of ours is not ours.
+_G.C_TaxiMap = { GetTaxiNodesForMap = function(map)
+    if map ~= 1414 then return {} end
+    return { { nodeID = 1, isUndiscovered = false }, { nodeID = 2, isUndiscovered = false },
+        { nodeID = 4, isUndiscovered = false } }
+end }
+now = now + 100
+local foreign = ns.Flight.Trip(here, goal, 7)
+check(not (foreign and foreign.to.id == 3), "a live point of the other faction does not count as ours beside it")
 _G.C_TaxiMap = nil
 
 -- Riding learned: timed mounted before ever being seen on a mount.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.225
+
+- Quest rewards show the same upgrade share as the tooltip and Who Won That; of two rewards over +300% the one that adds more is marked.
+- Routes: a flight master of the other faction no longer counts as a flight point you have discovered.
+
 ## 1.0.0.224
 
 - Gear upgrades: a share over +300% now reads ">+300%" and a good item over a worthless one (spirit and intellect on a hunter) is measured against an ordinary piece of what you wear, not as +1000% of nothing.

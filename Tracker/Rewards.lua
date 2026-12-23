@@ -375,7 +375,7 @@ do
             CanDualWield and CanDualWield())
         if not delta or delta <= 0.001 then return nil end
         if base <= 0 then return nil, true end
-        return A.Percent(delta, base)
+        return A.Percent(delta, base, worn), nil, delta
     end
 
     -- { pct = Pawn's best upgrade (0.15 = 15%), empty = fills an empty slot, gq = GearQuest marks it } or nil.
@@ -394,10 +394,10 @@ do
             cache[itemID] = false
             return nil
         end
-        local pct, empty, scale, existing, by
+        local pct, empty, scale, existing, by, gain
         local engine, engineName = general(scoringEngine)
         if engine and engine ~= "pawn" then
-            pct, empty = general(scoredUpgrade, link)
+            pct, empty, gain = general(scoredUpgrade, link)
             by = engineName
         elseif PawnGetItemData and PawnIsItemAnUpgrade then
             local item = call(PawnGetItemData, link)
@@ -422,7 +422,7 @@ do
         local gqUp = gqKnown and call(ind.IsUpgradeItem, ind, itemID) == true or false
         local needsTrain = trainSubClass ~= nil
         u = (pct or empty or gqUp) and { pct = pct, empty = empty, gq = gqUp, gqKnown = gqKnown and true or false,
-            scale = scale, existing = existing, link = link, by = by,
+            scale = scale, existing = existing, link = link, by = by, gain = gain,
             needsTrain = needsTrain, trainSubClass = trainSubClass, trainSkill = trainSkill } or false
         cache[itemID] = u
         return u or nil
@@ -436,7 +436,8 @@ do
     function C.upgradeScore(u)
         if not u then return 0 end
         if u.empty then return 10 end
-        return u.pct or 0.01
+        -- (the share is capped: of two rewards at the cap the one that adds more wins)
+        return (u.pct or 0.01) + math.min(u.gain or 0, 1e5) * 1e-9
     end
 
     -- "+23%" with Pawn's green arrow in front (plain: without it), and GearQuest's badge when it recommends it.
@@ -524,7 +525,12 @@ do
             local u = C.upgrade(r.itemID)
             if u then
                 local s, bs = C.upgradeScore(u), C.upgradeScore(best)
-                if s > bs or (s == bs and best and best.needsTrain and not u.needsTrain) then
+                local take = s > bs
+                -- of two about equal ones, the one that needs no training first (the gain only breaks what is left)
+                if best and math.abs(s - bs) < 0.001 and (not best.needsTrain) ~= (not u.needsTrain) then
+                    take = not u.needsTrain
+                end
+                if take then
                     best, bestR = u, r
                 end
             end

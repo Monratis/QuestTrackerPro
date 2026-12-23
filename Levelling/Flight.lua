@@ -55,14 +55,14 @@ local function refresh()
     for _, s in ipairs(type(saved) == "table" and saved or {}) do list[#list + 1] = s end
     for id in pairs(seen) do
         local n = ns.FlightNodes[id]
-        if n then list[#list + 1] = { nodeID = id, cont = n[1], wx = n[2], wy = n[3], name = n[5] } end
+        if n then list[#list + 1] = { nodeID = id, cont = n[1], wx = n[2], wy = n[3], name = n[5], live = true } end
     end
     for _, s in ipairs(list) do
         local best
         local direct = s.nodeID and ns.FlightNodes[s.nodeID]
         if direct and direct[1] == s.cont and (direct[4] == side or direct[4] == 3) then
             best = s.nodeID
-        else
+        elseif not s.live then -- (a live node of the other faction must not turn into ours next to it)
             local bestD
             for id, n in pairs(ns.FlightNodes) do
                 if n[1] == s.cont and (n[4] == side or n[4] == 3) then
