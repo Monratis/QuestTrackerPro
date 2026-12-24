@@ -749,13 +749,14 @@ local function finish(job, pts)
 end
 
 local function tick()
-    deadline = debugprofilestop() + ((InCombatLockdown and InCombatLockdown()) and COMBAT_BUDGET or BUDGET)
+    local start, fight = debugprofilestop(), InCombatLockdown and InCombatLockdown()
     while true do
         local job = queue[1]
         if not job then
             runner:SetScript("OnUpdate", nil)
             return
         end
+        deadline = start + ((fight or job.calm) and COMBAT_BUDGET or BUDGET)
         local before = not job.co and failed[place(job)]
         if job.live and not job.live() or before and seconds() - before < FAILED_FOR then
             trim()
@@ -797,14 +798,19 @@ end
 
 local measured
 -- done(points) later: the way from (x, y) to (tx, ty) on continent cont, nil when the mesh has none.
-function Mesh.Path(cont, x, y, tx, ty, done, live)
+function Mesh.Path(cont, x, y, tx, ty, done, live, calm)
     -- (which level the player stands on, when the place has several: the game's indoors flag and the caves say)
     local level
     if IsIndoors and ns.Caves and ns.Caves.IsPlayerAt and ns.Caves.IsPlayerAt(x, y) then
         local ok, cave = pcall(ns.Caves.PlayerIn, cont, x, y)
         if ok then level = cave and "down" or (not IsIndoors() and "up" or nil) end
     end
-    queue[#queue + 1] = { cont = cont, x = x, y = y, tx = tx, ty = ty, done = done, live = live, level = level }
+    -- (calm: nobody waits for it - behind the waited ones, at the fight's share of a frame)
+    local at = #queue + 1
+    -- (never before one already started: a search stopped half way through reading a tile must finish first)
+    while not calm and queue[at - 1] and queue[at - 1].calm and not queue[at - 1].co do at = at - 1 end
+    table.insert(queue, at, { cont = cont, x = x, y = y, tx = tx, ty = ty, done = done, live = live, level = level,
+        calm = calm })
     measured = measured or (ns.Measured and ns.Measured("mesh search", tick) or tick)
     if not runner then runner = CreateFrame("Frame") end
     runner:SetScript("OnUpdate", measured)

@@ -12,7 +12,7 @@ end
 
 -- The defaults of InitDB (Core.lua), for the panel's "Defaults" button.
 local DEFAULTS = {
-    enabled = true, locked = false, fontSize = 13, theme = "auto",
+    enabled = true, locked = false, padShow = true, easyTankShare = true, fontSize = 13, theme = "auto",
     turnInAdvice = true, paceFooter = true, routeOrder = true, routePickups = true, hearthHint = true, flightReminder = true, whereNext = true, realPaths = true, routeMap = true, routeMapMinimap = true, waypointArrow = true, arrowRoute = true, arrowSound = false, arrowTracks = false, arrowAttached = true, arrowPanelOpen = false, routeTrail = true, reminders = true, bagsFullReminder = true, bagsFullThreshold = 6, mapAreas = true, dungeonEntrances = true, objectiveMap = true, objectiveMapMinimap = true,
     gatherNodes = true, gatherMinimap = true, gatherWorldMap = true, gatherOnlyCan = false,
     gatherMastercraft = true, gatherGatherMate = true,
@@ -21,8 +21,8 @@ local DEFAULTS = {
     autoRepair = true, autoSellJunk = true,
     questGivers = true, questGiversMinimap = true, questGiversLow = false, questGiversRepeat = true,
     questGiversProf = true, escortAlert = true, rareAlert = true,
-    autoAccept = true, autoTurnIn = true, autoAbandonGrey = true, autoShareDungeon = true, autoShareZone = true,
-    partyProgress = true, partyTogether = true, partyMap = true, partyMapMinimap = true, announceProgress = true, questTooltips = true, questLinks = true,
+    autoAccept = true, autoTurnIn = true, autoAbandonGrey = false, autoShareDungeon = true, autoShareZone = true,
+    partyProgress = true, partyTogether = true, partyMap = true, partyMapMinimap = true, announceProgress = false, questTooltips = true, questLinks = true,
     linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true, questMarker = "square", lootReminder = true,
     lootReminderParty = true, weeklyHideDone = true, ahUpgrades = true, upgradeWindow = true, scoreMarks = true, ahScanOwn = true, trainerList = true, trainerAnnounce = true, spellBookPanel = true, talentPlan = true, talentAutoLearn = true, levelUpScreen = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
 }
@@ -76,6 +76,7 @@ local function buildSectionsWindow()
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     tinsert(UISpecialFrames, "QuestTrackerProSectionsFrame")
+    if MonraScale then MonraScale.Register(f, { fit = true }) end
     if ns.PadWindow then ns.PadWindow(f) end
     if f.TitleText then f.TitleText:SetText(L.SEC_TITLE) end
 
@@ -263,7 +264,9 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
         local function AddButton(category, name, text, onClick, tooltip)
             local layout = Layout(category)
             if layout and CreateSettingsButtonInitializer then
-                layout:AddInitializer(CreateSettingsButtonInitializer(name, text, onClick, tooltip, true))
+                local row = CreateSettingsButtonInitializer(name, text, onClick, tooltip, true)
+                layout:AddInitializer(row)
+                return row
             end
         end
 
@@ -280,14 +283,14 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
         -- an older library) each keeps its own page: `page` puts it on one that is already there.
         local modular = api and api.CreateModuleInitializer
         local modules
-        local function Module(name, key, page)
+        local function Module(name, key, page, plain)
             if not modular then
                 if not page then return Page(name) end
                 if page ~= main then Header(page, name) end
                 return page
             end
             modules = modules or Page(L.OPT_PAGE_MODULES)
-            Layout(modules):AddInitializer(api.CreateModuleInitializer(name, nil, "qtp." .. key))
+            Layout(modules):AddInitializer(api.CreateModuleInitializer(name, nil, "qtp." .. key, plain))
             return modules
         end
 
@@ -385,9 +388,6 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
         AddButton(main, L.OPT_CLEAN, L.OPT_CLEAN_BTN, function()
             if ns.QT_OpenCleanup then ns.QT_OpenCleanup() end
         end, L.QC_OPEN)
-        AddButton(main, L.OPT_SHARED, L.OPT_SHARED_BTN, function()
-            if ns.Conflicts and ns.Conflicts.Open then ns.Conflicts.Open() end
-        end, L.CF_OPEN)
         AddButton(main, L.SU_TITLE, L.OPT_OPEN, function()
             if ns.ShowSetup then ns.ShowSetup() end
         end, L.OPT_SETUP_TIP)
@@ -413,13 +413,14 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
                 init:SetParentInitializer(bagsFull, function() return S().bagsFullReminder and true or false end)
             end
         end
-        AddBool(tracker, "mapAreas", L.OPT_MAP_AREAS, L.QT_MAP_AREAS)
+        AddBool(tracker, "wwtIntegration", L.OPT_WWT, L.QT_WWT_OPT)
         AddButton(tracker, L.OPT_SECTIONS, L.OPT_OPEN, function() ns.OpenSectionsWindow() end, L.OPT_SECTIONS_TIP)
 
         -- ===== Quest items =====
                 local way = Module(L.MOD_ARROW, "arrow", tracker)
-        AddBool(way, "routeOrder", L.OPT_ROUTE, L.QT_ROUTE_OPT)
-        AddBool(way, "routePickups", L.OPT_PICKUP, L.QT_PICKUP_OPT)
+        local route = AddBool(way, "routeOrder", L.OPT_ROUTE, L.QT_ROUTE_OPT)
+        AddSub(way, route, "routeOrder", "routePickups", L.OPT_PICKUP, L.QT_PICKUP_OPT)
+        AddSub(way, route, "routeOrder", "routeMap", L.OPT_ROUTE_MAP, L.QT_ROUTE_MAP)
         AddBool(way, "realPaths", L.OPT_REAL_PATHS, L.QT_REAL_PATHS)
         local arrow = AddShown(way, "waypointArrow", "arrow", L.OPT_ARROW, L.QT_ARROW)
         AddSub(way, arrow, "waypointArrow", "routeTrail", L.OPT_ROUTE_TRAIL, L.QT_ROUTE_TRAIL)
@@ -456,23 +457,28 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
         -- ===== Map and minimap: quests to take =====
         local map = Module(L.OPT_PAGE_MAP, "map")
         local objectives = AddBool(map, "objectiveMap", L.OPT_OBJ_MAP, L.QT_OBJ_MAP)
-        local routeMap = AddBool(map, "routeMap", L.OPT_ROUTE_MAP, L.QT_ROUTE_MAP)
+        AddBool(map, "mapAreas", L.OPT_MAP_AREAS, L.QT_MAP_AREAS)
         local givers = AddBool(map, "questGivers", L.OPT_GIVERS, L.QT_GIVERS .. "\n\n" .. L.OPT_GIVERS_LEGEND)
         AddSub(map, givers, "questGivers", "questGiversMinimap", L.OPT_GIVERS_MINIMAP, L.QT_GIVERS_MINIMAP)
         AddSub(map, givers, "questGivers", "questGiversRepeat", L.OPT_GIVERS_REPEAT, L.QT_GIVERS_REPEAT)
         AddSub(map, givers, "questGivers", "questGiversProf", L.OPT_GIVERS_PROF, L.QT_GIVERS_PROF)
         AddSub(map, givers, "questGivers", "questGiversLow", L.OPT_GIVERS_LOW, L.QT_GIVERS_LOW)
         AddBool(map, "dungeonEntrances", L.OPT_DUNGEONS_MAP, L.QT_DUNGEONS_MAP)
-        AddBool(map, "escortAlert", L.OPT_ESCORT, L.QT_ESCORT_OPT)
-        AddBool(map, "rareAlert", L.OPT_RARE, L.QT_RARE_OPT)
-        AddBool(map, "plateIcons", L.OPT_PLATE_ICONS, L.QT_PLATE_ICONS_OPT)
+        -- ===== Gathering =====
+        AddBool(map, "gatherNodes", L.OPT_GATHER, L.QT_GATHER)
+
+        -- ===== Alerts and nameplates =====
+        local alerts = Module(L.MOD_ALERTS, "alerts", map)
+        AddBool(alerts, "escortAlert", L.OPT_ESCORT, L.QT_ESCORT_OPT)
+        AddBool(alerts, "rareAlert", L.OPT_RARE, L.QT_RARE_OPT)
+        AddBool(alerts, "plateIcons", L.OPT_PLATE_ICONS, L.QT_PLATE_ICONS_OPT)
         do
-            local marker = register(map, "questMarker", Settings.VarType.String, L.OPT_QUEST_MARKER)
+            local marker = register(alerts, "questMarker", Settings.VarType.String, L.OPT_QUEST_MARKER)
             marker:SetValueChangedCallback(function()
                 if ns.PlateIcons_Refresh then ns.PlateIcons_Refresh() end
             end)
-            local row = AddPicture(map, marker, function() return ns.PanelPictures.Marker() end, L.QT_QUEST_MARKER_OPT)
-                or Settings.CreateDropdown(map, marker, function()
+            local row = AddPicture(alerts, marker, function() return ns.PanelPictures.Marker() end, L.QT_QUEST_MARKER_OPT)
+                or Settings.CreateDropdown(alerts, marker, function()
                 local container = Settings.CreateControlTextContainer()
                 container:Add("square", "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_6:0|t " .. L.OPT_MARKER_SQUARE)
                 container:Add("star", "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:0|t " .. L.OPT_MARKER_STAR)
@@ -481,11 +487,8 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
             end, L.QT_QUEST_MARKER_OPT)
             if modular then row.offValue = "off" end -- the module's switch turns it off too
         end
-        AddBool(map, "lootReminder", L.OPT_LOOT_REMIND, L.QT_LOOT_REMIND_OPT)
-
-        -- ===== Gathering =====
-        local herbs = Module(L.MOD_GATHER, "gather", map)
-        AddBool(herbs, "gatherNodes", L.OPT_GATHER, L.QT_GATHER)
+        AddBool(alerts, "lootReminder", L.OPT_LOOT_REMIND, L.QT_LOOT_REMIND_OPT)
+        if _G.Plater then AddBool(alerts, "plater", L.OPT_PLATER, L.QT_PLATER_OPT) end
 
         -- ===== Quests on autopilot =====
         local auto = Module(L.SU_AUTO_TITLE, "auto")
@@ -564,21 +567,23 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
         end)
 
         -- ===== EasyTank =====
-        local et = Module(L.OPT_PAGE_EASYTANK, "easytank")
+        local et = Module(L.OPT_PAGE_EASYTANK, "easytank", nil, true) -- its own switch is the first line
         local etOn = AddBool(et, "easyTank", L.OPT_ET_ENABLE, L.OPT_ET_ENABLE_TIP)
         AddSub(et, etOn, "easyTank", "easyTankGPS", L.OPT_ET_GPS, L.OPT_ET_GPS_TIP)
         AddSub(et, etOn, "easyTank", "easyTankOpenMap", L.OPT_ET_OPENMAP, L.OPT_ET_OPENMAP_TIP)
-        AddButton(et, L.OPT_ET_TOGGLE, L.OPT_ET_TOGGLE_BTN, function()
+        AddSub(et, etOn, "easyTank", "easyTankShare", L.OPT_ET_SHARE, L.OPT_ET_SHARE_TIP)
+        -- only where there is a window to show: elsewhere the same call would switch Dungeon Map off
+        local toggle = AddButton(et, L.OPT_ET_TOGGLE, L.OPT_ET_TOGGLE_BTN, function()
             if ns.EasyTank and ns.EasyTank.ToggleGPS then ns.EasyTank.ToggleGPS() end
         end, L.OPT_ET_TOGGLE_TIP)
+        if toggle and modular then
+            toggle:SetParentInitializer(etOn, function()
+                return ns.EasyTank and ns.EasyTank.HasWindow and ns.EasyTank.HasWindow() or false
+            end)
+        end
         AddButton(et, L.OPT_ET_RESET_POS, L.QT_RESET, function()
             if ns.EasyTank and ns.EasyTank.ResetPosition then ns.EasyTank.ResetPosition() end
         end, L.OPT_ET_RESET_POS_TIP)
-
-        -- ===== Other addons =====
-        local addons = Module(L.SU_ADDONS_TITLE, "addons")
-        AddBool(addons, "wwtIntegration", L.OPT_WWT, L.QT_WWT_OPT)
-        AddBool(addons, "plater", L.OPT_PLATER, L.QT_PLATER_OPT)
 
         if not api and ns.RegisterIntegrations then ns.RegisterIntegrations(main) end
         Settings.RegisterAddOnCategory(main)

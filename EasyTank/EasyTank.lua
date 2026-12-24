@@ -1652,6 +1652,7 @@ local function showExportDialog(text)
         f:SetScript("OnDragStart", f.StartMoving)
         f:SetScript("OnDragStop", f.StopMovingOrSizing)
         tinsert(UISpecialFrames, "QuestTrackerProEasyTankExport")
+        if MonraScale then MonraScale.Register(f, { fit = true }) end
         if ns.PadWindow then ns.PadWindow(f) end
         if f.TitleText then f.TitleText:SetText("Dungeon Map Route Export (Lua)") end
 
@@ -1718,6 +1719,7 @@ local function buildEditorToolbar()
     if ns.PadWindow then ns.PadWindow(f, { beside = true, hint = false }) end
     f:SetSize(458, 70)
     f:SetPoint("TOP", UIParent, "TOP", 0, -40)
+    if MonraScale then MonraScale.Register(f, { fit = true }) end
     f:SetFrameStrata("FULLSCREEN_DIALOG")
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -2119,7 +2121,7 @@ local function fitWindow()
     if not (f and f.banner and f.port) or f.sizing then return end
     local w = f:GetWidth() or DEFAULT_W
     local chrome = 2 + HEADER_H + (f.wingBar:IsShown() and WINGS_H or 0) + 2 + (f.cardH or CARD_H) + 4 + 4 + FOOT_H + 4
-    local maxH = (UIParent:GetHeight() or 768) * 0.92
+    local maxH = (UIParent:GetHeight() or 768) * 0.92 / (f.GetScale and f:GetScale() or 1)
     local h = math.floor(math.min(maxH, chrome + (w - 12) * PIC_H / PIC_W) + 0.5)
     if math.abs((f:GetHeight() or 0) - h) < 1 then return end
     -- Grow and shrink downwards: the header stays where you put it.
@@ -2128,7 +2130,10 @@ local function fitWindow()
     if type(point) == "string" and not point:find("^TOP") and left and top then
         f:ClearAllPoints()
         f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
-        if S().easyTankPos then S().easyTankPos = { point = "TOPLEFT", relPoint = "BOTTOMLEFT", x = left, y = top } end
+        local k = f.GetScale and MonraScale and MonraScale.FactorOf(f) or 1
+        if S().easyTankPos then
+            S().easyTankPos = { point = "TOPLEFT", relPoint = "BOTTOMLEFT", x = left * k, y = top * k }
+        end
     end
     f:SetHeight(h)
 end
@@ -2448,10 +2453,11 @@ local function placeDefault(f)
     if left then
         left = left * tracker:GetEffectiveScale() / UIParent:GetEffectiveScale()
     end
+    local k = f.GetScale and f:GetScale() or 1
     if left and left > UIParent:GetWidth() / 2 then
-        f:SetPoint("TOPRIGHT", UIParent, "TOPLEFT", left - 12, -110)
+        f:SetPoint("TOPRIGHT", UIParent, "TOPLEFT", (left - 12) / k, -110 / k)
     else
-        f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -260, -110)
+        f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -260 / k, -110 / k)
     end
 end
 
@@ -2480,15 +2486,19 @@ local function buildGPSFrame()
         edgeSize = 1,
         insets = { left = 1, right = 1, top = 1, bottom = 1 },
     })
-    local pos = type(s.easyTankPos) == "table" and s.easyTankPos
-    if pos and pos.point then
-        f:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
-    else
-        placeDefault(f)
+    local function place()
+        local pos = type(S().easyTankPos) == "table" and S().easyTankPos
+        if not (pos and pos.point) then return placeDefault(f) end
+        local x, y = pos.x or 0, pos.y or 0
+        if MonraScale then x, y = MonraScale.FromSaved(f, x, y) end
+        f:ClearAllPoints()
+        f:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, x, y)
     end
+    place()
     f:SetScript("OnShow", function(self)
         if self.Raise then self:Raise() end
     end)
+    if MonraScale then MonraScale.Register(f, { place = place }) end
 
     local hdr = CreateFrame("Frame", nil, f)
     hdr:SetPoint("TOPLEFT", 2, -2)
@@ -2502,6 +2512,7 @@ local function buildGPSFrame()
     hdr:SetScript("OnDragStop", function()
         f:StopMovingOrSizing()
         local p, _, rp, x, y = f:GetPoint(1)
+        if MonraScale then x, y = MonraScale.ToSaved(f, x, y) end
         S().easyTankPos = { point = p, relPoint = rp, x = x, y = y }
     end)
     f.header = hdr
@@ -3104,6 +3115,11 @@ function ET.BossMap(npcID, name)
         mode = mode, files = files, texRight = f.texRight, texBottom = f.texBottom, picW = PIC_W, picH = PIC_H,
         credit = mode == "fan" and FAN_CREDIT or nil,
     }
+end
+
+-- whether there is a GPS window to show or hide here
+function ET.HasWindow()
+    return S().easyTank and hereID and gpsFrame and true or false
 end
 
 function ET.ToggleGPS()

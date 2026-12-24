@@ -1680,10 +1680,19 @@ function openCleanup()
         f:SetScript("OnDragStop", function(self)
             self:StopMovingOrSizing()
             local point, _, relativePoint, x, y = self:GetPoint()
+            if MonraScale then x, y = MonraScale.ToSaved(self, x, y) end
             settings().cleanPos = { point, relativePoint, x, y }
         end)
-        local pos = settings().cleanPos
-        if pos then f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else f:SetPoint("CENTER") end
+        local function place()
+            local pos = settings().cleanPos
+            f:ClearAllPoints()
+            if not pos then return f:SetPoint("CENTER") end
+            local x, y = pos[3], pos[4]
+            if MonraScale then x, y = MonraScale.FromSaved(f, x, y) end
+            f:SetPoint(pos[1], UIParent, pos[2], x, y)
+        end
+        place()
+        if MonraScale then MonraScale.Register(f, { fit = true, place = place }) end
         tinsert(UISpecialFrames, "QuestTrackerProCleanupFrame")
         if ns.PadWindow then
             ns.PadWindow(f, { onTab = function()

@@ -133,9 +133,19 @@ local function same(a, b)
 end
 Walk._enclosureOf = enclosureOf
 
+-- Whether one walk answers both ways between a and b. Not with a cave at an end: it is entered by the entrance
+-- nearest where one starts in one direction, nearest the other end in the other.
+function Walk.BothWays(a, b)
+    local ea, eb = enclosureOf(a, b), enclosureOf(b, a)
+    return not (ea and ea.cave or eb and eb.cave)
+end
+
 -- Nav.Costs with the cities and caves inside: done(yards) for (x, y) on `cont` to each of `targets`.
 -- player: (x, y) is where the player stands.
-local function costs(nav, cont, x, y, targets, done, live, player, urgent)
+-- upto = { idx = { [i] = true }, min = yards }: only those targets (and every walk up to min) are wanted for sure;
+-- another target farther than that may answer false. done(yards, reach, raw): every walk up to reach yards is known;
+-- raw[i] is the walk as far as the search took it (without the way inside a city or a cave at the target).
+local function costs(nav, cont, x, y, targets, done, live, player, urgent, upto)
     local here = { cont = cont, x = x, y = y }
     local hc = enclosureOf(here, nil, player)
     local function inside(c, p)
@@ -164,16 +174,39 @@ local function costs(nav, cont, x, y, targets, done, live, player, urgent)
             plan[i] = { k = k, add = (tc and inside(tc, t) or 0) + (hc and inside(hc, here) or 0) }
         end
     end
+    -- (the way out of the player's own city or cave is added to every searched walk)
+    local out0 = hc and inside(hc, here) or 0
     local function finish(res)
         if not res and #list > 0 then return done(nil) end
-        local out = {}
-        for i, pl in ipairs(plan) do out[i] = pl.yards or (res[pl.k] + pl.add) end
-        done(out)
+        local out, raw = {}, {}
+        for i, pl in ipairs(plan) do
+            if pl.yards then
+                out[i] = pl.yards
+            elseif res[pl.k] == false then
+                out[i] = false
+            else
+                out[i], raw[i] = res[pl.k] + pl.add, res[pl.k] + out0
+            end
+        end
+        done(out, res and res.reach and res.reach + out0, raw)
     end
     if #list == 0 then return finish(nil) end
+    local wanted
+    if upto then
+        wanted = { idx = {}, min = upto.min and upto.min - out0 }
+        for i in pairs(upto.idx) do
+            local pl = plan[i]
+            if pl.k then
+                wanted.idx[pl.k] = true
+            else
+                wanted.min = math.max(wanted.min or 0, pl.yards - out0)
+            end
+        end
+        if not next(wanted.idx) and not wanted.min then wanted = nil end
+    end
     local fx, fy = x, y
     if hc then fx, fy = hc.entrance.x, hc.entrance.y end
-    nav.Costs(cont, fx, fy, list, finish, live, urgent)
+    nav.Costs(cont, fx, fy, list, finish, live, urgent, wanted)
 end
 
 local MESH_REACH = 1200  -- yards straight up to which the mesh finds the whole drawn way
@@ -195,17 +228,17 @@ local function ahead(pts, yards)
 end
 
 -- A walk on a mesa's top (Thunder Bluff: over its bridges), on the mesh: fn(points), nil when it has none.
-local function onTop(from, x, y, tx, ty, fn, live)
+local function onTop(from, x, y, tx, ty, fn, live, calm)
     local Mesh = ns.Mesh
     if not (Mesh and Mesh.Has(from.cont)) then return fn(nil) end
-    Mesh.Path(from.cont, x, y, tx, ty, fn, live)
+    Mesh.Path(from.cont, x, y, tx, ty, fn, live, calm)
 end
 
 -- The walk from `from` to `to` (same continent) as world points, for the arrow: done(points, yards), nil when
 -- given up. Through a city's entrance when either end is inside one; the straight line with no graph - such a guess
 -- is marked points.straight (no way to draw on the maps, Trail.lua). early(points): the graph's way at once, when
--- the mesh is still to shape it (done follows with the final one).
-function Walk.Path(from, to, done, live, early)
+-- the mesh is still to shape it (done follows with the final one). calm: nobody waits for it (Nav.Path).
+function Walk.Path(from, to, done, live, early, calm)
     local nav = Walk.Api(from.cont)
     local fc, tc = enclosureOf(from, to, true), enclosureOf(to, from)
     local a = fc and fc.entrance or from
@@ -240,7 +273,7 @@ function Walk.Path(from, to, done, live, early)
                     out[#out].cave = last.cave
                 end
                 done(out, yards)
-            end, live)
+            end, live, calm)
         end
         if not fTop then return down() end
         onTop(from, from.x, from.y, fTop.x, fTop.y, function(m)
@@ -255,7 +288,7 @@ function Walk.Path(from, to, done, live, early)
                 out = shaped
             end
             down()
-        end, live)
+        end, live, calm)
     end
     local function known()
         if same(fc, tc) then
@@ -265,7 +298,7 @@ function Walk.Path(from, to, done, live, early)
         if not (nav and nav.Path) then
             return finish({ { x = a.x, y = a.y }, { x = b.x, y = b.y }, straight = true })
         end
-        nav.Path(from.cont, a.x, a.y, b.x, b.y, finish, live)
+        nav.Path(from.cont, a.x, a.y, b.x, b.y, finish, live, calm)
     end
     local Mesh = ns.Mesh
     if not (nav and nav.Path and Mesh and Mesh.Has(from.cont)) then return known() end
@@ -276,7 +309,7 @@ function Walk.Path(from, to, done, live, early)
     if (mesa or (fc or tc) and not (fc and fc.cave) and not (tc and tc.cave)) and distance(from, to) <= MESH_REACH then
         return Mesh.Path(from.cont, from.x, from.y, to.x, to.y, function(pts)
             if pts then done(pts) else known() end
-        end, live)
+        end, live, calm)
     end
     if same(fc, tc) then return known() end
     -- (the graph answers in moments, the mesh may take long, longest when it finds nothing: the graph's way is shown
@@ -303,22 +336,22 @@ function Walk.Path(from, to, done, live, early)
                 end
                     for i = cut + 1, #coarse do joined[#joined + 1] = coarse[i] end
                     finish(joined, yards, refined)
-                end, live)
-            end, live)
+                end, live, calm)
+            end, live, calm)
         end
         if distance(a, b) > MESH_REACH then return long() end
         -- (near as the crow flies can still be far round a canyon: then the graph's way, without running the mesh again)
         Mesh.Path(from.cont, a.x, a.y, b.x, b.y, function(pts)
             if pts then return finish(pts) end
             long(true)
-        end, live)
+        end, live, calm)
     end
     if not early or fc or tc then return shape() end
     nav.Path(from.cont, a.x, a.y, b.x, b.y, function(coarse)
         -- (two points are a guess or a hop across one spot: not worth showing before the mesh)
         if coarse and #coarse > 2 and (not live or live()) then early(coarse) end
         shape()
-    end, live)
+    end, live, calm)
 end
 
 -- The walks from place `from` to each of `targets` that are not known yet; done(ok) once they are. live(): still
@@ -472,7 +505,7 @@ end
 -- from `here` are kept per 500-yard cell of it; walks from the docks are kept like any other (Walk.Get).
 -- The Hearthstone and teleports (Hearth.lua) are taken too, from where the player stands, each counted as its
 -- `cost` seconds; useLong: the ones with a long cooldown as well. A plan then starts with { teleport = way }.
-local times, timesCell, timesAsking = {}, nil, {}
+local times, timesCell, timesAsking, timesFar, timesReach = {}, nil, {}, {}, {}
 local readySoon = {}
 -- Decode continent `cont` a moment later, out of combat, then call cb (once per continent at a time).
 local preloading = {}
@@ -559,6 +592,7 @@ end
 function Walk.SecondsMany(here, targets, onReady, useLong, urgent)
     local out = {}
     if not (here and here.cont) then return out end
+    if #targets == 0 then return out, {} end -- (nothing asked: no search from any dock)
     local nav = Walk.Api(here.cont)
     if not nav then
         for i, t in ipairs(targets) do
@@ -569,9 +603,9 @@ function Walk.SecondsMany(here, targets, onReady, useLong, urgent)
     local inCity = enclosureOf(here, nil, true)
     local cell = here.cont .. ":" .. floor(here.x / 500) .. ":" .. floor(here.y / 500) .. (inCity and inCity.area or "")
     if timesCell ~= cell then
-        times, timesCell, timesAsking = {}, cell, {}
+        times, timesCell, timesAsking, timesFar, timesReach = {}, cell, {}, {}, {}
     end
-    local tab, asking = times, timesAsking
+    local tab, asking, far, reach = times, timesAsking, timesFar, timesReach
     local legs, docks, dockConts = trips()
     local ways = jumps(useLong)
     local sp = speed()
@@ -623,12 +657,28 @@ function Walk.SecondsMany(here, targets, onReady, useLong, urgent)
         end
         if C_Timer and C_Timer.After then C_Timer.After(0.3, fire) else fire() end
     end
-    -- From here: to the targets and the docks on this continent (one search).
+    -- From here: to the targets and the docks on this continent (one search). A dock farther on foot than every
+    -- target cannot give a quicker trip, so the search stops at the targets (far[k]: the dock is farther than that
+    -- many yards). Only when all targets are on this continent: else any dock may be the way.
+    local isTarget, allHere, known = {}, true, 0 -- known: the farthest target walk known; nil when one is not
+    for _, t in ipairs(targets) do
+        if t.cont ~= here.cont then
+            allHere = false
+        else
+            local k = key(t)
+            isTarget[k] = true
+            if not tab[k] then
+                known = nil
+            elseif known then
+                known = math.max(known, reach[k] or tab[k])
+            end
+        end
+    end
     local missing = {}
     local function fromHere(p)
         local k = key(p)
         local v = tab[k]
-        if v == nil then
+        if v == nil and not (allHere and known and not isTarget[k] and far[k] and far[k] >= known - 1) then
             waiting = true
             if not asking[k] then
                 asking[k] = true
@@ -656,7 +706,8 @@ function Walk.SecondsMany(here, targets, onReady, useLong, urgent)
                 list, needSeen[a] = {}, {}
                 need[a] = list
             end
-            if not needSeen[a][b] then
+            -- (not when the way back is asked for already: one search answers both)
+            if not needSeen[a][b] and not (needSeen[b] and needSeen[b][a] and Walk.BothWays(a, b)) then
                 needSeen[a][b] = true
                 list[#list + 1] = b
             end
@@ -752,14 +803,29 @@ function Walk.SecondsMany(here, targets, onReady, useLong, urgent)
     -- (a time found while other walks are still on their way can only get shorter: it stands meanwhile, and
     -- onReady says when more is known)
     if #missing > 0 then
-        costs(nav, here.cont, here.x, here.y, missing, function(res)
+        local upto
+        if allHere then
+            upto = { idx = {}, min = nil }
+            for i, p in ipairs(missing) do
+                if isTarget[key(p)] then upto.idx[i] = true end
+            end
+            for k in pairs(isTarget) do
+                if tab[k] then upto.min = math.max(upto.min or 0, reach[k] or tab[k]) end
+            end
+        end
+        costs(nav, here.cont, here.x, here.y, missing, function(res, bound, raw)
             if times ~= tab then return end
             for i, p in ipairs(missing) do
-                asking[key(p)] = nil
-                if res then tab[key(p)] = res[i] end
+                local k = key(p)
+                asking[k] = nil
+                if res and res[i] == false then
+                    far[k] = math.max(far[k] or 0, bound)
+                elseif res then
+                    tab[k], reach[k] = res[i], raw and raw[i]
+                end
             end
             if res then ready() end
-        end, function() return times == tab end, true, urgent)
+        end, function() return times == tab end, true, urgent, upto)
     end
     for from, list in pairs(need) do
         Walk.Need(from, list, function(ok, fresh)
@@ -797,7 +863,7 @@ end
 
 -- The option changed: nothing kept stays.
 function Walk.Reset()
-    kept, keptCount, times, timesCell, timesAsking, asking = {}, 0, {}, nil, {}, {}
+    kept, keptCount, times, timesCell, timesAsking, timesFar, timesReach, asking = {}, 0, {}, nil, {}, {}, {}, {}
     for _, c in ipairs(CITIES) do c.box = nil end
 end
 

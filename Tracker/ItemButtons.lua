@@ -241,7 +241,9 @@ function placeBig()
     local pos = settings().itemPos
     C.big:ClearAllPoints()
     if pos then
-        C.big:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+        local x, y = pos[3], pos[4]
+        if MonraScale then x, y = MonraScale.FromSaved(C.big, x, y) end
+        C.big:SetPoint(pos[1], UIParent, pos[2], x, y)
     else
         C.big:SetPoint("CENTER", UIParent, "CENTER", 0, -190)
     end
@@ -268,9 +270,11 @@ function makeBig()
         if InCombatLockdown() then return end
         self:StopMovingOrSizing()
         local point, _, relativePoint, x, y = self:GetPoint()
+        if MonraScale then x, y = MonraScale.ToSaved(self, x, y) end
         settings().itemPos = { point, relativePoint, x, y }
     end)
     placeBig()
+    if MonraScale then MonraScale.Register(C.big, { place = placeBig }) end
 end
 
 function C.skinItemButtons()
@@ -309,6 +313,11 @@ function C.placeUseTab(t)
     t:SetAlpha(ease)
     local b = t.btn
     if InCombatLockdown() then return end
+    -- (the tab and its button stand on UIParent: they take the tracker's size)
+    if MonraScale and C.frame.GetScale then
+        t:SetScale(C.frame:GetScale())
+        b:SetScale(C.frame:GetScale())
+    end
     if p < 1 then
         if b:IsShown() then b:Hide() end
         return
@@ -626,10 +635,11 @@ function syncItems(moveOnly)
     local n = 0
     if C.frame and C.frame:IsShown() and C.scroll:IsShown() then
         local top, bottom = C.scroll:GetTop(), C.scroll:GetBottom()
+        local shared = MonraScale and C.frame.GetScale and C.frame:GetScale() or 1
         for _, w in ipairs(wants) do
             local l = w.line
             local lt, ll = l and l:IsVisible() and l:GetTop(), l and l:GetLeft()
-            local itemH = l and (ITEM_SIZE / (l:GetEffectiveScale() / UIParent:GetEffectiveScale()))
+            local itemH = l and (ITEM_SIZE * shared / (l:GetEffectiveScale() / UIParent:GetEffectiveScale()))
             if top and lt and ll and lt <= top + 0.5 and lt - itemH >= bottom - 0.5 then
                 n = n + 1
                 local b = itemButtons[n]
@@ -637,6 +647,7 @@ function syncItems(moveOnly)
                     b = makeItemButton(nil, ITEM_SIZE)
                     itemButtons[n] = b
                 end
+                if MonraScale and b.SetScale then b:SetScale(shared) end
                 local s = l:GetEffectiveScale() / b:GetEffectiveScale()
                 local px, py = ll * s - ITEM_SIZE - 4, lt * s + 2
                 if b.px ~= px or b.py ~= py then

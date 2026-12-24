@@ -272,7 +272,7 @@ function ns.InitDB()
     if q.autoSellJunk == nil then q.autoSellJunk = true end
     if q.autoAccept == nil then q.autoAccept = true end
     if q.autoTurnIn == nil then q.autoTurnIn = true end
-    if q.autoAbandonGrey == nil then q.autoAbandonGrey = true end
+    if q.autoAbandonGrey == nil then q.autoAbandonGrey = false end
     if q.turnInAdvice == nil then q.turnInAdvice = true end
     if q.paceFooter == nil then q.paceFooter = true end
     if q.routeOrder == nil then q.routeOrder = true end
@@ -295,7 +295,7 @@ function ns.InitDB()
     if q.partyMap == nil then q.partyMap = true end
     if q.partyTogether == nil then q.partyTogether = true end
     if q.partyMapMinimap == nil then q.partyMapMinimap = true end
-    if q.announceProgress == nil then q.announceProgress = true end
+    if q.announceProgress == nil then q.announceProgress = false end
     if q.questTooltips == nil then q.questTooltips = true end
     if q.questLinks == nil then q.questLinks = true end
     if q.linkWindow == nil then q.linkWindow = true end
@@ -625,12 +625,16 @@ local function createOptionsWindow()
         f.CloseButton:SetPoint("TOPRIGHT", -4, -4)
         f.CloseButton:SetScript("OnClick", function() f:Hide() end)
     end
-    local pos = ns.db.windowPos
-    if pos then
-        f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-    else
-        f:SetPoint("CENTER")
+    -- (saved offsets are in the window's own units: MonraScale converts them)
+    local function place()
+        local pos = ns.db.windowPos
+        f:ClearAllPoints()
+        if not pos then return f:SetPoint("CENTER") end
+        local x, y = pos[3], pos[4]
+        if MonraScale then x, y = MonraScale.FromSaved(f, x, y) end
+        f:SetPoint(pos[1], UIParent, pos[2], x, y)
     end
+    place()
     f:SetFrameStrata("DIALOG")
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -640,10 +644,12 @@ local function createOptionsWindow()
     f:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
         local point, _, relativePoint, x, y = self:GetPoint()
+        if MonraScale then x, y = MonraScale.ToSaved(self, x, y) end
         ns.db.windowPos = { point, relativePoint, x, y }
     end)
     f:Hide()
     tinsert(UISpecialFrames, "QuestTrackerProOptionsFrame")
+    if MonraScale then MonraScale.Register(f, { fit = true, place = place }) end
     if ns.PadWindow then ns.PadWindow(f) end
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -815,6 +821,7 @@ do
         w:RegisterForDrag("LeftButton")
         w:SetScript("OnDragStart", w.StartMoving)
         w:SetScript("OnDragStop", w.StopMovingOrSizing)
+        if MonraScale then MonraScale.Register(w, { fit = true }) end
         if w.SetBackdrop then
             w:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8",
                 edgeSize = 1 })

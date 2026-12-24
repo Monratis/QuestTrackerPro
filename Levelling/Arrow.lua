@@ -30,6 +30,7 @@ local CFG = {
     probe = 12,          -- seconds between looks for a shorter way from where the player is (while walking)
     probeMove = 60,      -- yards walked since the last probe before checking for a shortcut again
     probeMinLeft = 150,  -- yards left to the goal below which probing is skipped
+    onPath = 25,         -- yards from the leg being walked within which no shorter way is looked for
     better = 0.85,       -- a way from here this much shorter than what is left of the path followed: taken
     repath = 6,          -- seconds between new paths at most (the next stretch, a ride)
     strayed = 4,         -- seconds: the same once the player is off the path, so the arrow follows without spamming
@@ -429,6 +430,23 @@ local function build()
     else
         frame:SetPoint("TOP", UIParent, "TOP", 0, -150)
     end
+    if MonraScale then
+        local function place()
+            if attached then return end
+            local at = type(_G.QuestTrackerProDB) == "table" and _G.QuestTrackerProDB.arrowPos
+            frame:ClearAllPoints()
+            if not at then
+                local k = frame:GetScale()
+                return frame:SetPoint("TOP", UIParent, "TOP", 0, -150 / k)
+            end
+            local x, y = MonraScale.FromSaved(frame, at[2], at[3])
+            frame:SetPoint(at[1], UIParent, at[1], x, y)
+        end
+        MonraScale.Register(frame, { apply = function(scale)
+            frame:SetScale(attached and 1 or scale)
+            place()
+        end })
+    end
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
@@ -437,6 +455,7 @@ local function build()
         f:StopMovingOrSizing()
         if attached then return end
         local point, _, _, x, y = f:GetPoint()
+        if MonraScale then x, y = MonraScale.ToSaved(f, x, y) end
         if type(_G.QuestTrackerProDB) == "table" then _G.QuestTrackerProDB.arrowPos = { point, x, y } end
     end)
     frame:SetScript("OnMouseUp", function(_, button)
@@ -577,6 +596,20 @@ end
 -- the one followed (the player took another road, a shortcut): the arrow keeps up with the player, not with where
 -- the path was made.
 local probing = false
+
+-- Still on the way shown: within CFG.onPath yards of the leg being walked. A search from here would find the rest of
+-- that same way again - also for a straight guess: off its line, it is looked at again.
+local function onPath()
+    if idx < 2 then return false end
+    local a, b = path[idx - 1], path[idx]
+    if a.link then return false end
+    local dx, dy = b.x - a.x, b.y - a.y
+    local len = dx * dx + dy * dy
+    local t = len > 0 and ((px - a.x) * dx + (py - a.y) * dy) / len or 0
+    if t < 0 then t = 0 elseif t > 1 then t = 1 end
+    return dist(px, py, a.x + dx * t, a.y + dy * t) <= CFG.onPath
+end
+
 local function probe()
     local Walk = ns.Walk
     -- (an answer never came - a search given up: looked again after a while)
@@ -585,7 +618,7 @@ local function probe()
     if not (Walk and Walk.Path and target and goal and path and px) or goal.cont ~= lastCont then return end
     if last.pbx and dist(px, py, last.pbx, last.pby) < CFG.probeMove then return end
     local leftNow = dist(px, py, path[idx].x, path[idx].y) + (rest[idx] or 0)
-    if leftNow < CFG.probeMinLeft then return end
+    if leftNow < CFG.probeMinLeft or onPath() then return end
     local my = token
     probing, last.probe, last.pbx, last.pby = true, GetTime(), px, py
     Walk.Path({ cont = lastCont, x = px, y = py }, wayTo(), function(pts)
@@ -597,7 +630,7 @@ local function probe()
             usePath(pts)
             last.path, last.px, last.py = GetTime(), px, py
         end
-    end, function() return my == token end)
+    end, function() return my == token end, nil, true) -- (nobody waits: the background's share of a frame)
 end
 
 -- The way starts with the Hearthstone or a teleport (Walk's plan): no walking path, the arrow says which. The
@@ -1640,6 +1673,7 @@ function A.Layout(p)
     local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
     attached = p
     frame:ClearAllPoints()
+    if MonraScale then frame:SetScale(p and 1 or MonraScale.Get()) end
     line1:ClearAllPoints()
     line2:ClearAllPoints()
     if p then
@@ -1676,11 +1710,14 @@ function A.Layout(p)
         frame:RegisterForDrag("LeftButton")
         local db = _G.QuestTrackerProDB
         local ap = type(db) == "table" and db.arrowPos
+        local k = MonraScale and frame:GetScale() or 1
         if ap then
-            frame:SetPoint(ap[1], UIParent, ap[1], ap[2], ap[3])
+            frame:SetPoint(ap[1], UIParent, ap[1], ap[2] / (MonraScale and MonraScale.Get() or 1),
+                ap[3] / (MonraScale and MonraScale.Get() or 1))
         else
-            frame:SetPoint("TOP", UIParent, "TOP", 0, -150)
+            frame:SetPoint("TOP", UIParent, "TOP", 0, -150 / k)
         end
+        if MonraScale then MonraScale.Update(frame) end
         line1:SetFont(font, 13, "OUTLINE")
         line1:SetTextColor(1, 0.86, 0.35)
         line2:SetFont(font, 11, "OUTLINE")
@@ -1839,6 +1876,7 @@ do
             frame.moving = false
             frame:StopMovingOrSizing()
             local point, _, _, x, y = frame:GetPoint()
+            if MonraScale then x, y = MonraScale.ToSaved(frame, x, y) end
             if type(_G.QuestTrackerProDB) == "table" then _G.QuestTrackerProDB.arrowPos = { point, x, y } end
             jumpUI.sync()
         end)
@@ -1967,6 +2005,10 @@ end
 A._test = {
     angle = function(fx, fy, tx, ty, facing) return atan2(ty - fy, tx - fx) - facing end,
     toLeg = toLeg,
+    onPath = function(x, y)
+        px, py = x, y
+        return onPath()
+    end,
     advancePath = function(pts, x, y, inCave)
         px, py = x, y
         usePath(pts)

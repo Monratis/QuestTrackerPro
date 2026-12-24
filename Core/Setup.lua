@@ -1286,6 +1286,7 @@ local function Build()
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
+    if MonraScale then MonraScale.Register(f, { fit = true }) end
     f:Hide()
 
     local title = Text(f, "GameFontHighlight")

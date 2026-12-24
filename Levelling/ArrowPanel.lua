@@ -323,6 +323,10 @@ function AP.Menu(owner, step)
     menu:ClearAllPoints()
     local x, y = GetCursorPosition()
     local scale = UIParent:GetEffectiveScale()
+    if MonraScale then
+        menu:SetScale(MonraScale.Get())
+        scale = scale * MonraScale.Get()
+    end
     menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / scale - 4, y / scale + 4)
     menu:Show()
     GameTooltip:Hide()
@@ -522,6 +526,9 @@ local function stopSideCheck()
         sideTicker = nil
     end
 end
+
+-- the card stands beside the tracker at its size
+if MonraScale then MonraScale.OnChanged(function() AP.Anchor() end) end
 
 function AP.Refresh(force)
     local f = tracker()

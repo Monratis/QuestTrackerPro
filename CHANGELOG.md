@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.0.0.231
+
+- New installs: abandoning grey quests and announcing progress start switched off.
+- In Monra Addons: the Plater option only shows with Plater installed; "Who does what" is the button at the bottom of the window.
+- In Monra Addons: new group "Alerts and nameplates"; gathering and quest areas moved under the map, route steps under the arrow.
+- Sharing quest NPC spots (Dungeon Map) has its own switch.
+- The Dungeon Map GPS button only shows where there is a window to open, so it no longer turns the map off.
+
+## 1.0.0.230
+
+- The tracker, arrow, alerts and windows follow the shared Monra window size (Monra - Libraries 1.4.1.3); windows never grow past the screen.
+
+## 1.0.0.229
+
+- Fixed: "script ran too long" could appear when the walking map of a continent was read for the first time.
+- Fixed: the route search kept to its few milliseconds a frame only roughly; it could take several times that.
+- Lighter route search: about a third less time, with far less memory thrown away, the same ways found.
+- The arrow no longer looks for a shortcut while you follow the way it shows.
+- Lighter still: a way to a nearby place no longer works out the walk to every dock and flight master on the continent; the route plan asks each pair of stops once; a look for a shortcut takes less of each frame.
+- Fixed: a way only guessed (no walk known) could be taken for a real, shorter one.
+
 ## 1.0.0.228
 
 - Fixed: a bag upgrade arrow could stay missing after an item that was still loading.

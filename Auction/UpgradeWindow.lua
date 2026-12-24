@@ -833,7 +833,7 @@ local function place()
     frame:ClearAllPoints()
     local saved = quests().upgradePos
     if type(saved) == "table" and saved.x and saved.y then
-        frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", saved.x, saved.y)
+        frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", saved.x / scale, saved.y / scale)
         return
     end
     if not tracker or not tracker:IsShown() then
@@ -848,6 +848,10 @@ local function place()
     else
         frame:SetPoint("TOPLEFT", anchor, "TOPRIGHT", GAP, 0)
     end
+end
+
+if MonraScale then
+    MonraScale.OnChanged(function() if frame and frame:IsShown() then place() end end)
 end
 
 local function build()
@@ -906,7 +910,8 @@ local function build()
     head:SetScript("OnDragStop", function()
         frame:StopMovingOrSizing()
         local left, top = frame:GetLeft(), frame:GetTop()
-        if left and top then quests().upgradePos = { x = left, y = top } end
+        local k = frame.GetScale and frame:GetScale() or 1
+        if left and top then quests().upgradePos = { x = left * k, y = top * k } end
     end)
     -- (a right click puts it back beside the tracker)
     head:SetScript("OnClick", function()

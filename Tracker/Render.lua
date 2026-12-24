@@ -220,6 +220,14 @@ do
     end
 end
 
+-- the tallest the list may be on this screen at the tracker's size
+function C.screenRoom(chrome)
+    local screen = UIParent.GetHeight and UIParent:GetHeight()
+    if not screen then return C.MAX_HEIGHT end
+    local scale = C.frame and C.frame.GetScale and C.frame:GetScale() or 1
+    return math.max(100, screen / scale - chrome - 40)
+end
+
 local function render()
     if C.warming then return end -- QuestieDB data is still being read, a frame at a time (C.warmThenRefresh)
     if C.perfOn and not C.perfInRender then
@@ -279,9 +287,12 @@ local function placeFrame()
     C.forgetLayout()
     C.frame:ClearAllPoints()
     if pos then
-        C.frame:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+        local x, y = pos[3], pos[4]
+        if MonraScale then x, y = MonraScale.FromSaved(C.frame, x, y) end
+        C.frame:SetPoint(pos[1], UIParent, pos[2], x, y)
     else
-        C.frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -80, -260)
+        local k = C.frame.GetScale and C.frame:GetScale() or 1
+        C.frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -80 / k, -260 / k)
     end
     C_Timer.After(0, syncItems)
 end
@@ -307,7 +318,8 @@ local function createFrame()
         end
     end
     local function defaultBounds()
-        local maxScreenH = math.max(400, math.floor((UIParent:GetHeight() or 1000) - 40))
+        local k = C.frame.GetScale and C.frame:GetScale() or 1
+        local maxScreenH = math.max(400, math.floor((UIParent:GetHeight() or 1000) / k - 40))
         local chrome = C.chromeH()
         return 220, chrome + MIN_BODY_H, 700, math.min(chrome + 1000, maxScreenH)
     end
@@ -316,21 +328,28 @@ local function createFrame()
         C.forgetLayout()
         local top, uiTop = C.frame:GetTop(), UIParent:GetTop()
         if not (top and uiTop) then return end
+        -- (UIParent's edges in the tracker's own units; what is saved is in units without the shared size)
+        local k = C.frame.GetScale and C.frame:GetScale() or 1
+        uiTop = uiTop / k
+        local function saved(x, y)
+            if MonraScale then return MonraScale.ToSaved(C.frame, x, y) end
+            return x, y
+        end
         if pinRight then
             local right, uiRight = C.frame:GetRight(), UIParent:GetRight()
             if right and uiRight then
-                local x, y = right - uiRight, top - uiTop
+                local x, y = right - uiRight / k, top - uiTop
                 C.frame:ClearAllPoints()
                 C.frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", x, y)
-                settings().pos = { "TOPRIGHT", "TOPRIGHT", x, y }
+                settings().pos = { "TOPRIGHT", "TOPRIGHT", saved(x, y) }
             end
         else
             local left, uiLeft = C.frame:GetLeft(), UIParent:GetLeft()
             if left and uiLeft then
-                local x, y = left - uiLeft, top - uiTop
+                local x, y = left - uiLeft / k, top - uiTop
                 C.frame:ClearAllPoints()
                 C.frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x, y)
-                settings().pos = { "TOPLEFT", "TOPLEFT", x, y }
+                settings().pos = { "TOPLEFT", "TOPLEFT", saved(x, y) }
             end
         end
     end
@@ -343,6 +362,13 @@ local function createFrame()
     end
     placeFrame()
     C.frame:Hide()
+    if MonraScale then
+        MonraScale.Register(C.frame, { place = function()
+            setResizeBounds(defaultBounds())
+            placeFrame()
+            if C.queueRender then C.queueRender(true) end
+        end })
+    end
     C.frame:HookScript("OnHide", function()
         if C.cancelFoldAnim then C.cancelFoldAnim() end
         if C.head then C.head:SetScript("OnUpdate", nil) end
@@ -600,7 +626,7 @@ local function createFrame()
         C.frame.moving = false
         C.frame:StopMovingOrSizing()
         local cx = C.frame:GetCenter()
-        local uiW = UIParent:GetWidth() or 0
+        local uiW = (UIParent:GetWidth() or 0) / (C.frame.GetScale and C.frame:GetScale() or 1)
         savePos(cx and uiW > 0 and cx > uiW / 2)
         syncItems()
         C_Timer.After(0, syncItems)
@@ -807,7 +833,7 @@ local function createFrame()
             local pr = pinRight
             if pr == nil then
                 local cx = C.frame:GetCenter()
-                local uiW = UIParent:GetWidth() or 0
+                local uiW = (UIParent:GetWidth() or 0) / (C.frame.GetScale and C.frame:GetScale() or 1)
                 pr = cx and uiW > 0 and cx > uiW / 2
             end
             savePos(pr)

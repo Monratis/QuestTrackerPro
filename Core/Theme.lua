@@ -1945,6 +1945,9 @@ do
             return
         end
         activeAnchor = anchor
+        if MonraScale and anchor and anchor.GetEffectiveScale then
+            menu:SetScale(anchor:GetEffectiveScale() / UIParent:GetEffectiveScale())
+        end
         local cur = T.Resolve()
         if menu.SetBackdrop then
             local bd = cur.backdrop

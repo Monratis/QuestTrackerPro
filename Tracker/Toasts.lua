@@ -34,7 +34,9 @@ local function placeToasts()
     local pos = settings().toastPos
     toastFrame:ClearAllPoints()
     if pos then
-        toastFrame:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+        local x, y = pos[3], pos[4]
+        if MonraScale then x, y = MonraScale.FromSaved(toastFrame, x, y) end
+        toastFrame:SetPoint(pos[1], UIParent, pos[2], x, y)
     else
         local wwt = _G.WhoWonThatAPI
         local wwtShown = type(wwt) == "table" and type(wwt.IsSummaryButtonShown) == "function" and wwt.IsSummaryButtonShown()
@@ -341,6 +343,7 @@ function makeToasts()
     f:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
         local point, _, relativePoint, x, y = self:GetPoint()
+        if MonraScale then x, y = MonraScale.ToSaved(self, x, y) end
         settings().toastPos = { point, relativePoint, x, y }
     end)
     f:SetScript("OnMouseUp", function(self, mouse)
@@ -367,6 +370,7 @@ function makeToasts()
     end
     C.skinToasts()
     placeToasts()
+    if MonraScale then MonraScale.Register(f, { place = placeToasts }) end
 end
 
 -- e = { title, sub, right (short text at the right, e.g. "3/10"), frac (progress 0-1), done, icon, npc (the NPC's
@@ -500,7 +504,9 @@ local function placeLootBanner()
     local pos = settings().lootReminderPos
     lootBanner:ClearAllPoints()
     if type(pos) == "table" and pos[1] and pos[2] then
-        lootBanner:SetPoint(pos[1], UIParent, pos[2], pos[3] or 0, pos[4] or 0)
+        local x, y = pos[3] or 0, pos[4] or 0
+        if MonraScale then x, y = MonraScale.FromSaved(lootBanner, x, y) end
+        lootBanner:SetPoint(pos[1], UIParent, pos[2], x, y)
     else
         lootBanner:SetPoint("TOP", UIParent, "TOP", 0, -96)
     end
@@ -556,6 +562,7 @@ local function makeLootBanner()
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
     if ns.PadWindow then ns.PadWindow(f, { beside = true, withRoot = true, onCancel = function() f:Hide() end }) end
+    if MonraScale then MonraScale.Register(f, { place = placeLootBanner }) end
 
     -- Outer soft aura behind the card
     f.aura = f:CreateTexture(nil, "BACKGROUND", nil, -1)
@@ -676,6 +683,7 @@ local function makeLootBanner()
         self:StopMovingOrSizing()
         self.held = false
         local point, _, relativePoint, x, y = self:GetPoint()
+        if MonraScale then x, y = MonraScale.ToSaved(self, x, y) end
         settings().lootReminderPos = { point, relativePoint, x, y }
     end)
     f:SetScript("OnMouseDown", function(self) self.dragged = nil end)

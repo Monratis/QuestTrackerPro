@@ -1226,7 +1226,14 @@ local function walkPlan(p, here)
             if ns.QT_Refresh then ns.QT_Refresh() end
         end
     end
-    for _, pl in ipairs(list) do Wk.Need(pl, list, one) end
+    -- (a walk is mostly the same both ways and kept as both: such a pair of stops is asked about once)
+    for i, pl in ipairs(list) do
+        local rest = {}
+        for j = 1, #list do
+            if j > i or (j < i and Wk.BothWays and not Wk.BothWays(pl, list[j])) then rest[#rest + 1] = list[j] end
+        end
+        Wk.Need(pl, rest, one)
+    end
     askOrigin(p, here, one)
 end
 

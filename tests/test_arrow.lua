@@ -311,5 +311,14 @@ do
     ramp[#ramp + 1] = { x = 0, y = 0, z = 17 }
     check(T.advancePath(ramp, 12, 0, false) <= 3, "winding ramp: a point a loop higher is no shortcut")
 end
+-- No shortcut is looked for while the player is on the leg being walked (each look is a route search).
+do
+    local way = { { x = 0, y = 0 }, { x = 100, y = 0 }, { x = 200, y = 0 } }
+    T.advancePath(way, 40, 10)
+    check(T.onPath(40, 10), "10 yd beside the leg: on the way")
+    check(not T.onPath(40, 80), "80 yd off: looked at again")
+    T.advancePath({ { x = 0, y = 0 }, { x = 100, y = 0 }, straight = true }, 40, 0)
+    check(T.onPath(40, 0) and not T.onPath(40, 80), "a straight guess: looked at again only off its line")
+end
 print(("Arrow Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

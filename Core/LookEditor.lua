@@ -586,6 +586,7 @@ local function codeWindow()
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     f:Hide()
     tinsert(UISpecialFrames, "QuestTrackerProLookCodeFrame")
+    if MonraScale then MonraScale.Register(f, { fit = true }) end
     if ns.PadWindow then ns.PadWindow(f) end
 
     f.title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")

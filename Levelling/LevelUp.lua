@@ -595,7 +595,7 @@ function paint(data)
     frame:SetSize(WIDTH, y)
     -- (a low screen or a large UI scale: the whole panel shrinks to fit)
     local room = (UIParent:GetHeight() or 768) - 90
-    frame:SetScale(y > room and room / y or 1)
+    frame:SetScale(math.min(MonraScale and MonraScale.Get() or 1, room / y))
 end
 
 ---------------------------------------------------------------------------

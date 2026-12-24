@@ -774,7 +774,7 @@ do
         if y > C.LINE_GAP then y = y - C.LINE_GAP end
         C.content:SetHeight(math.max(y, 1))
         local chrome = C.chromeH()
-        local h = C.frame.sizing and math.max(1, C.frame:GetHeight() - chrome) or math.min(y, C.MAX_HEIGHT)
+        local h = C.frame.sizing and math.max(1, C.frame:GetHeight() - chrome) or math.min(y, C.MAX_HEIGHT, C.screenRoom(chrome))
         local targetH = chrome + h
         local maxScroll = math.max(0, y - h)
         if C.scroll:GetVerticalScroll() > maxScroll then C.scroll:SetVerticalScroll(maxScroll) end

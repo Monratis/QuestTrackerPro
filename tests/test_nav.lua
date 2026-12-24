@@ -135,6 +135,24 @@ out = Nav.CostsNow(0, ax, ay, { { x = ix, y = iy } })
 straight = math.sqrt((ax - ix) ^ 2 + (ay - iy) ^ 2)
 check(math.abs(out[1] - straight * 1.3) < 0.5, "another connected area: straight * 1.3")
 
+-- Only the first target wanted (upto): the search stops there, a farther one answers false; a wanted one with no walk
+-- means the whole search.
+do
+    local cx, cy = at(10, 10, 5, 8)
+    local full = Nav.CostsNow(0, ax, ay, { { x = cx, y = cy }, { x = bx, y = by } })
+    local o = Nav.CostsNow(0, ax, ay, { { x = cx, y = cy }, { x = bx, y = by } }, { idx = { [1] = true } })
+    check(o[1] == full[1] and o[2] == false, "stops at the wanted target: " .. tostring(o[1]) .. " " .. tostring(o[2]))
+    check(o.reach and o.reach >= o[1] and o.reach < full[2], "says how far it got: " .. tostring(o.reach))
+    o = Nav.CostsNow(0, ax, ay, { { x = cx, y = cy }, { x = bx, y = by } }, { idx = {}, min = full[2] + 1 })
+    check(o[1] == full[1] and o[2] == full[2], "everything up to min yards")
+    o = Nav.CostsNow(0, ax, ay, { { x = ix, y = iy }, { x = bx, y = by } }, { idx = { [1] = true } })
+    check(o[2] == full[2] and not o.reach, "a wanted target with no walk: the whole search")
+    local p = Nav.PathNow(0, ax, ay, ix, iy)
+    check(p and #p == 2 and p.straight, "a way only guessed is marked")
+    p = Nav.PathNow(0, ax, ay, bx, by)
+    check(p and not p.straight, "a walk found is not")
+end
+
 -- No graph for that continent or the point outside it: straight * 1.3.
 out = Nav.CostsNow(0, ax, ay, { { x = ax + 5000, y = ay } })
 check(math.abs(out[1] - 5000 * 1.3) < 1, "outside the graph")
@@ -177,6 +195,17 @@ do
     Nav.Path(0, ax, ay, bx, by, function() order[#order + 1] = "way" end)
     frames[1]()
     check(table.concat(order, ", ") == "way, arrow, times", "the arrow's times next: " .. table.concat(order, ", "))
+end
+
+-- A look for a shortcut (calm) stands behind the ways waited for and the arrow's times, before the rest.
+do
+    local order = {}
+    Nav.Costs(0, ax, ay, { { x = bx, y = by } }, function() order[#order + 1] = "times" end)
+    Nav.Path(0, ax, ay, bx, by, function() order[#order + 1] = "shortcut" end, nil, true)
+    Nav.Costs(0, ax, ay, { { x = bx, y = by } }, function() order[#order + 1] = "arrow" end, nil, true)
+    Nav.Path(0, ax, ay, bx, by, function() order[#order + 1] = "way" end)
+    frames[1]()
+    check(table.concat(order, ", ") == "way, arrow, shortcut, times", "calm order: " .. table.concat(order, ", "))
 end
 
 -- Version 3: a walk inside a tile drawn along its stored shape (a road), backwards when walked the other way; a

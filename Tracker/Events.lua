@@ -240,7 +240,8 @@ function C.onTrackerEvent(self, event, arg1)
                 -- middle. Pinned by its top edge from now on, where it stands now.
                 local pos = settings().pos
                 if pos and pos[1] ~= "TOPLEFT" and pos[1] ~= "TOPRIGHT" and C.savePos then
-                    local cx, uiW = C.frame:GetCenter(), UIParent:GetWidth() or 0
+                    local cx = C.frame:GetCenter()
+                    local uiW = (UIParent:GetWidth() or 0) / (C.frame.GetScale and C.frame:GetScale() or 1)
                     C.savePos(cx and uiW > 0 and cx > uiW / 2)
                 end
             end

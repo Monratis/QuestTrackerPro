@@ -183,7 +183,9 @@ function placeAlert()
     local pos = settings().alertPos
     C.alertFrame:ClearAllPoints()
     if pos then
-        C.alertFrame:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+        local x, y = pos[3], pos[4]
+        if MonraScale then x, y = MonraScale.FromSaved(C.alertFrame, x, y) end
+        C.alertFrame:SetPoint(pos[1], UIParent, pos[2], x, y)
     else
         C.alertFrame:SetPoint("TOP", UIParent, "TOP", 0, -115)
     end
@@ -255,6 +257,7 @@ function makeAlert()
         self.held = false
         self.hideAt = GetTime() + ALERT_HOLD
         local point, _, relativePoint, x, y = self:GetPoint()
+        if MonraScale then x, y = MonraScale.ToSaved(self, x, y) end
         settings().alertPos = { point, relativePoint, x, y }
     end)
     f:SetScript("OnMouseUp", function(self, mouse)
@@ -315,6 +318,7 @@ function makeAlert()
         end
         -- (by screen coordinates, never anchored to the alert: a secure button anchored to a frame makes that frame
         -- protected too, and it could then not be shown or hidden in a fight)
+        if MonraScale and a.GetScale then b:SetScale(a:GetScale()) end -- (the alert's size: it stands on UIParent)
         local left, bottom, height = a:GetLeft(), a:GetBottom(), a:GetHeight()
         if left and bottom and height then
             local s = a:GetEffectiveScale() / b:GetEffectiveScale()
@@ -386,6 +390,7 @@ function makeAlert()
     end
     C.skinAlert()
     placeAlert()
+    if MonraScale then MonraScale.Register(C.alertFrame, { place = placeAlert }) end
 end
 
 -- pinned: stays until right-clicked (used to place it). sub: a second, smaller line. questID: the alert stays

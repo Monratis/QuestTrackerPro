@@ -132,6 +132,48 @@ do
     _G.UnitFactionGroup = function() return "Horde" end
     local horde = Walk.Seconds(quay, far)
     check(horde == nil or horde > want + 100, "the boat is not for the Horde: " .. tostring(horde))
+    -- Only as far as the target: the search is told which walks matter; a dock it says is farther is not asked again
+    -- until a target farther than that comes.
+    do
+        _G.UnitFactionGroup = function() return "Alliance" end
+        Walk.Reset()
+        local plain, jobs = nav.Costs, {}
+        nav.Costs = function(cont, x, y, targets, done, live, urgent, upto)
+            jobs[#jobs + 1] = { n = #targets, upto = upto }
+            local out, raw, most = {}, {}, upto and upto.min or 0
+            for i, t in ipairs(targets) do
+                if upto and upto.idx[i] then most = math.max(most, yards(x, y, t)) end
+            end
+            for i, t in ipairs(targets) do
+                local v = yards(x, y, t)
+                if upto and v > most then out[i] = false else out[i] = v end
+            end
+            out.reach = upto and most or nil
+            pending[#pending + 1] = { x = x, y = y, targets = {}, done = function() done(out) end }
+        end
+        local close = { cont = 0, x = -3905, y = -900 }
+        Walk.Seconds(quay, close)
+        flush()
+        check(jobs[1] and jobs[1].upto and next(jobs[1].upto.idx), "the target is the walk that must be known")
+        local before = #jobs
+        check(math.abs(Walk.Seconds(quay, close) - 100 / 7) < 1, "the near target's time")
+        flush()
+        check(#jobs == before, "docks farther than the target are not asked again: " .. (#jobs - before))
+        Walk.Seconds(quay, { cont = 0, x = -3905, y = 3000 })
+        flush()
+        check(#jobs > before, "a farther target: the docks are asked again")
+        nav.Costs = plain
+        Walk.Reset()
+        _G.UnitFactionGroup = function() return "Horde" end
+    end
+    do
+        local plain = ns.Caves
+        ns.Caves = { At = function(_, x) return x > 500 and { id = 1 } or nil end,
+            Entrance = function() return { x = 600, y = 0, cave = { id = 1 } } end, PlayerIn = function() end }
+        check(Walk.BothWays({ cont = 1, x = 0, y = 0 }, { cont = 1, x = 100, y = 0 }), "open ground: one walk both ways")
+        check(not Walk.BothWays({ cont = 1, x = 0, y = 0 }, { cont = 1, x = 900, y = 0 }), "into a cave: asked each way")
+        ns.Caves = plain
+    end
     -- A city inside the mountain (Ironforge, map 87 from -5100,-1200 to -4600,-700): through its gates.
     ns.QT.zone = { areaToMap = { [1537] = 87 } }
     ns.QT.toWorld = function(map, x, y)

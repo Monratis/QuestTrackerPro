@@ -146,43 +146,17 @@ end
 ---------------------------------------------------------------------------
 -- The search: from one point to many, over frames
 ---------------------------------------------------------------------------
--- A binary heap of node indices, each with the key it was pushed with (hk: a node pushed again with a shorter walk
--- is a new entry; the old one is skipped when popped - a key must never change inside the heap).
-local function push(heap, hk, n, d)
-    local i = #heap + 1
-    while i > 1 do
-        local p = floor(i / 2)
-        if hk[p] <= d then break end
-        heap[i], hk[i] = heap[p], hk[p]
-        i = p
-    end
-    heap[i], hk[i] = n, d
-end
-local function pop(heap, hk)
-    local top, topD = heap[1], hk[1]
-    local n = #heap
-    local last, lastD = heap[n], hk[n]
-    heap[n], hk[n] = nil, nil
-    n = n - 1
-    if n > 0 then
-        local i = 1
-        while true do
-            local l = i * 2
-            if l > n then break end
-            local r = l + 1
-            local c = (r <= n and hk[r] < hk[l]) and r or l
-            if hk[c] >= lastD then break end
-            heap[i], hk[i] = heap[c], hk[c]
-            i = c
-        end
-        heap[i], hk[i] = last, lastD
-    end
-    return top, topD
-end
+-- The search's big tables, kept for the next one: made anew each time they were a few hundred KB of garbage a search.
+local spare
+local function empty(t) for k in pairs(t) do t[k] = nil end end
+local wipe = _G.wipe or empty
 
 -- yards[i] from (x, y) to targets[i] = { x, y } on continent cont. step(): runs until done or over budget; returns
 -- true when finished. Synchronous callers loop step() themselves.
-local function search(cont, x, y, targets, wantPath)
+-- upto = { idx = { [i] = true }, min = yards }: only the targets in idx (and every walk up to min yards) are wanted
+-- for sure. The search then stops there: another target farther than that answers false, and out.reach says how far
+-- it got. (All targets otherwise, and when a wanted one has no walk to find.)
+local function search(cont, x, y, targets, wantPath, upto)
     local st = Nav.Load(cont)
     local out = {}
     local function straight(t) return sqrt((x - t.x) ^ 2 + (y - t.y) ^ 2) end
@@ -205,15 +179,27 @@ local function search(cont, x, y, targets, wantPath)
         end
     end
     if #goals == 0 then
-        if wantPath and targets[1] then out.path = { { x = x, y = y }, { x = targets[1].x, y = targets[1].y } } end
+        if wantPath and targets[1] then
+            out.path = { { x = x, y = y }, { x = targets[1].x, y = targets[1].y }, straight = true }
+        end
         return function() return true end, out
     end
     local s = st.s
-    local dist, done, heap, hk = {}, {}, {}, {}
-    local prev = wantPath and {} or nil -- node -> the node before it on its walk
+    -- (taken from the spare set while this search runs: one given up half way just drops its set)
+    local set = spare or { {}, {}, {}, {}, {} }
+    spare = nil
+    local dist, nodeOf, nextOf, head = set[1], set[2], set[3], set[5]
+    local prev = wantPath and set[4] or nil -- node -> the node before it on its walk
+    -- The queue: walks are whole yards, so a list per yard (head[d] -> entry -> nextOf[entry]) takes them shortest
+    -- first with no sorting. A node found again by a shorter walk is a new entry; the old one is skipped when taken.
+    -- (dist counts from the source's anchor: base yards, the walk to it, are added where a real length is needed)
+    local base, cur, made, taken = src.walk, huge, 0, 0
     for n, c in pairs(src.costs) do
-        dist[n] = src.walk + c
-        push(heap, hk, n, dist[n])
+        dist[n] = c
+        made = made + 1
+        nodeOf[made], nextOf[made] = n, head[c] or 0
+        head[c] = made
+        if c < cur then cur = c end
     end
     -- Which goals each node can finish: node -> { goal, yards from the node }.
     local at = {}
@@ -230,50 +216,93 @@ local function search(cont, x, y, targets, wantPath)
     end
     local open = #goals
     local bound = huge
+    -- The goals the search must finish (upto): nil when all of them.
+    local first, firstOpen, least = nil, 0, 0
+    if upto then
+        local byTarget = {}
+        for _, g in ipairs(goals) do byTarget[g.i] = g end
+        first, least = {}, upto.min or 0
+        for i in pairs(upto.idx) do
+            local g = byTarget[i]
+            if not g then
+                first = nil
+                break
+            end
+            first[g] = true
+            firstOpen = firstOpen + 1
+        end
+        if first and firstOpen == 0 then
+            if upto.min then bound = least else first = nil end
+        end
+    end
+    local nodeAt, edgeAt = st.nodeAt, st.edgeAt
     local function step(deadline)
         local count = 0
-        while heap[1] do
-            local n, d = pop(heap, hk)
-            if not done[n] and d <= dist[n] then
-                if d > bound then break end
-                done[n] = true
+        while taken < made do
+            local entry = head[cur]
+            while not entry do
+                cur = cur + 1
+                entry = head[cur]
+            end
+            local n, d = nodeOf[entry], cur
+            local after = nextOf[entry]
+            head[cur] = after > 0 and after or nil
+            taken = taken + 1
+            if d <= dist[n] then
+                if d + base > bound then break end
                 local l = at[n]
                 if l then
                     for _, e in ipairs(l) do
                         local g = e[1]
-                        local v = d + e[2]
+                        local v = d + base + e[2]
                         if v < g.best then
-                            if g.best == huge then open = open - 1 end
+                            if g.best == huge then
+                                open = open - 1
+                                if first and first[g] then firstOpen = firstOpen - 1 end
+                            end
                             g.best = v
                             g.via = n
                         end
                     end
-                    if open == 0 then
-                        -- (every goal has a walk: nothing longer than the longest of them can improve one)
-                        bound = 0
-                        for _, g in ipairs(goals) do bound = math.max(bound, g.best) end
+                    if (first and firstOpen == 0) or (not first and open == 0) then
+                        -- (every goal that matters has a walk: nothing longer than the longest of them can improve one)
+                        local far = first and least or 0
+                        for _, g in ipairs(goals) do
+                            -- (one in the same area of a tile answers its straight hop when that is shorter)
+                            if not first or first[g] then
+                                far = math.max(far, g.sameArea and math.min(g.best, out[g.i]) or g.best)
+                            end
+                        end
+                        bound = math.min(bound, far)
                     end
                 end
-                local q = st.nodeAt + n * 9
-                local e0, ec = u32(s, q + 4), byte(s, q + 8)
-                local p = st.edgeAt + e0 * 4
+                -- (the node's edges and each edge read with one call: this is the loop the whole search is)
+                local q = nodeAt + n * 9
+                local a, b, c, e, ec = byte(s, q + 4, q + 8)
+                local p = edgeAt + (a + b * 256 + c * 65536 + e * 16777216) * 4
                 for _ = 1, ec do
-                    local m = u16(s, p)
-                    local nd = d + u16(s, p + 2)
-                    if not done[m] and (dist[m] == nil or nd < dist[m]) then
+                    local m1, m2, y1, y2 = byte(s, p, p + 3)
+                    local m = m1 + m2 * 256
+                    local nd = d + y1 + y2 * 256
+                    local old = dist[m]
+                    if old == nil or nd < old then
                         dist[m] = nd
                         if prev then prev[m] = n end
-                        push(heap, hk, m, nd)
+                        made = made + 1
+                        nodeOf[made], nextOf[made] = m, head[nd] or 0
+                        head[nd] = made
                     end
                     p = p + 4
                 end
             end
             count = count + 1
-            if deadline and count % 16 == 0 and debugprofilestop() > deadline then return false end
+            if deadline and count % 4 == 0 and debugprofilestop() > deadline then return false end
         end
         -- (a walk the graph found counts, however long; the straight-line guess only stands in for none)
         for _, g in ipairs(goals) do
-            if g.best < huge then
+            if first and not first[g] and not g.sameArea and g.best > bound then
+                out[g.i] = false -- (farther than out.reach: not worked out)
+            elseif g.best < huge then
                 local same = out[g.i]
                 out[g.i] = g.best
                 if g.sameArea and same < g.best then
@@ -282,7 +311,10 @@ local function search(cont, x, y, targets, wantPath)
                 end
             end
         end
+        if first and bound < huge then out.reach = bound end
         if wantPath then out.path = Nav._pathOf(st, x, y, src, goals[1], targets[1], prev) end
+        wipe(dist); wipe(nodeOf); wipe(nextOf); wipe(set[4]); wipe(head)
+        spare = set
         return true
     end
     return step, out
@@ -429,6 +461,8 @@ function Nav._pathOf(st, x, y, src, g, target, prev)
     local pts = { { x = x, y = y } }
     if not (g and g.via) then
         pts[2] = { x = target.x, y = target.y }
+        -- (no walk found: a guess, not to be drawn or taken over a real way; the same area of a tile is a real hop)
+        if not (g and g.sameArea) then pts.straight = true end
         return pts
     end
     local back, n = {}, g.via
@@ -477,8 +511,8 @@ function Nav._pathOf(st, x, y, src, g, target, prev)
 end
 
 -- Synchronous (tests, small searches): yards to each target.
-function Nav.CostsNow(cont, x, y, targets)
-    local step, out = search(cont, x, y, targets)
+function Nav.CostsNow(cont, x, y, targets, upto)
+    local step, out = search(cont, x, y, targets, nil, upto)
     step(nil)
     return out
 end
@@ -507,13 +541,21 @@ local function tick()
             job = table.remove(queue, k)
             table.insert(queue, 1, job)
         end
-        local waited = (job.path or job.urgent) and not (InCombatLockdown and InCombatLockdown())
+        local waited = (job.path or job.urgent) and not job.calm and not (InCombatLockdown and InCombatLockdown())
         local deadline = start + (waited and PATH_BUDGET or BUDGET)
         if job.live and not job.live() then
             finish(job, nil)
+        elseif not job.step and conts[job.cont] == nil then
+            -- the graph is decoded in a frame of its own: with the first search on top, one call runs too long
+            local ok, err = pcall(Nav.Load, job.cont)
+            if not ok then
+                finish(job, nil)
+                geterrorhandler()(err)
+            end
+            return
         else
             if not job.step then
-                local ok, step, out = pcall(search, job.cont, job.x, job.y, job.targets, job.path)
+                local ok, step, out = pcall(search, job.cont, job.x, job.y, job.targets, job.path, job.upto)
                 if not ok then
                     finish(job, nil)
                     geterrorhandler()(step)
@@ -555,24 +597,29 @@ end
 
 -- done(points, yards) later: the walk from (x, y) to (tx, ty) as world points (nil when given up). The player is
 -- waiting to see it: it goes before the searches for travel times (many, and long), after the ways asked for before
--- it. A search it cuts in front of goes on from where it was.
-function Nav.Path(cont, x, y, tx, ty, done, live)
+-- it. A search it cuts in front of goes on from where it was. calm: nobody waits (a look for a shortcut): after the
+-- waited ways and the arrow's times, at the background's share of a frame.
+function Nav.Path(cont, x, y, tx, ty, done, live, calm)
     local at = 1
-    while queue[at] and queue[at].path do at = at + 1 end
-    table.insert(queue, at, { cont = cont, x = x, y = y, targets = { { x = tx, y = ty } }, path = true, live = live,
-        done = function(out) if out then done(out.path, out[1]) else done(nil) end end })
+    while queue[at] and (queue[at].path or (calm and queue[at].urgent)) and (calm or not queue[at].calm) do
+        at = at + 1
+    end
+    table.insert(queue, at, { cont = cont, x = x, y = y, targets = { { x = tx, y = ty } }, path = true, calm = calm,
+        live = live, done = function(out) if out then done(out.path, out[1]) else done(nil) end end })
     if not runner then runner = CreateFrame("Frame") end
     runner:SetScript("OnUpdate", measuredTick)
 end
 
 -- urgent: the player's arrow is waiting for it (walk or fly): after the ways to be drawn, before the rest.
-function Nav.Costs(cont, x, y, targets, done, live, urgent)
+-- upto: as search takes it (done's yards then hold false for targets farther than yards.reach).
+function Nav.Costs(cont, x, y, targets, done, live, urgent, upto)
     local at = #queue + 1
     if urgent then
         at = 1
-        while queue[at] and (queue[at].path or queue[at].urgent) do at = at + 1 end
+        while queue[at] and ((queue[at].path and not queue[at].calm) or queue[at].urgent) do at = at + 1 end
     end
-    table.insert(queue, at, { cont = cont, x = x, y = y, targets = targets, done = done, live = live, urgent = urgent })
+    table.insert(queue, at, { cont = cont, x = x, y = y, targets = targets, done = done, live = live, urgent = urgent,
+        upto = upto })
     if not runner then runner = CreateFrame("Frame") end
     runner:SetScript("OnUpdate", measuredTick)
 end

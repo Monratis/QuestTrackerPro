@@ -362,8 +362,7 @@ end
 -- Pinned to the spellbook's right side, top to bottom.
 local function show()
     build()
-    local tracker = _G.QuestTrackerProFrame
-    frame:SetScale(tracker and tracker:GetEffectiveScale() / UIParent:GetEffectiveScale() or 1)
+    frame:SetScale(1)
     if window.GetFrameStrata then frame:SetFrameStrata(window:GetFrameStrata()) end
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", window, "TOPRIGHT", GAP, 0)

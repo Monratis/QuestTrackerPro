@@ -1605,7 +1605,9 @@ function C.setupDetails()
         local pos = settings().detailPos
         win:ClearAllPoints()
         if pos then
-            win:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+            local x, y = pos[3], pos[4]
+            if MonraScale then x, y = MonraScale.FromSaved(win, x, y) end
+            win:SetPoint(pos[1], UIParent, pos[2], x, y)
         elseif C.frame and C.frame:IsShown() then
             -- Beside the tracker, on the side facing the middle of the screen.
             local cx = C.frame:GetCenter()
@@ -1633,9 +1635,13 @@ function C.setupDetails()
         win:EnableMouse(true)
         win:RegisterForDrag("LeftButton")
         win:SetScript("OnDragStart", win.StartMoving)
+        if MonraScale then
+            MonraScale.Register(win, { fit = true, place = function() if settings().detailPos then place() end end })
+        end
         win:SetScript("OnDragStop", function(self)
             self:StopMovingOrSizing()
             local point, _, relativePoint, x, y = self:GetPoint()
+            if MonraScale then x, y = MonraScale.ToSaved(self, x, y) end
             settings().detailPos = { point, relativePoint, x, y }
         end)
         local band = win:CreateTexture(nil, "BACKGROUND", nil, 1)
