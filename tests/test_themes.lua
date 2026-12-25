@@ -809,10 +809,9 @@ do
     checkColor(qtf._backdropColor, 0.035, 0.035, 0.035, 0.75, "Tracker frame backdrop: the UI tracker's colour and opacity")
     checkEq(qtf:GetBackdrop().edgeFile, "Interface\\Buttons\\WHITE8X8", "Tracker uses 1px WHITE8X8 border in EllesmereUI")
 
-    -- Open options window and verify BuildOptions controls were created and populated
-    ns.OpenWindow()
-    local opt = _G["QuestTrackerProOptionsFrame"]
-    check(opt ~= nil and opt:IsShown(), "Options window opens cleanly with theme controls")
+    -- Build the look editor (a page of Monra Addons) and verify its controls were created and populated
+    local editor = ns.BuildLookEditor(_G.CreateFrame("Frame", nil, _G.UIParent))
+    check(editor ~= nil and editor.refreshTheme ~= nil, "Look editor builds cleanly with theme controls")
 
     -- Switch live to Minimal + Custom opacity 40% + Class Accent!
     local q = ns.InitDB().quests
@@ -966,7 +965,7 @@ do
     check(af:IsShown() and tf:IsShown(), "/qb notify displays alert and toast notifications")
 end
 
--- 6. Integration with Panel.lua, Setup.lua, Core.lua OpenLookWindow, and QuestTrackerProAPI
+-- 6. Integration with Panel.lua, Setup.lua, Core.lua OpenWindow, and QuestTrackerProAPI
 do
     resetEnvironment()
     local panelDropdownOpts, panelThemeSetting
@@ -1048,12 +1047,12 @@ do
             "Panel dropdown omits unavailable UIs")
     end
 
-    -- OpenLookWindow raises above SettingsPanel in DIALOG strata
-    ns.OpenLookWindow()
-    local opt = _G["QuestTrackerProOptionsFrame"]
-    check(opt ~= nil and opt:IsShown(), "OpenLookWindow opens Look editor")
-    checkEq(opt:GetFrameStrata(), "DIALOG", "Look editor uses DIALOG strata to sit above SettingsPanel")
-    check((opt._raised or 0) >= 1, "Look editor calls Raise() when shown")
+    -- /qb and the minimap button open the settings in Monra Addons, the only place with them
+    local opened
+    _G.MonraHub = { OpenAt = function(_, folder) opened = folder return true end }
+    ns.OpenWindow()
+    checkEq(opened, "QuestTrackerPro", "OpenWindow opens our pages of Monra Addons")
+    _G.MonraHub = nil
 
     -- Setup.lua step 6 (Look) uses CardLabel, grays out unavailable UIs, and updates on theme change
     ns.ShowSetup()
@@ -1556,7 +1555,7 @@ do
     -- The editor: make a copy, open a group, change a field.
     createdFrames = createdFrames or {}
     q.theme = "minimal"
-    ns.OpenLookWindow()
+    ns.BuildLookEditor(_G.CreateFrame("Frame", nil, _G.UIParent))
     local function byText(text)
         for i = #createdFrames, 1, -1 do
             local f = createdFrames[i]
@@ -1582,7 +1581,7 @@ do
     -- every part's panel builds (in the game each is built on its first click)
     local chips = {}
     for _, f in ipairs(createdFrames) do
-        -- (the newest of each: the game's panel and our window each build an editor)
+        -- (the newest of each, if more than one editor was built)
         if f.lookGroup then chips[f.lookGroup] = f end
     end
     local parts = 0

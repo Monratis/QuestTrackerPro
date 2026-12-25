@@ -2,6 +2,8 @@
 -- Part of the tracker (Tracker/*.lua, loaded in .toc order): the names its files share come through
 -- ns.TrackerShare (see the end of Tracker/Base.lua); state that changes while playing is kept in C.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local S = ns.TrackerShare
 local C = S.C
@@ -39,13 +41,13 @@ do
         return false
     end
     local relay = CreateFrame("Frame")
-    relay:SetScript("OnEvent", function(_, event, ...)
+    relay:SetScript("OnEvent", perfed("item button relay", function(_, event, ...)
         local msgType, msg = ...
         if type(msgType) == "string" then msgType, msg = nil, msgType end -- older clients: the message only
         if questMessage(msgType, msg) then return end
         local handler = UIErrorsFrame and UIErrorsFrame:GetScript("OnEvent")
         if handler then handler(UIErrorsFrame, event, ...) end
-    end)
+    end))
     local hidden = false
     function C.hideBlizzQuestMessages(on)
         on = (on and UIErrorsFrame ~= nil) and true or false

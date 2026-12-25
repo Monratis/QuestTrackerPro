@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0.238
+
+- Shift-click on a spell or an item puts its link into the chat line you have open, and no longer opens the chat itself: that could make the game block your own messages.
+- The pace strip and the arrow panel follow the chosen text size again.
+- `/qb perf` now measures every part of the addon, lists the longest frames with what ran in them, and shows the game profiler's own counts - to find what causes stutters.
+- With Monra UI nameplates, the "!" beside a quest mob is left off where the plate already shows the count.
+- All settings are in Monra Addons (Esc menu), the only place with them: the look editor, the tracker sections and the integrations list are pages there, no longer windows of their own.
+- The dungeon plan works again, with dungeon names in your language.
+- The upgrade window and the spell book panel use the chosen text size.
+
 ## 1.0.0.237
 
 - Works with Monra UI's bags under their new addon name.

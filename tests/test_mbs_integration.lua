@@ -6,6 +6,27 @@ local LUA_DIR = debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or ""
 local ROOT = LUA_DIR:gsub("[/\\]tests[/\\]?$", ""):gsub("^tests[/\\]?$", ".")
 if ROOT == "" then ROOT = "." end
 local addonfile = dofile((ROOT ~= "" and ROOT or ".") .. "/tests/files.lua")(ROOT) -- addon files by name, through the .toc
+-- (Monra - Libraries' profiler, as far as the addon uses it: counts what goes through it, prints on switching off)
+_G.MonraPerf = { New = function()
+    local p, active, seen = {}, false, {}
+    function p.on() return active end
+    function p.mark() end
+    function p.lap(_, t) return t end
+    function p.run(key, fn, ...)
+        if active then seen[key] = (seen[key] or 0) + 1 end
+        return fn(...)
+    end
+    function p.wrap(key, fn) return function(...) return p.run(key, fn, ...) end end
+    function p.toggle()
+        active = not active
+        if not active then
+            for key, n in pairs(seen) do print(("%s: %d x"):format(key, n)) end
+            seen = {}
+        end
+        return active
+    end
+    return p
+end }
 
 local passed, failed = 0, 0
 local function check(cond, msg)

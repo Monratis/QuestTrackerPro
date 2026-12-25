@@ -5,6 +5,8 @@
 -- the gear, the quests or the prices changed, a little of each frame and none in combat (Finder.lua); opening one of
 -- them hurries it up.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local A = ns.Auction
 
 local RESCAN_DELAY = 1.5
@@ -284,7 +286,7 @@ end
 local function listen()
     if not ears then
         ears = CreateFrame("Frame")
-        ears:SetScript("OnEvent", function(_, event, slot)
+        ears:SetScript("OnEvent", perfed("upgrades events", function(_, event, slot)
             -- (a shirt or a tabard changes no score)
             if event == "PLAYER_EQUIPMENT_CHANGED" and (slot == 4 or slot == 19) then return end
             -- (the bags change all the time: only other gear in them matters)
@@ -298,7 +300,7 @@ local function listen()
                 if not wantsQuests() then return end
             end
             S.Invalidate()
-        end)
+        end))
     end
     if listening then return end
     listening = true
@@ -511,7 +513,7 @@ function A.OpenInAuctionator(item)
     opening = nil
     if not opener then
         opener = CreateFrame("Frame")
-        opener:SetScript("OnEvent", function(_, event, payload)
+        opener:SetScript("OnEvent", perfed("upgrades opener", function(_, event, payload)
             if not opening then return end
             local list = payload
             if event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then list = AH.GetBrowseResults() end
@@ -524,7 +526,7 @@ function A.OpenInAuctionator(item)
                     opening.found[#opening.found + 1] = entry
                 end
             end
-        end)
+        end))
     end
     local this = { item = item, found = {}, since = GetTime() }
     local a = _G.Auctionator

@@ -15,6 +15,8 @@
 -- call a frame) and, opened, on quest log changes at most twice a second; the rows are pooled. A one-second check
 -- of the side while it shows.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local QT = ns.QT
 if type(QT) ~= "table" or QT.dbError or not ns.Arrow or not QT.look then return end
@@ -55,7 +57,8 @@ end
 -- The size of a font object of the tracker's (the theme's font size setting moves it).
 local function fontSize(name)
     local f = _G[name]
-    local _, size = f and f:GetFont()
+    local size
+    if f then _, size = f:GetFont() end
     return size or 12
 end
 
@@ -605,9 +608,9 @@ function AP.Refresh(force)
     if A.SyncJumpButton and C_Timer and C_Timer.After then C_Timer.After(0, A.SyncJumpButton) end
     if not sideTicker then
         -- (the tracker dragged to the other half: the card follows to the side with room)
-        sideTicker = C_Timer.NewTicker(1, function()
+        sideTicker = C_Timer.NewTicker(1, perfed("arrow panel side", function()
             if panel:IsShown() and QT.sideFor and QT.sideFor() ~= side then AP.Refresh(true) end
-        end)
+        end))
     end
 end
 
@@ -653,7 +656,7 @@ do
     local soon
     ev:RegisterEvent("QUEST_LOG_UPDATE")
     ev:RegisterEvent("PLAYER_ENTERING_WORLD")
-    ev:SetScript("OnEvent", function(_, event)
+    ev:SetScript("OnEvent", perfed("arrow panel events", function(_, event)
         if event == "PLAYER_ENTERING_WORLD" then
             AP.Refresh(true)
             return
@@ -664,5 +667,5 @@ do
             soon = false
             AP.Refresh()
         end)
-    end)
+    end))
 end

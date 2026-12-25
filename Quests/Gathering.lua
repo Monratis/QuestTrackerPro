@@ -14,6 +14,8 @@
 -- on the world map), at most ZONES_KEPT zones are kept; the minimap's layer (QuestGivers.lua) picks the ones around.
 -- With Mastercraft or GatherMate2 drawing nodes too, the player picks who does (Conflicts.lua, "gather").
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local QT = ns.QT
 if type(QT) ~= "table" or QT.dbError then return end
@@ -681,7 +683,7 @@ local layer = {
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
-events:SetScript("OnEvent", function(self, event, ...)
+events:SetScript("OnEvent", perfed("gathering events", function(self, event, ...)
     if event == "PLAYER_LOGIN" then
         local api = ns.MapLayer
         if not api then return end
@@ -717,7 +719,7 @@ events:SetScript("OnEvent", function(self, event, ...)
     else
         onCast(event, ...)
     end
-end)
+end))
 
 -- For the tests.
 ns.Gather = { difficulty = difficulty, zoneMap = zoneMap, readZone = readZone, gatherProf = gatherProf,

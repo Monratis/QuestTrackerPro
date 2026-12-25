@@ -12,21 +12,15 @@ else
     ns.LibQuestieDB = _G.LibQuestieDB
 end
 
--- fn, measured by /qb perf under key while it runs (ns.Perf comes with Tracker/Render.lua; off, one flag test).
+-- /qb perf: the profiler of Monra - Libraries (MonraPerf.lua; none in a version before 1.4.1.25).
+ns.Perf = MonraPerf and MonraPerf.New({
+    addon = ADDON, title = "Monra - Quest Buddy", tag = "QTP", command = "/qb perf", marks = "render/",
+    note = "(in all counts each moment once: route, footer, card/... are inside render, arrow repath/next step inside arrow)",
+    show = function(title, text) if ns.ShowText then ns.ShowText(title, text) end end,
+})
+-- fn, measured by /qb perf under key while it runs.
 function ns.Measured(key, fn)
-    return function(...)
-        local P = ns.Perf
-        if P and P.on() then return P.run(key, fn, ...) end
-        return fn(...)
-    end
-end
-
-local settingsSpec
-local optionsWindow
-
--- Registers the settings page builder; Core.lua creates the options window around it on demand.
-function ns.AddPage(spec)
-    settingsSpec = spec
+    return ns.Perf and ns.Perf.wrap(key, fn) or fn
 end
 
 -- QuestieDB quest data that WoW Forever changed: questID -> key -> fix(value), applied by every QuestieDB reader.
@@ -600,93 +594,12 @@ function ns.HideTooltip()
 end
 
 ---------------------------------------------------------------------------
--- Options window
+-- Settings
 ---------------------------------------------------------------------------
 
-local WIDTH, HEIGHT = 420, 488
-
-local function createOptionsWindow()
-    ns.InitDB()
-    -- With the game's settings panel this window is the look editor alone: parts, sample and settings side by
-    -- side, in its own flat frame (it does not put on the look being edited).
-    local look = ns.settingsCategory ~= nil
-    local f = CreateFrame("Frame", "QuestTrackerProOptionsFrame", UIParent,
-        not (look and ns.LookUI) and "BasicFrameTemplateWithInset" or nil)
-    f:SetSize(look and 920 or WIDTH, look and 624 or HEIGHT)
-    local UI = look and ns.LookUI
-    if UI then
-        UI.Box(f, UI.bg, UI.line)
-        local bar = f:CreateTexture(nil, "BACKGROUND", nil, -5)
-        bar:SetPoint("TOPLEFT", 1, -1)
-        bar:SetPoint("TOPRIGHT", -1, -1)
-        bar:SetHeight(26)
-        bar:SetColorTexture(UI.panel[1], UI.panel[2], UI.panel[3], 1)
-        f.CloseButton = UI.Button(f, "x", 22, 20)
-        f.CloseButton:SetPoint("TOPRIGHT", -4, -4)
-        f.CloseButton:SetScript("OnClick", function() f:Hide() end)
-    end
-    -- (saved offsets are in the window's own units: MonraScale converts them)
-    local function place()
-        local pos = ns.db.windowPos
-        f:ClearAllPoints()
-        if not pos then return f:SetPoint("CENTER") end
-        local x, y = pos[3], pos[4]
-        if MonraScale then x, y = MonraScale.FromSaved(f, x, y) end
-        f:SetPoint(pos[1], UIParent, pos[2], x, y)
-    end
-    place()
-    f:SetFrameStrata("DIALOG")
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:SetClampedToScreen(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        local point, _, relativePoint, x, y = self:GetPoint()
-        if MonraScale then x, y = MonraScale.ToSaved(self, x, y) end
-        ns.db.windowPos = { point, relativePoint, x, y }
-    end)
-    f:Hide()
-    tinsert(UISpecialFrames, "QuestTrackerProOptionsFrame")
-    if MonraScale then MonraScale.Register(f, { fit = true, place = place }) end
-    if ns.PadWindow then ns.PadWindow(f) end
-
-    local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    title:SetPoint("TOP", 8, UI and -8 or -5)
-    title:SetText(L.TITLE)
-    -- (on a frame of its own: a UI skin fades the textures of the window itself)
-    local mark = CreateFrame("Frame", nil, f)
-    mark:SetAllPoints()
-    local logo = mark:CreateTexture(nil, "ARTWORK")
-    logo:SetSize(16, 16)
-    logo:SetPoint("RIGHT", title, "LEFT", -6, 0)
-    logo:SetTexture("Interface\\AddOns\\QuestTrackerPro\\Logo.tga")
-
-    local page = CreateFrame("Frame", nil, f)
-    page:SetPoint("TOPLEFT", 0, -28)
-    page:SetPoint("BOTTOMRIGHT", 0, 0)
-    if settingsSpec and settingsSpec.build then
-        settingsSpec.build(page, look and 886 or nil)
-    end
-    if not UI and ns.Theme and ns.Theme.RegisterDialog then
-        ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset })
-    end
-    optionsWindow = f
-end
-
--- The look editor (theme cards with their preview); with no settings panel in the game, every setting.
-function ns.OpenLookWindow()
-    if not optionsWindow then createOptionsWindow() end
-    local show = not optionsWindow:IsShown()
-    optionsWindow:SetShown(show)
-    if show and optionsWindow.Raise then optionsWindow:Raise() end
-end
-
--- /qb and the minimap button: the game's settings panel (Panel.lua), else our own window.
+-- /qb and the minimap button: our settings in Monra Addons (Panel.lua), the only place with them.
 function ns.OpenWindow()
-    if ns.OpenPanel and ns.OpenPanel() then return end
-    ns.OpenLookWindow()
+    if not (ns.OpenPanel and ns.OpenPanel()) then ns.say(L.NEED_LIBRARIES) end
 end
 
 ---------------------------------------------------------------------------
@@ -760,34 +673,6 @@ local function createMinimapButton()
 
     minimapButton = b
     placeMinimapButton()
-end
-
-local function registerBlizzardOptions()
-    local panel = CreateFrame("Frame", "QuestTrackerProBlizzOptionsPanel")
-    panel.name = L.TITLE
-
-    local logo = panel:CreateTexture(nil, "ARTWORK")
-    logo:SetSize(24, 24)
-    logo:SetPoint("TOPLEFT", 16, -12)
-    logo:SetTexture(ICON)
-
-    local header = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    header:SetPoint("LEFT", logo, "RIGHT", 8, 0)
-    header:SetText(L.TITLE)
-
-    local body = CreateFrame("Frame", nil, panel)
-    body:SetPoint("TOPLEFT", 8, -44)
-    body:SetPoint("BOTTOMRIGHT", -8, 8)
-    if settingsSpec and settingsSpec.build then
-        settingsSpec.build(body, 540)
-    end
-
-    if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
-        local category = Settings.RegisterCanvasLayoutCategory(panel, L.TITLE)
-        Settings.RegisterAddOnCategory(category)
-    elseif InterfaceOptions_AddCategory then
-        InterfaceOptions_AddCategory(panel)
-    end
 end
 
 -- Lua errors of this addon. The game hides them unless scriptErrors is on, so they are caught here and listed in a
@@ -957,8 +842,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         ns.InitDB()
         if ns.Theme and ns.Theme.HookExternalEvents then ns.Theme.HookExternalEvents() end
         createMinimapButton()
-        -- The game's settings panel (Panel.lua), like Who Won That's; our window on a client without it.
-        if not (ns.RegisterPanel and ns.RegisterPanel()) then registerBlizzardOptions() end
+        if ns.RegisterPanel then ns.RegisterPanel() end
         if not ns.db.setupDone and ns.ShowSetupSoon then
             ns.ShowSetupSoon() -- first use: the setup guide
         end

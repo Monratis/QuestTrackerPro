@@ -10,6 +10,8 @@
 --
 -- Cost: nothing until a scan is asked for; its answer is read a few milliseconds per frame.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local A = ns.Auction
 
 local Scan = {}
@@ -515,8 +517,8 @@ function Scan.Start()
     if run or not Scan.Supported() then return false end
     if not driver then
         driver = CreateFrame("Frame")
-        driver:SetScript("OnUpdate", step)
-        driver:SetScript("OnEvent", onEvent)
+        driver:SetScript("OnUpdate", perfed("auction scan", step))
+        driver:SetScript("OnEvent", perfed("auction scan events", onEvent))
     end
     run = { since = GetTime(), started = GetTime(), tick = GetTime() + 1, before = C_AuctionHouse.GetNumReplicateItems() or 0, same = 0, items = {},
         levels = {}, pending = {}, asked = {}, found = 0, readAsks = 0, keys = {}, ids = {}, classes = {}, me = UnitName and UnitName("player") or nil }

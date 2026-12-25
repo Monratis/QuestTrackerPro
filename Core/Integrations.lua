@@ -388,7 +388,7 @@ local function BuildPage()
     scroll:SetPoint("TOPLEFT", 0, 0)
     scroll:SetPoint("BOTTOMRIGHT", -26, 0)
     local page = CreateFrame("Frame", nil, scroll)
-    page:SetSize(600, 800)
+    page:SetSize(660, 800)
     scroll:SetScrollChild(page)
     local title = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightHuge")
     title:SetPoint("TOPLEFT", 12, -14)
@@ -425,13 +425,14 @@ local function BuildPage()
     return outer
 end
 
--- Adds the Integrations sub-page under Options > AddOns > Quest Tracker Pro (Panel.lua calls this).
-function ns.RegisterIntegrations(category)
-    if not (category and Settings and Settings.RegisterCanvasLayoutSubcategory) then
+-- Adds the Integrations page next to the settings (Panel.lua calls this, with the hub's or the game's Settings).
+function ns.RegisterIntegrations(category, settings)
+    settings = settings or _G.Settings
+    if not (category and settings and settings.RegisterCanvasLayoutSubcategory) then
         return
     end
     local page = BuildPage()
-    local _ = Settings.RegisterCanvasLayoutSubcategory(category, page, L.INT_TITLE)
+    local _ = settings.RegisterCanvasLayoutSubcategory(category, page, L.INT_TITLE)
 end
 
 ns.Integrations = { GROUPS = GROUPS, Status = Status, STATUS_TEXT = STATUS_TEXT, IconOf = IconOf, ShowLink = ShowLink }

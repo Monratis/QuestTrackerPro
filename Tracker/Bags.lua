@@ -2,6 +2,8 @@
 -- Part of the tracker (Tracker/*.lua, loaded in .toc order): the names its files share come through
 -- ns.TrackerShare (see the end of Tracker/Base.lua); state that changes while playing is kept in C.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local S = ns.TrackerShare
 local C = S.C
@@ -757,7 +759,7 @@ function C.setupMerchant()
         "QUEST_LOG_UPDATE" }) do
         pcall(ev.RegisterEvent, ev, name)
     end
-    ev:SetScript("OnEvent", function(_, event)
+    ev:SetScript("OnEvent", perfed("merchant events", function(_, event)
         if event == "MERCHANT_CLOSED" then
             showToken = showToken + 1
             stopSelling(false)
@@ -782,7 +784,7 @@ function C.setupMerchant()
         end
         if event == "MERCHANT_UPDATE" and MerchantFrame:IsShown() then recordPrices() end
         C.shopRefresh()
-    end)
+    end))
 end
 
 end -- shopping
@@ -1168,6 +1170,7 @@ local function describeItemSources(id, related, rewardQuests)
 end
 
 local function describeQuests(related, rewardQuests, startId, slotStartId, level)
+    loadZones() -- the areas are read by the first render, which may not have run yet
     local quests, seen, rewardSet = {}, {}, {}
     for _, q in ipairs(rewardQuests or {}) do rewardSet[q] = true end
     local function addQ(q)

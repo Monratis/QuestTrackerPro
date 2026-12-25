@@ -9,6 +9,8 @@
 -- the minimap zoomed (a few dozen dots, no new tables); the world map only while it shows, at most twice a
 -- second and only when something changed.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local QT = ns.QT
 if type(QT) ~= "table" or QT.dbError or not CreateFrame then return end
 
@@ -283,12 +285,12 @@ do
     end
 
     local ticker = CreateFrame("Frame")
-    ticker:SetScript("OnUpdate", function(_, dt)
+    ticker:SetScript("OnUpdate", perfed("trail", function(_, dt)
         elapsed = elapsed + dt
         if elapsed < 0.05 then return end
         elapsed = 0
         mini.update(false)
-    end)
+    end))
 end
 
 ---------------------------------------------------------------------------
@@ -606,12 +608,12 @@ do
         layer:SetFrameLevel(ns.MapGround(map) + 3)
         local elapsed = 0
         local watch = CreateFrame("Frame", nil, map)
-        watch:SetScript("OnUpdate", function(_, dt)
+        watch:SetScript("OnUpdate", perfed("trail watch", function(_, dt)
             elapsed = elapsed + dt
             if elapsed < 0.5 then return end
             elapsed = 0
             world.draw(false)
-        end)
+        end))
         map:HookScript("OnShow", function() world.draw(true) end)
         if map.AddCanvasClickHandler then map:AddCanvasClickHandler(click) end
         -- (a waypoint set, cleared or moved on: at once, not at the next half second)
@@ -636,10 +638,10 @@ end
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
-events:SetScript("OnEvent", function()
+events:SetScript("OnEvent", perfed("trail events", function()
     local ok, err = pcall(world.setup)
     if not ok and ns.ReportError then ns.ReportError(err) end
-end)
+end))
 
 ns.Trail = {
     Refresh = function()

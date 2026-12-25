@@ -5,6 +5,8 @@
 -- Drawn by the same map layers as the quest givers and objectives (MapLayer.lua, ns.MapLayer); redrawn only when
 -- the numbered stops change (Route.onChange), never per frame.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local QT = ns.QT
 if type(QT) ~= "table" or QT.dbError then return end
@@ -128,10 +130,10 @@ ns.RouteMap_Refresh = redraw
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
-events:SetScript("OnEvent", function()
+events:SetScript("OnEvent", perfed("route map events", function()
     local api = ns.MapLayer
     if not (api and ns.Route) then return end
     drawMap = api.world(layer)
     drawMini = api.mini(layer)
     ns.Route.onChange = redraw
-end)
+end))

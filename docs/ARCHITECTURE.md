@@ -10,7 +10,7 @@ The load sequence falls into 10 distinct dependency tiers:
 2. **Localization & Core foundations:**
    - `Core/Locales.lua` -> builds `ns.L` (10 locales, `enUS` base).
    - `Data/ForeverDrops.lua` -> `ns.ForeverDrops`, `ns.ForeverOnly`.
-   - `Core/Core.lua` -> `ns.ADDON`, `ns.Measured`, `ns.AddPage`, `ns.ExtraQuestIDs`, `ns.FixItemField`, `ns.FixQuestField`, `ns.InitDB`, `ns.QuestTrivialRange`, `ns.FormatMoney`, `ns.DecodeTable`, `ns.DropRate`, `ns.FormatDropRate`, UI widget helpers, options window (`ns.OpenLookWindow` / `ns.OpenWindow`), minimap button, chained Lua error catcher (`ns.ReportError` / `ns.ShowErrors` / `ns.ShowText`), `ADDON_LOADED` / `PLAYER_LOGIN` bootstrap.
+   - `Core/Core.lua` -> `ns.ADDON`, `ns.Measured`, `ns.AddPage`, `ns.ExtraQuestIDs`, `ns.FixItemField`, `ns.FixQuestField`, `ns.InitDB`, `ns.QuestTrivialRange`, `ns.FormatMoney`, `ns.DecodeTable`, `ns.DropRate`, `ns.FormatDropRate`, UI widget helpers, `ns.OpenWindow` (opens Monra Addons), minimap button, chained Lua error catcher (`ns.ReportError` / `ns.ShowErrors` / `ns.ShowText`), `ADDON_LOADED` / `PLAYER_LOGIN` bootstrap.
    - `Core/Prices.lua` -> `ns.SalvageValue`, `ns.ItemValue`, `ns.AuctionPrice`, `ns.ValueText`.
 3. **Levelling data & travel engine (loaded before tracker UI so tracker can query routes):**
    - `Levelling/Pace.lua` -> `ns.Pace`

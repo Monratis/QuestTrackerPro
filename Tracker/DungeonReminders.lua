@@ -105,6 +105,14 @@ end
 -- { id, name, level, inside (picked up in the dungeon: from a giver there or an item that drops there), leads
 -- (the dungeon quest a chain step opens) }. nil without the journal.
 local journalOwner, planCacheKey, planCache
+-- The level range of a journal page. Only dungeons have one: raids say "60", quest list pages "58+" or "14+".
+local function levelRange(d)
+    local lo, hi
+    if type(d) == "table" and type(d.level) == "string" then
+        lo, hi = d.level:match("^(%d+)%s*%-%s*(%d+)")
+    end
+    return tonumber(lo), tonumber(hi)
+end
 function C.forgetPlan(keepRoute)
     planCacheKey, planCache = nil, nil
     -- (called on quest log and level changes: the route through the quests here is made again too; zone border
@@ -122,12 +130,17 @@ function C.dungeonPlan(level)
     local details = type(fdj.QUEST_PREREQ_DETAILS) == "table" and fdj.QUEST_PREREQ_DETAILS or {}
     if not journalOwner then
         journalOwner = {}
-        for key, d in pairs(fdj.DB) do
-            for _, q in ipairs(type(d) == "table" and type(d.quests) == "table" and d.quests or {}) do
-                if q.id then
-                    journalOwner[q.id] = journalOwner[q.id] or key
-                    for _, p in ipairs(type(chains[q.id]) == "table" and chains[q.id] or {}) do
-                        if type(p) == "table" and p.id then journalOwner[p.id] = journalOwner[p.id] or key end
+        -- (dungeons first: the journal's quest list pages repeat their quests and get no section of their own)
+        for _, dungeons in ipairs({ true, false }) do
+            for key, d in pairs(fdj.DB) do
+                if (levelRange(d) ~= nil) == dungeons then
+                    for _, q in ipairs(type(d) == "table" and type(d.quests) == "table" and d.quests or {}) do
+                        if q.id then
+                            journalOwner[q.id] = journalOwner[q.id] or key
+                            for _, p in ipairs(type(chains[q.id]) == "table" and chains[q.id] or {}) do
+                                if type(p) == "table" and p.id then journalOwner[p.id] = journalOwner[p.id] or key end
+                            end
+                        end
                     end
                 end
             end
@@ -135,10 +148,10 @@ function C.dungeonPlan(level)
     end
     local plan = { owner = journalOwner, groups = {}, order = {} }
     for key, d in pairs(fdj.DB) do
-        local lo, hi = type(d) == "table" and type(d.level) == "string" and d.level:match("^(%d+)%s*%-%s*(%d+)")
-        lo, hi = tonumber(lo), tonumber(hi)
+        local lo, hi = levelRange(d)
         if lo and hi and level >= lo and level <= hi and key ~= inside and type(d.quests) == "table" then
-            local g = { key = key, label = key, lo = lo, hi = hi, avail = {} }
+            local label = fdj.LocalizeDungeonName and fdj.LocalizeDungeonName(key) or key
+            local g = { key = key, label = label, lo = lo, hi = hi, avail = {} }
             local seen = {}
             for _, q in ipairs(d.quests) do
                 local id = q.id

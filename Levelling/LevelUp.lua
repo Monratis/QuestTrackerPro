@@ -6,6 +6,8 @@
 -- Cost: nothing until a level up; the panel is built the first time it shows, and moves by the game's own
 -- animations. In combat it waits for the fight's end. The gear search is Auction/Shared.lua's (a little each frame).
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local QT = ns.QT
 if type(QT) ~= "table" or QT.dbError or not QT.look then return end
@@ -285,8 +287,7 @@ local function clicked(row, button)
     local item = row.item
     if button == "RightButton" then return end
     if IsShiftKeyDown() then
-        local link = item.shownLink or item.link
-        if not (ChatEdit_InsertLink and ChatEdit_InsertLink(link)) and ChatFrame_OpenChat then ChatFrame_OpenChat(link) end
+        ns.TrainerPage.Link(item.shownLink or item.link)
         return
     end
     local W = ns.UpgradeWindow
@@ -898,14 +899,14 @@ local function keepAhead()
     local S = ns.Auction and ns.Auction.Shared
     if S and S.Ahead then S.Ahead() end
 end
-events:SetScript("OnEvent", function(_, event, level, _, _, talents)
+events:SetScript("OnEvent", perfed("level up events", function(_, event, level, _, _, talents)
     if event == "PLAYER_ENTERING_WORLD" then
         -- (the tracker learns where the player is a moment later)
         C_Timer.After(5, visit)
         if not loggedIn then
             loggedIn = true
             lookAhead(10)
-            if C_Timer.NewTicker then C_Timer.NewTicker(AHEAD_EVERY, keepAhead) end
+            if C_Timer.NewTicker then C_Timer.NewTicker(AHEAD_EVERY, perfed("level up ahead", keepAhead)) end
         end
         return
     end
@@ -920,4 +921,4 @@ events:SetScript("OnEvent", function(_, event, level, _, _, talents)
     gains.level = level
     gains.talents = gains.talents + (plain(talents) or 0)
     presentSoon()
-end)
+end))

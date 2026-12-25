@@ -1386,7 +1386,7 @@ function T.BuildOptions(pg, y, pageW, onApply, textSizeHere)
         local sections = UI.Button(f, L.LOOK_SECTIONS, cw, 24)
         sections:SetPoint("TOPLEFT", 0, ly - 6)
         sections:SetScript("OnClick", function()
-            if ns.OpenSectionsWindow then ns.OpenSectionsWindow() end
+            if ns.OpenSectionsPage then ns.OpenSectionsPage() end
         end)
         ly = ly - 40
         local hint = UI.Text(f, L.LOOK_LAYOUT_HINT, UI.dim)

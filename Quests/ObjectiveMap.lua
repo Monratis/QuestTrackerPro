@@ -13,6 +13,8 @@
 --
 -- Drawn by the same map layers as the quest givers (MapLayer.lua, ns.MapLayer).
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local QT = ns.QT
 if type(QT) ~= "table" or QT.dbError or not QT.groups then return end
@@ -279,7 +281,7 @@ local function refreshSoon(force)
     if force then pendingForce = true end
     if pending then return end
     pending = true
-    C_Timer.After(0.15, function()
+    C_Timer.After(0.15, perfed("objective map redraw", function()
         pending = false
         local f = pendingForce
         pendingForce = false
@@ -287,7 +289,7 @@ local function refreshSoon(force)
             if drawMap then drawMap() end
             if drawMini then drawMini(true) end
         end
-    end)
+    end))
 end
 
 -- A setting changed (our page, the setup guide, the Questie choice, OpenMap's menu).
@@ -315,7 +317,7 @@ local layer = {
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
-events:SetScript("OnEvent", function(self, event)
+events:SetScript("OnEvent", perfed("objective map events", function(self, event)
     if event == "PLAYER_LOGIN" then
         local api = ns.MapLayer
         if not api then return end
@@ -330,4 +332,4 @@ events:SetScript("OnEvent", function(self, event)
         return
     end
     refreshSoon(false)
-end)
+end))

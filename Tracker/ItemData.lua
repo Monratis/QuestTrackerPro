@@ -2,6 +2,8 @@
 -- Part of the tracker (Tracker/*.lua, loaded in .toc order): the names its files share come through
 -- ns.TrackerShare (see the end of Tracker/Base.lua); state that changes while playing is kept in C.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local S = ns.TrackerShare
 local C = S.C
@@ -355,14 +357,14 @@ do
     f:RegisterEvent("NAME_PLATE_UNIT_ADDED")
     f:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
     f:RegisterEvent("PLAYER_ENTERING_WORLD")
-    f:SetScript("OnEvent", function(_, event, unit)
+    f:SetScript("OnEvent", perfed("item data events", function(_, event, unit)
         if event == "PLAYER_ENTERING_WORLD" then
             for i = 1, 40 do platesUp[i] = UnitExists("nameplate" .. i) and true or nil end
             return
         end
         local i = type(unit) == "string" and not (issecretvalue and issecretvalue(unit)) and tonumber(unit:match("^nameplate(%d+)$"))
         if i then platesUp[i] = event == "NAME_PLATE_UNIT_ADDED" or nil end
-    end)
+    end))
 end
 function nearbyNpcs(out)
     out = out or {}

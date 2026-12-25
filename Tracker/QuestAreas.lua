@@ -2,6 +2,8 @@
 -- Part of the tracker (Tracker/*.lua, loaded in .toc order): the names its files share come through
 -- ns.TrackerShare (see the end of Tracker/Base.lua); state that changes while playing is kept in C.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local S = ns.TrackerShare
 local C = S.C
@@ -132,7 +134,7 @@ function C.setupMapAreas()
         routes:SetAllPoints(canvas)
         if routes.EnableMouse then routes:EnableMouse(false) end
         local lastNx, lastNy
-        routes:SetScript("OnUpdate", function(self)
+        routes:SetScript("OnUpdate", perfed("quest area routes", function(self)
             if not hasRoutes or hover then
                 routeTip = nil
                 lastNx, lastNy = nil, nil
@@ -159,7 +161,7 @@ function C.setupMapAreas()
                 routeTip = nil
                 if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
             end
-        end)
+        end))
         return routes
     end
 
@@ -456,8 +458,8 @@ function C.setupMapAreas()
     ev:RegisterEvent("QUEST_LOG_UPDATE")
     -- (drawn in combat at the map's default level: set right once it ends)
     ev:RegisterEvent("PLAYER_REGEN_ENABLED")
-    ev:SetScript("OnEvent", function()
+    ev:SetScript("OnEvent", perfed("quest area events", function()
         if map:IsShown() then queue() end
-    end)
+    end))
 end
 

@@ -3,6 +3,8 @@
 -- Part of the tracker (Tracker/*.lua, loaded in .toc order): the names its files share come through
 -- ns.TrackerShare (see the end of Tracker/Base.lua); state that changes while playing is kept in C.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local S = ns.TrackerShare
 local C = S.C
@@ -322,7 +324,7 @@ function C.setupAutoShare()
         for guid in pairs(now) do members[guid] = true end
         if next(arriving) then
             checkArrivals()
-            if next(arriving) and not arriveTicker then arriveTicker = C_Timer.NewTicker(3, checkArrivals) end
+            if next(arriving) and not arriveTicker then arriveTicker = C_Timer.NewTicker(3, perfed("auto share arrivals", checkArrivals)) end
         end
     end
 
@@ -520,7 +522,7 @@ function C.setupAutoShare()
         for _, name in ipairs({ "QUEST_DETAIL", "QUEST_ACCEPTED", "GROUP_ROSTER_UPDATE" }) do
             pcall(z.RegisterEvent, z, name)
         end
-        z:SetScript("OnEvent", function(_, event, arg1, arg2)
+        z:SetScript("OnEvent", perfed("auto share zone", function(_, event, arg1, arg2)
             if event == "QUEST_DETAIL" then
                 local id = GetQuestID and GetQuestID()
                 if id and id ~= 0 then fromParty[id] = UnitIsPlayer and UnitIsPlayer("questnpc") or nil end
@@ -548,8 +550,8 @@ function C.setupAutoShare()
                     end
                 end
             end
-        end)
-        if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(TICK, tick) end
+        end))
+        if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(TICK, perfed("auto share tick", tick)) end
     end
 
     local f = CreateFrame("Frame")
@@ -557,7 +559,7 @@ function C.setupAutoShare()
         "PLAYER_UNGHOST", "PLAYER_ALIVE", "QUEST_ACCEPT_CONFIRM", "QUEST_ACCEPTED", "GROUP_ROSTER_UPDATE" }) do
         pcall(f.RegisterEvent, f, name)
     end
-    f:SetScript("OnEvent", function(_, event, arg1, arg2)
+    f:SetScript("OnEvent", perfed("auto share events", function(_, event, arg1, arg2)
         if event == "PLAYER_ENTERING_WORLD" then
             onAreaEvent(arg1, arg2)
         elseif event == "ZONE_CHANGED_NEW_AREA" then
@@ -600,6 +602,6 @@ function C.setupAutoShare()
                 wipe(offeredByParty)
             end
         end
-    end)
+    end))
 end
 

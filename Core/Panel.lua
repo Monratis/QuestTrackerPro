@@ -1,8 +1,7 @@
--- Quest Tracker Pro: settings panel in Esc > Options > AddOns (Blizzard's Settings API), laid out like Who Won
--- That's: a main page (general, look, tools) and one page per topic, each option a short name with its full
+-- Quest Tracker Pro: its settings, pages of Monra Addons (Esc menu), laid out like Who Won That's: a main page (general, look, tools) and one page per topic, each option a short name with its full
 -- description in the tooltip. Values are saved straight into QuestTrackerProDB.quests (per character); every change
 -- goes through the tracker's own settingChanged (ns.QT_SettingChanged), the same way as the setup guide.
--- The look editor (theme cards with a preview) stays our own window: ns.OpenLookWindow (Core.lua).
+-- The look editor and the tracker sections are pages the addon draws itself (canvas pages of the hub).
 local _, ns = ...
 local L = ns.L
 
@@ -53,37 +52,25 @@ end
 
 ---------------------------------------------------------------------------
 -- Tracker sections: which show and in what order (sectionHidden, sectionOrder), and the dungeon groups
--- (groupDungeons). Our own small window: the game's settings list cannot reorder rows.
+-- (groupDungeons). A page we draw ourselves: the settings list cannot reorder rows.
 ---------------------------------------------------------------------------
 
 local SEC_ROW = 26
-local secWin
 
 local function sectionsChanged()
     if ns.QT_Sections then ns.QT_Sections.changed() end
 end
 
-local function buildSectionsWindow()
+local function buildSections(parent)
     local api = ns.QT_Sections
     local n = #api.defaults
-    local f = CreateFrame("Frame", "QuestTrackerProSectionsFrame", UIParent, "BasicFrameTemplateWithInset")
+    local f = CreateFrame("Frame", nil, parent)
     f:SetSize(320, 118 + n * SEC_ROW)
-    f:SetPoint("CENTER")
-    f:SetFrameStrata("FULLSCREEN_DIALOG")
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:SetClampedToScreen(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    tinsert(UISpecialFrames, "QuestTrackerProSectionsFrame")
-    if MonraScale then MonraScale.Register(f, { fit = true }) end
-    if ns.PadWindow then ns.PadWindow(f) end
-    if f.TitleText then f.TitleText:SetText(L.SEC_TITLE) end
+    f:SetPoint("TOPLEFT")
 
     local hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hint:SetPoint("TOPLEFT", 14, -32)
-    hint:SetPoint("TOPRIGHT", -14, -32)
+    hint:SetPoint("TOPLEFT", 14, -8)
+    hint:SetPoint("TOPRIGHT", -14, -8)
     hint:SetJustifyH("LEFT")
     hint:SetText(L.SEC_HINT)
 
@@ -189,17 +176,29 @@ local function buildSectionsWindow()
         self.group:SetChecked(s.groupDungeons ~= false)
     end
     f:SetScript("OnShow", f.Refresh)
-    if ns.Theme and ns.Theme.RegisterDialog then
-        ns.Theme.RegisterDialog(f, { close = f.CloseButton, inset = f.Inset, buttons = { reset }, checks = checks })
-    end
-    f:Hide()
+    f:Refresh()
     return f
 end
 
-function ns.OpenSectionsWindow()
-    if not ns.QT_Sections then return end
-    secWin = secWin or buildSectionsWindow()
-    if secWin:IsShown() then secWin:Refresh() else secWin:Show() end
+-- A page of the hub drawn by us: a host of the hub's kind with our frame in it.
+local function Canvas(api, parent, title, width, build)
+    local host = CreateFrame("Frame", nil, UIParent)
+    host:Hide()
+    local board = build(host)
+    host:SetSize(width, board:GetHeight())
+    api.Settings.RegisterCanvasLayoutSubcategory(parent, host, title)
+end
+
+-- Turns the hub to our page with this title.
+local function ShowHubPage(title)
+    local model = MonraHub and MonraHub.Model and MonraHub:Model("QuestTrackerPro")
+    for i, page in ipairs(model and model.pages or {}) do
+        if page.title == title then return MonraHub:ShowPage(i) end
+    end
+end
+
+function ns.OpenSectionsPage()
+    if ns.OpenPanel() then ShowHubPage(L.OPT_SECTIONS) end
 end
 
 -- Opens Esc > Options > AddOns > Quest Tracker Pro. Returns false if the panel is unavailable.
@@ -375,9 +374,10 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
                 Settings.CreateDropdown(main, theme, Options, L.OPT_THEME_TIP)
             end
         end
-        AddButton(main, L.OPT_LOOK_EDITOR, L.OPT_OPEN, function()
-            if ns.OpenLookWindow then ns.OpenLookWindow() end
-        end, L.OPT_LOOK_EDITOR_TIP)
+        if api then
+            AddButton(main, L.OPT_LOOK_EDITOR, L.OPT_OPEN, function() ShowHubPage(L.OPT_LOOK_EDITOR) end,
+                L.OPT_LOOK_EDITOR_TIP)
+        end
 
         Header(main, L.OPT_TOOLS)
         AddButton(main, L.OPT_POSITIONS, L.QT_RESET, function()
@@ -422,7 +422,9 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
             end
         end
         AddBool(tracker, "wwtIntegration", L.OPT_WWT, L.QT_WWT_OPT)
-        AddButton(tracker, L.OPT_SECTIONS, L.OPT_OPEN, function() ns.OpenSectionsWindow() end, L.OPT_SECTIONS_TIP)
+        if api then
+            AddButton(tracker, L.OPT_SECTIONS, L.OPT_OPEN, function() ShowHubPage(L.OPT_SECTIONS) end, L.OPT_SECTIONS_TIP)
+        end
 
         -- ===== Quest items =====
                 local way = Module(L.MOD_ARROW, "arrow", tracker)
@@ -594,7 +596,11 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
             if ns.EasyTank and ns.EasyTank.ResetPosition then ns.EasyTank.ResetPosition() end
         end, L.OPT_ET_RESET_POS_TIP)
 
-        if not api and ns.RegisterIntegrations then ns.RegisterIntegrations(main) end
+        if api and T and ns.BuildLookEditor then
+            Canvas(api, main, L.OPT_LOOK_EDITOR, ns.LOOK_WIDTH, ns.BuildLookEditor)
+        end
+        if api and ns.QT_Sections then Canvas(api, main, L.OPT_SECTIONS, 320, buildSections) end
+        if ns.RegisterIntegrations then ns.RegisterIntegrations(main, Settings) end
         Settings.RegisterAddOnCategory(main)
         if not api then ns.settingsCategory = main end
     end)

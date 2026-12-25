@@ -64,8 +64,14 @@ local function look() return QT.look() end
 
 local function fontSize()
     local f = _G[QT.fonts.text]
-    local _, size = f and f:GetFont()
-    return size or 12
+    local size
+    -- (not "f and f:GetFont()": "and" keeps the first result only, the size would be lost)
+    if f then
+        local _
+        _, size = f:GetFont()
+    end
+    -- (a font not set up yet reports 0)
+    return (size and size > 0) and size or 12
 end
 
 local function color(fs, c, alpha)

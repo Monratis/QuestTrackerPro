@@ -2,6 +2,8 @@
 -- Part of the tracker (Tracker/*.lua, loaded in .toc order): the names its files share come through
 -- ns.TrackerShare (see the end of Tracker/Base.lua); state that changes while playing is kept in C.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local S = ns.TrackerShare
 local C = S.C
@@ -67,7 +69,7 @@ function C.onTrackerEvent(self, event, arg1)
         end
         C_Timer.NewTicker(0.25, checkNow)
         -- Walked 30+ yards since the last sort: sort again by distance.
-        C_Timer.NewTicker(3, function()
+        C_Timer.NewTicker(3, perfed("distance resort", function()
             if C.onTaxi() then return end
             -- Landed (in case PLAYER_CONTROL_GAINED did not come): the refresh put off during the flight.
             if C.renderAfterTaxi then
@@ -82,7 +84,7 @@ function C.onTrackerEvent(self, event, arg1)
             if not (last and last.cont == p.cont) or (p.wx - last.wx) ^ 2 + (p.wy - last.wy) ^ 2 > 900 then
                 C.queueRender()
             end
-        end)
+        end))
         return
     end
     if event == "PLAYER_REGEN_ENABLED" then

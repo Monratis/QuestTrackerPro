@@ -17,6 +17,8 @@
 -- again when the character is back within RESUME seconds.
 -- Cost: a few table writes per XP gain, nothing per frame; the quests' XP is summed once per real quest log change.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 
 local P = {}
@@ -374,7 +376,7 @@ for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_XP_UPDATE", "PLAYER_LEVEL_
     pcall(events.RegisterEvent, events, e)
 end
 local ticker
-events:SetScript("OnEvent", function(_, event, a1, a2)
+events:SetScript("OnEvent", perfed("pace events", function(_, event, a1, a2)
     if event == "PLAYER_ENTERING_WORLD" then
         if state() and not last.level then
             local level, xp, xpMax = readClient()
@@ -383,12 +385,12 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
         end
         if not ticker and C_Timer and C_Timer.NewTicker then
             -- The time to level and the rolling rate change with time alone: once a minute while levelling.
-            ticker = C_Timer.NewTicker(60, function()
+            ticker = C_Timer.NewTicker(60, perfed("pace tick", function()
                 if P.Active() then
                     tick()
                     changed()
                 end
-            end)
+            end))
         end
         ready.dirty = true
         changed()
@@ -411,7 +413,7 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     elseif event == "PLAYER_LOGOUT" then
         tick()
     end
-end)
+end))
 
 -- The quest log really changed (the tracker tells, Tracker/DungeonReminders.lua C.forgetPlan): the XP waiting in it is summed
 -- again on the next read - not on every QUEST_LOG_UPDATE, which also comes for loot and party members.

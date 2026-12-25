@@ -15,6 +15,8 @@
 -- (over OFF_PATH yards from it, at most once every STRAYED seconds) or changes continent; worked out over frames
 -- by Nav.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 
 local A = {}
 ns.Arrow = A
@@ -525,7 +527,7 @@ function build()
     if jumpUI then jumpUI.initArt() end
     -- Every frame while shown: turn toward the point aimed at, eased (the place comes from the tick); the colour
     -- says how far off the heading is: green ahead, gold to the side, red behind.
-    frame:SetScript("OnUpdate", function(_, dt)
+    frame:SetScript("OnUpdate", perfed("arrow frame", function(_, dt)
         if mode ~= "arrow" then return end
         local aim = path and path[idx]
         local facing = GetPlayerFacing and GetPlayerFacing()
@@ -563,7 +565,7 @@ function build()
             end
             tex:SetVertexColor(r, g, b)
         end
-    end)
+    end))
     register()
 end
 
@@ -1519,7 +1521,7 @@ if CreateFrame then
         hooksecurefunc("QuestLogQuests_Update", hookRows)
         hookRows()
     end
-    ev:SetScript("OnEvent", function(_, event, unit, second)
+    ev:SetScript("OnEvent", perfed("arrow events", function(_, event, unit, second)
         if event == "QUEST_ACCEPTED" then
             -- (classic clients give the log index first, retail the quest)
             accepted, acceptedAt = second or unit, GetTime()
@@ -1612,7 +1614,7 @@ if CreateFrame then
         setChosen(q)
         if pickStep(q) then pinned = nil end
         follow()
-    end)
+    end))
 end
 
 ---------------------------------------------------------------------------

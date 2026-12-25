@@ -5,6 +5,8 @@
 -- quests only a member has and the ones the player could share; Route.lua goes to shared places first, and to the
 -- objectives a member still needs even when the player is done with them.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 
 local T = {}
 ns.Together = T
@@ -280,7 +282,7 @@ function T.Check()
     end
 end
 
-if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(CHECK, T.Check) end
+if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(CHECK, perfed("together check", T.Check)) end
 
 if CreateFrame then
     local f = CreateFrame("Frame")

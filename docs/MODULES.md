@@ -15,7 +15,7 @@ Every runtime `.lua` file is listed in `QuestTrackerPro.toc` order within its fo
 | File | Responsibility & Key Exports |
 |---|---|
 | `Core/Locales.lua` | Defines `ns.L` across 10 locales (`enUS`, `deDE`, `frFR`, `esES`, `itIT`, `ptBR`, `ruRU`, `koKR`, `zhCN`, `zhTW`), falling back to `enUS`. |
-| `Core/Core.lua` | `ns.InitDB()` (`QuestTrackerProDB` defaults & migrations), `ns.FixQuestField` / `ns.FixItemField` / `ns.ExtraQuestIDs`, `ns.DropRate` / `ns.FormatDropRate`, `ns.DecodeTable` (pure-Lua `"return { ... }"` parser), `ns.QuestTrivialRange`, `ns.FormatMoney`, `ns.Measured`, `ns.MakeCheck` / `ns.MakeButton`, `ns.OpenLookWindow` / `ns.OpenWindow`, minimap button, chained `seterrorhandler` (`ns.ReportError`, `ns.ShowErrors`, `ns.ShowText`), `ADDON_LOADED`/`PLAYER_LOGIN` handler. |
+| `Core/Core.lua` | `ns.InitDB()` (`QuestTrackerProDB` defaults & migrations), `ns.FixQuestField` / `ns.FixItemField` / `ns.ExtraQuestIDs`, `ns.DropRate` / `ns.FormatDropRate`, `ns.DecodeTable` (pure-Lua `"return { ... }"` parser), `ns.QuestTrivialRange`, `ns.FormatMoney`, `ns.Measured`, `ns.MakeCheck` / `ns.MakeButton`, `ns.OpenWindow` (opens Monra Addons), minimap button, chained `seterrorhandler` (`ns.ReportError`, `ns.ShowErrors`, `ns.ShowText`), `ADDON_LOADED`/`PLAYER_LOGIN` handler. |
 | `Core/Prices.lua` | Item pricing (`ns.SalvageValue`, `ns.ItemValue`, `ns.AuctionPrice`, `ns.ValueText`). Delegates to `WhoWonThatAPI` when active; otherwise queries `Auctionator`, `TSM_API`, `AucAdvanced`, `AuctionDB`, `NaowhForever`, `ForeverLedgerAPI`, `BootyBayBroker`, vendor sell price, and disenchant values. |
 | `Core/VersionCheck.lua` | Guild/party/raid version check over `QTPVer` addon messages (`V1:<version>`), remembering newer versions in `db.newestVersion`. |
 | `Core/Theme.lua` | `ns.Theme` + `ns.ArrowBadge`. Auto-detects `EllesmereUI`, `ElvUI`, `Tukui`, `NDui`, `GW2_UI`, or falls back to `minimal`. Resolves colors, borders, fonts (`LibSharedMedia-3.0` + built-ins), outlines, and skins dialogs/controls. |
@@ -27,7 +27,7 @@ Every runtime `.lua` file is listed in `QuestTrackerPro.toc` order within its fo
 | `Core/Conflicts.lua` | `ns.Conflicts`. Registers QTP with `MonraConflictCenter`, implements `Yields(feature)` / `OurSettingOn(key)` / `Apply()`, saves/restores Questie's profile keys via `QuestTrackerProOff`, handles `SIBLINGS` (`MonraBagSystem`). |
 | `Core/Integrations.lua` | `ns.Integrations`, `ns.RegisterIntegrations`, `ns.ShowLink`, `ns.AddonNotice`. Renders the "Integrations" subpage under `Esc > Options > AddOns > Quest Tracker Pro`. |
 | `Core/Setup.lua` | `ns.ShowSetup`, `ns.ShowSetupSoon`. Multi-step interactive first-run setup wizard with live mini-tracker previews writing directly via `ns.QT_SettingChanged`. |
-| `Core/Panel.lua` | `ns.RegisterPanel`, `ns.OpenPanel`, `ns.OpenSectionsWindow`. Registers Blizzard Settings API pages (main, tracker, items, map, auto-quest, party/chat, EasyTank, other addons) and batches option callbacks via `C_Timer.After(0, flush)`. |
+| `Core/Panel.lua` | `ns.RegisterPanel`, `ns.OpenPanel`, `ns.OpenSectionsPage`. All settings are pages of Monra Addons; the look editor (`ns.BuildLookEditor`, in `Tracker/Settings.lua`) and the tracker sections are canvas pages. Registers Settings pages (main, tracker, items, map, auto-quest, party/chat, EasyTank, other addons) and batches option callbacks via `C_Timer.After(0, flush)`. |
 
 ---
 
@@ -160,7 +160,7 @@ Every runtime `.lua` file is listed in `QuestTrackerPro.toc` order within its fo
 
 | Command | Action |
 |---|---|
-| `/qb` (or unknown arg) | Opens Blizzard Settings (`ns.OpenPanel`) or fallback options window (`ns.OpenLookWindow`). |
+| `/qb` (or unknown arg) | Opens our pages of Monra Addons (`ns.OpenPanel`). |
 | `/qb toggle` | Toggles the tracker (`ns.ToggleTracker`). |
 | `/qb clean` | Opens the quest item clean-up window. |
 | `/qb shared` / `/qb conflicts` | Opens the "Who does what" conflict window (`/qb conflicts list` prints to chat). |
@@ -174,7 +174,7 @@ Every runtime `.lua` file is listed in `QuestTrackerPro.toc` order within its fo
 | `/qb why` | Prints per-quest inclusion/exclusion reasoning for every quest in the log (`C.explainHere`). |
 | `/qb route` | Opens copyable text window showing the current route plan and excluded quests (`C.explainRoute`). |
 | `/qb party` | Prints which party members count as here, their maps and the shared quests (`ns.Together.Explain`). |
-| `/qb perf` | Toggles live profiler (`ns.Perf`); toggling off prints + shows copyable ms/memory breakdown. |
+| `/qb perf` | Toggles the live profiler (`ns.Perf`, from MonraLibraries `Libs/MonraPerf.lua`); toggling off prints + shows copyable report: ms and garbage per source, long frames with what ran in them, `C_AddOnProfiler` counts. New handlers/timers: wrap them with `ns.Measured(key, fn)`. |
 | `/qb xp` | Prints XP pace & time-to-level summary (`ns.Pace.Print`). |
 | `/qb way <x> <y> [title]` | Sets a manual map waypoint on current map; without coords, skips current route step or clears waypoint. |
 | `/qb maps [on\|off]` | Reports navmesh status & last search cost; optionally toggles `Mesh.off` for session comparison against `Nav.lua`. |

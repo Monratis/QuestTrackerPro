@@ -6,6 +6,8 @@
 -- The tracker is only borrowed while the EasyTank GPS is open inside an instance: the previous target (pin, quest or
 -- waypoint) is restored when it stops.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 
 local Loc = {}
 ns.EasyTankLocator = Loc
@@ -280,7 +282,7 @@ local function refit(now, moving)
     end
 end
 
-driver:SetScript("OnUpdate", function()
+driver:SetScript("OnUpdate", perfed("dungeon locator", function()
     if not running then return end
     local now = GetTime()
     -- Standing still: once a full round of readings was taken after stopping, the fix cannot change, so stop
@@ -350,7 +352,7 @@ driver:SetScript("OnUpdate", function()
     idx = idx % #ANCHORS + 1
     switchedAt = now
     pcall(C_SuperTrack.SetSuperTrackedMapPin, Enum.SuperTrackingMapPinType.TaxiNode, ANCHORS[idx][1])
-end)
+end))
 
 -- hintX, hintY: a first guess (centre of the dungeon) keeps the fit on the right side of the mirror solution.
 function Loc.Start(hintX, hintY)

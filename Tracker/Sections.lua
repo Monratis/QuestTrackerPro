@@ -2,6 +2,8 @@
 -- Part of the tracker (Tracker/*.lua, loaded in .toc order): the names its files share come through
 -- ns.TrackerShare (see the end of Tracker/Base.lua); state that changes while playing is kept in C.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local S = ns.TrackerShare
 local C = S.C
@@ -736,7 +738,7 @@ do
     else
         f:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
     end
-    f:SetScript("OnEvent", function(_, event, unit, _, spellID)
+    f:SetScript("OnEvent", perfed("section spell events", function(_, event, unit, _, spellID)
         if event == "PLAYER_DEAD" then
             C.buffLost()
         elseif event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
@@ -768,7 +770,7 @@ do
             if not hit then return end
         end
         if C.queueRender then C.queueRender() end
-    end)
+    end))
 end
 -- Well Rested's stacks or sleeping changed (the sleeping bag carried, below max level): the tab follows.
 do
@@ -787,7 +789,7 @@ do
         C.sleepRead()
         if C.sleepState ~= before and C.queueRender then C.queueRender() end
     end
-    f:SetScript("OnEvent", function(_, _, unit)
+    f:SetScript("OnEvent", perfed("section aura events", function(_, _, unit)
         if unit ~= "player" or C.sleepState == nil or waiting then return end
         if C_Timer and C_Timer.After then
             waiting = true
@@ -795,7 +797,7 @@ do
         else
             readSleep()
         end
-    end)
+    end))
 end
 
 function C.sectionOrder()

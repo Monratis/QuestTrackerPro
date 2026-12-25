@@ -2,6 +2,8 @@
 -- Part of the tracker (Tracker/*.lua, loaded in .toc order): the names its files share come through
 -- ns.TrackerShare (see the end of Tracker/Base.lua); state that changes while playing is kept in C.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local S = ns.TrackerShare
 local C = S.C
@@ -115,7 +117,7 @@ function C.rareSpotter()
     starter:RegisterEvent("PLAYER_LOGIN")
     starter:SetScript("OnEvent", function(self)
         self:UnregisterAllEvents()
-        C_Timer.NewTicker(SPOT_TICK, spotTick)
+        C_Timer.NewTicker(SPOT_TICK, perfed("rare spotter", spotTick))
     end)
 end
 C.rareSpotter()

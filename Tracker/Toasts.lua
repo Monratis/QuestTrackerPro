@@ -2,6 +2,8 @@
 -- Part of the tracker (Tracker/*.lua, loaded in .toc order): the names its files share come through
 -- ns.TrackerShare (see the end of Tracker/Base.lua); state that changes while playing is kept in C.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local S = ns.TrackerShare
 local C = S.C
@@ -595,7 +597,7 @@ local function triggerScreenFlash()
         end
         sf.tex = tex
         sf.t = 0
-        sf:SetScript("OnUpdate", function(self, elapsed)
+        sf:SetScript("OnUpdate", perfed("toast scroll", function(self, elapsed)
             self.t = self.t + elapsed
             local dur = 0.95
             if self.t >= dur then
@@ -605,7 +607,7 @@ local function triggerScreenFlash()
             local p = self.t / dur
             local a = p < 0.2 and (p / 0.2) or (1 - (p - 0.2) / 0.8)
             self:SetAlpha(math.max(0, math.min(1, a)))
-        end)
+        end))
         sf:Hide()
         screenFlash = sf
     end
@@ -765,7 +767,7 @@ local function makeLootBanner()
             end
         end
     end)
-    f:SetScript("OnUpdate", function(self, elapsed)
+    f:SetScript("OnUpdate", perfed("toast animation", function(self, elapsed)
         if self.flashAt then
             local dt = GetTime() - self.flashAt
             if dt >= 0.85 then
@@ -775,7 +777,7 @@ local function makeLootBanner()
                 self.flash:SetAlpha(0.45 * (1 - dt / 0.85))
             end
         end
-    end)
+    end))
     f:SetScript("OnHide", function(self)
         self.auraPulse:Stop()
         self.iconPulse:Stop()
@@ -1163,10 +1165,10 @@ local progressPending = false
 function queueProgress()
     if progressPending then return end
     progressPending = true
-    C_Timer.After(0.1, function()
+    C_Timer.After(0.1, perfed("progress toasts", function()
         progressPending = false
         checkProgress()
-    end)
+    end))
 end
 end -- toasts
 

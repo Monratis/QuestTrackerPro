@@ -145,5 +145,23 @@ handler(nil, "PLAYER_LEVEL_UP", 14)
 run()
 check(#said == 0, "unless switched off")
 
+-- Shift click: the link goes into a chat line the player opened; the addon never opens one (the game then blocks
+-- the player's own messages: ADDON_ACTION_BLOCKED, SendChatMessage)
+local lineOpen, linkedText, opened = false, nil, 0
+local shiftBefore, spellLinkBefore = _G.IsShiftKeyDown, _G.C_Spell.GetSpellLink
+_G.IsShiftKeyDown = function() return true end
+_G.C_Spell.GetSpellLink = function(id) return "link" .. id end
+local function open() opened = opened + 1 end
+_G.ChatFrame_OpenChat = open
+_G.ChatFrameUtil = { OpenChat = open, InsertLink = function(link)
+    if lineOpen then linkedText = link end
+    return lineOpen
+end }
+check(P.Click(find(100), "LeftButton") == false and linkedText == nil and opened == 0, "no chat line open: nothing is opened")
+lineOpen = true
+P.Click(find(100), "LeftButton")
+check(linkedText == "link100" and opened == 0, "the link goes into the open chat line")
+_G.IsShiftKeyDown, _G.C_Spell.GetSpellLink, _G.ChatFrameUtil, _G.ChatFrame_OpenChat = shiftBefore, spellLinkBefore, nil, nil
+
 print(("Trainer Tests finished: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

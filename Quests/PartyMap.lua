@@ -16,6 +16,8 @@
 -- Drawn by the same map layers as the quest givers (MapLayer.lua, ns.MapLayer), so OpenMap's stitched map and
 -- the minimap (HereBeDragons or our own placing) work the same.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local QT = ns.QT
 if type(QT) ~= "table" or QT.dbError or not QT.groups then return end
@@ -293,7 +295,7 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("GROUP_ROSTER_UPDATE")
 events:RegisterEvent("UNIT_CONNECTION")
-events:SetScript("OnEvent", function(_, event)
+events:SetScript("OnEvent", perfed("party map events", function(_, event)
     if event == "PLAYER_LOGIN" then
         local api = ns.MapLayer
         if not api then return end
@@ -301,4 +303,4 @@ events:SetScript("OnEvent", function(_, event)
         drawMini = api.mini(layer)
     end
     refreshSoon()
-end)
+end))

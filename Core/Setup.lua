@@ -1361,8 +1361,6 @@ local function Show()
     if panel and panel:IsShown() and HideUIPanel and not (InCombatLockdown and InCombatLockdown()) then
         pcall(HideUIPanel, panel)
     end
-    local options = _G.QuestTrackerProOptionsFrame
-    if options and options:IsShown() then options:Hide() end
     if not win then
         win = Build()
         if type(UISpecialFrames) == "table" and not escAdded then

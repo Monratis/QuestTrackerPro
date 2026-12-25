@@ -11,102 +11,21 @@ local scrollTo, settings, syncItems, updateScrollBar = S.scrollTo, S.settings, S
 -- An error part way through the refresh used to leave the lines drawn but the frame a bare header bar (the height
 -- is set last), with nothing said when Lua errors are hidden. Report it in the error window, and still open the
 -- tracker over what was drawn.
--- /qb perf: how much time the tracker's own work takes (each event, the redraw, the item checks), measured only
--- while switched on - off, it costs one flag test. Printed when switched off again.
+-- /qb perf (the profiler itself: MonraPerf, set up in Core/Core.lua). C.perfOn is what the tracker's files test
+-- before they mark or lap.
 do
-    local stats, since = {}, nil
-    function C.perfAdd(key, ms)
-        local s = stats[key]
-        if not s then
-            s = { n = 0, total = 0, max = 0 }
-            stats[key] = s
-        end
-        s.n, s.total = s.n + 1, s.total + ms
-        if ms > s.max then s.max = ms end
-    end
-    -- The parts of one render: the time since the last mark under "render/<name>" (no name: the render starts).
-    local markAt
-    function C.perfMark(name)
-        local t = debugprofilestop()
-        if name and markAt then C.perfAdd("render/" .. name, t - markAt) end
-        markAt = t
-    end
-    -- A lap: the time since t0 under key; returns now (the next lap's start).
-    function C.perfLap(key, t0)
-        local t = debugprofilestop()
-        C.perfAdd(key, t - t0)
-        return t
-    end
-    -- Runs fn(...) and counts its time under key when measuring.
-    local function counted(key, t0, ...)
-        C.perfAdd(key, debugprofilestop() - t0)
-        return ...
-    end
+    local P = ns.Perf
+    C.perfMark, C.perfLap = P and P.mark, P and P.lap
     function C.perfRun(key, fn, ...)
-        if not C.perfOn then return fn(...) end
-        return counted(key, debugprofilestop(), fn(...))
+        if P then return P.run(key, fn, ...) end
+        return fn(...)
     end
-    -- (for the other files: ns.Perf.run(key, fn, ...) measures while on; ns.Perf.wrap(key, fn) gives fn measured)
-    ns.Perf = { run = function(...) return C.perfRun(...) end, on = function() return C.perfOn == true end }
     function C.perfToggle()
-        if not debugprofilestop then return end
-        if not C.perfOn then
-            wipe(stats)
-            since, markAt = GetTime(), nil
-            if UpdateAddOnMemoryUsage and GetAddOnMemoryUsage then
-                UpdateAddOnMemoryUsage()
-                C.perfMem0 = GetAddOnMemoryUsage("QuestTrackerPro")
-            end
-            C.perfOn = true
-            print("|cff66ccffQTP|r perf: measuring. Play a while, then /qb perf again for the results.")
+        if not P then
+            ns.say("/qb perf needs a newer Monra - Libraries.")
             return
         end
-        C.perfOn = false
-        local secs = math.max(1, GetTime() - (since or GetTime()))
-        local keys, sum = {}, 0
-        for k, s in pairs(stats) do
-            keys[#keys + 1] = k
-            -- (the parts of a render are in the render's own time already)
-            if k:sub(1, 7) ~= "render/" and k:sub(1, 5) ~= "card/" and k ~= "arrow repath" and k ~= "arrow next step"
-                and k ~= "route" and k ~= "route pickups" and k ~= "footer" then
-                sum = sum + s.total
-            end
-        end
-        table.sort(keys, function(a, b) return stats[a].total > stats[b].total end)
-        -- (in chat as before, and in a window, every line, selected for Ctrl+C)
-        local lines = {}
-        local meta = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
-        lines[1] = ("Monra - Quest Buddy %s perf: %.0f s, %.1f ms in all (%.2f ms per second)"):format(
-            meta and meta("QuestTrackerPro", "Version") or "?", secs, sum, sum / secs)
-        for i = 1, #keys do
-            local s = stats[keys[i]]
-            lines[#lines + 1] = ("  %s: %d x, %.1f ms (avg %.2f, max %.2f)"):format(keys[i], s.n, s.total,
-                s.total / s.n, s.max)
-        end
-        lines[#lines + 1] = "  (in all counts each moment once: route, footer, card/... are inside render, arrow repath/next step inside arrow)"
-        -- Memory: at the start, now, and after a full garbage collection (what is really kept; the rest was garbage
-        -- not collected yet). The collection is a one-off stall of the game, only here.
-        if UpdateAddOnMemoryUsage and GetAddOnMemoryUsage then
-            UpdateAddOnMemoryUsage()
-            local now = GetAddOnMemoryUsage("QuestTrackerPro") or 0
-            collectgarbage("collect")
-            UpdateAddOnMemoryUsage()
-            local kept = GetAddOnMemoryUsage("QuestTrackerPro") or 0
-            lines[#lines + 1] = ("  memory: %.0f KB at start, %.0f KB now, %.0f KB kept after a collection"):format(
-                C.perfMem0 or 0, now, kept)
-            lines[#lines + 1] = ("  all addons' Lua memory after it: %.0f KB"):format(collectgarbage("count"))
-        end
-        print("|cff66ccffQTP|r " .. lines[1])
-        -- (in chat the main entries; the parts of a render and of a card only in the window)
-        local shown = 0
-        for i = 2, #lines do
-            local l = lines[i]
-            if shown < 15 and not (l:find("^  render/") or l:find("^  card/")) then
-                print(l)
-                shown = shown + 1
-            end
-        end
-        if ns.ShowText then ns.ShowText("Monra - Quest Buddy - /qb perf", table.concat(lines, "\n")) end
+        C.perfOn = P.toggle()
     end
 end
 
@@ -121,7 +40,8 @@ do
     end
     local function footHeight()
         local f = _G[FONT_TEXT]
-        local _, size = f and f:GetFont()
+        local size
+        if f then _, size = f:GetFont() end
         return math.floor((size or 12) + 10)
     end
     local paint

@@ -2,6 +2,8 @@
 -- upgrade it is, and the bags - the game's own or any bag addon's - put an arrow on upgrades (Pawn and GearQuest
 -- show their own).
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 
 local A = ns.Auction
 local L = ns.L
@@ -294,7 +296,7 @@ function M.Tick()
     end
 end
 
-if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(0.1, M.Tick) end
+if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(0.1, perfed("bag arrows", M.Tick)) end
 
 ---------------------------------------------------------------------------
 local watcher = CreateFrame and CreateFrame("Frame")
@@ -304,7 +306,7 @@ if watcher then
         pcall(watcher.RegisterEvent, watcher, event)
     end
     -- (after the other files have heard it too: a new level or talent is then the one read)
-    watcher:SetScript("OnEvent", function(_, event)
+    watcher:SetScript("OnEvent", perfed("bag arrows events", function(_, event)
         if event == "PLAYER_LOGIN" then
             if C_Timer and C_Timer.After then C_Timer.After(5, function() used = scaleNow() end) end
             return
@@ -320,5 +322,5 @@ if watcher then
             end
         end
         if C_Timer and C_Timer.After then C_Timer.After(0, forget) else forget() end
-    end)
+    end))
 end

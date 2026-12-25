@@ -7,6 +7,8 @@
 --   * Overlay directly onto OpenMapDungeonView (and Blizzard dungeon maps)
 --   * Built-in click-to-edit route editor (/dm edit) with instant Save and Lua Export
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 
 local ET = {}
@@ -1935,7 +1937,7 @@ setupOpenMapHooks = function()
     -- Watch floor/inst switches while OpenMapDungeonView is open
     local watchElapsed = 0
     local watcher = CreateFrame("Frame", nil, view)
-    watcher:SetScript("OnUpdate", function(_, dt)
+    watcher:SetScript("OnUpdate", perfed("dungeon map watcher", function(_, dt)
         watchElapsed = watchElapsed + dt
         if watchElapsed < 0.15 then return end
         watchElapsed = 0
@@ -1944,7 +1946,7 @@ setupOpenMapHooks = function()
         if id ~= omLastInst or fl ~= omLastFloor then
             openMapRedraw()
         end
-    end)
+    end))
 
     -- Click capture on OpenMapDungeonView itself (view.port does not EnableMouse)
     local editPressPos
@@ -2016,7 +2018,7 @@ local function startOpenMapPoll()
         return
     end
     if C_Timer and C_Timer.NewTicker then
-        omTicker = C_Timer.NewTicker(0.25, function()
+        omTicker = C_Timer.NewTicker(0.25, perfed("dungeon map OpenMap", function()
             if omHooked then
                 if omTicker then omTicker:Cancel(); omTicker = nil end
                 return
@@ -2029,7 +2031,7 @@ local function startOpenMapPoll()
             if not (_G.WorldMapFrame and _G.WorldMapFrame:IsShown()) then
                 if omTicker then omTicker:Cancel(); omTicker = nil end
             end
-        end)
+        end))
     end
 end
 
@@ -2809,7 +2811,7 @@ local function buildGPSFrame()
         end
     end
 
-    port:SetScript("OnUpdate", function(_, dt)
+    port:SetScript("OnUpdate", perfed("dungeon map view", function(_, dt)
         if dragStart then
             if not IsMouseButtonDown("LeftButton") then
                 dragStart = nil
@@ -2952,7 +2954,7 @@ local function buildGPSFrame()
                 setPosText(nil)
             end
         end
-    end)
+    end))
 
     local grip = CreateFrame("Button", nil, f)
     grip:SetSize(14, 14)
@@ -3316,16 +3318,16 @@ if ev.RegisterUnitEvent then
     pcall(ev.RegisterUnitEvent, ev, "UNIT_HEALTH", "target", "mouseover")
 end
 
-ev:SetScript("OnEvent", function(_, event, arg1, arg2, _, _, arg5, arg6)
+ev:SetScript("OnEvent", perfed("dungeon map events", function(_, event, arg1, arg2, _, _, arg5, arg6)
     if event == "PLAYER_LOGIN" then
         initOpenMapBridge()
         hookMapKey()
         ET.RefreshAll()
         -- A quest NPC targeted from afar is learned once you walk up to it.
         if C_Timer and C_Timer.NewTicker then
-            C_Timer.NewTicker(1, function()
+            C_Timer.NewTicker(1, perfed("dungeon map learn", function()
                 if hereID and isEnabled() then learnUnit("target") end
-            end)
+            end))
         end
         return
     end
@@ -3415,7 +3417,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, _, _, arg5, arg6)
         local dead = UnitIsDead(arg1)
         if not isSecret(dead) and dead then inspectUnit(arg1) end
     end
-end)
+end))
 
 ---------------------------------------------------------------------------
 -- Slash Commands: /dungeonmap, /dm

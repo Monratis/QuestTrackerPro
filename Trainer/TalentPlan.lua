@@ -4,6 +4,8 @@
 -- a talent point is free. The rules are the game's (Forever grid): five points in a tree per row, one prerequisite
 -- that must be full, the points you have.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local QT = ns.QT
 if type(QT) ~= "table" or QT.dbError or not QT.look then return end
@@ -736,12 +738,12 @@ for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_LEVEL_UP", "PLAYER_TALENT_UPDATE", 
     "TRAIT_NODE_CHANGED", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED", "PLAYER_REGEN_ENABLED" }) do
     pcall(events.RegisterEvent, events, e)
 end
-events:SetScript("OnEvent", function(_, event)
+events:SetScript("OnEvent", perfed("talent plan events", function(_, event)
     dirty, availDirty = true, true
     if event == "TRAIT_CONFIG_UPDATED" or event == "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" then model = nil end
     if event == "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" and P.Repaint then P.Repaint() end
     if event ~= "TRAIT_NODE_CHANGED" then queueAuto() end
-end)
+end))
 
 -- What the options changed.
 function P.Update()
@@ -1380,7 +1382,7 @@ local function hook()
     end)
     driver = CreateFrame("Frame", nil, tf)
     local acc = 0
-    driver:SetScript("OnUpdate", function(_, elapsed)
+    driver:SetScript("OnUpdate", perfed("talent plan learn", function(_, elapsed)
         acc = acc + elapsed
         if acc < 0.25 then return end
         acc = 0
@@ -1392,7 +1394,7 @@ local function hook()
         elseif enabled() and button and not button:IsShown() and tfFrame:IsShown() then
             P.Show()
         end
-    end)
+    end))
     if tf:IsShown() then opened() end
     return true
 end

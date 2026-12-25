@@ -18,6 +18,8 @@
 -- The minimap: HereBeDragons-Pins when a copy is loaded (TomTom, Questie and others bring one): OpenMap_MiniMap
 -- keeps those right on its painted map. Without one, our own frames on the Minimap.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local QT = ns.QT
 if type(QT) ~= "table" or QT.dbError then return end
@@ -601,7 +603,7 @@ local function compute()
     worker:Show()
 end
 
-worker:SetScript("OnUpdate", function(self)
+worker:SetScript("OnUpdate", perfed("quest givers worker", function(self)
     if clock then sliceStart = clock() end
     local ok, err = coroutine.resume(co)
     if not ok then
@@ -622,7 +624,7 @@ worker:SetScript("OnUpdate", function(self)
             computeSoon(5)
         end
     end
-end)
+end))
 
 -- Many quest events come at once (a turn-in, the next quest, the log): look again a moment later. A shorter wait
 -- asked for while a longer one runs wins (a turn-in right after a reputation change is not held back).
@@ -995,12 +997,12 @@ local repPending = false
 local turnInToken = 0
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
-events:SetScript("OnEvent", function(self, event)
+events:SetScript("OnEvent", perfed("quest givers events", function(self, event)
     if event == "PLAYER_LOGIN" then
         drawMap = ns.MapLayer.world(giversLayer)
         drawMini = ns.MapLayer.mini(giversLayer)
         setupTooltips()
-        C_Timer.NewTicker(ESCORT_TICK, escortTick)
+        C_Timer.NewTicker(ESCORT_TICK, perfed("escort check", escortTick))
         for _, name in ipairs({ "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "PLAYER_LEVEL_UP",
             "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "UPDATE_FACTION", "SKILL_LINES_CHANGED",
             "LEARNED_SPELL_IN_TAB" }) do
@@ -1051,4 +1053,4 @@ events:SetScript("OnEvent", function(self, event)
         return
     end
     computeSoon(0.5)
-end)
+end))

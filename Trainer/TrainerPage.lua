@@ -157,6 +157,13 @@ function P.HeadTooltip(row, line, anchor)
     GameTooltip:Show()
 end
 
+-- A link goes only into a chat line the player opened. Opening one from here would leave the game's chat box marked
+-- as touched by this addon, and the game may then refuse the player's own messages ("blocked: SendChatMessage").
+function P.Link(link)
+    local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
+    return link and insert and insert(link) and true or false
+end
+
 -- Right click ignores (Shift: every rank), shift click links the spell in chat. True: the list changed.
 function P.Click(entry, button)
     if button == "RightButton" then
@@ -164,9 +171,6 @@ function P.Click(entry, button)
         return true
     end
     if not IsShiftKeyDown() or not entry.id then return false end
-    local link = C_Spell and C_Spell.GetSpellLink and C_Spell.GetSpellLink(entry.id)
-    if link and not (ChatEdit_InsertLink and ChatEdit_InsertLink(link)) and ChatFrame_OpenChat then
-        ChatFrame_OpenChat(link)
-    end
+    P.Link(C_Spell and C_Spell.GetSpellLink and C_Spell.GetSpellLink(entry.id))
     return false
 end

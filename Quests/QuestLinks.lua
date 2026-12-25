@@ -13,6 +13,8 @@
 -- Announce: each finished objective (not every kill) is told to the party chat, the quest first:
 -- "[QTP] [Kobold Camp Cleanup] Kobold Vermin slain: 8/8".
 local ADDON, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 
 local function settings()
@@ -394,7 +396,7 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("QUEST_REMOVED")
 events:RegisterEvent("QUEST_TURNED_IN")
-events:SetScript("OnEvent", function(_, event, arg1)
+events:SetScript("OnEvent", perfed("quest links events", function(_, event, arg1)
     if event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN" then
         if arg1 then said[arg1] = nil end
         return
@@ -405,4 +407,4 @@ events:SetScript("OnEvent", function(_, event, arg1)
     end
     if ItemRefTooltip then hooksecurefunc(ItemRefTooltip, "SetHyperlink", onSetHyperlink) end
     installLinkHandlers()
-end)
+end))

@@ -2,6 +2,8 @@
 -- Part of the tracker (Tracker/*.lua, loaded in .toc order): the names its files share come through
 -- ns.TrackerShare (see the end of Tracker/Base.lua); state that changes while playing is kept in C.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local S = ns.TrackerShare
 local C = S.C
@@ -268,7 +270,7 @@ do
         if opened or not pulseFrom then pulseFrom = GetTime() end
         if opened then focus.where = nil end
         beacon:Show()
-        beacon:SetScript("OnUpdate", update)
+        beacon:SetScript("OnUpdate", perfed("waypoint beacon", update))
         if focus.zoom then
             -- (the map's own move to the zone it opened on comes in the next moments: the zoom follows it, then
             -- it is done for this focus)
@@ -322,7 +324,7 @@ do
         hook(map)
         focus = { map = mapID, x = x, y = y, title = title, at = GetTime(), zoom = true }
         pulseFrom = nil
-        if not ticker and C_Timer.NewTicker then ticker = C_Timer.NewTicker(1, check) end
+        if not ticker and C_Timer.NewTicker then ticker = C_Timer.NewTicker(1, perfed("waypoint check", check)) end
         -- (already open: drawn now; otherwise the map's OnShow does it)
         show(true)
     end

@@ -431,6 +431,7 @@ local strings = {
         OPT_FONT_SIZE_TIP = "Size of the tracker's text.",
         OPT_THEME = "Theme",
         OPT_THEME_TIP = "The tracker's look. Auto takes on the look of your UI addon, otherwise Minimal.",
+        NEED_LIBRARIES = "Update Monra - Libraries to open the settings.",
         OPT_LOOK_EDITOR = "Look editor",
         OPT_LOOK_EDITOR_TIP = "Theme cards with a preview, accent colour, background, border, font and outline.",
         OPT_SECTIONS = "Tracker sections",

@@ -17,6 +17,8 @@
 --
 -- When Questie itself is loaded it already speaks for the player: we only listen then.
 local ADDON, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 
 local PREFIX = "questie"
 -- Questie's "QuestieV1" messages: which of a member's quests they want drawn on the party's maps (a full snapshot
@@ -1490,6 +1492,13 @@ local function platerMarksKills()
     return (cfg.quest_color_enabled or profile.indicator_quest) and true or false
 end
 
+-- Monra UI's nameplates write the objective's count inside the health bar: our "!" beside it would say it twice.
+local function monraCountsKills(unit)
+    local ui = _G.MonraUI and _G.MonraUI.UI
+    local plates = ui and ui.Plates
+    return plates and plates.CountsFor and plates.CountsFor(unit) or false
+end
+
 -- A quest's objectives, read once per pass over every plate (they ask for the same quests again and again).
 local plateObjs, plateObjsPass = {}, false
 local function plateObjectives(questID)
@@ -1664,7 +1673,7 @@ local function updatePlateIcon(unit)
         end
     end
     if not rare then heldMarks[plate] = nil end
-    if kind == "kill" and platerMarksKills() then kind = nil end
+    if kind == "kill" and (platerMarksKills() or monraCountsKills(unit)) then kind = nil end
     if not kind then
         hidePlateIcon(plate)
         if marked then showPlateMark(plate, plateAnchor(plate), markTex) end
@@ -1759,7 +1768,7 @@ local plateEvents = CreateFrame("Frame")
 plateEvents:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 plateEvents:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
 plateEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
-plateEvents:SetScript("OnEvent", function(_, event, unit)
+plateEvents:SetScript("OnEvent", perfed("nameplate events", function(_, event, unit)
     if event == "NAME_PLATE_UNIT_ADDED" then
         updatePlateIcon(unit)
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
@@ -1773,7 +1782,7 @@ plateEvents:SetScript("OnEvent", function(_, event, unit)
         wipe(lastSlot)
         C_Timer.After(1, refreshPlateIcons)
     end
-end)
+end))
 end -- (tooltips and plates scope: their own locals stay in here; the names above are what the rest uses)
 
 
@@ -1785,13 +1794,13 @@ local pendingLog = false
 local function logChanged()
     if pendingLog then return end
     pendingLog = true
-    C_Timer.After(0.5, function()
+    C_Timer.After(0.5, perfed("party progress log", function()
         pendingLog = false
         index = nil
         broadcastChanges()
         refreshPlateIcons()
         if P.onLootProgressUpdate then P.onLootProgressUpdate() end
-    end)
+    end))
 end
 
 local wasInGroup, members = false, 0
@@ -1801,7 +1810,7 @@ events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("CHAT_MSG_ADDON")
 events:RegisterEvent("GROUP_ROSTER_UPDATE")
 events:RegisterEvent("QUEST_LOG_UPDATE")
-events:SetScript("OnEvent", function(_, event, arg1, ...)
+events:SetScript("OnEvent", perfed("party progress events", function(_, event, arg1, ...)
     if event == "ADDON_LOADED" then
         if arg1 == "Plater" then
             hookPlater()
@@ -1835,7 +1844,7 @@ events:SetScript("OnEvent", function(_, event, arg1, ...)
         questTitlesDirty = true
         logChanged()
     end
-end)
+end))
 
 -- For Quests/LootReminder.lua (loaded after this file): the helpers of the party code it shares.
 P.shared = {

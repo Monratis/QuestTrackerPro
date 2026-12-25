@@ -1,6 +1,8 @@
 -- Quest Tracker Pro: the map layers: marks on the world map (Blizzard's or OpenMap's stitched one) and on the minimap,
 -- shared by the quest givers (QuestGivers.lua), the objectives, the party's quests, gathering nodes and the route.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local QT = ns.QT
 if type(QT) ~= "table" or QT.dbError then return end
 
@@ -232,6 +234,7 @@ local function setupWorldMap(layer)
             if handler then handler(err) end
         end
     end
+    safeDraw = perfed("world map marks", safeDraw)
     queue = function(delay)
         if pending then return end
         pending = true
@@ -262,7 +265,7 @@ local function setupWorldMap(layer)
     -- shows; a still map costs one scale read per frame. Only sizes change here: the full draw, which also
     -- picks the marks in view, waits for the map's own zoom and pan calls.)
     local keeper = CreateFrame("Frame", nil, map)
-    keeper:SetScript("OnUpdate", function()
+    keeper:SetScript("OnUpdate", perfed("map marks scale", function()
         if used == 0 or not drawnUi then return end
         local cs = map:GetCanvas():GetEffectiveScale()
         if cs <= 0 then return end
@@ -276,7 +279,7 @@ local function setupWorldMap(layer)
             f.ui = ui
             if f.pin then setMark(f, f.pin) end
         end
-    end)
+    end))
     -- Marks drawn in combat keep the map's default level (maybe under OpenMap's art): set right once it ends.
     local regen = CreateFrame("Frame")
     regen:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -398,7 +401,7 @@ local function setupMinimap(layer)
     local elapsed, nearGen = 0, 0
     local lastWx, lastWy, lastFacing, lastZoom, lastIndoors, lastNearGen
     local posBuf = {}
-    placer:SetScript("OnUpdate", function(_, dt)
+    placer:SetScript("OnUpdate", perfed("minimap marks", function(_, dt)
         elapsed = elapsed + dt
         if elapsed < 0.05 then return end
         elapsed = 0
@@ -442,7 +445,7 @@ local function setupMinimap(layer)
                 f:Hide()
             end
         end
-    end)
+    end))
 
     -- The givers around the player, chosen again after a walk or a new set.
     local function update(force)
@@ -507,7 +510,7 @@ local function setupMinimap(layer)
         end
         more()
     end
-    C_Timer.NewTicker(2, function() update(false) end)
+    C_Timer.NewTicker(2, perfed("minimap marks choose", function() update(false) end))
     return update
 end
 

@@ -12,6 +12,8 @@
 -- With none of these near, it is new (until the flight map is opened once: then every known one is saved).
 -- Cost: one look every TICK seconds at the few flight masters of the zone the player is in.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local L = ns.L
 local S = ns.TrackerShare
 local C = S.C
@@ -359,7 +361,7 @@ starter:RegisterEvent("PLAYER_ENTERING_WORLD")
 starter:RegisterEvent("TAXIMAP_OPENED")
 starter:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
-        C_Timer.NewTicker(TICK, tick)
+        C_Timer.NewTicker(TICK, perfed("flight masters", tick))
         return
     end
     nodesCache = nil

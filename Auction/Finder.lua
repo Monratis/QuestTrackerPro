@@ -2,6 +2,8 @@
 -- Auctioneer or TradeSkillMaster (Sources.lua), or from our own scan (Scan.lua) when none of them has any. The work runs
 -- in small slices and only while asked for.
 local _, ns = ...
+-- (measured by /qb perf; some tests load a file without Core.lua)
+local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
 local A = ns.Auction
 
 local CALLER_ID = "QuestTrackerPro"
@@ -1278,7 +1280,7 @@ function A.Find(onProgress, onDone, opts)
     running = this
     if not driver then
         driver = CreateFrame("Frame")
-        driver:SetScript("OnUpdate", step)
+        driver:SetScript("OnUpdate", perfed("auction search", step))
     end
     driver:Show()
     return this
