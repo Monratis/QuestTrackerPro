@@ -19,7 +19,7 @@ local function frame(parent)
     function f:SetAllPoints(to) self.all = to end
     function f:SetSize() end
     function f:GetNumPoints() return #self.points end
-    function f:GetPoint(i) return unpack(self.points[i], 1, 5) end
+    function f:GetPoint(i) return (table.unpack or unpack)(self.points[i], 1, 5) end
     function f:IsShown() return true end
     return f
 end
