@@ -369,9 +369,9 @@ function C.setupDetails()
             b:SetScript("OnLeave", C.hideTips)
             b:SetScript("OnClick", function(self)
                 if not self.itemID then return end
-                if IsModifiedClick and IsModifiedClick("CHATLINK") and ChatEdit_InsertLink then
+                if IsModifiedClick and IsModifiedClick("CHATLINK") then
                     local link = itemInfo and select(2, itemInfo(self.itemID))
-                    if link then ChatEdit_InsertLink(link) end
+                    if link then C.insertLink(link) end
                     return
                 end
                 local u = C.upgrade(self.itemID)

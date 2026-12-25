@@ -609,10 +609,10 @@ ns = setupAddon({ setupDone = true })
 _G.MonraBagSystemAPI = mbsApi(true, true)
 api = _G.QuestTrackerProAPI
 local list = api.GetHandledConflicts()
-local sell = findEntry(list, "vendor.autoSell", "MonraBagSystem")
-local repair = findEntry(list, "vendor.autoRepair", "MonraBagSystem")
+local sell = findEntry(list, "vendor.autoSell", "MonraUIBags")
+local repair = findEntry(list, "vendor.autoRepair", "MonraUIBags")
 check(sell and sell.off == "QuestTrackerPro" and sell.auto == true and type(sell.note) == "string" and sell.note ~= "",
-    "MBS auto sell on: entry { vendor.autoSell, MonraBagSystem, QuestTrackerPro, auto }")
+    "MBS auto sell on: entry { vendor.autoSell, MonraUIBags, QuestTrackerPro, auto }")
 check(repair and repair.off == "QuestTrackerPro" and repair.auto == true, "MBS auto repair on: entry vendor.autoRepair")
 check(sell and sell.label == nil and sell.sibling == nil, "Public entries carry only the contract fields")
 fillBags()
@@ -620,7 +620,7 @@ visitVendor()
 check(#state.sold == 0 and state.repairs == 0, "MBS on: we neither sell nor repair")
 state.said = {}
 _G.SlashCmdList.QUESTTRACKERPRO("conflicts list")
-check(saidCount("Monra - EasyBags does it") == 2, "/qb conflicts list lists both hand-overs in chat")
+check(saidCount("Monra UI Bags does it") == 2, "/qb conflicts list lists both hand-overs in chat")
 
 -- 2b. Only auto sell on: repair is back with us, at once.
 _G.MonraBagSystemAPI = mbsApi(true, false)
@@ -652,8 +652,8 @@ ns = setupAddon(db)
 _G.MonraBagSystemAPI = mbsApi(true, true)
 state.said = {}
 local notes = ns.Conflicts.NewNotes()
-check(#notes == 2 and notes[1]:find("Monra - EasyBags", 1, true) ~= nil, "First hand-over: two notes")
-check(type(db.conflictTold) == "table" and db.conflictTold["vendor.autoSell>MonraBagSystem"] == true,
+check(#notes == 2 and notes[1]:find("Monra UI Bags", 1, true) ~= nil, "First hand-over: two notes")
+check(type(db.conflictTold) == "table" and db.conflictTold["vendor.autoSell>MonraUIBags"] == true,
     "Signature stored in QuestTrackerProDB")
 check(#ns.Conflicts.NewNotes() == 0, "Same session: not repeated")
 check(#state.said == 0, "No chat line of our own")
@@ -662,7 +662,7 @@ ns = setupAddon(db) -- next login, same character, nothing told yet
 _G.MonraBagSystemAPI = mbsApi(true, true)
 state.said = {}
 fireEvent("PLAYER_LOGIN")
-check(chatCount("/qb conflicts") == 1 and chatCount("Monra - EasyBags") == 1, "Login: one center line with the notes")
+check(chatCount("/qb conflicts") == 1 and chatCount("Monra UI Bags") == 1, "Login: one center line with the notes")
 check(#state.said == 0, "Login: no chat line of our own")
 ns = setupAddon(db) -- next login again
 _G.MonraBagSystemAPI = mbsApi(true, true)
@@ -826,7 +826,7 @@ check(#prov.Rows() == 0, "Standalone: no rows")
 _G.MonraBagSystemAPI = mbsApi(true, true)
 local rows = prov.Rows()
 local r = rowOf(rows, "vendor.autoSell>QuestTrackerPro")
-check(r and r.auto == true and r.off == "Monra - Quest Buddy" and r.owner == "Monra - EasyBags" and r.label == ns.L.CF_AUTO_SELL
+check(r and r.auto == true and r.off == "Monra - Quest Buddy" and r.owner == "Monra UI Bags" and r.label == ns.L.CF_AUTO_SELL
     and type(r.note) == "string" and r.note ~= "", "MBS hand-over: automatic row with a note")
 _G.MonraBagSystemAPI = nil
 
@@ -869,7 +869,11 @@ center:Open()
 local nAsk = #(center:Collect())
 check(nAsk >= 2, "Center: our undecided rows in its 'needs your answer' list")
 local frame = _G.MonraConflictCenterFrame
-check(frame ~= nil and frame.pool.h1 and frame.pool.h1.text:GetText() == "Monra - Quest Buddy", "Center window built, first section: our addon")
+local questieCard = false
+for k, w in pairs(frame and frame.pool or {}) do
+    if k:sub(1, 1) == "h" and w.text:GetText() == "Questie" then questieCard = true end
+end
+check(questieCard, "Center window built, a card for the other addon")
 local trackerRow
 for k, w in pairs(frame.pool) do
     if k:sub(1, 1) == "r" and w.label:GetText() == ns.L.CF_TRACKER then trackerRow = w end
@@ -898,7 +902,7 @@ db.setupDone = true
 check(providerOf(_G.MonraConflictCenter).Busy() == false, "Not busy once the guide is done")
 flushTimers()
 check(_G.MonraConflictCenterFrame and _G.MonraConflictCenterFrame:IsShown(), "Guide done: the shared window asks")
-check(chatCount("Monra - EasyBags") == 1, "Guide done: the one chat line with the note")
+check(chatCount("Monra UI Bags") == 1, "Guide done: the one chat line with the note")
 _G.MonraBagSystemAPI = nil
 
 -- 8e. Login with an undecided conflict: the center opens by itself; the next login does not.

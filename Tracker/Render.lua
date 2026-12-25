@@ -302,7 +302,11 @@ local function createFrame()
     C.frame = CreateFrame("Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     _G.QuestTrackerProFrame = C.frame
     -- With a controller the tracker takes the pad when asked (/mlib pad): D-pad between its lines, A clicks, B back.
-    if ns.PadWindow then ns.PadWindow(C.frame, { beside = true, hint = false }) end
+    -- (Y uses the item offered beside it: without that no pad could reach its button)
+    if ns.PadWindow then
+        ns.PadWindow(C.frame, { beside = true, hint = false, secureKey = "PAD4",
+            secureButton = function() return C.padItemButton and C.padItemButton() end })
+    end
     C.frame:SetSize(C.WIDTH, C.HEADER_H)
     C.frame:SetFrameStrata("MEDIUM")
     C.frame:SetClampedToScreen(true)
@@ -366,7 +370,8 @@ local function createFrame()
         MonraScale.Register(C.frame, { place = function()
             setResizeBounds(defaultBounds())
             placeFrame()
-            if C.queueRender then C.queueRender(true) end
+            -- (not at once: Register calls this while the frame is still being built, before C.head)
+            if C.queueRender then C.queueRender() end
         end })
     end
     C.frame:HookScript("OnHide", function()
@@ -628,6 +633,7 @@ local function createFrame()
         local cx = C.frame:GetCenter()
         local uiW = (UIParent:GetWidth() or 0) / (C.frame.GetScale and C.frame:GetScale() or 1)
         savePos(cx and uiW > 0 and cx > uiW / 2)
+        C.dodged = nil -- (dragged: the player's own place now)
         syncItems()
         C_Timer.After(0, syncItems)
     end)
@@ -641,6 +647,7 @@ local function createFrame()
             local prevH = C.frame:GetHeight() or C.HEADER_H
             local prevRot = C.head.arrowRot or (s.collapsed and 0 or -math.pi / 2)
             s.collapsed = not s.collapsed
+            if C.foldByHand then C.foldByHand() end
             C.pendingFold = { kind = "tracker", fromH = prevH, fromRot = prevRot }
             C.queueRender(true)
         end
@@ -836,7 +843,8 @@ local function createFrame()
                 local uiW = (UIParent:GetWidth() or 0) / (C.frame.GetScale and C.frame:GetScale() or 1)
                 pr = cx and uiW > 0 and cx > uiW / 2
             end
-            savePos(pr)
+            -- (moved clear of a scenario block: that is not the place to remember)
+            if not C.dodged then savePos(pr) end
             local s = settings()
             if not lockW then
                 s.width = math.max(220, math.min(700, math.floor(C.frame:GetWidth() + 0.5)))

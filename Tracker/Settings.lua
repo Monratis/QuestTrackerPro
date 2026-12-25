@@ -192,6 +192,7 @@ function C.resetPositions()
     settings().width = nil
     settings().maxHeight = nil
     settings().collapsed = false
+    settings().autoFolded = nil
     settings().itemPos = nil
     settings().alertPos = nil
     settings().toastPos = nil
@@ -265,6 +266,12 @@ local function build(p, width)
     check("enabled", L.QT_ENABLE)
     check("locked", L.QT_LOCK)
     check("padShow", L.QT_PAD_SHOW)
+    check("combatCollapse", L.OPT_COMBAT_COLLAPSE)
+    check("combatHide", L.OPT_COMBAT_HIDE)
+    check("instanceCollapse", L.OPT_INST_COLLAPSE)
+    check("instanceHide", L.OPT_INST_HIDE)
+    check("taskRewards", L.OPT_TASK_REWARDS)
+    check("findGroup", L.OPT_FIND_GROUP)
     check("itemButton", L.QT_ITEM_BIG)
     check("itemAlert", L.QT_ITEM_ALERT)
     check("hintsEverywhere", L.QT_HINTS)

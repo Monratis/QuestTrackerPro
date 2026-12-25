@@ -12,8 +12,9 @@ end
 
 -- The defaults of InitDB (Core.lua), for the panel's "Defaults" button.
 local DEFAULTS = {
-    enabled = true, locked = false, padShow = true, easyTankShare = true, fontSize = 13, theme = "auto",
-    turnInAdvice = true, paceFooter = true, routeOrder = true, routePickups = true, hearthHint = true, flightReminder = true, whereNext = true, realPaths = true, routeMap = true, routeMapMinimap = true, waypointArrow = true, arrowRoute = true, arrowSound = false, arrowTracks = false, arrowAttached = true, arrowPanelOpen = false, routeTrail = true, reminders = true, bagsFullReminder = true, bagsFullThreshold = 6, mapAreas = true, dungeonEntrances = true, objectiveMap = true, objectiveMapMinimap = true,
+    enabled = true, locked = false, padShow = true, combatCollapse = false, combatHide = false,
+    instanceCollapse = false, instanceHide = false, taskRewards = false, findGroup = true, easyTankShare = true, fontSize = 13, theme = "auto",
+    turnInAdvice = true, paceFooter = true, routeOrder = true, routePickups = true, hearthHint = true, flightReminder = true, whereNext = true, realPaths = true, routeMap = true, routeMapMinimap = true, waypointArrow = true, arrowRoute = true, arrowSound = false, arrowTracks = false, arrowAttached = true, arrowPanelOpen = false, routeTrail = true, reminders = true, bagsFullReminder = true, bagsFullThreshold = 6, mapAreas = true, mapInfo = true, dungeonEntrances = true, objectiveMap = true, objectiveMapMinimap = true,
     gatherNodes = true, gatherMinimap = true, gatherWorldMap = true, gatherOnlyCan = false,
     gatherMastercraft = true, gatherGatherMate = true,
     itemButton = true, itemAlert = true, lootToast = true, hideBlizzMsgs = true, dropRates = true,
@@ -363,7 +364,7 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
                 local container = Settings.CreateControlTextContainer()
                 for _, entry in ipairs(T.List()) do
                     if entry.id == "auto" or not T.IsThemeAvailable or T.IsThemeAvailable(entry.id) then
-                        local label = (T.ThemeLabel and T.ThemeLabel(entry.id)) or (entry.own and entry.label or L[entry.labelKey]) or entry.id
+                        local label = (T.ThemeLabel and T.ThemeLabel(entry.id)) or ((entry.own or entry.shared) and entry.label or L[entry.labelKey]) or entry.id
                         container:Add(entry.id, label)
                     end
                 end
@@ -394,6 +395,13 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
 
         -- ===== The tracker =====
         local tracker = Module(L.SU_TRACKER_TITLE, "tracker")
+        -- (how the tracker behaves, not a part of it: the module's switch leaves these alone)
+        for _, o in ipairs({ { "combatCollapse", "OPT_COMBAT_COLLAPSE" }, { "combatHide", "OPT_COMBAT_HIDE" },
+            { "instanceCollapse", "OPT_INST_COLLAPSE" }, { "instanceHide", "OPT_INST_HIDE" },
+            { "taskRewards", "OPT_TASK_REWARDS" }, { "findGroup", "OPT_FIND_GROUP" } }) do
+            local row = AddBool(tracker, o[1], L[o[2]], L[o[2]])
+            if row then row.noSwitch = true end
+        end
         AddBool(tracker, "turnInAdvice", L.OPT_TURNIN, L.QT_TURNIN_OPT)
         AddBool(tracker, "paceFooter", L.OPT_PACE, L.QT_PACE_OPT)
         AddBool(tracker, "hearthHint", L.OPT_HEARTH, L.QT_HEARTH_OPT)
@@ -458,6 +466,7 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
         local map = Module(L.OPT_PAGE_MAP, "map")
         local objectives = AddBool(map, "objectiveMap", L.OPT_OBJ_MAP, L.QT_OBJ_MAP)
         AddBool(map, "mapAreas", L.OPT_MAP_AREAS, L.QT_MAP_AREAS)
+        AddBool(map, "mapInfo", L.OPT_MAP_LIST, L.QT_MAP_LIST)
         local givers = AddBool(map, "questGivers", L.OPT_GIVERS, L.QT_GIVERS .. "\n\n" .. L.OPT_GIVERS_LEGEND)
         AddSub(map, givers, "questGivers", "questGiversMinimap", L.OPT_GIVERS_MINIMAP, L.QT_GIVERS_MINIMAP)
         AddSub(map, givers, "questGivers", "questGiversRepeat", L.OPT_GIVERS_REPEAT, L.QT_GIVERS_REPEAT)

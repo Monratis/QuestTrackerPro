@@ -399,6 +399,50 @@ function C.useTabCooldown(t)
         end
     end
 end
+-- The item button the pad presses: the one beside the line the pad stands on, else the one offered in the tab,
+-- else the big quest item button.
+function C.padItemButton()
+    local pad = _G.MonraGamepad
+    local line = pad and pad.Focused and pad.Focused(C.frame)
+    if line then
+        for _, b in ipairs(itemButtons) do
+            local w = b.armedW
+            if b:IsShown() and w and (w.line == line or (line.questID and b.questID == line.questID)) then return b end
+        end
+    end
+    local tab = C.useTab and C.useTab.btn
+    if tab and tab:IsShown() then return tab end
+    if C.big and C.big:IsShown() then return C.big end
+end
+
+-- What to press, shown on that button: Y while the tracker has the pad, else the pad button bound to it, if one is.
+do
+    local marked
+    function C.markPadItem()
+        local pad = _G.MonraGamepad
+        if not (pad and pad.MarkButton) then return end
+        local b, key = C.padItemButton(), nil
+        if b and pad.HasPad and pad.HasPad(C.frame) and not InCombatLockdown() then
+            key = "PAD4"
+        elseif b and GetBindingKey and b:GetName() then
+            local bound = GetBindingKey("CLICK " .. b:GetName() .. ":LeftButton")
+            key = bound and bound:match("PAD[%w]+$")
+        end
+        if marked and marked ~= b then pad.MarkButton(marked, nil) end
+        marked = b
+        if b then pad.MarkButton(b, key, { size = 22, x = -3, y = 3 }) end
+    end
+    if CreateFrame then
+        local f, since = CreateFrame("Frame"), 0
+        f:SetScript("OnUpdate", function(_, elapsed)
+            since = since + (elapsed or 0)
+            if since < 0.2 then return end
+            since = 0
+            C.markPadItem()
+        end)
+    end
+end
+
 function C.syncUseTab()
     if InCombatLockdown() then return end
     local w = C.bigUse
@@ -409,6 +453,9 @@ function C.syncUseTab()
             t:Hide()
             t.btn:Hide()
             t.itemID = nil
+            -- (the bound key presses it even while hidden: nothing left for it to use)
+            t.btn:SetAttribute("item", nil)
+            t.btn.itemID = nil
             -- (the arrow's panel stood under it: up again)
             if was and ns.ArrowPanel then ns.ArrowPanel.Anchor() end
         end
@@ -448,7 +495,8 @@ function C.syncUseTab()
         t.title:SetWordWrap(false)
         t.sub = t:CreateFontString(nil, "OVERLAY", FONT_TEXT)
         t.sub:SetWordWrap(false)
-        t.btn = makeItemButton(nil, C.USE_TAB_ICON)
+        -- (named: a key or pad button can be bound to it)
+        t.btn = makeItemButton("QuestTrackerProUseTabButton", C.USE_TAB_ICON)
         t:SetScript("OnUpdate", function(self, elapsed)
             if self.p < 1 then
                 self.p = math.min(1, self.p + elapsed / C.USE_TAB_TIME)
@@ -523,6 +571,7 @@ function C.syncUseTab()
     t.icon:SetTexture((getIcon and getIcon(w.item.itemID)) or 134400)
     armItem(t.btn, w)
     t.btn:SetAlpha(1)
+    C.markPadItem()
     local was = t:IsShown()
     t:Show()
     C.useTabCooldown(t)
@@ -644,7 +693,8 @@ function syncItems(moveOnly)
                 n = n + 1
                 local b = itemButtons[n]
                 if not b then
-                    b = makeItemButton(nil, ITEM_SIZE)
+                    -- (named: the pad's Y is bound to it by name)
+                    b = makeItemButton("QuestTrackerProItem" .. n, ITEM_SIZE)
                     itemButtons[n] = b
                 end
                 if MonraScale and b.SetScale then b:SetScale(shared) end

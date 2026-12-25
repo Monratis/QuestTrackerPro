@@ -353,6 +353,11 @@ local LIST = {
         set = function(p, v) p.AutoQuest = v and true or false end,
     },
     {
+        -- GW2 UI's quest tracker: its own switch in its settings.
+        key = "tracker_gw2", feature = "tracker", addon = "GW2_UI", name = "GW2 UI", suite = "tracker",
+        label = "CF_TRACKER", ours = "enabled", undecided = "both",
+    },
+    {
         -- EllesmereUI Quest Tracker: loaded, it always takes the tracker over (its own one, or Blizzard's restyled
         -- in its Blizzard / Classic styles), and its settings can be unread until it builds them. So the module
         -- loaded counts, and picking us turns the whole module off for this character, as its own switch does.
@@ -648,7 +653,13 @@ for _, e in ipairs(LIST) do
         if state == "ask" and e.hint then return L[e.hint]:format(e.fullName or theirName) end
         if state == "both" and e.manual then return L.CF_MANUAL:format(L[e.label] or e.key, theirName) end
     end
-    RULES[#RULES + 1] = rule
+    -- a whole interface: its switches come from MonraSuites; without them the rule is left out
+    if not e.suite then
+        RULES[#RULES + 1] = rule
+    elseif MonraSuites and MonraSuites.Rule(e.addon, e.suite, rule) then
+        e.profile, e.active = rule.profile, rule.on
+        RULES[#RULES + 1] = rule
+    end
 end
 for _, id in ipairs({ "vendor.autoSell", "vendor.autoRepair" }) do
     LABEL_OF[id] = LABEL_OF[id] or FEATURE_LABEL[id == "vendor.autoSell" and "autoSell" or "autoRepair"]
@@ -771,7 +782,7 @@ function C.OurSettingOn(settingKey)
     if reload then needReload() end
 end
 
--- A sibling addon (Monra - EasyBags) does the feature now, so there is nothing to ask about it.
+-- A sibling addon (Monra UI) does the feature now, so there is nothing to ask about it.
 function C.SiblingOwns(feature)
     return provider:SiblingOwner(featureId(feature)) ~= nil
 end
@@ -810,7 +821,7 @@ function C.AddonName(folder)
     return provider:Name(folder)
 end
 
--- One line of text for an entry: "Auto sell junk: Monra - EasyBags does it, Quest Buddy's is off (automatic)".
+-- One line of text for an entry: "Auto sell junk: Monra UI does it, Quest Buddy's is off (automatic)".
 function C.Describe(h)
     local label = h.label and L[h.label] or h.feature
     return L.CF_LINE:format(label, C.AddonName(h.owner), C.AddonName(h.off), h.auto and L.CF_HOW_AUTO or L.CF_HOW_CHOICE)

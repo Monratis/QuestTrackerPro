@@ -30,6 +30,7 @@ if hooksecurefunc and C_QuestLog and C_QuestLog.RemoveQuestWatch and C_QuestLog.
     local function mark(questID, off)
         if not questID then return end
         C.untracked()[questID] = off
+        if C.onWatch then C.onWatch(questID, off) end
         -- (the pick itself untracked: let go, or the route would keep it in)
         if off and ns.Arrow and ns.Arrow.Release then ns.Arrow.Release(questID) end
         if ns.Route and ns.Route.Forget then ns.Route.Forget() end
@@ -88,6 +89,7 @@ function C.renderBody()
     setBlizzardMuted(true)
     readHere()
     C.refreshTimers()
+    if C.autoFold then C.autoFold() end
     local collapsingNow = s.collapsed and fold and fold.kind == "tracker" and (fold.fromH or C.HEADER_H) > C.HEADER_H + 1
     if not fold then
         C.cancelFoldAnim()
@@ -135,6 +137,9 @@ function C.renderBody()
         buys[e.id] = e.buys
         C.noteProgress(e.id)
     end
+    -- Hidden quests are left out of everything drawn and of the route; the log as a whole still counts below.
+    local everything, gone = all, {}
+    if C.splitHidden then all, gone = C.splitHidden(everything) end
     -- What the party here shares (Together.lua); quests done in a dungeon are not done on the way.
     local near = {}
     if ns.Together then
@@ -144,9 +149,11 @@ function C.renderBody()
             if z and S.zone.dungeons[z] then e.together = nil end
         end
     end
+    local picked = C.picked and C.picked()
     for _, e in ipairs(all) do
-        -- (a finished quest a member still works on here counts as of this place)
-        if logQuestHere(e) or (e.together and e.together.helps and here.area and questZone(e.id) == here.area) then
+        -- (a finished quest a member still works on here counts as of this place; the one picked on the map is
+        -- listed wherever it is)
+        if e.id == picked or logQuestHere(e) or (e.together and e.together.helps and here.area and questZone(e.id) == here.area) then
             mine[#mine + 1] = e
         elseif not s.collapsed then
             if isTracked(e) or C.hasTimer(e.id) then
@@ -170,12 +177,12 @@ function C.renderBody()
     end
     do
         local _, numQuests = C_QuestLog.GetNumQuestLogEntries()
-        local questCount = type(numQuests) == "number" and numQuests or #all
+        local questCount = type(numQuests) == "number" and numQuests or #everything
         C.layoutHeader(questCount)
     end
-    shopReminders(all, buys)
+    shopReminders(everything, buys)
     -- Runs folded or not: it also tells when a weekly can be taken (again).
-    local weeklyNote = C.weeklyCheck(all)
+    local weeklyNote = C.weeklyCheck(everything)
     C.keepUsedCheck()
 
     if s.collapsed then
@@ -852,7 +859,7 @@ function C.renderBody()
         local lv = UnitLevel("player") or 1
         local forced = GetTime() < (ns.Next.forcedUntil or 0)
         -- (work still here or in the log: not even worked out)
-        if not forced and ns.Next.Busy(mine, all, lv) then return false end
+        if not forced and ns.Next.Busy(mine, everything, lv) then return false end
         local list, hereCount = ns.Next.List(pos, lv)
         if #list == 0 then return false end
         if not forced and hereCount >= 2 then return false end
@@ -927,6 +934,8 @@ function C.renderBody()
         return true
     end
 
+    -- (quest pop-ups first of all, Extras.lua)
+    if C.drawPopups then y = C.drawPopups(y) end
     -- The sections in the player's order; hidden ones are left out (their quest items still offered).
     local hidden = s.sectionHidden or {}
     if C.perfOn then C.perfMark("prepare") end
@@ -948,16 +957,26 @@ function C.renderBody()
         end
     end
 
+    -- The rest of what the game's tracker shows: achievements, recipes...
+    if C.drawExtras then y = C.drawExtras(y) end
+
     if y == 0 then
         -- Empty zone / no visible quests: keep the body open with a clear message so the tracker
         -- never looks collapsed and the bottom-right resize handle stays clear of the header.
         y = 8
-        local mainMsg = #all == 0 and L.QT_EMPTY_LOG or L.QT_EMPTY_ZONE:format(areaName(here.area))
-        local subMsg = #all == 0 and L.QT_EMPTY_HINT_LOG or L.QT_EMPTY_HINT_OTHER:format(#all)
+        local mainMsg = #everything == 0 and L.QT_EMPTY_LOG or L.QT_EMPTY_ZONE:format(areaName(here.area))
+        local subMsg = #everything == 0 and L.QT_EMPTY_HINT_LOG or L.QT_EMPTY_HINT_OTHER:format(#everything)
         y = addLine(y, 0, mainMsg, FONT_TITLE, C.text, { flat = true, center = true })
         y = y + 3
         y = addLine(y, 0, subMsg, FONT_TEXT, C.dim, { flat = true, center = true })
         y = math.max(y + 8, 52)
+    end
+
+    -- The way back for hidden quests.
+    if #gone > 0 then
+        local l
+        y, l = addLine(y + 4, 0, L.QT_HIDDEN:format(#gone), FONT_TEXT, C.dim, { flat = true, center = true })
+        l.kind, l.hiddenList = "hidden", gone
     end
 
     C.finishRenderBody(y, fold)

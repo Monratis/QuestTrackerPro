@@ -157,7 +157,7 @@ function C.setupAutoQuests()
     end
 
     local function anyOpen()
-        for _, name in ipairs({ "GossipFrame", "QuestFrame", "ImmersionFrame" }) do
+        for _, name in ipairs({ "GossipFrame", "QuestFrame", "ImmersionFrame", "MonraNpcFrame" }) do
             local f = _G[name]
             if f and f:IsVisible() then return true end
         end

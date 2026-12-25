@@ -2498,6 +2498,20 @@ local function buildGPSFrame()
     f:SetScript("OnShow", function(self)
         if self.Raise then self:Raise() end
     end)
+    local M = _G.MonraEditMode
+    if M and M.RegisterPoint then
+        M.RegisterPoint({
+            key = "QuestBuddy:gps", group = "Quest Buddy", label = "Dungeon map", frame = f, anchor = "TOPRIGHT",
+            get = function() return S().easyTankPos end,
+            put = function(saved) S().easyTankPos = saved end,
+            set = function(point, x, y)
+                if MonraScale then x, y = MonraScale.ToSaved(f, x, y) end
+                S().easyTankPos = { point = point, relPoint = point, x = x, y = y }
+            end,
+            place = place,
+            shown = function() return f:IsShown() end,
+        })
+    end
     if MonraScale then MonraScale.Register(f, { place = place }) end
 
     local hdr = CreateFrame("Frame", nil, f)

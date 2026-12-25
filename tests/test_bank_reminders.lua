@@ -565,7 +565,7 @@ state.progressCompletable = false
 state.progressRequired = { { itemID = 4306, name = "Silk Cloth", numItems = 40 } }
 fireEvent("QUEST_PROGRESS")
 local af3 = findAlertFrame()
-check(af3 and af3:IsShown(), "Turn-in bank alert uses Monra - EasyBags's bank snapshot when we have no record")
+check(af3 and af3:IsShown(), "Turn-in bank alert uses Monra UI's bank snapshot when we have no record")
 check(af3 and af3.text:GetText() == "Take from bank to turn in: Silk Cloth x20",
     "Snapshot-based turn-in alert names the count: got " .. tostring(af3 and af3.text:GetText()))
 _G.MonraBagSystemAPI = nil
@@ -586,7 +586,7 @@ state.bankContainers[6] = { { id = 4589, count = 6 } }
 state.bankContainers[7] = nil
 fireEvent("BANKFRAME_OPENED")
 local af4 = findAlertFrame()
-check(ns4.InitDB().bank == nil, "With Monra - EasyBags's snapshot no own bank record is saved")
+check(ns4.InitDB().bank == nil, "With Monra UI's snapshot no own bank record is saved")
 check(af4 and af4:IsShown() and af4.text:GetText():find("Long Elegant Feather x6", 1, true) ~= nil,
     "The open bank is still read live for the bank reminder")
 fireEvent("BANKFRAME_CLOSED")
@@ -600,7 +600,7 @@ local before = mbsCalls
 fireEvent("QUEST_PROGRESS")
 fireEvent("QUEST_PROGRESS")
 check(af4:IsShown() and af4.text:GetText() == "Take from bank to turn in: Silk Cloth x20",
-    "After the visit Monra - EasyBags's snapshot is used: got " .. tostring(af4.text:GetText()))
+    "After the visit Monra UI's snapshot is used: got " .. tostring(af4.text:GetText()))
 check(mbsCalls - before <= 1, "The snapshot is read once, not on every check")
 _G.MonraBagSystemAPI = nil
 

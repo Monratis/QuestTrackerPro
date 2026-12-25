@@ -241,5 +241,20 @@ do
     check(j1 and has(q, 20, 30, j1) == j1 + 1, "walked the other way: the shape backwards")
 end
 
+-- The header read over frames: a deadline stops it short (false, the graph still waiting), the next call goes on from
+-- there, and the graph is the same as one read in a single call.
+do
+    clock = 1
+    check(Nav.Load(2, blob({ A, B }), 0) == false, "the header read stops at the deadline")
+    check(Nav.Has(2) and not Nav.Ready(2), "a graph being read is there, not ready")
+    clock = 0
+    local st = Nav.Load(2, nil, 0)
+    check(st and st.tiles[10 * 64 + 10] and st.tiles[10 * 64 + 11], "the rest of the tiles are read")
+    check(Nav.Ready(2) and Nav.Load(2) == st, "ready after the rest")
+    local whole = Nav.Load(0)
+    check(st.nodeAt == whole.nodeAt and st.edgeAt == whole.edgeAt and st.subAt == whole.subAt
+        and st.shapeAt == whole.shapeAt, "the same offsets as in one call")
+end
+
 print(("Nav Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

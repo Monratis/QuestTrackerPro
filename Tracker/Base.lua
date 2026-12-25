@@ -792,8 +792,13 @@ local function showInLog(questID)
 end
 
 -- The game's link, else Questie's text format (QuestLinks.lua): Questie users get a link either way.
+-- (ChatEdit_InsertLink is only there with the game's old names switched on)
+function C.insertLink(link)
+    local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
+    return insert and insert(link)
+end
 local function linkQuest(questID, name)
-    ChatEdit_InsertLink(ns.QuestChatLink and ns.QuestChatLink(questID, name) or ("[" .. (name or questID) .. "]"))
+    C.insertLink(ns.QuestChatLink and ns.QuestChatLink(questID, name) or ("[" .. (name or questID) .. "]"))
 end
 
 -- Shared with the other Tracker/ files (in .toc order). Only values that never change after loading go here;

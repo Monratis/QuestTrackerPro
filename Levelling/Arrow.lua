@@ -416,7 +416,44 @@ function ns.ArrowPicture(parent, title, under)
     return f, 90
 end
 
-local function build()
+local build
+
+-- The floating arrow for the Monra edit mode: built on first use, and not there while it sits in a panel.
+local function register()
+    local M = _G.MonraEditMode
+    if not (M and M.RegisterPoint) then return end
+    local function db() return _G.QuestTrackerProDB end
+    M.RegisterPoint({
+        key = "QuestBuddy:arrow", group = "Quest Buddy", label = "Arrow", frame = frame,
+        anchor = "TOP",
+        get = function() return db() and db().arrowPos end,
+        put = function(saved) if db() then db().arrowPos = saved end end,
+        set = function(point, x, y)
+            if MonraScale then x, y = MonraScale.ToSaved(frame, x, y) end
+            if db() then db().arrowPos = { point, x, y } end
+        end,
+        place = function()
+            if attached then return end
+            local at = db() and db().arrowPos
+            frame:ClearAllPoints()
+            if not at then
+                return frame:SetPoint("TOP", UIParent, "TOP", 0, -150 / frame:GetScale())
+            end
+            local x, y = at[2], at[3]
+            if MonraScale then x, y = MonraScale.FromSaved(frame, x, y) end
+            frame:SetPoint(at[1], UIParent, at[1], x, y)
+        end,
+        shown = function() return not attached end,
+        placed = function() return not attached end,
+    })
+end
+
+function A.EditFrame()
+    build()
+    return frame
+end
+
+function build()
     if frame then return end
     frame = CreateFrame("Frame", "QuestTrackerProArrow", UIParent)
     if ns.PadWindow then ns.PadWindow(frame, { beside = true, withRoot = true, hint = false,
@@ -527,6 +564,7 @@ local function build()
             tex:SetVertexColor(r, g, b)
         end
     end)
+    register()
 end
 
 ---------------------------------------------------------------------------
@@ -1242,8 +1280,17 @@ end
 
 -- The player's pick (nil: none). The planner keeps the picked quest in, so it is told of every change.
 local function setChosen(q)
+    local changed = chosen ~= q
     chosen = q
     if ns.Route and ns.Route.Want then ns.Route.Want(q) end
+    if changed and ns.QT_Refresh then ns.QT_Refresh() end
+end
+
+-- The quest the player picked in the game (the map, the quest log), for the tracker and the map's list: with the
+-- route off, the game's own chosen quest.
+function A.Picked()
+    if routeOn() then return chosen end
+    return pickedQuest()
 end
 
 function follow()

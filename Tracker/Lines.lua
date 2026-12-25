@@ -19,6 +19,11 @@ local function lineEnter(self)
     if C.abandonHover and self.abandon:IsShown() then self.abandon.icon:SetAlpha(0.45) end
     -- Blizzard theme: a quest's title turns white under the mouse, as in the game's tracker.
     if C.hoverWhite and self.head and self.text then self.text:SetTextColor(1, 1, 1) end
+    -- (the game's other entries: the row lights up, their own text says the rest)
+    if self.kind == "extra" and not self.section then
+        if self.extra and self.extra.tooltip then self.extra.tooltip(self) end
+        return
+    end
     if self.section then
         -- Brightened to the text colour (the title colour may be a dark class colour).
         if self.mark and self.mark:IsShown() then
@@ -205,7 +210,7 @@ local function lineEnter(self)
     GameTooltip:AddLine(L.QT_CLICK_DETAILS, 0.4, 1, 0.4)
     GameTooltip:AddLine(self.kind == "avail" and L.QT_CLICK_GO_GIVER or L.QT_CLICK_GO, 0.4, 1, 0.4)
     if self.kind ~= "avail" then
-        GameTooltip:AddLine(L.QT_CLICK_MAP, 0.4, 1, 0.4)
+        GameTooltip:AddLine(L.QT_CLICK_MENU, 0.4, 1, 0.4)
         GameTooltip:AddLine(L.QT_CLICK_SHARE, 0.4, 1, 0.4)
     end
     local entry = journalQuest(id)
@@ -218,6 +223,10 @@ local function lineEnter(self)
 end
 
 local function lineClick(self, mouse)
+    if self.kind == "extra" and not self.section then
+        if self.extra and self.extra.click then self.extra.click(self, mouse) end
+        return
+    end
     if self.section then
         local s = settings()
         local prevH = C.frame and C.frame:GetHeight() or C.HEADER_H
@@ -241,6 +250,7 @@ local function lineClick(self, mouse)
         C.queueRender(true)
         return
     end
+    if self.kind == "hidden" then C.hiddenMenu(self, self.hiddenList) return end
     if self.kind == "hearth" then return end -- (the Hearthstone is the player's own click: a protected action)
     if self.kind == "next" and self.nextZone then
         local h = self.nextZone.hub
@@ -297,14 +307,17 @@ local function lineClick(self, mouse)
     if mouse == "RightButton" and IsControlKeyDown() then
         if self.kind ~= "avail" then C.shareQuest(id) end
     elseif IsShiftKeyDown() then
-        linkQuest(id, self.title)
+        -- (as in the game's: with no chat line open, Shift stops tracking; ours puts the quest away)
+        if self.kind ~= "avail" and C.chatActive and not C.chatActive() and C.hideQuest
+            and (not C.canUntrack or C.canUntrack()) then C.hideQuest(id)
+        else linkQuest(id, self.title) end
     elseif self.kind == "buy" and self.buy then
         local v = self.buy.vendor
         pointTo(v.area, v.x, v.y, v.name .. " - " .. self.buy.name)
     elseif IsControlKeyDown() then
         openJournal(id)
     elseif mouse == "RightButton" then
-        if self.kind ~= "avail" then showInLog(id) else showDetails(id) end
+        if self.kind ~= "avail" then C.questMenu(self, id, self.title) else showDetails(id) end
     elseif IsAltKeyDown() then
         if self.kind == "avail" then
             if not journalWaypoint(journalStartPoint(id), self.title) then C.goThere(id, "giver", self.title) end
@@ -316,6 +329,14 @@ local function lineClick(self, mouse)
             end
         end
     else
+        -- A quest that completes itself is turned in by the click, as in the game's tracker.
+        local index = self.kind ~= "avail" and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(id)
+        local info = index and C_QuestLog.GetInfo(index)
+        if info and info.isAutoComplete and C_QuestLog.IsComplete(id) and ShowQuestComplete then
+            if RemoveAutoQuestPopUp then RemoveAutoQuestPopUp(id) end
+            ShowQuestComplete(id)
+            return
+        end
         -- (a click on a quest leads there too)
         local closed = showDetails(id)
         if ns.Arrow and ns.Arrow.Choose then ns.Arrow.Choose(id, closed) end
@@ -508,7 +529,29 @@ end
 function C.paintSectionBand(l, w, size, button)
     if not l.sband then l.sband = l:CreateTexture(nil, "BACKGROUND", nil, -2) end
     l.sband:ClearAllPoints()
-    if C.sectionArt and ns.Theme.SetAtlasSafe(l.sband, C.sectionArt) then
+    if l.brushLine then l.brushLine:Hide() end
+    l.sband:SetVertexColor(1, 1, 1, 1)
+    if C.sectionBrush then
+        if not l.brushLine then
+            l.brushLine = l:CreateTexture(nil, "BORDER")
+            l.brushLine:SetHeight(1)
+            l.brushLine:SetTexture("Interface\\Buttons\\WHITE8X8")
+            if l.brushLine.SetGradient and CreateColor then
+                l.brushLine:SetGradient("HORIZONTAL", CreateColor(0.89, 0.75, 0.47, 0.85), CreateColor(0.89, 0.75, 0.47, 0))
+            end
+        end
+        l.brushLine:ClearAllPoints()
+        l.brushLine:SetPoint("BOTTOMLEFT", l, "TOPLEFT", 0, -size - 4)
+        l.brushLine:SetWidth(w)
+        l.brushLine:Show()
+        l.sband:SetTexture("Interface\\AddOns\\QuestTrackerPro\\Media\\CanvasBrush.tga")
+        l.sband:SetVertexColor(0.78, 0.58, 0.28, 0.6)
+        l.sband:SetPoint("TOPLEFT", -6, 5)
+        l.sband:SetSize(w * 0.85, size + 9)
+        l.sband:Show()
+        l.rule:Hide()
+        return
+    elseif C.sectionArt and ns.Theme.SetAtlasSafe(l.sband, C.sectionArt) then
         l.sband:SetSize(w + 24, 30)
         l.sband:SetPoint("CENTER", l, "TOPLEFT", w / 2, -size / 2)
         if button then
@@ -761,6 +804,7 @@ end
 local function addLine(y, x, text, font, color, o)
     o = o or C.none
     local l = acquire()
+    if l.group then l.group:Hide() end -- (the Find Group eye: GameHelpers.lua)
     local inCard = C.cardTop and C.CARD_IN or 0
     local padR = o.rightPad or inCard
     x = x + inCard
@@ -1008,7 +1052,7 @@ local function addLine(y, x, text, font, color, o)
         l.rule:SetPoint("BOTTOMRIGHT", 0, 0)
         h = h + 4
         -- A section header on the game's own header art (Blizzard and Classic), on a plate (Slate), else the divider.
-        if C.sectionArt or C.sectionPlate then
+        if C.sectionArt or C.sectionPlate or C.sectionBrush then
             C.paintSectionBand(l, w, size, o.button)
         elseif C.headerArt then
             if not l.sband then l.sband = l:CreateTexture(nil, "BACKGROUND", nil, -2) end

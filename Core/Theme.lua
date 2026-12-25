@@ -22,10 +22,21 @@ local function ownLook(id)
     return ns.Looks and ns.Looks.Get(id)
 end
 
+-- Looks picked from a list only (Core/MonraLooks.lua: one per shared theme), with their names.
+T.SHARED = {}
+
+function T.RegisterShared(id, label, build)
+    if T.PRESETS[id] then return end
+    BUILTIN[id] = true
+    T.PRESETS[id] = build
+    T.SHARED[#T.SHARED + 1] = { id = id, label = label, shared = true }
+end
+
 -- Every theme there is now: the built-in ones, then the player's own.
 function T.List()
     local out = {}
     for _, entry in ipairs(T.LIST) do out[#out + 1] = entry end
+    for _, entry in ipairs(T.SHARED) do out[#out + 1] = entry end
     for _, look in ipairs(ns.Looks and ns.Looks.List() or {}) do
         out[#out + 1] = { id = look.id, label = look.name, own = true }
     end
@@ -205,6 +216,9 @@ function T.ThemeLabel(id)
     if own then return own.name end
     for _, entry in ipairs(T.LIST) do
         if entry.id == id then return L[entry.labelKey] or id end
+    end
+    for _, entry in ipairs(T.SHARED) do
+        if entry.id == id then return entry.label end
     end
     return id
 end
@@ -1044,6 +1058,7 @@ function T.ApplyTo(C)
     C.combatAlpha = t.combatAlpha
     C.lineColor = t.lineColor
     C.sectionPlate = t.sectionPlate
+    C.sectionBrush = t.sectionBrush
     C.headShape, C.plateShape, C.chipShape = t.headShape, t.plateShape, t.chipShape
     C.ruleStyle, C.ruleH, C.itemShape = t.ruleStyle, t.ruleH, t.itemShape
     C.loc = t.loc

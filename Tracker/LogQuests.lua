@@ -29,7 +29,7 @@ local function readLog()
         if info then
             if info.isHeader then
                 header = info.title
-            elseif info.questID and not info.isHidden then
+            elseif info.questID and not info.isHidden and not info.isTask then
                 list[#list + 1] = { id = info.questID, info = info, header = header, index = i }
             end
         end
@@ -89,11 +89,17 @@ function C.logQuestBody(y, e)
     local title = info.title or ("#" .. id)
     local fc = C.chainGroup(id)
     if fc and fc.icon then title = ("|T%s:14:14:0:0|t %s"):format(fc.icon, title) end
+    if C.picked and C.picked() == id then title = "|A:Waypoint-MapPin-Tracked:14:14|a " .. title end
+    local minimized = C.isMinimized and C.isMinimized(id)
+    if minimized then title = title .. "  |cff8f949e+|r" end
     -- (the route's order is the tracker's order: no step number before the title, it ran into the level)
+    local group = C.canGroup and C.canGroup(id)
+    if group then o.rightPad = (o.rightPad or (C.cardTop and C.CARD_IN) or 0) + C.GROUP_W end
     y, l = addLine(y, item and (ITEM_SIZE + 3) or 0, title, FONT_TITLE,
         -- (the Classic look keeps a finished title gold: its icon says it is done)
         (e.complete and not C.poi) and C.done or ((failed and C.warn) or (e.later and C.dim) or C.questTitle), o)
     l.kind, l.questID, l.title, l.head = "quest", id, info.title, level or true
+    if group then C.groupButton(l, id) end
     if item then
         wants[#wants + 1] = { questID = id, item = item, line = l, header = e.header, isOnMap = info.isOnMap }
         y = math.max(y, top + ITEM_SIZE + C.LINE_GAP)
@@ -106,6 +112,19 @@ function C.logQuestBody(y, e)
         return sl
     end
     if t0 then t0 = C.perfLap("card/title", t0) end
+    if minimized then return C.addTimerLine(y, ind, id, info.title, addLine) end
+    -- The game's own next step of the way, for the quest followed; and the money it still asks for.
+    local followed = (C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID() == id)
+        or (QuestMapFrame_GetFocusedQuestID and QuestMapFrame_GetFocusedQuestID() == id)
+    if C_QuestLog.GetNextWaypointText and not failed and (followed or e.complete) then
+        local way = C_QuestLog.GetNextWaypointText(id)
+        if way and way ~= "" then sub(way, C.info, { icon = C.arrow, iconSize = 9, iconColor = C.info }) end
+    end
+    local money = C_QuestLog.GetRequiredMoney and C_QuestLog.GetRequiredMoney(id) or 0
+    if money > 0 and GetMoney and GetMoneyString then
+        C.needsMoney = true
+        if money > GetMoney() then sub(GetMoneyString(GetMoney()) .. " / " .. GetMoneyString(money), C.objective) end
+    end
     if e.where and not C.noQuestZone then sub(L.QT_QUEST_IN:format(e.where), C.dim) end
     -- Where to go for what is still to do (a finished quest says it under "Ready to turn in").
     if C.loc and C.loc.all and not e.complete then
@@ -279,7 +298,12 @@ function C.logQuestBody(y, e)
                 end
                 -- The hint names each mob with its chance; without one, the chance follows the objective.
                 local rate = not hint and rates and hintFor(rates, obj.text)
+                -- (a progress bar objective: the game's tracker draws the percentage, its text has none)
+                local percent = obj.type == "progressbar" and GetQuestProgressBarPercent
+                    and math.floor(GetQuestProgressBarPercent(id) or 0)
+                if percent then bar = percent > 0 and percent / 100 or nil end
                 local text, oo = C.splitCount(obj.text, C.objectiveOpts(bar, need))
+                if percent and not text:find("%", 1, true) then text = ("%s (%d%%)"):format(text, percent) end
                 oo.key, oo.prog = id .. ":" .. i, got
                 if rate then text = text .. "  |cff8f949e" .. rate .. "|r" end
                 sub(text, waiting and C.dim or C.objective, oo)

@@ -499,7 +499,7 @@ function C.sleepBagCheck(s)
         toast("use:" .. k.item, { title = L.QT_USE_ITEM:format(name),
             sub = full and L.QT_SLEEP_LOW_WHY:format(C.weeklyTimeText(math.max(left, 60)))
                 or L.QT_SLEEP_WHY:format(stacks, k.stacks),
-            color = C.accent, hold = 10 })
+            color = C.accent, hold = 10, icon = S.getIcon and S.getIcon(k.item), useItem = k.item })
     end
     return true
 end
@@ -697,7 +697,7 @@ function C.keepUsedCheck()
                     and not UnitIsDeadOrGhost("player") then
                     C.keepUsedTold[k.item] = true
                     toast("use:" .. k.item, { title = L.QT_USE_ITEM:format(name), sub = (low or unknown) and sub or L.QT_USE_ITEM_WHY,
-                        color = C.accent, hold = 10 })
+                        color = C.accent, hold = 10, icon = S.getIcon and S.getIcon(k.item), useItem = k.item })
                 end
             else
                 C.keepUsedTold[k.item] = nil

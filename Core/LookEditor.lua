@@ -837,7 +837,13 @@ function T.BuildOptions(pg, y, pageW, onApply, textSizeHere)
                 if updatePreview then updatePreview() end
             end
         end)
-        card:SetScript("OnClick", function(self) use(self.themeId) end)
+        card:SetScript("OnClick", function(self)
+            if self.themeId ~= "monra" then return use(self.themeId) end
+            -- the Monra card: the theme of Monra Addons, or one of the shared ones for the tracker alone
+            local items = { { id = "monra", label = L.THEME_MONRA_SAME } }
+            for _, shared in ipairs(T.SHARED) do items[#items + 1] = { id = shared.id, label = shared.label } end
+            T.OpenMenu(self, items, settings().theme, use, UI)
+        end)
         cards[i] = card
     end
 
@@ -1486,7 +1492,9 @@ function T.BuildOptions(pg, y, pageW, onApply, textSizeHere)
         local curId = settings().theme or "auto"
         if curId ~= "auto" and not T.IsThemeAvailable(curId) then curId = "auto" end
         for _, card in ipairs(cards) do
-            paintCardLook(card, T.Resolve(card.themeId, true), card.themeId == curId)
+            local id, chosen = card.themeId, card.themeId == curId
+            if id == "monra" and T.IsMonraLook and T.IsMonraLook(curId) then id, chosen = curId, true end
+            paintCardLook(card, T.Resolve(id, true), chosen)
         end
         updatePreview()
     end

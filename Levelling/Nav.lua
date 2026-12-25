@@ -34,6 +34,8 @@ local function u32(s, i)
 end
 
 -- The continent's graph: { s (the blob), tiles = { key -> { first, count, sub } }, nodes, nodeAt, edgeAt, subAt }.
+-- Its header (one record a tile) is read over frames: a graph still being read waits in loading[cont].
+local loading = {}
 local function decode(text)
     local enc = C_EncodingUtil
     if not (enc and enc.DecodeBase64 and enc.DecompressString and Enum and Enum.CompressionMethod) then return nil end
@@ -44,39 +46,58 @@ local function decode(text)
     return s
 end
 
-function Nav.Load(cont, raw)
-    local st = conts[cont]
-    if st ~= nil then return st or nil end
-    local parts = ns.NavData and ns.NavData[cont]
-    local s = raw or (parts and decode(table.concat(parts)))
-    -- (the text is not needed once decoded: let it go)
-    if parts and ns.NavData then ns.NavData[cont] = nil end
-    if not s then
-        conts[cont] = false
-        return nil
-    end
-    local version, ntiles, nnodes, nedges = byte(s, 5), u16(s, 7), u16(s, 9), u32(s, 11)
-    -- (version 3 adds the shapes of the walks inside a tile: the way along a road, round a hill)
-    local shaped = version >= 3
-    st = { s = s, tiles = {}, nodes = nnodes, cont = cont, shaped = shaped }
-    local p, subs = 15, 0
-    for _ = 1, ntiles do
+-- Reads the tile records still to read (each its own call on the blob, which is a few MB): up to deadline (a
+-- debugprofilestop time) when one is given. False when it stopped short of the end.
+local function readTiles(st, deadline)
+    local s, shaped = st.s, st.shaped
+    while st.read < st.ntiles do
+        local p = st.p
         local key, first, count, sub = u16(s, p), u16(s, p + 2), byte(s, p + 4), u32(s, p + 5)
         st.tiles[key] = { first = first, count = count, sub = sub, shp = shaped and u32(s, p + 9) or nil }
-        subs = subs + SUB * SUB * (4 + count)
-        p = p + (shaped and 13 or 9)
+        st.subs = st.subs + SUB * SUB * (4 + count)
+        st.p = p + (shaped and 13 or 9)
+        st.read = st.read + 1
+        if deadline and st.read < st.ntiles and debugprofilestop() > deadline then return false end
     end
-    st.nodeAt = p                       -- 9 bytes a node: r, c, connected area (u16), edge offset (u32), edge count
-    st.edgeAt = p + nnodes * 9          -- 4 bytes an edge: node, yards
-    st.subAt = st.edgeAt + nedges * 4   -- per tile, 64 subcells: anchor, area, connected area (u16), a cost per node
-    st.shapeAt = st.subAt + subs        -- per tile: u16 count, each: node a, node b, point count, points (r, c)
+    return true
+end
+
+-- The continent's graph, decoded on first call. deadline (optional, a debugprofilestop time): the header is read
+-- up to it and false comes back while it is not finished - the next call goes on from there.
+function Nav.Load(cont, raw, deadline)
+    local st = conts[cont]
+    if st ~= nil then return st or nil end
+    st = loading[cont]
+    if not st then
+        local parts = ns.NavData and ns.NavData[cont]
+        local s = raw or (parts and decode(table.concat(parts)))
+        -- (the text is not needed once decoded: let it go)
+        if parts and ns.NavData then ns.NavData[cont] = nil end
+        if not s then
+            conts[cont] = false
+            return nil
+        end
+        local version, ntiles, nnodes, nedges = byte(s, 5), u16(s, 7), u16(s, 9), u32(s, 11)
+        -- (version 3 adds the shapes of the walks inside a tile: the way along a road, round a hill)
+        local shaped = version >= 3
+        st = { s = s, tiles = {}, nodes = nnodes, edges = nedges, ntiles = ntiles, cont = cont, shaped = shaped,
+            read = 0, p = 15, subs = 0 }
+        loading[cont] = st
+    end
+    if not readTiles(st, deadline) then return false end
+    loading[cont] = nil
+    st.nodeAt = st.p                       -- 9 bytes a node: r, c, connected area (u16), edge offset (u32), edge count
+    st.edgeAt = st.p + st.nodes * 9        -- 4 bytes an edge: node, yards
+    st.subAt = st.edgeAt + st.edges * 4    -- per tile, 64 subcells: anchor, area, connected area (u16), a cost per node
+    st.shapeAt = st.subAt + st.subs        -- per tile: u16 count, each: node a, node b, point count, points (r, c)
+    st.read, st.subs, st.p = nil, nil, nil
     conts[cont] = st
     return st
 end
 
 function Nav.Has(cont)
     if conts[cont] ~= nil then return conts[cont] ~= false end
-    return (ns.NavData and ns.NavData[cont]) ~= nil
+    return loading[cont] ~= nil or (ns.NavData and ns.NavData[cont]) ~= nil
 end
 
 -- A world point's cell: tile key, row and column in the tile (fractional).
@@ -543,14 +564,27 @@ local function tick()
         end
         local waited = (job.path or job.urgent) and not job.calm and not (InCombatLockdown and InCombatLockdown())
         local deadline = start + (waited and PATH_BUDGET or BUDGET)
-        if job.live and not job.live() then
+        if job.load then
+            -- (a graph decoded ahead: its header read over the frames, the decode itself in the first one)
+            if conts[job.cont] == nil then
+                local ok, st = pcall(Nav.Load, job.cont, nil, deadline)
+                if not ok then
+                    finish(job, nil)
+                    geterrorhandler()(st)
+                    return
+                end
+                if st == false then return end
+            end
+            finish(job, nil)
+        elseif job.live and not job.live() then
             finish(job, nil)
         elseif not job.step and conts[job.cont] == nil then
-            -- the graph is decoded in a frame of its own: with the first search on top, one call runs too long
-            local ok, err = pcall(Nav.Load, job.cont)
+            -- the graph is decoded in frames of its own, the header over several: with the first search on top, one
+            -- call runs too long
+            local ok, st = pcall(Nav.Load, job.cont, nil, deadline)
             if not ok then
                 finish(job, nil)
-                geterrorhandler()(err)
+                geterrorhandler()(st)
             end
             return
         else
@@ -585,7 +619,11 @@ end
 
 -- Decode the player's continent ahead, out of combat, so the first search does not pay for it.
 function Nav.Preload(cont)
-    if cont ~= nil and conts[cont] == nil and not (InCombatLockdown and InCombatLockdown()) then Nav.Load(cont) end
+    if cont ~= nil and conts[cont] == nil and not (InCombatLockdown and InCombatLockdown()) then
+        table.insert(queue, { cont = cont, load = true, done = function() end })
+        if not runner then runner = CreateFrame("Frame") end
+        runner:SetScript("OnUpdate", measuredTick)
+    end
 end
 
 -- done(yards) later (nil when given up); live(): still wanted.
@@ -625,7 +663,7 @@ function Nav.Costs(cont, x, y, targets, done, live, urgent, upto)
 end
 
 Nav._test = {
-    reset = function() conts, queue = {}, {} end,
+    reset = function() conts, loading, queue = {}, {}, {} end,
     cellOf = cellOf,
     worldOf = worldOf,
 }

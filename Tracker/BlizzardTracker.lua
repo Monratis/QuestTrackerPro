@@ -27,6 +27,16 @@ local function sharesWidgetPool(tracker)
     return tracker == _G.ScenarioObjectiveTracker or tracker == _G.UIWidgetObjectiveTracker
 end
 
+-- The scenario block and the zone widgets stay the game's own, seen through the muted tracker: stages, timers and
+-- event bars as they are, with nothing of theirs touched (a draw flag only).
+local function keepSeen(on)
+    for _, name in ipairs({ "ScenarioObjectiveTracker", "UIWidgetObjectiveTracker" }) do
+        local t = _G[name]
+        if t and t.SetIgnoreParentAlpha then t:SetIgnoreParentAlpha(on) end
+    end
+end
+S.keptTrackers = { "ScenarioObjectiveTracker", "UIWidgetObjectiveTracker" }
+
 local mouseOffSet = setmetatable({}, { __mode = "k" }) -- frame -> 1 clicks, 2 motion, 3 both
 local hookedTrackers = setmetatable({}, { __mode = "k" })
 local muted, blizzardHooked, muteCombatPending = false, false, false
@@ -90,8 +100,10 @@ local function eachTracker(fn)
 end
 
 local function trackerMouseOff(tracker)
+    -- (the two kept in sight keep their own button too)
+    if sharesWidgetPool(tracker) then return end
     if tracker.Header then mouseOff(tracker.Header.MinimizeButton) end
-    if sharesWidgetPool(tracker) or type(tracker.usedBlocks) ~= "table" then return end
+    if type(tracker.usedBlocks) ~= "table" then return end
     for _, byTemplate in pairs(tracker.usedBlocks) do
         if type(byTemplate) == "table" then
             for _, block in pairs(byTemplate) do
@@ -176,6 +188,7 @@ function setBlizzardMuted(on)
         end
     end
     muted = on
+    keepSeen(on)
     if InCombatLockdown and InCombatLockdown() then
         muteCombatPending = true
         return

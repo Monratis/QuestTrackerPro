@@ -4,15 +4,15 @@
 ## Notes: Quest tracker for WoW Forever: quests of your zone or dungeon, turn-in advice, party progress, quest tooltips, chat links, objective hints, upgrade tags and dungeon reminders (from QuestieDB). /qb, /questbuddy
 ## Author: Monratis
 ## X-Credits: Forever dungeon maps by Santiago Reyes (Atlas de Azeroth: Forever, sreyesmaps.com), used with permission
-## Version: 1.0.0.231
+## Version: 1.0.0.237
 ## X-License: MIT
 ## X-Curse-Project-ID: 1842465
 ## X-Website: https://github.com/Monratis/QuestTrackerPro
 ## IconTexture: Interface\AddOns\QuestTrackerPro\Logo.tga
 ## Dependencies: QuestieDB, MonraLibraries
-## OptionalDeps: ControllerForever, WhoWonThat, MonraBagSystem, Pawn, GearQuestForever, GatherMate2_Data, Auctionator, Auc-Advanced, TradeSkillMaster, OpenMap
+## OptionalDeps: ControllerForever, WhoWonThat, MonraUIBags, Pawn, GearQuestForever, GatherMate2_Data, Auctionator, Auc-Advanced, TradeSkillMaster, OpenMap, ElvUI, GW2_UI
 ## X-Conflict-Handling: auto
-## X-Handles-Conflicts-With: GnomeLevelUp, WhatsTraining, MonraBagSystem, Questie, EllesmereUIQuestTracker, EllesmereUIQoL, NDui, ElvUI, Mastercraft, Leatrix_Plus, AutoTurnIn, !KalielsTracker, GatherMate2
+## X-Handles-Conflicts-With: GnomeLevelUp, WhatsTraining, MonraUIBags, Questie, EllesmereUIQuestTracker, EllesmereUIQoL, NDui, ElvUI, Mastercraft, Leatrix_Plus, AutoTurnIn, !KalielsTracker, GatherMate2
 ## SavedVariablesPerCharacter: QuestTrackerProDB
 ## SavedVariables: QuestTrackerProNodes
 Core\Locales.lua
@@ -40,6 +40,7 @@ Core\VersionCheck.lua
 Core\Shapes.lua
 Core\Theme.lua
 Core\ThemeLooks.lua
+Core\MonraLooks.lua
 Core\Looks.lua
 Core\LookWidgets.lua
 Core\LookEditor.lua
@@ -75,9 +76,15 @@ Tracker\AutoQuests.lua
 Tracker\AutoShare.lua
 Tracker\QuestAreas.lua
 Tracker\Settings.lua
+Tracker\Movers.lua
+Tracker\QuestMenu.lua
+Tracker\MapList.lua
+Tracker\Extras.lua
+Tracker\GameHelpers.lua
 Tracker\RareSpotter.lua
 Tracker\FlightMasters.lua
 Tracker\API.lua
+Tracker\PanelAPI.lua
 Tracker\Events.lua
 Tracker\Exports.lua
 Levelling\ArrowPanel.lua

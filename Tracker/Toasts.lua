@@ -222,6 +222,7 @@ local function layoutToasts()
         end
     end
     if #toasts == 0 then toastFrame:Hide() end
+    if C.syncToastUse then C.syncToastUse() end
 end
 
 local function makeRow(f)
@@ -373,8 +374,71 @@ function makeToasts()
     if MonraScale then MonraScale.Register(f, { place = placeToasts }) end
 end
 
+-- A card about an item to use (e.useItem): a secure button over its picture, a click uses it. The rest of the card
+-- stays click-through. Armed, moved and shown out of combat only; in a fight it goes invisible when its card goes.
+-- One button: for the newest such card.
+do
+    local b
+    local function usable()
+        if not (toastFrame and toastFrame:IsShown()) then return nil end
+        for _, r in ipairs(toastFrame.rows) do
+            if r:IsShown() and r.entry and r.entry.useItem then return r end
+        end
+    end
+    local function sync()
+        local row = usable()
+        local id = row and row.entry.useItem
+        if InCombatLockdown() then
+            if b and b:IsShown() then b:SetAlpha(b.armedID == id and row:GetAlpha() or 0) end
+            return
+        end
+        if not row then
+            if b and b:IsShown() then b:Hide() end
+            return
+        end
+        if not b then
+            b = CreateFrame("Button", "QuestTrackerProToastUse", UIParent, "SecureActionButtonTemplate")
+            b:SetSize(TOAST_PIC + 2, TOAST_PIC + 2)
+            b:RegisterForClicks("AnyUp", "AnyDown")
+            b:SetAttribute("type", "item")
+            b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+            b:SetScript("OnEnter", function(self)
+                if not self.armedID then return end
+                GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+                GameTooltip:SetItemByID(self.armedID)
+                GameTooltip:AddLine(L.QT_ITEM_TIP, 0.4, 1, 0.4, true)
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", ns.HideTooltip)
+            b:SetScript("OnUpdate", sync)
+            b:Hide()
+        end
+        if b.armedID ~= id then
+            b.armedID = id
+            b:SetAttribute("item", "item:" .. id)
+        end
+        -- (by screen coordinates, never anchored to the card: that would make the card protected)
+        if MonraScale and toastFrame.GetScale then b:SetScale(toastFrame:GetScale()) end
+        local x, y = row.frame:GetCenter()
+        if x and y then
+            local s = row:GetEffectiveScale() / b:GetEffectiveScale()
+            x, y = x * s, y * s
+            if b.px ~= x or b.py ~= y then
+                b.px, b.py = x, y
+                b:ClearAllPoints()
+                b:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+            end
+        end
+        b:SetFrameStrata(row:GetFrameStrata())
+        b:SetFrameLevel(row:GetFrameLevel() + 10)
+        b:SetAlpha(row:GetAlpha())
+        if not b:IsShown() then b:Show() end
+    end
+    C.syncToastUse = sync
+end
+
 -- e = { title, sub, right (short text at the right, e.g. "3/10"), frac (progress 0-1), done, icon, npc (the NPC's
--- face instead of the icon), color }. Neither icon nor npc: a smaller card without a picture.
+-- face instead of the icon), color, useItem (an item ID: a click on the picture uses it) }. Neither icon nor npc: a smaller card without a picture.
 -- key: a toast with the same key is updated in place and flashes (several pick-ups make one card).
 function toast(key, e)
     if not toastFrame or (not e.pinned and C.onTaxi()) then return end
@@ -957,6 +1021,9 @@ local function updateLootBanner(entries)
     end
     updateCorpseOverlays()
 end
+
+C.toastFrame = function() return toastFrame end
+C.lootBannerFrame = function() return makeLootBanner() end
 
 function C.previewLootReminder(show, autoHideSec)
     if previewTimer then previewTimer:Cancel(); previewTimer = nil end

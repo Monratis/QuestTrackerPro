@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.0.0.237
+
+- Works with Monra UI's bags under their new addon name.
+- With GW2 UI, "Who does what" asks who handles the quest tracker.
+
+## 1.0.0.236
+
+- "Monra: Canvas" theme: brush-stroke headings and no boxes round the quests.
+
+## 1.0.0.235
+
+- The quest window of Monra UI counts as an open game window.
+
+## 1.0.0.234
+
+- With Monra UI: the route, the quests to hand in and the party's progress in a column beside the world map.
+
+## 1.0.0.233
+
+- With Monra - Libraries 1.4.1.11, the tracker, its pop-ups, the arrow and the dungeon map can be moved in the Monra edit mode (also while the game's Edit Mode is open).
+- A new "Monra" look: the themes the Monra addons share (Monra - Libraries 1.4.1.10), as Monra Addons has it or one for the tracker alone. The other looks and your own are unchanged.
+- Notifications about an item to use (the sleeping bag, dungeon buff items): click the picture to use it. The same item can be bound to a key or controller button (Key Bindings, AddOns), and while the tracker has the controller Y uses it, or the item of the quest the controller stands on.
+- Right-click a quest for a menu: minimise, hide from the tracker, details, map, link, share, abandon, lock.
+- Hidden quests stay hidden (also when the game tracks them again after progress); "Hidden quests" at the bottom of the tracker brings them back. A quest untracked in the quest log leaves the tracker too, until tracked again.
+- New, off by default: fold or hide the tracker in combat or in instances.
+- The quest you pick on the map or in the quest log is marked in the tracker and listed there wherever it is.
+- The tracker now shows what the game's one does: quest pop-ups, tracked achievements, recipes (with reagent counts), collections, Traveler's Log activities, initiative tasks, bonus objectives and world quests; scenario stages and zone event widgets stay visible.
+- Controller Forever's "Show / Hide Quest Tracker" hides and shows this tracker; the game's quest shortcut (LB + RB + D-pad Up) hands it the controller.
+- Clicks work as in the game's tracker: a self-completing quest is turned in by the click, Shift with no chat line open stops tracking, each tracked thing opens its own window, and the quest menu has "Focus".
+- "Find Group" eye on quests that have it (an option, on by default), rewards on hover for bonus objectives and world quests (an option, off by default), and the game's tutorial arrows point at this tracker.
+- Also as in the game's tracker: the time-running-out warning of world quests, threat quests, clocks of timed achievements, the next waypoint of the followed quest and the money a quest asks for, item buttons on bonus and world quests, the map ping and the reward pop-up beside this tracker.
+- Progress bar objectives show their percentage, timed achievement criteria count down, and Edit Mode's "Text Size" slider sizes this tracker too.
+- The quest list beside the world map (M) shows our upgrade or chain tag, and on hover distance, why it is worth doing and party progress (can be switched off).
+
+## 1.0.0.232
+
+- Fixed: a Lua error at login when the shared Monra window size was not 100%.
+
 ## 1.0.0.231
 
 - New installs: abandoning grey quests and announcing progress start switched off.

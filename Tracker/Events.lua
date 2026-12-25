@@ -57,12 +57,12 @@ function C.onTrackerEvent(self, event, arg1)
         C.progressQuiet = GetTime() + 5
         for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "LOADING_SCREEN_DISABLED", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED",
             "ZONE_CHANGED_INDOORS", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
-            "QUEST_WATCH_UPDATE", "QUEST_WATCH_LIST_CHANGED", "QUEST_TIMERS_UPDATE", "PLAYER_LEVEL_UP", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED",
+            "QUEST_WATCH_UPDATE", "QUEST_WATCH_LIST_CHANGED", "QUEST_TIMERS_UPDATE", "PLAYER_LEVEL_UP", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
             "PLAYER_TARGET_CHANGED", "BAG_UPDATE_COOLDOWN", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED",
             "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED", "QUEST_PROGRESS",
             "GET_ITEM_INFO_RECEIVED", "PLAYER_EQUIPMENT_CHANGED", "SKILL_LINES_CHANGED", "SPELLS_CHANGED",
             "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED", "PLAYER_CONTROL_GAINED", "GROUP_ROSTER_UPDATE",
-            "UNIT_QUEST_LOG_CHANGED" }) do
+            "UNIT_QUEST_LOG_CHANGED", "SUPER_TRACKING_CHANGED" }) do
             pcall(self.RegisterEvent, self, name)
         end
         C_Timer.NewTicker(0.25, checkNow)
@@ -91,7 +91,23 @@ function C.onTrackerEvent(self, event, arg1)
             syncItems()
         end
         if C.flushBlizzardMute then C.flushBlizzardMute() end
+        C.inCombat = false
+        local s = settings()
+        if s.combatCollapse or s.combatHide then C.queueRender(true) end
         return
+    end
+    if event == "PLAYER_REGEN_DISABLED" then
+        -- (at once: the lockdown has not started yet, so the item buttons can still be put away)
+        C.inCombat = true
+        local s = settings()
+        if s.combatCollapse or s.combatHide then C.queueRender(true) end
+        return
+    end
+    if event == "SUPER_TRACKING_CHANGED" then
+        -- (a map pin or waypoint moves nothing here: only another quest followed does)
+        local quest = C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID() or 0
+        if quest == C.lastSuper then return end
+        C.lastSuper = quest
     end
     if event == "PLAYER_CONTROL_GAINED" then
         -- Off the flight path: the tracker refresh put off during the flight.
@@ -265,6 +281,7 @@ function C.onTrackerEvent(self, event, arg1)
     -- (a quest gone: what was once untracked no longer counts, should it be taken again)
     if event == "QUEST_REMOVED" and arg1 and C.untracked then
         C.untracked()[arg1] = nil
+        if C.forgetQuestChoices then C.forgetQuestChoices(arg1) end
     end
     if event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN"
         or event == "PLAYER_LEVEL_UP" then
@@ -308,6 +325,7 @@ end
 -- Key binding (Bindings.xml): clicks the big quest item button.
 BINDING_HEADER_QUESTTRACKERPRO = L.TITLE
 _G["BINDING_NAME_CLICK QuestTrackerProItemNow:LeftButton"] = L.QT_BIND_USE
+_G["BINDING_NAME_CLICK QuestTrackerProUseTabButton:LeftButton"] = L.QT_BIND_USE_OFFER
 _G["BINDING_NAME_CLICK QuestTrackerProUpgradeToggle:LeftButton"] = L.UP_BUTTON
 
 local function toggleTracker()

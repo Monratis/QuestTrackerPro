@@ -26,6 +26,9 @@ function Pictures.Themes(current)
         if entry.own then
             -- the one in use first
             if entry.id == current then table.insert(own, 1, entry) else own[#own + 1] = entry end
+        elseif entry.shared then
+            -- one picture for the lot, plus the one in use
+            if entry.id == current then ids[#ids + 1] = entry end
         elseif entry.id == "auto" or not T.IsThemeAvailable or T.IsThemeAvailable(entry.id) then
             ids[#ids + 1] = entry
         end
@@ -33,7 +36,7 @@ function Pictures.Themes(current)
     for i = 1, math.min(MAX_OWN, #own) do ids[#ids + 1] = own[i] end
     local out = {}
     for _, entry in ipairs(ids) do
-        out[#out + 1] = { value = entry.id, label = entry.own and entry.label or T.CardLabel(entry.id),
+        out[#out + 1] = { value = entry.id, label = (entry.own or entry.shared) and entry.label or T.CardLabel(entry.id),
             build = function(frame, width)
                 local mini = ns.MiniTracker(frame, 0, 0, width, 100, { noTurnIn = true })
                 local function Paint() mini:Paint(entry.id, true) end
