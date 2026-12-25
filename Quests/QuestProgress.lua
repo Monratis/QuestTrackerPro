@@ -913,6 +913,20 @@ function withSurname(n, surname)
     return n
 end
 
+-- A unit's class, or nil when unknown or kept secret by the game.
+local function classOf(unit)
+    local _, class = UnitClass(unit)
+    if issecretvalue and issecretvalue(class) then return nil end
+    return class
+end
+
+-- A unit's first name, or nil when unknown or kept secret by the game.
+local function nameOf(unit)
+    local name = UnitName(unit)
+    if issecretvalue and issecretvalue(name) then return nil end
+    return name
+end
+
 -- The player or a party member by the name the tooltip shows: the whole name to colour, or nil.
 local function groupMember(name)
     if not (UnitName and UnitExists) then return nil end
@@ -922,7 +936,7 @@ local function groupMember(name)
         local unit = "party" .. i
         if UnitExists(unit) then
             local n, surname = UnitName(unit)
-            if n == name then return withSurname(n, surname) end
+            if not (issecretvalue and issecretvalue(n)) and n == name then return withSurname(n, surname) end
         end
     end
     return nil
@@ -933,14 +947,13 @@ local function classColored(full)
     local name = full:match("^[^%-]+") or full
     if not (UnitClass and UnitName and UnitExists) then return name end
     local first = name:match("^%S+") or name -- UnitName gives the first name only
-    local _, class
-    if first == UnitName("player") then _, class = UnitClass("player") end
-    if not class then _, class = UnitClass(full) end
-    if not class then _, class = UnitClass(first) end
+    local class
+    if first == nameOf("player") then class = classOf("player") end
+    class = class or classOf(full) or classOf(first)
     if not class then
         for i = 1, 4 do
             local unit = "party" .. i
-            if UnitExists(unit) and UnitName(unit) == first then _, class = UnitClass(unit) end
+            if UnitExists(unit) and nameOf(unit) == first then class = classOf(unit) end
         end
     end
     local c = class and ((CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[class]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]))
@@ -1075,7 +1088,7 @@ local function wwtBossWishlist(npcID)
 end
 
 local function decorate(tip, map, key)
-    if shown[tip] or not tooltipsOn() or key == nil or secret(key) then return end
+    if shown[tip] or not tooltipsOn() or secret(key) or key == nil then return end
     if not index then buildIndex() end
     shown[tip] = true
     if addQuestLines(tip, index[map][key], map == "npc" and key or nil) then
@@ -1088,9 +1101,9 @@ end
 local function onUnit(tip)
     if not tip or (tip.IsForbidden and tip:IsForbidden()) then return end
     local _, unit = tip:GetUnit()
-    if not unit or secret(unit) then return end
+    if secret(unit) or not unit then return end
     local guid = UnitGUID(unit)
-    if not guid or secret(guid) then return end
+    if secret(guid) or not guid then return end
     local kind, _, _, _, _, npc = strsplit("-", guid)
     if kind == "Creature" or kind == "Vehicle" then
         local npcID = tonumber(npc)
@@ -1112,7 +1125,7 @@ end
 local function onItem(tip)
     if not tip or (tip.IsForbidden and tip:IsForbidden()) then return end
     local _, link = tip:GetItem()
-    if not link or secret(link) then return end
+    if secret(link) or not link then return end
     decorate(tip, "item", tonumber(link:match("item:(%d+)")))
     if not shownWWT[tip] then
         local owner = tip.GetOwner and tip:GetOwner()
@@ -1136,7 +1149,7 @@ local function onShow(tip)
     if shown[tip] or tip:GetOwner() ~= UIParent or tip:GetUnit() or tip:GetItem() then return end
     local first = _G[tip:GetName() .. "TextLeft1"]
     local name = first and first:GetText()
-    if name and not secret(name) then decorate(tip, "object", name) end
+    if not secret(name) and name then decorate(tip, "object", name) end
 end
 
 function hookTooltips()
@@ -1215,18 +1228,18 @@ local function plateNpcId(plateFrame)
     local npcId = plateFrame.namePlateNpcId
     if type(npcId) == "number" and not secret(npcId) and npcId > 0 then return npcId end
     local guid = plateFrame.namePlateUnitGUID or (plateFrame.unitFrame and plateFrame.unitFrame.namePlateUnitGUID)
-    if not guid or secret(guid) then
+    if secret(guid) or not guid then
         local unit = plateFrame.namePlateUnitToken or (plateFrame.unitFrame and plateFrame.unitFrame.unit)
-        if unit and not secret(unit) then guid = UnitGUID(unit) end
+        if not secret(unit) and unit then guid = UnitGUID(unit) end
     end
-    if not guid or secret(guid) or type(guid) ~= "string" then return nil end
+    if secret(guid) or not guid or type(guid) ~= "string" then return nil end
     local kind, _, _, _, _, id = strsplit("-", guid)
     if kind == "Creature" or kind == "Vehicle" then return tonumber(id) end
     return nil
 end
 
 local function platerQuestData(npcID)
-    if not npcID or secret(npcID) then return nil end
+    if secret(npcID) or not npcID then return nil end
     if not index then buildIndex() end
     local refs = index.npc[npcID]
     local wished = wwtOn() and wwtBossWishlist(npcID) or nil
@@ -1440,7 +1453,7 @@ function hookPlater()
         end
         if applied then
             local unit = unitFrame.namePlateUnitToken or unitFrame.unit
-            if plateCfg.quest_color_enabled and unit and not secret(unit) then
+            if plateCfg.quest_color_enabled and not secret(unit) and unit then
                 if actorType == "enemynpc" then
                     if not (Plater.IsUnitTapDenied and Plater.IsUnitTapDenied(unit)) then
                         if Plater.SetQuestColorByReaction then Plater.SetQuestColorByReaction(unitFrame) end
@@ -1636,7 +1649,7 @@ local function showPlateMark(plate, anchor, tex)
 end
 
 local function updatePlateIcon(unit)
-    if not unit or secret(unit) then return end
+    if secret(unit) or not unit then return end
     local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit(unit)
     if not plate or (plate.IsForbidden and plate:IsForbidden()) then return end
     local kind
@@ -1649,7 +1662,7 @@ local function updatePlateIcon(unit)
     local marked, rare = false, false
     if (wanted or markTex or plateIconsOn()) and not secret(dead) and not dead then
         local guid = UnitGUID(unit)
-        if guid and not secret(guid) and type(guid) == "string" then
+        if not secret(guid) and guid and type(guid) == "string" then
             local gtype, _, _, _, _, id = strsplit("-", guid)
             if gtype == "Creature" or gtype == "Vehicle" then
                 local npc = tonumber(id)
@@ -1742,7 +1755,7 @@ local function refreshPlatePass()
         if plate and not (plate.IsForbidden and plate:IsForbidden()) then
             local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
                 or (plate.unitFrame and plate.unitFrame.unit)
-            if unit and not secret(unit) then
+            if not secret(unit) and unit then
                 updatePlateIcon(unit)
             else
                 hidePlateIcon(plate)
@@ -1772,7 +1785,7 @@ plateEvents:SetScript("OnEvent", perfed("nameplate events", function(_, event, u
     if event == "NAME_PLATE_UNIT_ADDED" then
         updatePlateIcon(unit)
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
-        if unit and not secret(unit) and C_NamePlate and C_NamePlate.GetNamePlateForUnit then
+        if not secret(unit) and unit and C_NamePlate and C_NamePlate.GetNamePlateForUnit then
             local plate = C_NamePlate.GetNamePlateForUnit(unit)
             if plate then heldMarks[plate] = nil end
             hidePlateIcon(plate)

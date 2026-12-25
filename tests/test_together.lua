@@ -49,6 +49,25 @@ local T = ns.Together
 local near = T.Near()
 check(#near == 1 and near[1].name == "Ann", "only the member in the player's zone is here")
 
+-- a name or a class the game keeps secret: may be asked nothing (not compared, not used as a key)
+do
+    local hidden = setmetatable({}, { __index = function() error("a secret value was read") end,
+        __eq = function() error("a secret value was compared") end })
+    local name, class = _G.UnitName, _G.UnitClass
+    _G.issecretvalue = function(v) return rawequal(v, hidden) end
+    _G.UnitName = function() return hidden end
+    local ok, list = pcall(T.Near)
+    check(ok and #list == 0, "a member whose name is secret is left out: " .. tostring(list))
+    check(select(2, pcall(T.Finished, 1, hidden, false)) == false, "nothing is known about a secret name")
+    _G.UnitName, _G.UnitClass = name, function() return hidden, hidden end
+    _G.RAID_CLASS_COLORS = setmetatable({}, { __index = function(_, k)
+        if rawequal(k, hidden) then error("a secret value was used as a key") end
+    end })
+    ok, list = pcall(T.Near)
+    check(ok and #list == 1 and list[1].label == "Ann", "a secret class leaves the name uncoloured: " .. tostring(list))
+    _G.UnitClass, _G.RAID_CLASS_COLORS, _G.issecretvalue = class, nil, nil
+end
+
 remote = {
     [1] = { Ann = { { typ = "m", id = 11, ful = 2, req = 8 } } },
     [2] = { Bob = { { typ = "m", id = 22, ful = 0, req = 8 } } },

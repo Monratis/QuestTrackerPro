@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.239
+
+- Fixed Lua errors with names and classes the game hides in combat (party map, quest sharing, quest progress).
+- An error in one part of the addon no longer stops the others.
+
 ## 1.0.0.238
 
 - Shift-click on a spell or an item puts its link into the chat line you have open, and no longer opens the chat itself: that could make the game block your own messages.

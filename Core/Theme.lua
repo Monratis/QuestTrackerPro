@@ -270,7 +270,8 @@ function T.NotifyChange()
         menuSkinnedBy = T.EffectiveId()
     end
     for _, fn in ipairs(listeners) do
-        pcall(fn)
+        local ok, err = pcall(fn)
+        if not ok and geterrorhandler then geterrorhandler()(err) end
     end
     notifying = false
 end

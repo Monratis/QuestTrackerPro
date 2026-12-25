@@ -183,7 +183,10 @@ local function tell(progress, completed)
         if progress and run.toldAt and GetTime() - run.toldAt < 0.1 then return end
         run.toldAt = GetTime()
     end
-    for _, listener in ipairs(listeners) do listener(progress, completed) end
+    for _, listener in ipairs(listeners) do
+        local ok, err = pcall(listener, progress, completed)
+        if not ok and geterrorhandler then geterrorhandler()(err) end
+    end
 end
 
 -- Our keys in the shape of Monra - Libraries' ("123", "123+12754" with the bonus IDs sorted); pieces with a random

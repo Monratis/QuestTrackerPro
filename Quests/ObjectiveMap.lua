@@ -63,15 +63,28 @@ local function progressText(questID, label)
     return label
 end
 
+-- A unit's class, or nil when unknown or kept secret by the game.
+local function classOf(unit)
+    local _, class = UnitClass(unit)
+    if issecretvalue and issecretvalue(class) then return nil end
+    return class
+end
+
+-- A unit's first name, or nil when unknown or kept secret by the game.
+local function nameOf(unit)
+    local name = UnitName(unit)
+    if issecretvalue and issecretvalue(name) then return nil end
+    return name
+end
+
 -- full: the name as the party protocol has it ("Name-Realm" for another realm), for the class; shown without realm.
 local function colored(full)
     local name = full:match("^[^%-]+") or full
-    local _, class = UnitClass(full)
-    if not class then _, class = UnitClass(name) end
+    local class = classOf(full) or classOf(name)
     if not class then
         for i = 1, 4 do
             local unit = "party" .. i
-            if UnitExists(unit) and UnitName(unit) == name then _, class = UnitClass(unit) end
+            if UnitExists(unit) and nameOf(unit) == name then class = classOf(unit) end
         end
     end
     local c = class and ((CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[class]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]))

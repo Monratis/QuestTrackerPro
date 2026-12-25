@@ -134,6 +134,7 @@ function C.setupAutoShare()
         if type(minLevel) == "number" and type(level) == "number" and level > 0 and level < minLevel then return false end
         local raceID = UnitRace and select(3, UnitRace(unit))
         local classID = select(3, UnitClass(unit))
+        if issecretvalue and (issecretvalue(raceID) or issecretvalue(classID)) then return false end
         local raceMask = raceID and ((QDB.Enum and QDB.Enum.raceMaskById and QDB.Enum.raceMaskById[raceID])
             or 2 ^ (raceID - 1))
         return allows(field(QDB.Quest, id, "requiredRaces"), raceMask)
@@ -276,7 +277,7 @@ function C.setupAutoShare()
         for i = 1, 4 do
             local unit = "party" .. i
             local guid = UnitExists(unit) and UnitGUID(unit)
-            if guid then out[guid] = unit end
+            if not (issecretvalue and issecretvalue(guid)) and guid then out[guid] = unit end
         end
         return out
     end
@@ -468,7 +469,7 @@ function C.setupAutoShare()
                 -- Whoever still lacks it let it pass (declined or ignored): they are left alone for a while.
                 for i, unit in ipairs(waiting.units) do
                     local guid = waiting.guids[i]
-                    if UnitExists(unit) and UnitGUID(unit) == guid and lacks(unit, waiting.id) then
+                    if partyGuids()[guid] == unit and lacks(unit, waiting.id) then
                         mutedTill[guid] = now + MUTE
                     end
                 end
@@ -508,7 +509,9 @@ function C.setupAutoShare()
             local names, units, guids = {}, {}, {}
             for _, m in ipairs(to) do
                 offered[id][m.guid] = true
-                names[#names + 1] = UnitName(m.unit)
+                local name = UnitName(m.unit)
+                if issecretvalue and issecretvalue(name) then name = nil end
+                names[#names + 1] = name or "?"
                 units[#units + 1] = m.unit
                 guids[#guids + 1] = m.guid
             end

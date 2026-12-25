@@ -119,7 +119,10 @@ function M.Forget()
     wipe(known)
     wipe(seenLink) -- (the same item may now be worth something else)
     worn, scorer = nil, nil
-    for _, listener in ipairs(listeners) do pcall(listener) end
+    for _, listener in ipairs(listeners) do
+        local ok, err = pcall(listener)
+        if not ok and geterrorhandler then geterrorhandler()(err) end
+    end
 end
 
 function M.OnChanged(listener)
@@ -156,7 +159,7 @@ local function onItem(tip)
     elseif tip.GetItem then
         link = select(2, tip:GetItem())
     end
-    if link and not secret(link) then M.AddLines(tip, link) end
+    if not secret(link) and link then M.AddLines(tip, link) end
 end
 
 if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then

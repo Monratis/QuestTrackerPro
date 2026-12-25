@@ -873,9 +873,9 @@ local function setupTooltips()
     local function onUnit(tip)
         if done[tip] or not tipsOn() or not next(giverIndex) then return end
         local _, unit = tip:GetUnit()
-        if not unit or secret(unit) then return end
+        if secret(unit) or not unit then return end
         local guid = UnitGUID(unit)
-        if not guid or secret(guid) then return end
+        if secret(guid) or not guid then return end
         local kind, _, _, _, _, npc = strsplit("-", guid)
         if kind ~= "Creature" and kind ~= "Vehicle" then return end
         local id = tonumber(npc)

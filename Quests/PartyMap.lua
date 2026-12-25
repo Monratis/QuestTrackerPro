@@ -48,6 +48,7 @@ end
 
 local function classColor(name)
     local _, class = UnitClass(name)
+    if issecretvalue and issecretvalue(class) then return FALLBACK end
     local c = class and ((CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[class]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]))
     return c or FALLBACK
 end

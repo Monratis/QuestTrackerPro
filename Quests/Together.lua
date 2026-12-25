@@ -34,8 +34,16 @@ local function zoneOf(unit)
     return ns.ZoneMap and ns.ZoneMap(map) or map
 end
 
+-- A unit's first name, or nil when unknown or kept secret by the game.
+local function nameOf(unit)
+    local name = UnitName(unit)
+    if issecretvalue and issecretvalue(name) then return nil end
+    return name
+end
+
 local function colored(unit, name)
     local _, class = UnitClass(unit)
+    if issecretvalue and issecretvalue(class) then return name end
     local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
     return (c and c.colorStr) and ("|c%s%s|r"):format(c.colorStr, name) or name
 end
@@ -53,7 +61,7 @@ function T.Near()
                 mine = mine or zoneOf("player")
                 here = mine ~= nil and zoneOf(unit) == mine
             end
-            local name = here and UnitName(unit)
+            local name = here and nameOf(unit)
             if name then out[#out + 1] = { unit = unit, name = name, label = colored(unit, name) } end
         end
     end
@@ -82,6 +90,7 @@ local seen = {} -- questID -> { [first name] = true }: seen on the quest
 local done = {} -- questID -> { [first name] = true }: finished it
 
 local function firstName(name)
+    if issecretvalue and issecretvalue(name) then return nil end
     return name and (name:match("^[^%-%s]+") or name)
 end
 
@@ -245,7 +254,7 @@ function T.Explain(list, say)
     say("your map " .. tostring(zoneOf("player")))
     for i = 1, 4 do
         local unit = "party" .. i
-        local name = UnitExists(unit) and UnitName(unit)
+        local name = UnitExists(unit) and nameOf(unit)
         if name then
             local quests = 0
             for _, players in pairs(all) do

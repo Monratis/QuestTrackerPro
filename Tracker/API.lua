@@ -564,7 +564,8 @@ function C.setupWWTBridge()
     local questLogListeners = {}
     function C.notifyQuestLogListeners()
         for _, fn in ipairs(questLogListeners) do
-            pcall(fn)
+            local ok, err = pcall(fn)
+            if not ok and geterrorhandler then geterrorhandler()(err) end
         end
     end
 

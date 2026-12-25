@@ -629,7 +629,11 @@ function A.OnWeights(listener)
     hooked = true
     local function changed()
         A.ForgetScores()
-        for _, fn in ipairs(weightListeners) do fn() end
+        -- (this runs inside Pawn's own calls: an error of ours must not reach it)
+        for _, fn in ipairs(weightListeners) do
+            local ok, err = pcall(fn)
+            if not ok and geterrorhandler then geterrorhandler()(err) end
+        end
     end
     for _, name in ipairs({ "PawnSetStatValue", "PawnSetScaleNormalizationFactor", "PawnImportScale",
         "PawnResetScalesCore" }) do

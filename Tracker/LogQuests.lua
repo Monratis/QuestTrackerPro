@@ -458,13 +458,16 @@ function C.partyOn(questID, progress)
         if UnitExists(unit) then
             -- on WoW Forever UnitName's second return is the character's surname, shown with the name
             local name, surname = UnitName(unit)
+            if issecretvalue and issecretvalue(name) then name = nil end
             name = name or "?"
             local objectives = byName[name]
             local has = objectives and true or unitOnQuest(unit, questID)
             if type(surname) == "string" and surname ~= "" and not (issecretvalue and issecretvalue(surname)) then
                 name = name .. " " .. surname
             end
-            out[#out + 1] = { name = name, class = select(2, UnitClass(unit)), has = has, objectives = objectives }
+            local _, class = UnitClass(unit)
+            if issecretvalue and issecretvalue(class) then class = nil end
+            out[#out + 1] = { name = name, class = class, has = has, objectives = objectives }
         end
     end
     return #out > 0 and out or nil

@@ -113,7 +113,7 @@ local function lootPartyOn()
 end
 
 local function guidNpcId(guid)
-    if not guid or secret(guid) or type(guid) ~= "string" then return nil end
+    if secret(guid) or not guid or type(guid) ~= "string" then return nil end
     local gtype, _, _, _, _, id = strsplit("-", guid)
     if gtype == "Creature" or gtype == "Vehicle" then return tonumber(id) end
     return nil
@@ -310,7 +310,7 @@ local function neededPartyDrops(npcID, fromBossEvent)
 end
 
 function inspectSeenUnit(unit)
-    if not unit or secret(unit) or not UnitExists(unit) then return nil end
+    if secret(unit) or not unit or not UnitExists(unit) then return nil end
     local guid = UnitGUID(unit)
     local npcID = guidNpcId(guid)
     if not npcID then return nil end
@@ -745,16 +745,16 @@ end
 
 function watchDeath(unit, fromBossEvent)
     if not lootReminderOn() and not lootPartyOn() then return end
-    if not unit or secret(unit) or not UnitExists(unit) then return end
+    if secret(unit) or not unit or not UnitExists(unit) then return end
     local dead = UnitIsDead(unit)
     if secret(dead) or not dead then return end
     local rec = inspectSeenUnit(unit)
     local guid = rec and rec.guid or UnitGUID(unit)
-    if not guid or secret(guid) then return end
+    if secret(guid) or not guid then return end
     local npcID = (rec and rec.npcID) or guidNpcId(guid)
     if not npcID then return end
     local name = (rec and rec.name) or UnitName(unit)
-    if name and secret(name) then name = nil end
+    if secret(name) then name = nil end
     local bossFlag = fromBossEvent or (rec and rec.isBoss) or isRecentBossName(name)
     local openBoss = not isLootInstance() and isOpenWorldBoss(unit, npcID)
     onMobDied(guid, npcID, name, bossFlag, openBoss)
@@ -797,7 +797,7 @@ function onLootOpened()
     if not (GetNumLootItems and GetLootSourceInfo) then return end
     for slot = 1, GetNumLootItems() do
         local guid = GetLootSourceInfo(slot)
-        if guid and not secret(guid) then
+        if not secret(guid) and guid then
             openedLootGuids[guid] = true
             local link = GetLootSlotLink and GetLootSlotLink(slot)
             local itemID = type(link) == "string" and not secret(link) and tonumber(link:match("item:(%d+)"))
@@ -845,7 +845,7 @@ function onChatLoot(msg, arg2, _, _, arg5, _, _, _, _, _, _, arg12)
         looter = arg2
     end
     local selfLoot = (looter and isMe(looter))
-        or (arg12 and not secret(arg12) and UnitGUID and arg12 == UnitGUID("player"))
+        or (not secret(arg12) and arg12 and UnitGUID and arg12 == UnitGUID("player"))
     if selfLoot then
         local changedAny = false
         for key, e in pairs(pendingSelf) do
@@ -883,7 +883,7 @@ end
 
 -- A loot roll started for an item: the roll decides who gets it, so it is never "left on the corpse".
 function onLootRollStart(rollID)
-    if not rollID or secret(rollID) then return end
+    if secret(rollID) or not rollID then return end
     local link = GetLootRollItemLink and GetLootRollItemLink(rollID)
     local itemID = type(link) == "string" and not secret(link) and tonumber(link:match("item:(%d+)"))
     if not itemID then return end
@@ -915,7 +915,7 @@ function scanVisibleUnits(fromBossEvent)
             if plate and not (plate.IsForbidden and plate:IsForbidden()) then
                 local u = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
                     or (plate.unitFrame and plate.unitFrame.unit)
-                if u and not secret(u) then watchDeath(u, fromBossEvent) end
+                if not secret(u) and u then watchDeath(u, fromBossEvent) end
             end
         end
     end
@@ -945,7 +945,7 @@ end
 
 function shouldMarkCorpse(guid, unit)
     if not lootReminderOn() then return nil end
-    if not guid or secret(guid) or lootDone[guid] then return nil end
+    if secret(guid) or not guid or lootDone[guid] then return nil end
     local e = pendingSelf[guid]
     if e then
         e.drops = filterActiveDrops(e.drops)
@@ -954,7 +954,7 @@ function shouldMarkCorpse(guid, unit)
         end
         return nil
     end
-    if unit and not secret(unit) and UnitExists and UnitExists(unit) then
+    if not secret(unit) and unit and UnitExists and UnitExists(unit) then
         local dead = UnitIsDead(unit)
         if secret(dead) or not dead then return nil end
         local npcID = guidNpcId(guid)
