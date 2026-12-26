@@ -42,7 +42,7 @@ end
 
 -- The tracker's sections, in their default order. The player may reorder and hide them (sectionOrder,
 -- sectionHidden); an order saved before a section existed gets it at its default place.
-C.SECTIONS = { "weekly", "important", "turnin", "missable", "log", "pickup", "next", "dungeons", "tracked", "shop" }
+C.SECTIONS = { "tracked", "weekly", "important", "turnin", "missable", "log", "pickup", "next", "dungeons", "shop" }
 
 -- Attunements and keys pinned among the important quests (the Onyxia chain is found by C.chainGroup): Attunement to
 -- the Core, Blackhand's Command, Seal of Ascension, The Dread Citadel - Naxxramas.

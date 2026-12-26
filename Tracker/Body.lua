@@ -884,6 +884,16 @@ local function drawBody()
     -- up inside the dungeon; click: where to get it).
     R.dungeons = function()
         if #groups == 0 then return false end
+        -- Several dungeons: one header over all of them, folding the whole list at once.
+        if #groups > 1 then
+            local total = 0
+            for _, g in ipairs(groups) do total = total + #g.list + #g.avail end
+            y, closed = addSection(y, "dungeons", L.QT_SEC_DUNGEONS, total)
+            if closed then
+                for _, g in ipairs(groups) do offerItems(g.list) end
+                return true
+            end
+        end
         for i, g in ipairs(groups) do
             if i > 1 then y = y + (C.lay.sectionGap or 4) end
             y, closed = addSection(y, g.key, g.label, #g.list + #g.avail)

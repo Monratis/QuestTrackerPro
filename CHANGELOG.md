@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.243
+
+- With several dungeons, one "Dungeon quests" header over them: a click folds the whole list.
+- "Tracked" is now at the top of the tracker (also if you had your own section order; you can move it back).
+
 ## 1.0.0.242
 
 - Fixed blocked actions on the world map and with the gamepad: Quest Buddy no longer opens the map or shows the game's popups itself.

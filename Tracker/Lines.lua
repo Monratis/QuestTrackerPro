@@ -241,6 +241,12 @@ local function lineClick(self, mouse)
             for _, k in ipairs(C.renderedSections) do
                 s.closed[k] = anyOpen and true or nil
             end
+            -- (dungeons under the folded common header are not drawn: opening all opens them too)
+            if not anyOpen then
+                for k in pairs(s.closed) do
+                    if type(k) == "string" and k:find("^dungeon:") then s.closed[k] = nil end
+                end
+            end
             C.pendingFold = { kind = "section", fromH = prevH }
         else
             s.closed[self.section] = not s.closed[self.section]

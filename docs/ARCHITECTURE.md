@@ -101,7 +101,7 @@ Initialized and migrated idempotently by `ns.InitDB()` in `Core/Core.lua`:
 
 | Key | Type / Purpose |
 |---|---|
-| `quests` | Table of character tracker/feature toggles & layout (`enabled`, `locked`, `fontSize`, `width`, `maxHeight`, `pos`, `collapsed` — forced `false` on login, `closed`, `sectionHidden`, `sectionOrder`, `groupDungeons`, `theme`, `themeAccentMode`, `themeBorder`, `themeFont`, `themeOutline`, `vendorPrices`, `easyTank`, `easyTankGPS`, `easyTankOpenMap`, `easyTankShare`, `easyTankRun`, `easyTankSpots`, `easyTankCustomRoutes`, `upgradePage`, plus one-time migration flags `ahDefaultOn`, `upgradeDefaultOn`, `levelUpDefaultOn`, `easyTankDefaultOff`). |
+| `quests` | Table of character tracker/feature toggles & layout (`enabled`, `locked`, `fontSize`, `width`, `maxHeight`, `pos`, `collapsed` — forced `false` on login, `closed`, `sectionHidden`, `sectionOrder`, `groupDungeons`, `theme`, `themeAccentMode`, `themeBorder`, `themeFont`, `themeOutline`, `vendorPrices`, `easyTank`, `easyTankGPS`, `easyTankOpenMap`, `easyTankShare`, `easyTankRun`, `easyTankSpots`, `easyTankCustomRoutes`, `upgradePage`, plus one-time migration flags `ahDefaultOn`, `upgradeDefaultOn`, `levelUpDefaultOn`, `easyTankDefaultOff`, `trackedOnTop`). |
 | `setupDone` | `boolean` — `false` for fresh characters until the setup guide (`Core/Setup.lua`) is shown and closed. |
 | `minimapAngle` | `number` (default `235`) — angle around `Minimap`. |
 | `windowPos` | `{ point, relativePoint, x, y }` — standalone options/look window position. |

@@ -424,6 +424,16 @@ function ns.InitDB()
     q.collapsed = false
     if q.groupDungeons == nil then q.groupDungeons = true end
     if type(q.sectionHidden) ~= "table" then q.sectionHidden = {} end
+    -- "Tracked" moved to the top: once also in an order saved before (the player may move it again).
+    if not q.trackedOnTop then
+        q.trackedOnTop = true
+        if type(q.sectionOrder) == "table" then
+            for i = #q.sectionOrder, 1, -1 do
+                if q.sectionOrder[i] == "tracked" then table.remove(q.sectionOrder, i) end
+            end
+            table.insert(q.sectionOrder, 1, "tracked")
+        end
+    end
     db.quests = q
     -- Bank scanner v2: clear old caches that could include Warband/Account bank tabs or legacy containers.
     if db.bankVer ~= 2 then

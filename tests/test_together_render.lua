@@ -477,5 +477,39 @@ SlashCmdList.QUESTTRACKERPRO("party")
 _G.print = realPrint
 check(table.concat(printed, "\n"):find("shared 12 with Ann", 1, true), "/qb party: " .. table.concat(printed, " / "))
 
+-- Two dungeons under one header: Shift+click folds everything, and the next one opens the dungeon lists again.
+do
+    local C, lines = ns.TrackerShare.C, ns.TrackerShare.lines
+    C.dungeonPlan = function()
+        local plan = { order = { 1, 2 }, groups = {}, owner = {} }
+        for i, name in ipairs({ "Scholomance", "Stratholme" }) do
+            plan.groups[i] = { label = name, lo = 55, hi = 60,
+                avail = { { id = 900000 + i, name = "Dungeon sample " .. i, level = 58, dungeon = i } } }
+        end
+        return plan
+    end
+    local function shiftClick()
+        for _, l in ipairs(lines) do
+            if l.section == "dungeons" and l:IsShown() then
+                _G.IsShiftKeyDown = function() return true end
+                l:FireScript("OnClick", "LeftButton")
+                _G.IsShiftKeyDown = function() return false end
+                drawn = {}
+                flushTimers()
+                render()
+                return true
+            end
+        end
+        return false
+    end
+    render()
+    check(has("Dungeon sample 1") and has("Dungeon sample 2"), "both dungeons listed")
+    check(shiftClick(), "a header over both dungeons")
+    check(not has("Dungeon sample 1"), "shift-click folds everything")
+    check(shiftClick(), "the header stays when folded")
+    check(has("Dungeon sample 1") and has("Dungeon sample 2"), "shift-click again opens the dungeon lists too")
+    check(#errors == 0, "no errors folding: " .. table.concat(errors, " | "))
+end
+
 print(("Together Render Tests finished: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)
