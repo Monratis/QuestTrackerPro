@@ -515,10 +515,15 @@ local function gearSection(found, light, C, y)
     return y + 4
 end
 
--- What the talent plan did with the new points: what it took by itself (or by the button), else what comes next.
+-- What the talent plan (Monra UI) did with the new points: what it took by itself (or by the button), else what comes next.
+local heard -- the plan tells the screen when it spent points
 local function talentPlan(data, C, y, wide)
-    local T = ns.TalentPlan
-    if not (T and T.Recent and ns.InitDB().quests.talentPlan ~= false) then return 0 end
+    local T = _G.MonraUITalentPlan
+    if not T then return 0 end
+    if not heard then
+        heard = true
+        T.OnLearned(function() U.Refresh() end)
+    end
     local start = y
     y = y + 5
     local got, auto = T.Recent()
@@ -749,7 +754,6 @@ local function build()
     -- closes by itself; held a little while the mouse is on it, never past LONGEST
     frame:SetScript("OnUpdate", function(self)
         local now = GetTime()
-        local S = ns.Auction and ns.Auction.Shared
         if self:IsMouseOver() then closeAt = math.max(closeAt, now + AFTER) end
         local ends = math.min(closeAt, shownAt + LONGEST)
         if now >= ends then

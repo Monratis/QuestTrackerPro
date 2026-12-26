@@ -8,7 +8,7 @@ local C = S.C
 local FONT_HEAD, FONT_TEXT, FONT_TITLE, QDB, areaName, buyText = S.FONT_HEAD, S.FONT_TEXT, S.FONT_TITLE, S.QDB, S.areaName, S.buyText
 local canon, difficultyRGB, field, journalQuest, journalStartPoint, journalText = S.canon, S.difficultyRGB, S.field, S.journalQuest, S.journalStartPoint, S.journalText
 local journalWaypoint, lines, linkQuest, makePortrait, openJournal, pointTo = S.journalWaypoint, S.lines, S.linkQuest, S.makePortrait, S.openJournal, S.pointTo
-local questZone, readyAt, setPortrait, settings, showDetails, showInLog = S.questZone, S.readyAt, S.setPortrait, S.settings, S.showDetails, S.showInLog
+local questZone, readyAt, setPortrait, settings, showDetails = S.questZone, S.readyAt, S.setPortrait, S.settings, S.showDetails
 
 ---------------------------------------------------------------------------
 -- Tracker lines

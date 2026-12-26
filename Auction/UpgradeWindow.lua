@@ -23,7 +23,6 @@ local BARS = 110 -- kept free under the window: the action and XP bars (screen u
 local width = MIN_WIDTH -- follows the font size
 local MAX_BODY = 440
 local GAP = 4
-local WHITE = "Interface\\Buttons\\WHITE8X8"
 local ARROW = "Interface\\AddOns\\QuestTrackerPro\\Media\\UpArrow"
 
 local frame, head, body, content, rows = nil, nil, nil, nil, {}
@@ -61,33 +60,7 @@ function W.IsShown()
 end
 
 local function look() return QT.look() end
-
-local function fontSize()
-    local f = _G[QT.fonts.text]
-    local size
-    -- (not "f and f:GetFont()": "and" keeps the first result only, the size would be lost)
-    if f then
-        local _
-        _, size = f:GetFont()
-    end
-    -- (a font not set up yet reports 0)
-    return (size and size > 0) and size or 12
-end
-
-local function color(fs, c, alpha)
-    fs:SetTextColor(c[1], c[2], c[3], alpha or 1)
-end
-
-local function fill(tex, c, alpha)
-    tex:SetColorTexture(c[1], c[2], c[3], alpha or c[4] or 1)
-end
-
-local function label(parent, font, justify)
-    local fs = parent:CreateFontString(nil, "OVERLAY", font or QT.fonts.text)
-    fs:SetJustifyH(justify or "LEFT")
-    fs:SetWordWrap(false)
-    return fs
-end
+local fontSize, color, fill, label = ns.FontSize, ns.Color, ns.Fill, ns.Label
 
 ---------------------------------------------------------------------------
 -- What a row says

@@ -4,7 +4,6 @@
 local _, ns = ...
 -- (measured by /qb perf; some tests load a file without Core.lua)
 local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
-local L = ns.L
 local S = ns.TrackerShare
 local C = S.C
 local QDB, areaByName, canon, field, here, loadZones = S.QDB, S.areaByName, S.canon, S.field, S.here, S.loadZones

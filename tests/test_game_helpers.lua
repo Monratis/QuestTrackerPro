@@ -26,7 +26,7 @@ end
 _G.UIParent = frame()
 _G.ObjectiveTrackerFrame = frame(UIParent)
 local lines = {}
-local C = { used = 1, frame = frame(UIParent), renderBody = function() end }
+local C = { used = 1, frame = frame(UIParent) }
 local S = { C = C, lines = lines, settings = function() return { enabled = true } end }
 _G.CreateFrame = nil
 assert(dofile("tests/files.lua")(".")("GameHelpers.lua"))("QuestTrackerPro", { TrackerShare = S })
@@ -46,7 +46,7 @@ check(C.moveTip(tip, block), "an arrow at the game's tracker is moved")
 local target = tip.points[1][2]
 check(target ~= block and target.all == lines[1] and tip.points[1][4] == 0, "onto our line of that quest")
 lines[1].questID = 9
-C.renderBody()
+C.placeStands()
 check(target.all == C.frame, "the line gone: at our tracker")
 check(not C.moveTip(tip, frame(UIParent)), "other arrows are left alone")
 

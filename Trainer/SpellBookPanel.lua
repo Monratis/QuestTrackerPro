@@ -19,6 +19,7 @@ local dismissed, skinned, queued = false, false, false
 
 local function quests() return ns.InitDB().quests end
 local function look() return QT.look() end
+local fontSize, color, fill, label = ns.FontSize, ns.Color, ns.Fill, ns.Label
 
 local function enabled()
     return ns.Trainer.Enabled() and quests().spellBookPanel ~= false
@@ -26,33 +27,6 @@ end
 
 function B.IsShown()
     return frame ~= nil and frame:IsShown()
-end
-
-local function fontSize()
-    local f = _G[QT.fonts.text]
-    local size
-    -- (not "f and f:GetFont()": "and" keeps the first result only, the size would be lost)
-    if f then
-        local _
-        _, size = f:GetFont()
-    end
-    -- (a font not set up yet reports 0)
-    return (size and size > 0) and size or 12
-end
-
-local function color(fs, c, alpha)
-    fs:SetTextColor(c[1], c[2], c[3], alpha or 1)
-end
-
-local function fill(tex, c, alpha)
-    tex:SetColorTexture(c[1], c[2], c[3], alpha or c[4] or 1)
-end
-
-local function label(parent, font, justify)
-    local fs = parent:CreateFontString(nil, "OVERLAY", font or QT.fonts.text)
-    fs:SetJustifyH(justify or "LEFT")
-    fs:SetWordWrap(false)
-    return fs
 end
 
 local function folded()

@@ -24,7 +24,7 @@ local DEFAULTS = {
     autoAccept = true, autoTurnIn = true, autoAbandonGrey = false, autoShareDungeon = true, autoShareZone = true,
     partyProgress = true, partyTogether = true, partyMap = true, partyMapMinimap = true, announceProgress = false, questTooltips = true, questLinks = true,
     linkWindow = true, wwtIntegration = true, plater = true, plateIcons = true, questMarker = "square", lootReminder = true,
-    lootReminderParty = true, weeklyHideDone = true, ahUpgrades = true, upgradeWindow = true, scoreMarks = true, ahScanOwn = true, trainerList = true, trainerAnnounce = true, spellBookPanel = true, talentPlan = true, talentAutoLearn = true, levelUpScreen = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
+    lootReminderParty = true, weeklyHideDone = true, ahUpgrades = true, upgradeWindow = true, scoreMarks = true, ahScanOwn = true, trainerList = true, trainerAnnounce = true, spellBookPanel = true, levelUpScreen = true, easyTank = false, easyTankGPS = true, easyTankOpenMap = true,
 }
 
 -- A toggle changed in the panel: what depends on it follows (conflicts with Questie, the tracker, the maps). The
@@ -466,7 +466,7 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
 
         -- ===== Map and minimap: quests to take =====
         local map = Module(L.OPT_PAGE_MAP, "map")
-        local objectives = AddBool(map, "objectiveMap", L.OPT_OBJ_MAP, L.QT_OBJ_MAP)
+        AddBool(map, "objectiveMap", L.OPT_OBJ_MAP, L.QT_OBJ_MAP)
         AddBool(map, "mapAreas", L.OPT_MAP_AREAS, L.QT_MAP_AREAS)
         AddBool(map, "mapInfo", L.OPT_MAP_LIST, L.QT_MAP_LIST)
         local givers = AddBool(map, "questGivers", L.OPT_GIVERS, L.QT_GIVERS .. "\n\n" .. L.OPT_GIVERS_LEGEND)
@@ -530,14 +530,6 @@ function ns.RegisterPanel(api) -- api: fill the Monra Addons hub instead of the 
             AddSub(trainer_page, list, "trainerList", "trainerAnnounce", L.OPT_TRAINER_ANNOUNCE, L.QT_TRAINER_ANNOUNCE)
             AddSub(trainer_page, list, "trainerList", "spellBookPanel", L.OPT_SPELLBOOK_PANEL, L.QT_SPELLBOOK_PANEL, function()
                 if ns.SpellBookPanel then ns.SpellBookPanel.Update() end
-            end)
-        end
-        do
-            local plan = AddBool(trainer_page, "talentPlan", L.OPT_TALENT_PLAN, L.QT_TALENT_PLAN, function()
-                if ns.TalentPlan then ns.TalentPlan.Update() end
-            end)
-            AddSub(trainer_page, plan, "talentPlan", "talentAutoLearn", L.OPT_TALENT_AUTO, L.QT_TALENT_AUTO, function()
-                if ns.TalentPlan then ns.TalentPlan.Update() end
             end)
         end
         AddBool(trainer_page, "levelUpScreen", L.OPT_LEVELUP, L.QT_LEVELUP, function()

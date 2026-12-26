@@ -588,7 +588,6 @@ local FEATURE_LABEL = {
     trainerAnnounce = "CF_TRAINER_ANNOUNCE", levelUp = "CF_LEVELUP", upgradeTooltip = "CF_UPGRADE_TIP",
     ahScan = "CF_AH_SCAN", gearGuideArrow = "CF_GQ_ARROW",
 }
-C.FEATURE_ID = FEATURE_ID
 
 local function featureId(name)
     return FEATURE_ID[name] or name
@@ -780,11 +779,6 @@ function C.OurSettingOn(settingKey)
     quiet = false
     if ns.QT_SettingsChanged then ns.QT_SettingsChanged() end
     if reload then needReload() end
-end
-
--- A sibling addon (Monra UI) does the feature now, so there is nothing to ask about it.
-function C.SiblingOwns(feature)
-    return provider:SiblingOwner(featureId(feature)) ~= nil
 end
 
 function C.Any()

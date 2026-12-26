@@ -222,7 +222,7 @@ end
 
 -- The same as a polyline { merge point, rest of the path ... } (for Trail.lua), reused between calls.
 local function lead(x, y)
-    local mx, my, first, from = leadPoint(x, y)
+    local mx, _, first, from = leadPoint(x, y)
     if not mx then return nil end
     local n = #path
     local old, cnt = #view, 1

@@ -5,7 +5,7 @@ local _, ns = ...
 local L = ns.L
 local S = ns.TrackerShare
 local C = S.C
-local QDB, areaName, buysHere, canon, done = S.QDB, S.areaName, S.buysHere, S.canon, S.done
+local QDB, areaName, canon, done = S.QDB, S.areaName, S.canon, S.done
 local field, getCount, here, itemInfo, itemLabel, loadZones = S.field, S.getCount, S.here, S.itemInfo, S.itemLabel, S.loadZones
 local objectiveDone, onQuest, settings, zone = S.objectiveDone, S.onQuest, S.settings, S.zone
 

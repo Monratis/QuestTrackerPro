@@ -4,7 +4,7 @@
 ## Notes: Quest tracker for WoW Forever: quests of your zone or dungeon, turn-in advice, party progress, quest tooltips, chat links, objective hints, upgrade tags and dungeon reminders (from QuestieDB). /qb, /questbuddy
 ## Author: Monratis
 ## X-Credits: Forever dungeon maps by Santiago Reyes (Atlas de Azeroth: Forever, sreyesmaps.com), used with permission
-## Version: 1.0.0.240
+## Version: 1.0.0.241
 ## X-License: MIT
 ## X-Curse-Project-ID: 1842465
 ## X-Website: https://github.com/Monratis/QuestTrackerPro
@@ -19,6 +19,7 @@ Core\Locales.lua
 Data\ForeverDrops.lua
 Data\ForeverHiddenQuests.lua
 Core\Core.lua
+Core\Helpers.lua
 Core\Prices.lua
 Levelling\Pace.lua
 Levelling\Nav.lua
@@ -117,7 +118,6 @@ Trainer\TrainerPage.lua
 Auction\Tab.lua
 Auction\UpgradeWindow.lua
 Trainer\SpellBookPanel.lua
-Trainer\TalentPlan.lua
 Levelling\LevelUp.lua
 Core\Integrations.lua
 Core\Setup.lua

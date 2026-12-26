@@ -59,7 +59,7 @@ function C.routeQuests(all)
     return list
 end
 
-function C.renderBody()
+local function drawBody()
     if not C.frame then return end
     local fold = C.pendingFold
     C.pendingFold = nil
@@ -982,5 +982,14 @@ function C.renderBody()
     C.finishRenderBody(y, fold)
     C.armTimerTick()
     if C.perfOn then C.perfMark("finish") end
+end
+
+-- One pass over the tracker. The steps after the drawing belong to other files (QuestMenu, Extras, GameHelpers).
+function C.renderBody()
+    C.needsMoney = nil -- (set again by a line that asks for money)
+    drawBody()
+    C.hideWhenAsked()
+    C.dodgeKept()
+    C.placeStands()
 end
 

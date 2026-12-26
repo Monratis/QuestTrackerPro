@@ -630,11 +630,6 @@ function C.setupWWTBridge()
                 if progress == nil and completed then pcall(listener) end
             end)
         end,
-        -- Called when those answers may have changed (gear, level, talents, the choice of scoring).
-        OnUpgradesChanged = function(listener)
-            local marks = ns.Auction and ns.Auction.Marks
-            if marks and type(listener) == "function" then marks.OnChanged(listener) end
-        end,
         GetItemQuestInfo = getItemQuestInfo,
         -- Where a dungeon boss is on the dungeon map: { floor, floorName, x, y (0..1), tip, mode, files, ... } (see
         -- EasyTank.BossMap), or nil when the routes do not know the boss or have no picture of its floor.

@@ -500,7 +500,7 @@ local function astar(cont, x, y, tx, ty, height, pause, level, tol)
         g[m], atX[m], atY[m], from[m], via[m] = cost, x2, y2, n, cross
         push(heap, keys, m, cost + sqrt((tx - x2) ^ 2 + (ty - y2) ^ 2) * AIM)
     end
-    local lastKey, t, base, near, idx, X, Y, first, counts, water, road, border, extra, links
+    local lastKey, t, near, idx, X, Y, first, counts, water, road, border, extra, links
     while heap[1] do
         local n = pop(heap, keys)
         if not done[n] then
@@ -532,7 +532,7 @@ local function astar(cont, x, y, tx, ty, height, pause, level, tol)
             if key ~= lastKey then
                 lastKey = key
                 t = tiles[cont * 4096 + key] or tileAt(cont, key, pause)
-                base, near, idx, X, Y, first, counts = key * ID, t.near, t.idx, t.x, t.y, t.first, t.count
+                near, idx, X, Y, first, counts = t.near, t.idx, t.x, t.y, t.first, t.count
                 water, road, border, extra = t.water, t.road, t.border, t.extra
                 links = linksOf(cont, t, pause)
             end

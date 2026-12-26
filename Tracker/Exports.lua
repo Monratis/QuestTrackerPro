@@ -2,11 +2,10 @@
 -- Part of the tracker (Tracker/*.lua, loaded in .toc order): the last tracker file, so every C.* it wraps exists.
 -- ns.TrackerShare (see the end of Tracker/Base.lua); state that changes while playing is kept in C.
 local _, ns = ...
-local L = ns.L
 local S = ns.TrackerShare
 local C = S.C
 local FONT_HEAD, FONT_TEXT, FONT_TITLE, QDB, canTake, canon = S.FONT_HEAD, S.FONT_TEXT, S.FONT_TITLE, S.QDB, S.canTake, S.canon
-local dbError, difficultyRGB, done, field, known, loadZones = S.dbError, S.difficultyRGB, S.done, S.field, S.known, S.loadZones
+local dbError, difficultyRGB, done, field, loadZones = S.dbError, S.difficultyRGB, S.done, S.field, S.loadZones
 local nearbyNpcs, objectiveDone, onQuest, owned, playerPos, questieHidden = S.nearbyNpcs, S.objectiveDone, S.onQuest, S.owned, S.playerPos, S.questieHidden
 local refreshPage, settings, showAlert, showDetails, toWorld, tooHard = S.refreshPage, S.settings, S.showAlert, S.showDetails, S.toWorld, S.tooHard
 local zone = S.zone

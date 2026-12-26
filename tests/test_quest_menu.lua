@@ -10,7 +10,6 @@ local db, settings = {}, { collapsed = false }
 local shown, synced = true, 0
 local C = { untracked = function() db.untracked = db.untracked or {}; return db.untracked end }
 C.frame = { IsShown = function() return shown end, Hide = function() shown = false end }
-C.renderBody = function() shown = true end
 local here = {}
 local ns = { L = setmetatable({}, { __index = function(_, k) return k end }), InitDB = function() return db end,
     TrackerShare = { C = C, here = here, settings = function() return settings end,
@@ -91,13 +90,14 @@ here.inInstance = true
 C.autoFold()
 check(settings.collapsed, "folded again on the next visit")
 
-C.renderBody()
+C.hideWhenAsked()
 check(shown, "not hidden unless asked")
 settings.instanceHide = true
-C.renderBody()
+C.hideWhenAsked()
 check(not shown and synced == 1, "hidden in an instance, item buttons put away")
 here.inInstance = false
-C.renderBody()
+shown = true -- (drawn again by the next pass)
+C.hideWhenAsked()
 check(shown, "back outside")
 
 

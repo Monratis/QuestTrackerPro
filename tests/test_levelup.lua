@@ -220,7 +220,9 @@ local function said2(text)
     return false
 end
 local planned, byItself = { { name = "Improved Heroic Strike", icon = 132282, rank = 2, max = 3, level = 12 } }, true
-ns.TalentPlan = {
+local heard
+_G.MonraUITalentPlan = {
+    OnLearned = function(fn) heard = fn end,
     Recent = function() return planned, byItself end,
     Next = function() return { name = "Deflection", icon = 132269 } end,
 }
@@ -233,7 +235,8 @@ check(said2("LU_TALENT_PLAN"), "says it was the plan's when the player pressed L
 planned = {}
 ns.LevelUp.Preview()
 check(said2("LU_TALENT_NEXT") and said2("|T132269:14|t  Deflection"), "else says which talent comes next in the plan")
-ns.TalentPlan = nil
+check(type(heard) == "function", "the plan can tell the screen it spent points")
+_G.MonraUITalentPlan = nil
 
 print(("LevelUp Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

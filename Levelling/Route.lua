@@ -887,20 +887,20 @@ local function heuristic(stops, pos)
     end
     -- Or-opt: take one stop out and put it back where it costs least. Costs are worked out from the neighbours only.
     local checkPre = feasible(order, stops)
-    local function at(k) return k == 0 and pos or stops[order[k]] end
+    local function stopAt(k) return k == 0 and pos or stops[order[k]] end
     local function link(a, b) return b and dist(a, b) or 0 end
     for _ = 1, 4 do
         local improved = false
         for i = 1, n do
             local s = stops[order[i]]
-            local nxt = i < n and at(i + 1) or nil
-            local gain = dist(at(i - 1), s) + link(s, nxt) - link(at(i - 1), nxt)
+            local nxt = i < n and stopAt(i + 1) or nil
+            local gain = dist(stopAt(i - 1), s) + link(s, nxt) - link(stopAt(i - 1), nxt)
             local before0 = pathCost(order, stops, pos)
             local idx = table.remove(order, i)
             local bestPos, bestAdd = i, gain
             for p = 1, n do
-                -- Between at(p - 1) and at(p) of the order without the stop.
-                local before, after = at(p - 1), p <= n - 1 and at(p) or nil
+                -- Between stopAt(p - 1) and stopAt(p) of the order without the stop.
+                local before, after = stopAt(p - 1), p <= n - 1 and stopAt(p) or nil
                 local add = dist(before, s) + link(s, after) - link(before, after)
                 if add < bestAdd - 0.01 then
                     table.insert(order, p, idx)
@@ -1680,7 +1680,7 @@ Route.Pickups = ns.Measured and ns.Measured("route pickups", pickups) or pickups
 -- The route on the maps (RouteMap.lua): the next MAP_STEPS stops as numbered marks
 ---------------------------------------------------------------------------
 local MAP_STEPS = 6
-local pinsFor, pinsByMap, pinsGen = nil, {}, 0
+local pinsByMap, pinsGen = {}, 0
 local pinsKey
 
 -- mapID -> { { map, x, y (percent), step, label, quests = { questID } } }, and a generation that goes up with

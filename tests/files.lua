@@ -17,9 +17,21 @@ return function(root)
         end
     end
 
-    local function load1(path, mode, env)
+    local function raw(path, mode, env)
         if env ~= nil then return loadfile(root .. "/" .. path, mode or "bt", env) end
         return loadfile(root .. "/" .. path, mode)
+    end
+
+    -- The game loads Core/Helpers.lua before every file that uses it: here it is put into the file's ns first.
+    local function load1(path, mode, env)
+        local chunk, err = raw(path, mode, env)
+        if not chunk then return nil, err end
+        return function(addon, ns, ...)
+            if type(ns) == "table" and rawget(ns, "SafeDraw") == nil then
+                assert(raw("Core/Helpers.lua", mode, env))(addon, ns)
+            end
+            return chunk(addon, ns, ...)
+        end
     end
 
     return function(name, mode, env)

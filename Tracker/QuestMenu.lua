@@ -192,9 +192,7 @@ function C.foldByHand()
 end
 
 -- A hidden tracker is drawn as ever (reminders and the route go on) and then put away with its item buttons.
-local renderBody = C.renderBody
-function C.renderBody(...)
-    renderBody(...)
+function C.hideWhenAsked()
     if C.frame and C.autoHidden() and C.frame:IsShown() then
         C.frame:Hide()
         S.syncItems()

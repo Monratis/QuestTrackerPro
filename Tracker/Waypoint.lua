@@ -7,8 +7,7 @@ local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn
 local L = ns.L
 local S = ns.TrackerShare
 local C = S.C
-local QDB, done, field, pointTo, toast = S.QDB, S.done, S.field, S.pointTo, S.toast
-local zone = S.zone
+local QDB, field, pointTo = S.QDB, S.field, S.pointTo
 
 -- The same on a uiMap (x, y in percent).
 -- C.waypointQuest: the quest a waypoint is set for (set by the caller around the call, C.forQuest): the arrow drops it

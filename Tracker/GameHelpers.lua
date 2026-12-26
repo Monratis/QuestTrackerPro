@@ -222,8 +222,6 @@ if CreateFrame and hooksecurefunc then
     ev:SetScript("OnEvent", hookTips)
 end
 
-local renderBody = C.renderBody
-function C.renderBody(...)
-    renderBody(...)
+function C.placeStands()
     for _, stand in pairs(stands) do place(stand) end
 end

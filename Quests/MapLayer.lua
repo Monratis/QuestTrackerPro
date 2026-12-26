@@ -30,15 +30,6 @@ local function setupWorldMap(layer)
     local pending
     local corners               -- the zones' corners on the stitched map shown (see draw)
 
-    -- OpenMap's stitched world map, when it shows (as setupMapAreas).
-    local function stitched()
-        local api = _G.OpenMapAPI
-        if api and api.IsStitched and api.WorldFromMap and api.MapFromWorld then
-            local ok, on = pcall(api.IsStitched)
-            if ok and on then return api end
-        end
-    end
-
     -- A point of a zone (0..1) on the map shown now (0..1 of its canvas, may lie past it), or nil.
     local function toShown(api, from, here, x, y)
         if from == here then return x, y end
@@ -110,7 +101,7 @@ local function setupWorldMap(layer)
             return
         end
         retries = 0
-        local api = stitched()
+        local api = ns.StitchedMap()
         local ui = UIParent:GetEffectiveScale() / canvas:GetEffectiveScale() -- canvas units of one UI unit
         local size = PIN * ui
         drawnUi = ui
@@ -224,16 +215,7 @@ local function setupWorldMap(layer)
         end
     end
 
-    -- Drawn inside Blizzard's map calls (OnShow, OnMapChanged): an error of ours is reported but never stops
-    -- the map's own code, nor the next draws.
-    local function safeDraw()
-        local ok, err = pcall(draw)
-        if not ok then
-            pending = nil
-            local handler = geterrorhandler and geterrorhandler()
-            if handler then handler(err) end
-        end
-    end
+    local safeDraw = ns.SafeDraw(draw, function() pending = nil end)
     safeDraw = perfed("world map marks", safeDraw)
     queue = function(delay)
         if pending then return end

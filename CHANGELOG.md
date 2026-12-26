@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.241
+
+- The talent planner moved to Monra UI and is gone from Quest Buddy. Install Monra UI and keep its "New look: character windows" on to have it; your plans come over the first time both are on.
+- Internal code cleanup.
+
 ## 1.0.0.240
 
 - Monra UI's new group finder can ask where a dungeon's entrance is and show how long the walk takes.

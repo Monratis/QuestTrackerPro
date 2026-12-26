@@ -26,15 +26,7 @@ local function questieLoaded()
     return loaded and loaded("Questie") and true or false
 end
 
-local function dbField(entity, id, key)
-    local QDB = ns.LibQuestieDB
-    if not (QDB and QDB[entity] and id) then return nil end
-    local ok, v = pcall(QDB[entity].Get, id, key)
-    if entity == "Quest" then return ns.FixQuestField(id, key, ok and v or nil) end
-    if entity == "Item" then return ns.FixItemField(id, key, ok and v or nil) end
-    if not ok then return nil end
-    return v or nil
-end
+local dbField = ns.DBField
 
 -- The level the quest is done at (scaling quests, level -1, at the player's level).
 local function questLevel(questID, given)

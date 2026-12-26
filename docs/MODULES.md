@@ -16,6 +16,7 @@ Every runtime `.lua` file is listed in `QuestTrackerPro.toc` order within its fo
 |---|---|
 | `Core/Locales.lua` | Defines `ns.L` across 10 locales (`enUS`, `deDE`, `frFR`, `esES`, `itIT`, `ptBR`, `ruRU`, `koKR`, `zhCN`, `zhTW`), falling back to `enUS`. |
 | `Core/Core.lua` | `ns.InitDB()` (`QuestTrackerProDB` defaults & migrations), `ns.FixQuestField` / `ns.FixItemField` / `ns.ExtraQuestIDs`, `ns.DropRate` / `ns.FormatDropRate`, `ns.DecodeTable` (pure-Lua `"return { ... }"` parser), `ns.QuestTrivialRange`, `ns.FormatMoney`, `ns.Measured`, `ns.MakeCheck` / `ns.MakeButton`, `ns.OpenWindow` (opens Monra Addons), minimap button, chained `seterrorhandler` (`ns.ReportError`, `ns.ShowErrors`, `ns.ShowText`), `ADDON_LOADED`/`PLAYER_LOGIN` handler. |
+| `Core/Helpers.lua` | Small functions several files share: `ns.DBField`, `ns.StitchedMap`, `ns.SafeDraw`, and `ns.FontSize` / `ns.Color` / `ns.Fill` / `ns.Label` for our own windows. `tests/files.lua` loads it before the file under test. |
 | `Core/Prices.lua` | Item pricing (`ns.SalvageValue`, `ns.ItemValue`, `ns.AuctionPrice`, `ns.ValueText`). Delegates to `WhoWonThatAPI` when active; otherwise queries `Auctionator`, `TSM_API`, `AucAdvanced`, `AuctionDB`, `NaowhForever`, `ForeverLedgerAPI`, `BootyBayBroker`, vendor sell price, and disenchant values. |
 | `Core/VersionCheck.lua` | Guild/party/raid version check over `QTPVer` addon messages (`V1:<version>`), remembering newer versions in `db.newestVersion`. |
 | `Core/Theme.lua` | `ns.Theme` + `ns.ArrowBadge`. Auto-detects `EllesmereUI`, `ElvUI`, `Tukui`, `NDui`, `GW2_UI`, or falls back to `minimal`. Resolves colors, borders, fonts (`LibSharedMedia-3.0` + built-ins), outlines, and skins dialogs/controls. |
@@ -150,7 +151,6 @@ Every runtime `.lua` file is listed in `QuestTrackerPro.toc` order within its fo
 | `Trainer/TrainerSpells.lua` | `ns.Trainer`. Merges `Data/TrainerData.lua` with live trainer scans (`db.trainer.services`) and player spellbook. |
 | `Trainer/TrainerPage.lua` | `ns.TrainerPage`. Renders rows, tooltips, and click handlers for the Upgrade Window's Trainer tab. |
 | `Trainer/SpellBookPanel.lua` | `ns.SpellBookPanel`. The Spells page on its own, pinned to the right of the game's spellbook (`quests.spellBookPanel`). |
-| `Trainer/TalentPlan.lua` | `ns.TalentPlan`. Plan button on the game's talent window (`PlayerSpellsFrame.TalentsFrame`): plan mode overlays the real talent buttons (click plans a point, right-click removes), badges show the order, a panel beside the window edits order/presets, `Learn`/auto-learn spends free points in plan order via `C_Traits.PurchaseRank` + `CommitConfig`. Forever rules: 5 points a row, one full prerequisite, first talent at level 10 minus the legacy Talented rank. `Recent()`/`Next()` feed the level-up card (`Levelling/LevelUp.lua`: what was learned by itself, or what comes next). Presets per class in `quests.talentPlans`; switches `quests.talentPlan` (off removes it) and `quests.talentAutoLearn`. |
 
 ---
 

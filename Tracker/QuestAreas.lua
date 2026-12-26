@@ -176,16 +176,6 @@ function C.setupMapAreas()
         return l
     end
 
-    -- OpenMap's stitched world map (when it shows): its art covers the canvas, and the map under the view is a
-    -- continent. Its API places a zone's point on that map and tells the level its art reaches.
-    local function stitched()
-        local api = _G.OpenMapAPI
-        if api and api.IsStitched and api.WorldFromMap and api.MapFromWorld then
-            local ok, on = pcall(api.IsStitched)
-            if ok and on then return api end
-        end
-    end
-
     -- A point of a zone (0..1) on the map shown now (0..1 of its canvas, may lie past it), or nil.
     local function toShown(api, from, here, x, y)
         if from == here then return x, y end
@@ -343,7 +333,7 @@ function C.setupMapAreas()
             clear()
             return
         end
-        local api = stitched()
+        local api = ns.StitchedMap()
         -- Over the map art: OpenMap's reaches up to its own level.
         local level = ns.MapGround(map) + 2
         if api and api.ArtTopLevel then
@@ -399,15 +389,7 @@ function C.setupMapAreas()
 
     -- Many changes come at once (map change, quest log): draw once, a moment later.
     local drawToken = 0
-    -- Drawn inside Blizzard's map calls too: an error of ours is reported but never stops the map's own code.
-    local function safeDraw()
-        local ok, err = pcall(draw)
-        if not ok then
-            pending = nil
-            local handler = geterrorhandler and geterrorhandler()
-            if handler then handler(err) end
-        end
-    end
+    local safeDraw = ns.SafeDraw(draw, function() pending = nil end)
     queue = function(delay)
         if pending then return end
         pending = true

@@ -5,13 +5,11 @@ local _, ns = ...
 local L = ns.L
 local S = ns.TrackerShare
 local C = S.C
-local FACE_SIZE, FONT_TEXT, FONT_TITLE, ITEM_SIZE, QDB, addLine = S.FACE_SIZE, S.FONT_TEXT, S.FONT_TITLE, S.ITEM_SIZE, S.QDB, S.addLine
-local addLogQuest, addSection, areaName, buildIndex, buyText, buysHere = S.addLogQuest, S.addSection, S.areaName, S.buildIndex, S.buyText, S.buysHere
-local canon, dbError, difficultyRGB, dungeonChecklist, dungeonReminders, field = S.canon, S.dbError, S.difficultyRGB, S.dungeonChecklist, S.dungeonReminders, S.field
-local finisherAreas, here, isTracked, journalItem, journalText, lines = S.finisherAreas, S.here, S.isTracked, S.journalItem, S.journalText, S.lines
-local logQuestHere, names, playerPos, questItem, questZone, readHere = S.logQuestHere, S.names, S.playerPos, S.questItem, S.questZone, S.readHere
-local readLog, setBlizzardMuted, settings, shopReminders, syncItems, toast = S.readLog, S.setBlizzardMuted, S.settings, S.shopReminders, S.syncItems, S.toast
-local tooHard, updateScrollBar, wants = S.tooHard, S.updateScrollBar, S.wants
+local FACE_SIZE, FONT_TEXT, FONT_TITLE, ITEM_SIZE, addLine = S.FACE_SIZE, S.FONT_TEXT, S.FONT_TITLE, S.ITEM_SIZE, S.addLine
+local addSection = S.addSection
+local difficultyRGB = S.difficultyRGB
+local syncItems = S.syncItems
+local updateScrollBar, wants = S.updateScrollBar, S.wants
 
 -- /qb test: a showcase of every kind of line with made-up quests (for screenshots), instead of the real log.
 -- The lines carry no quest IDs: hovering and clicking them does nothing (section headers still fold).

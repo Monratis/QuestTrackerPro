@@ -260,8 +260,6 @@ function ns.InitDB()
     end
     if q.trainerAnnounce == nil then q.trainerAnnounce = true end
     if q.spellBookPanel == nil then q.spellBookPanel = true end
-    if q.talentPlan == nil then q.talentPlan = true end
-    if q.talentAutoLearn == nil then q.talentAutoLearn = true end
     if q.autoRepair == nil then q.autoRepair = true end
     if q.autoSellJunk == nil then q.autoSellJunk = true end
     if q.autoAccept == nil then q.autoAccept = true end
@@ -457,7 +455,7 @@ do
                 val, i = parseValue(s, i, n)
                 if key ~= nil then t[key] = val end
             else
-                local ident, eqEnd = match(s, "^([%a_][%w_]*)%s*(=)", i)
+                local ident = match(s, "^([%a_][%w_]*)%s*(=)", i)
                 if ident and sub(s, i + #ident) :find("^%s*=[^=]") then
                     local _, eqPos = find(s, "^[%a_][%w_]*%s*=", i)
                     i = skipWS(s, eqPos + 1, n)

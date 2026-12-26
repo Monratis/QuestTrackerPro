@@ -1886,17 +1886,6 @@ function T.SkinScrollBar(sb)
     end
 end
 
-function T.SkinClose(btn)
-    if not btn then return end
-    if euiSkin and shouldSkinDialogsWith("ellesmere") then
-        pcall(euiSkin.CloseButton, btn)
-    elseif shouldSkinDialogsWith("elvui") and type(_G.ElvUI) == "table" and type(_G.ElvUI[1]) == "table" then
-        local E = _G.ElvUI[1]
-        local ES = E.GetModule and E:GetModule("Skins", true)
-        if ES and ES.HandleCloseButton then pcall(ES.HandleCloseButton, ES, btn) end
-    end
-end
-
 function T.ApplyRegisteredDialogs()
     for frame, info in pairs(dialogRegistry) do
         applyDialog(frame, info.parts)

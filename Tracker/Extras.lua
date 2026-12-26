@@ -651,13 +651,6 @@ local function hookKept()
     end
 end
 
-local renderBody = C.renderBody
-function C.renderBody(...)
-    C.needsMoney = nil
-    renderBody(...)
-    C.dodgeKept()
-end
-
 ---------------------------------------------------------------------------
 -- Folded away by the game's own tracker switch
 ---------------------------------------------------------------------------

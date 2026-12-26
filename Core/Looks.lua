@@ -1017,12 +1017,6 @@ local function unescape(s)
     return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
 end
 
-local function checksum(s)
-    local h = 7
-    for i = 1, #s do h = (h * 31 + s:byte(i)) % 16777216 end
-    return ("%06x"):format(h)
-end
-
 local function read(f, s)
     if f.kind == "color" then
         local r, g, b, a = s:match("^(%x%x)(%x%x)(%x%x)(%x%x)$")

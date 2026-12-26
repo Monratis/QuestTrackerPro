@@ -243,26 +243,6 @@ function C.setupDetails()
         return y + h + (opts.gap or 5)
     end
 
-    local function mark(y, tex, color, size, font)
-        usedM = usedM + 1
-        local t = marks[usedM]
-        if not t then
-            t = child:CreateTexture(nil, "ARTWORK")
-            marks[usedM] = t
-        end
-        size = size or 12
-        local fo = _G[font or C.dfont.body]
-        local fh = fo and select(2, fo:GetFont()) or 14
-        local cy = math.floor(fh * 0.54 + 0.5)
-        t:SetTexture(tex)
-        t:SetSize(size, size)
-        t:ClearAllPoints()
-        t:SetPoint("CENTER", child, "TOPLEFT", C.markW / 2 - 2, -(y + cy))
-        local c = color or { 1, 1, 1 }
-        t:SetVertexColor(c[1], c[2], c[3])
-        t:Show()
-    end
-
     local function callout(y, s, color)
         usedCal = usedCal + 1
         local box = callouts[usedCal]

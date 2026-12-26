@@ -366,15 +366,7 @@ end
 
 local TYPE_SLOT = { monster = 1, object = 2, item = 3 } -- QuestieDB objectives: creatures, objects, items
 
-local function dbField(entity, id, key)
-    local QDB = ns.LibQuestieDB
-    if not (QDB and QDB[entity] and id) then return nil end
-    local ok, v = pcall(QDB[entity].Get, id, key)
-    if entity == "Quest" then return ns.FixQuestField(id, key, ok and v or nil) end
-    if entity == "Item" then return ns.FixItemField(id, key, ok and v or nil) end
-    if not ok then return nil end
-    return v or nil
-end
+local dbField = ns.DBField
 
 -- What each log objective of a quest is about, by its index: { id, npcs = {}, objects = {}, items = {} }. The k-th
 -- objective of a type is the k-th QuestieDB target of that type; monster objectives past the creatures are the

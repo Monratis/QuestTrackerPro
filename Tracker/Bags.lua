@@ -924,7 +924,7 @@ function C.bagsFullReminder()
         return
     end
     if C.bagsFullTold or s.bagsFullReminder == false then return end
-    local free, total = C.freeBagSlots()
+    local free = C.freeBagSlots()
     if not free then return end
     C.bagsFullTold = true
     local limit = tonumber(s.bagsFullThreshold) or 6
