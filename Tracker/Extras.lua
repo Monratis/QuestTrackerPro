@@ -471,10 +471,7 @@ local function task(id, watched)
                 stopped(stop)
             else
                 local map = C_TaskQuest and C_TaskQuest.GetQuestZoneID and C_TaskQuest.GetQuestZoneID(id)
-                if map and not inFight() and OpenQuestLog then
-                    OpenQuestLog(map)
-                    if EventRegistry then EventRegistry:TriggerEvent("MapCanvas.PingQuestID", id) end
-                end
+                if map then C.tellMap(map) end
             end
         end
     end

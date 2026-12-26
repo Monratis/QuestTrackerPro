@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.242
+
+- Fixed blocked actions on the world map and with the gamepad: Quest Buddy no longer opens the map or shows the game's popups itself.
+- The world map no longer opens by itself: the chat names the zone, press M.
+- The Lua error window keeps the whole stack of every error.
+
 ## 1.0.0.241
 
 - The talent planner moved to Monra UI and is gone from Quest Buddy. Install Monra UI and keep its "New look: character windows" on to have it; your plans come over the first time both are on.

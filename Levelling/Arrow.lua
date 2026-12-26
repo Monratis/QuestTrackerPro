@@ -92,7 +92,7 @@ local function notify()
         -- (an error in a listener goes to /qb errors, never lost)
         for _, fn in ipairs(listeners) do
             xpcall(fn, function(e)
-                if ns.ReportError then ns.ReportError(e, debugstack and debugstack(2, 20, 0) or nil) end
+                if ns.ReportError then ns.ReportError(e, debugstack and debugstack(2, 1000, 0) or nil) end
             end)
         end
     end)

@@ -864,7 +864,7 @@ do
     -- Abandon from DetailsFrame syncs both selections and never passes blank GetAbandonQuestName() (" ")
     local selectedLegacy, selectedModern = 2, 999
     local abandonArmedLegacy, abandonArmedModern = false, false
-    local popupShownWhich, popupShownName
+    local popupShownName
     _G.GetQuestLogSelection = function() return selectedLegacy end
     _G.SelectQuestLogEntry = function(idx) selectedLegacy = idx end
     _G.C_QuestLog.GetSelectedQuest = function() return selectedModern end
@@ -872,20 +872,17 @@ do
     _G.SetAbandonQuest = function() abandonArmedLegacy = (selectedLegacy == 1) end
     _G.C_QuestLog.SetAbandonQuest = function() abandonArmedModern = (selectedModern == 101) end
     _G.GetAbandonQuestName = function() return " " end
-    _G.StaticPopup_Hide = function() end
-    _G.StaticPopup_Show = function(which, arg1)
-        popupShownWhich, popupShownName = which, arg1
-    end
+    local realAsk = ns.Ask
+    ns.Ask = function(opts) popupShownName = opts.text end
     df.abandon:FireScript("OnClick", "LeftButton")
     check(abandonArmedLegacy and abandonArmedModern, "Abandon syncs both legacy and C_QuestLog selections before arming")
     checkEq(selectedLegacy, 2, "Abandon restores legacy quest log selection")
     checkEq(selectedModern, 999, "Abandon restores C_QuestLog selection")
-    checkEq(popupShownWhich, "ABANDON_QUEST", "Abandon shows ABANDON_QUEST confirmation popup")
-    checkEq(popupShownName, "Quest #101", "Abandon passes real quest title instead of blank GetAbandonQuestName()")
+    check(popupShownName and popupShownName:find("Quest #101", 1, true), "Abandon asks first, naming the quest (not the blank GetAbandonQuestName())")
     _G.GetQuestLogSelection, _G.SelectQuestLogEntry = nil, nil
     _G.C_QuestLog.GetSelectedQuest, _G.C_QuestLog.SetSelectedQuest = nil, nil
     _G.SetAbandonQuest, _G.C_QuestLog.SetAbandonQuest, _G.GetAbandonQuestName = nil, nil, nil
-    _G.StaticPopup_Hide, _G.StaticPopup_Show = nil, function() end
+    ns.Ask = realAsk
 
     -- Reset appearance live
     ns.Theme.ResetOverrides()

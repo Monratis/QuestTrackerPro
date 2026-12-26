@@ -162,46 +162,7 @@ end
 
 -- Box with the address pre-selected so Ctrl+C copies it.
 local function ShowLink(name, url)
-    if not (StaticPopupDialogs and StaticPopup_Show) then
-        return
-    end
-    local function EditBoxOf(dialog)
-        return dialog.editBox or (dialog.GetEditBox and dialog:GetEditBox())
-    end
-    StaticPopupDialogs["QTP_LINK"] = StaticPopupDialogs["QTP_LINK"] or {
-        text = "%s\n\n" .. L.INT_COPY,
-        button1 = _G.CLOSE or _G.OKAY or "Close",
-        hasEditBox = 1, editBoxWidth = 340, timeout = 0, whileDead = 1, hideOnEscape = 1,
-        OnShow = function(self)
-            local box = EditBoxOf(self)
-            if box then
-                box:SetText(self.data or "")
-                box:HighlightText()
-                box:SetFocus()
-            end
-        end,
-        EditBoxOnTextChanged = function(box)
-            local data = box:GetParent().data
-            if data and box:GetText() ~= data then
-                box:SetText(data)
-                box:HighlightText()
-            end
-        end,
-        EditBoxOnEnterPressed = function(box)
-            box:GetParent():Hide()
-        end,
-        EditBoxOnEscapePressed = function(box)
-            box:GetParent():Hide()
-        end,
-    }
-    local dialog = StaticPopup_Show("QTP_LINK", name, nil, url)
-    local box = dialog and EditBoxOf(dialog)
-    if box then
-        dialog.data = url
-        box:SetText(url)
-        box:HighlightText()
-        box:SetFocus()
-    end
+    ns.Ask({ text = name .. "\n\n" .. L.INT_COPY, copy = url, cancel = _G.CLOSE or _G.OKAY or "Close" })
 end
 
 ns.ShowLink = ShowLink

@@ -1357,10 +1357,6 @@ end
 
 local function Show()
     if not ns.InitDB() then return end
-    local panel = _G.SettingsPanel
-    if panel and panel:IsShown() and HideUIPanel and not (InCombatLockdown and InCombatLockdown()) then
-        pcall(HideUIPanel, panel)
-    end
     if not win then
         win = Build()
         if type(UISpecialFrames) == "table" and not escAdded then

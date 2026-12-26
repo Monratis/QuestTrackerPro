@@ -57,6 +57,16 @@ else
     check(false, "ns.ReportError exists")
 end
 
+-- Our own question box (instead of the game's StaticPopup) builds and shows, with and without a text to copy.
+if ns.Ask then
+    local ok4, e4 = pcall(ns.Ask, { text = "Abandon?", onAccept = function() end })
+    check(ok4, "ns.Ask asks a question: " .. tostring(e4))
+    local ok5, e5 = pcall(ns.Ask, { text = "Link", copy = "https://example.com" })
+    check(ok5, "ns.Ask shows a text to copy: " .. tostring(e5))
+else
+    check(false, "ns.Ask exists")
+end
+
 -- The chained error handler runs for every error in the game: another addon's errors must not read the (costly)
 -- stack, and a flood of errors without a file reads it at most 5 times a second. Ours are still reported.
 do

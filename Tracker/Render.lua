@@ -158,7 +158,7 @@ local function render()
     end
     local stack
     local ok, err = xpcall(C.renderBody, function(e)
-        stack = debugstack and debugstack(2, 20, 0) or nil
+        stack = debugstack and debugstack(2, 1000, 0) or nil
         return e
     end)
     if ok then return end

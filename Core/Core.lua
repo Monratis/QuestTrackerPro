@@ -213,6 +213,87 @@ function ns.PadWindow(frame, opts)
     if C_Timer and C_Timer.After then C_Timer.After(0, attach) else attach() end
 end
 
+-- Our own question box. Never a StaticPopup: one shown from addon code taints the game's dialogs, and what runs
+-- through them later (Esc, the gamepad's buttons, the map) is blocked and blamed on us.
+-- opts: text; button and onAccept (without onAccept there is only the closing button); cancel (its label);
+-- copy (a text to show selected in a box, for Ctrl+C).
+local ask
+local function buildAsk()
+    local f = CreateFrame("Frame", "QuestTrackerProAsk", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    f:SetSize(420, 130)
+    f:SetPoint("TOP", 0, -160)
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetClampedToScreen(true)
+    f:EnableMouse(true)
+    if f.SetBackdrop then
+        f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        f:SetBackdropColor(0.05, 0.05, 0.07, 0.96)
+        f:SetBackdropBorderColor(1, 0.82, 0, 0.8)
+    end
+    f.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f.text:SetPoint("TOP", 0, -18)
+    f.text:SetWidth(380)
+    f.text:SetWordWrap(true)
+    local box = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+    box:SetSize(360, 20)
+    box:SetPoint("BOTTOM", 0, 48)
+    box:SetAutoFocus(false)
+    box:SetScript("OnEscapePressed", function() f:Hide() end)
+    box:SetScript("OnEnterPressed", function() f:Hide() end)
+    box:SetScript("OnTextChanged", function(self, userInput)
+        if userInput then
+            self:SetText(f.copy or "")
+            self:HighlightText()
+        end
+    end)
+    f.box = box
+    f.accept = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    f.accept:SetSize(160, 24)
+    f.accept:SetScript("OnClick", function()
+        local run = f.onAccept
+        f:Hide()
+        if run then run() end
+    end)
+    f.cancel = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    f.cancel:SetSize(160, 24)
+    f.cancel:SetScript("OnClick", function() f:Hide() end)
+    f:SetScript("OnHide", function() f.onAccept = nil end)
+    f:Hide()
+    if type(UISpecialFrames) == "table" then tinsert(UISpecialFrames, "QuestTrackerProAsk") end
+    if ns.PadWindow then ns.PadWindow(f) end
+    return f
+end
+
+function ns.Ask(opts)
+    ask = ask or buildAsk()
+    local f = ask
+    f:Hide()
+    f.onAccept, f.copy = opts.onAccept, opts.copy
+    f.text:SetText(opts.text or "")
+    f.accept:ClearAllPoints()
+    f.cancel:ClearAllPoints()
+    f.accept:SetShown(opts.onAccept ~= nil)
+    if opts.onAccept then
+        f.accept:SetText(opts.button or OKAY or "OK")
+        f.accept:SetPoint("BOTTOMLEFT", 30, 16)
+        f.cancel:SetPoint("BOTTOMRIGHT", -30, 16)
+    else
+        f.cancel:SetPoint("BOTTOM", 0, 16)
+    end
+    f.cancel:SetText(opts.cancel or CANCEL or "Cancel")
+    f.box:SetShown(opts.copy ~= nil)
+    f.box:SetText(opts.copy or "")
+    -- (a quest can destroy a long list of items: the box grows with its text)
+    local tall = f.text.GetStringHeight and tonumber(f.text:GetStringHeight()) or 0
+    f:SetHeight(math.max(opts.copy and 150 or 120, tall + (opts.copy and 110 or 76)))
+    f:Show()
+    if opts.copy then
+        f.box:SetFocus()
+        f.box:HighlightText()
+    end
+    return f
+end
+
 -- Safe to call more than once; every module that needs the settings calls it on ADDON_LOADED.
 function ns.InitDB()
     if ns.db then return ns.db end
@@ -732,6 +813,7 @@ do
         sf:SetPoint("BOTTOMRIGHT", -30, 36)
         local edit = CreateFrame("EditBox", nil, sf)
         edit:SetMultiLine(true)
+        edit:SetMaxLetters(0) -- no limit: a report is copied whole
         edit:SetAutoFocus(false)
         edit:SetFontObject(ChatFontNormal)
         edit:SetWidth(510)
@@ -782,7 +864,8 @@ do
     -- One entry per message (repeats are counted); the window opens on each new one.
     local function report(msg, stack)
         msg = tostring(msg)
-        local e = byKey[msg]
+        local key = msg .. "\n" .. (stack or "") -- the same message from another place keeps its own stack
+        local e = byKey[key]
         if e then
             e.count = e.count + 1
             if win and win:IsShown() and win.mode ~= "text" then
@@ -791,9 +874,9 @@ do
             end
             return
         end
-        if #errors >= 30 then return end
+        if #errors >= 100 then return end
         e = { msg = msg, stack = stack, count = 1 }
-        byKey[msg] = e
+        byKey[key] = e
         errors[#errors + 1] = e
         print("|cffff5050Monra - Quest Buddy: Lua error|r " .. msg .. "  |cff8f949e(/qb errors)|r")
         ns.ShowErrors()
@@ -814,7 +897,7 @@ do
             pcall(function()
                 local text = type(msg) == "string" and msg or tostring(msg)
                 if text:find("QuestTrackerPro", 1, true) then
-                    ns.ReportError(text, debugstack and debugstack(4, 20, 0) or "")
+                    ns.ReportError(text, debugstack and debugstack(4, 1000, 0) or "")
                     return
                 end
                 if text:find("AddOns[/\\]") then return end -- another addon's own error
@@ -822,7 +905,7 @@ do
                 if now - budgetAt >= 1 then stackBudget, budgetAt = 5, now end
                 if stackBudget <= 0 or not debugstack then return end
                 stackBudget = stackBudget - 1
-                local stack = debugstack(4, 20, 0) or ""
+                local stack = debugstack(4, 1000, 0) or ""
                 if stack:find("AddOns[/\\]QuestTrackerPro") then ns.ReportError(text, stack) end
             end)
             if prev then return prev(msg, ...) end

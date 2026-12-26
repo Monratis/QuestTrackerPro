@@ -716,7 +716,7 @@ function C.shareQuest(questID)
     end
 end
 
--- Abandon a quest of the log, through the game's own confirmation (it names the quest items that go with it).
+-- Abandon a quest of the log, after a confirmation in the game's words (it names the quest items that go with it).
 -- (In C: the other Tracker/ files call it.)
 function C.abandonQuest(questID)
     if not questID or InCombatLockdown() then return end
@@ -752,14 +752,17 @@ function C.abandonQuest(questID)
             if #names > 0 then items = table.concat(names, ", ") end
         end
     end
+    local text
     if items then
-        StaticPopup_Hide("ABANDON_QUEST")
-        StaticPopup_Show("ABANDON_QUEST_WITH_ITEMS", name, items)
+        text = (ABANDON_QUEST_CONFIRM_WITH_ITEMS or "Abandon \"%s\"?\n%s will be destroyed."):format(name, items)
     else
-        StaticPopup_Hide("ABANDON_QUEST_WITH_ITEMS")
-        StaticPopup_Show("ABANDON_QUEST", name)
+        text = (ABANDON_QUEST_CONFIRM or "Abandon \"%s\"?"):format(name)
     end
-    -- The abandon target stays set; give the quest log its selection back.
+    ns.Ask({ text = text, button = L.QT_D_ABANDON, onAccept = function()
+        -- (a fight may have started while the box was open: the game drops no quest then)
+        if not C.abandonQuestNow(questID) then ns.say(L.QT_ABANDON_FAILED:format(name)) end
+    end })
+    -- Give the quest log its selection back.
     if prevIdx and prevIdx > 0 and SelectQuestLogEntry then
         SelectQuestLogEntry(prevIdx)
     end
@@ -768,15 +771,19 @@ function C.abandonQuest(questID)
     end
 end
 
--- Forever: opening the quest map from addon code in combat taints it, and QuestMapFrame_OpenToQuestDetails taints it
--- for the session (see Questie's TrackerUtils:ShowQuestLog). Select the quest and let the client open the map.
--- The map opens where the next thing to do is (the nearest objective still open, or the turn-in), from QuestieDB;
--- the quest's areas are the red circles there (setupMapAreas).
+-- Forever: the world map is never opened or turned from addon code. Whatever the game then runs on it is tainted:
+-- its quest pins are blocked (SetPassThroughButtons) and so are the gamepad's buttons, both blamed on us. So the
+-- player opens it; the chat says which zone, and our marks are on it then.
+function C.tellMap(mapID)
+    local map = _G.WorldMapFrame
+    if not mapID or (map and map.IsShown and map:IsShown() and map.GetMapID and map:GetMapID() == mapID) then return end
+    local info = C_Map.GetMapInfo and C_Map.GetMapInfo(mapID)
+    if info and info.name then ns.say(L.QT_MAP_OPEN:format(info.name)) end
+end
+
+-- The quest's zone on the map is where the next thing to do is (the nearest objective still open, or the turn-in),
+-- from QuestieDB; the quest's areas are the red circles there (setupMapAreas).
 local function showInLog(questID)
-    if InCombatLockdown() then
-        ns.say(L.QT_MAP_COMBAT)
-        return
-    end
     if C_QuestLog.SetSelectedQuest then C_QuestLog.SetSelectedQuest(questID) end
     local p = C.nextStep and C.nextStep(questID)
     local mapID = p and p.map
@@ -784,11 +791,7 @@ local function showInLog(questID)
     if not mapID or mapID == 0 then mapID = C_Map.GetBestMapForUnit("player") end
     C.mapFocus = questID
     if C.redrawMapAreas then C.redrawMapAreas() end
-    if C_Map.OpenWorldMap then
-        if mapID then C_Map.OpenWorldMap(mapID) end
-    elseif ToggleQuestLog then
-        ToggleQuestLog()
-    end
+    C.tellMap(mapID)
 end
 
 -- The game's link, else Questie's text format (QuestLinks.lua): Questie users get a link either way.

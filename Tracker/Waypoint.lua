@@ -32,21 +32,20 @@ function C.waypoint(mapID, x, y, title)
     local tom = _G.TomTom
     if tom and tom.AddWaypoint and not (ours and CF and CF.Mine and CF.Mine("waypointArrow")) then
         tom:AddWaypoint(mapID, x / 100, y / 100, { title = title, from = L.QT_TITLE, crazy = true })
-        -- Also the world map, on that zone, so the player sees where it is.
-        if C_Map.OpenWorldMap and not InCombatLockdown() then pcall(C_Map.OpenWorldMap, mapID) end
         if C.mapBeacon then C.mapBeacon(mapID, x, y, title) end
+        -- Also the zone, so the player can look where it is on the world map.
+        C.tellMap(mapID)
         return
     end
     if C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates
         and (not C_Map.CanSetUserWaypointOnMap or C_Map.CanSetUserWaypointOnMap(mapID)) then
         C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(mapID, x / 100, y / 100))
-        if C_Map.OpenWorldMap and not InCombatLockdown() then pcall(C_Map.OpenWorldMap, mapID) end
+        C.tellMap(mapID)
         if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
         if C.mapBeacon then C.mapBeacon(mapID, x, y, title) end
         return
     end
-    -- Neither TomTom nor the game's pin: open the map there and say the coordinates.
-    if C_Map.OpenWorldMap and not InCombatLockdown() then pcall(C_Map.OpenWorldMap, mapID) end
+    -- Neither TomTom nor the game's pin: our ring marks the place on the map; say the coordinates.
     if C.mapBeacon then C.mapBeacon(mapID, x, y, title) end
     ns.say(L.QT_PIN_FALLBACK:format(title or "?", x, y))
 end
@@ -71,7 +70,7 @@ ns.QT_ShowBoss = function(npcID, name) return C.showBoss(npcID, name) end
 
 -- The place C.waypoint was asked for is kept in memory (the "focus"): every time the world map shows, it draws a
 -- gold beacon with the name there (pulsing for a few seconds after the map opens, then a steady dot), on Blizzard's
--- map and OpenMap's stitched one alike. The first time the map shows after the click it also zooms in on the place
+-- map and OpenMap's stitched one alike. The first time the map shows after the click OpenMap's also zooms in on the place
 -- (once: opening the map again later keeps the player's own view). Nothing waits on timers for the map: its own
 -- OnShow and map changes draw it. The focus goes when the player gets there, after a while, or with a new click.
 do
@@ -217,7 +216,7 @@ do
     end
 
     -- Zooms the map in on the focus: OpenMap's stitched map glides there (about a third of the zone across, never
-    -- out from a closer view), Blizzard's own pans and zooms in.
+    -- out from a closer view).
     local function zoomIn(map)
         local fx, fy = focus.x / 100, focus.y / 100
         local api = openMapStitched()
@@ -239,17 +238,7 @@ do
             pcall(api.ShowWorld, u, v, zoom)
             return
         end
-        if map:GetMapID() ~= focus.map then return end
-        if map.PanAndZoomTo then
-            pcall(map.PanAndZoomTo, map, fx, fy)
-        elseif map.ScrollContainer and map.ScrollContainer.SetPanTarget then
-            local sc = map.ScrollContainer
-            pcall(sc.SetPanTarget, sc, fx, fy)
-            if sc.SetZoomTarget and sc.GetScaleForMaxZoom then
-                local ok, z = pcall(sc.GetScaleForMaxZoom, sc)
-                if ok and z then pcall(sc.SetZoomTarget, sc, z) end
-            end
-        end
+        -- (the game's own map is left where it is: moving it from addon code taints it; the rings mark the place)
     end
 
     -- Draws the focus on the map shown now. opened: the map has just come up (the rings pulse again).

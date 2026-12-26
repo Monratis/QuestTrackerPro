@@ -666,14 +666,9 @@ end
 
 -- Tick or untick of an option can need a reload (the window is not open then).
 function needReload()
-    StaticPopupDialogs.QUESTTRACKERPRO_RELOAD = StaticPopupDialogs.QUESTTRACKERPRO_RELOAD or {
-        text = L.CF_RELOAD, button1 = RELOADUI or "Reload", button2 = CANCEL,
-        OnAccept = function()
-            if C_UI and C_UI.Reload then C_UI.Reload() elseif ReloadUI then ReloadUI() end
-        end,
-        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-    }
-    StaticPopup_Show("QUESTTRACKERPRO_RELOAD")
+    ns.Ask({ text = L.CF_RELOAD, button = RELOADUI or "Reload", onAccept = function()
+        if C_UI and C_UI.Reload then C_UI.Reload() elseif ReloadUI then ReloadUI() end
+    end })
 end
 
 local VIEW = { choices = "conflicts", asked = "conflictsAsked", told = "conflictTold", center = "centerStore",
