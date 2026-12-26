@@ -155,6 +155,15 @@ local function byMap()
     return points
 end
 
+-- The way in to instance map `instance` as a world point { cont, wx, wy }, the first of its doors; nil when not known.
+function ns.DungeonDoors_Where(instance)
+    for _, list in pairs(byMap()) do
+        for _, pin in ipairs(list) do
+            if pin.instance == instance and pin.cont then return pin end
+        end
+    end
+end
+
 local function addBosses(steps)
     for _, step in ipairs(steps or {}) do
         if step.kind == "boss" then GameTooltip:AddLine(step.name, 1, 1, 1) end

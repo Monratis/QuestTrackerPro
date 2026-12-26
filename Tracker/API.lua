@@ -645,6 +645,13 @@ function C.setupWWTBridge()
             return ok and info or nil
         end,
         GetDungeonQuests = getDungeonQuests,
+        -- Where the way in to instance map `instance` is: continent, x and y in world yards; nil when not known.
+        GetDungeonDoor = function(instance)
+            if dbError or type(instance) ~= "number" then return nil end
+            local door = ns.DungeonDoors_Where and ns.DungeonDoors_Where(instance)
+            if not door then return nil end
+            return door.cont, door.wx, door.wy
+        end,
         OpenQuestDetails = function(questID)
             if not dbError and type(questID) == "number" then showDetails(questID) end
         end,

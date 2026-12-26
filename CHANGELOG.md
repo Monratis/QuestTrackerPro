@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.240
+
+- Monra UI's new group finder can ask where a dungeon's entrance is and show how long the walk takes.
+
 ## 1.0.0.239
 
 - Fixed Lua errors with names and classes the game hides in combat (party map, quest sharing, quest progress).
