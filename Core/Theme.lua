@@ -1060,6 +1060,7 @@ function T.ApplyTo(C)
     C.lineColor = t.lineColor
     C.sectionPlate = t.sectionPlate
     C.sectionBrush = t.sectionBrush
+    C.painted = t.painted and true or false
     C.headShape, C.plateShape, C.chipShape = t.headShape, t.plateShape, t.chipShape
     C.ruleStyle, C.ruleH, C.itemShape = t.ruleStyle, t.ruleH, t.itemShape
     C.loc = t.loc

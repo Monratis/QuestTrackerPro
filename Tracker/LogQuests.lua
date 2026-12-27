@@ -97,7 +97,7 @@ function C.logQuestBody(y, e)
     if group then o.rightPad = (o.rightPad or (C.cardTop and C.CARD_IN) or 0) + C.GROUP_W end
     y, l = addLine(y, item and (ITEM_SIZE + 3) or 0, title, FONT_TITLE,
         -- (the Classic look keeps a finished title gold: its icon says it is done)
-        (e.complete and not C.poi) and C.done or ((failed and C.warn) or (e.later and C.dim) or C.questTitle), o)
+        (e.complete and not C.poi and not C.painted) and C.done or ((failed and C.warn) or (e.later and C.dim) or C.questTitle), o)
     l.kind, l.questID, l.title, l.head = "quest", id, info.title, level or true
     if group then C.groupButton(l, id) end
     if item then

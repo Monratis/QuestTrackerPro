@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.244
+
+- "Monra: Canvas" theme: the tracker has no window any more. Each block sits on its own stroke of ink and the world shows between them.
+- In it quest levels are shown in rings of their colour, a quest ready to turn in gets "?" and a gold stroke, and headings are painted in gold.
+- Restart the game after this update: it adds new files.
+
 ## 1.0.0.243
 
 - With several dungeons, one "Dungeon quests" header over them: a click folds the whole list.

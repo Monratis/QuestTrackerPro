@@ -49,7 +49,16 @@ do
         local a, d, ok = C.accent or C.dim, C.dim, C.done or { 0.4, 1, 0.4 }
         local P = ns.Pace
         local st = P.Stats()
-        foot.line:SetColorTexture(a[1], a[2], a[3], 0.35)
+        foot.line:SetColorTexture(a[1], a[2], a[3], C.painted and 0 or 0.35)
+        if C.painted and not foot.ink then
+            foot.ink = foot:CreateTexture(nil, "BACKGROUND")
+            foot.ink:SetPoint("TOPLEFT", -8, 2)
+            foot.ink:SetPoint("BOTTOMRIGHT", 8, -2)
+        end
+        if foot.ink then
+            if C.painted then C.paintInk(foot.ink, 0.92) end
+            foot.ink:SetShown(C.painted)
+        end
         foot.text:SetTextColor(d[1], d[2], d[3])
         foot.text:SetText(P.Line(st) or "")
         local right, green = P.Right(st)
@@ -351,7 +360,8 @@ local function createFrame()
         elseif C.head.countVal >= 35 then
             C.head.count:SetTextColor(C.warn[1], C.warn[2], C.warn[3])
         else
-            C.head.count:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+            local c = C.painted and C.text or C.dim -- (the dim grey is lost on the gold stroke)
+            C.head.count:SetTextColor(c[1], c[2], c[3])
         end
     end
     C.head.updateCountColor(0)
@@ -431,6 +441,34 @@ local function createFrame()
         end
     end
 
+    -- The painted look's title: ink under it, a stroke of gold behind the zone, the upgrade arrow in a medal.
+    function C.paintedHead(head)
+        if not head.ink then
+            if not C.painted then return end
+            head.ink = head:CreateTexture(nil, "BACKGROUND", nil, -6)
+            head.ink:SetPoint("TOPLEFT", -6, 3)
+            head.ink:SetPoint("BOTTOMRIGHT", 6, -3)
+            head.gold = head:CreateTexture(nil, "BACKGROUND", nil, -5)
+            head.gold:SetPoint("TOPLEFT", C.HEAD_PAD + 8, 3)
+            head.gold:SetPoint("BOTTOMRIGHT", head, "BOTTOMRIGHT", -44, -3)
+            head.medalBg = head:CreateTexture(nil, "BORDER", nil, 1)
+            head.medalBg:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+            head.medalBg:SetVertexColor(0.047, 0.039, 0.035, 0.95)
+            head.medalBg:SetSize(24, 24)
+            head.medalBg:SetPoint("CENTER", up, "CENTER", 0, 0)
+            head.medal = head:CreateTexture(nil, "BORDER", nil, 2)
+            head.medal:SetTexture("Interface\\AddOns\\QuestTrackerPro\\Media\\Medal.tga")
+            head.medal:SetSize(33, 33)
+            head.medal:SetPoint("CENTER", up, "CENTER", 0, 0)
+        end
+        if C.painted then
+            C.paintInk(head.ink, 0.97)
+            C.paintGold(head.gold, 0.6)
+        end
+        head.ink:SetShown(C.painted)
+        head.gold:SetShown(C.painted)
+    end
+
     function C.layoutHeader(questCount)
         if not (C.head and C.head.count and C.head.text and C.head.arrow) then return end
         if questCount ~= nil then
@@ -439,6 +477,15 @@ local function createFrame()
         end
         local hs = C.header
         local upW = placeUp()
+        if C.painted and upW > 0 then
+            upW = upW + 10
+            up:ClearAllPoints()
+            up:SetPoint("LEFT", C.head, "LEFT", C.HEAD_PAD + 2, 0)
+        end
+        if C.head.medal then
+            C.head.medal:SetShown(C.painted and up:IsShown())
+            C.head.medalBg:SetShown(C.painted and up:IsShown())
+        end
         C.head.count:SetAlpha(C.noHeadCount and 0 or 1)
         C.head.text:SetWidth(0) -- only the centred header sets a width of its own
         if hs and hs.align == "left" then
@@ -893,6 +940,7 @@ local function createFrame()
         if C.headerArt then ns.Theme.SetAtlasSafe(C.head.band, C.headerArt) end
         C.placeHeadBand(C.head)
         C.paintHead(C.head)
+        C.paintedHead(C.head)
         if C.head.hl then C.head.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4]) end
         -- (no line under the header art: the art has its own rim)
         local lc = C.lineColor or C.accent

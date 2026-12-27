@@ -74,6 +74,27 @@ ns.QT = {
             C.paintHead(h)
             h.line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], C.headerArt and 0 or (C.headerLineAlpha or 0.45))
         end
+        -- The painted look has no window: ink under the panel, a stroke of gold behind its title.
+        if C.painted and not f.ink then
+            f.ink = f:CreateTexture(nil, "BACKGROUND", nil, -7)
+            f.ink:SetPoint("TOPLEFT", -12, 6)
+            f.ink:SetPoint("BOTTOMRIGHT", 12, -6)
+        end
+        if f.ink then
+            if C.painted then C.paintInk(f.ink, 0.96) end
+            f.ink:SetShown(C.painted)
+        end
+        if h then
+            if C.painted and not h.gold then
+                h.gold = h:CreateTexture(nil, "BACKGROUND", nil, -5)
+                h.gold:SetPoint("TOPLEFT", 0, 3)
+                h.gold:SetPoint("BOTTOMRIGHT", -40, -3)
+            end
+            if h.gold then
+                if C.painted then C.paintGold(h.gold, 0.55) end
+                h.gold:SetShown(C.painted)
+            end
+        end
     end,
 }
 -- The setup guide changes the same settings the same way the settings page does.

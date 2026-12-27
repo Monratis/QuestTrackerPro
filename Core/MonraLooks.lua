@@ -21,18 +21,23 @@ local function build(choice)
         t.bar = { style = "flat", h = 4 }
         if (choice or Shared.Get()) == "canvas" then
             -- as Monra UI's character page: its dark surface, brush-stroke headings, no boxes
+            -- (the tracker itself has no window: each block sits on a stroke of ink, the world shows between them;
+            -- its popups keep the dark surface)
+            t.painted = true
+            t.trackerBgAlpha, t.trackerEdge = 0, false
             t.bg = rgb(p.bg, 0.95)
             t.border = { 1, 1, 1, 0.13 }
-            t.band = { 0.015, 0.018, 0.027, 0.9 }
+            t.band = { 0, 0, 0, 0 }
+            t.cardAll = true
             t.card = { bg = { 0, 0, 0, 0 }, border = { 0, 0, 0, 0 }, noTint = true, sheen = false, stripe = false }
             t.section = { style = "flush", font = "head", count = "brackets" }
             t.sectionBrush = true
             t.header = { align = "left" }
-            t.levelInTitle = true
-            t.headerLineAlpha = 0.6
+            t.levelInTitle = false
+            t.headerLineAlpha = 0
             local lay = t.layout
             lay.pad, lay.headerH, lay.lineGap, lay.objIndent = 8, 30, 2, 12
-            lay.cardIn, lay.cardTop, lay.cardBottom, lay.questGap, lay.sectionGap, lay.headGap = 0, 2, 2, 7, 12, 8
+            lay.cardIn, lay.cardTop, lay.cardBottom, lay.questGap, lay.sectionGap, lay.headGap = 8, 5, 5, 9, 16, 9
             lay.headDelta = 2
         end
         return t

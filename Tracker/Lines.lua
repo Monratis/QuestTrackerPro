@@ -465,6 +465,9 @@ local function acquire()
     end
     if l.strike then l.strike:Hide() end
     if l.sband then l.sband:Hide() end
+    if l.sink then l.sink:Hide() end
+    if l.gold then l.gold:Hide() end
+    if l.medal then l.medal:Hide() l.medalBg:Hide() end
     if l.face then l.face:Hide() end
     l:Show()
     return l
@@ -530,6 +533,49 @@ function C.paintRule(l)
     end
 end
 
+-- The painted look (C.painted): strokes of ink under the blocks, strokes of gold under what matters, medals for
+-- the quest levels.
+do
+    local MEDIA = "Interface\\AddOns\\QuestTrackerPro\\Media\\"
+    function C.paintInk(tex, alpha, flip)
+        tex:SetTexture(MEDIA .. "Ink.tga")
+        tex:SetVertexColor(0.043, 0.043, 0.055, alpha)
+        if flip then tex:SetTexCoord(1, 0, 0, 1) else tex:SetTexCoord(0, 1, 0, 1) end
+    end
+    function C.paintGold(tex, alpha)
+        tex:SetTexture(MEDIA .. "GoldStroke.tga")
+        tex:SetVertexColor(0.90, 0.65, 0.24, alpha)
+    end
+    -- The quest's level in a ring of its difficulty colour; "?" in gold once it is ready to turn in.
+    function C.paintMedal(l, color, ready, size)
+        if not l.medal then
+            l.medalBg = l:CreateTexture(nil, "BACKGROUND", nil, 1)
+            l.medalBg:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+            l.medalBg:SetVertexColor(0.047, 0.039, 0.035, 0.95)
+            l.medal = l:CreateTexture(nil, "BACKGROUND", nil, 2)
+            l.medal:SetTexture(MEDIA .. "Medal.tga")
+        end
+        local c = ready and { 0.91, 0.76, 0.38 } or color
+        local y = -math.floor(size / 2)
+        l.medalBg:SetSize(18, 18)
+        l.medalBg:ClearAllPoints()
+        l.medalBg:SetPoint("CENTER", l, "TOPLEFT", C.chipW / 2, y)
+        l.medal:SetSize(24, 24)
+        l.medal:ClearAllPoints()
+        l.medal:SetPoint("CENTER", l.medalBg, "CENTER", 0, 0)
+        if l.medal.SetDesaturated then l.medal:SetDesaturated(true) end
+        l.medal:SetVertexColor(c[1], c[2], c[3])
+        l.chip:ClearAllPoints()
+        l.chip:SetPoint("CENTER", l.medalBg, "CENTER", 0, 0)
+        if ready then
+            l.chip:SetText("?")
+            l.chip:SetTextColor(c[1], c[2], c[3])
+        end
+        l.medalBg:Show()
+        l.medal:Show()
+    end
+end
+
 -- Behind a section label: the game's secondary header art centred on the text (C.sectionArt) with its fold button,
 -- or a flat plate (C.sectionPlate).
 function C.paintSectionBand(l, w, size, button)
@@ -537,6 +583,21 @@ function C.paintSectionBand(l, w, size, button)
     l.sband:ClearAllPoints()
     if l.brushLine then l.brushLine:Hide() end
     l.sband:SetVertexColor(1, 1, 1, 1)
+    l.sband:SetTexCoord(0, 1, 0, 1)
+    if C.painted then
+        if not l.sink then l.sink = l:CreateTexture(nil, "BACKGROUND", nil, -3) end
+        C.paintInk(l.sink, 0.95)
+        l.sink:ClearAllPoints()
+        l.sink:SetPoint("LEFT", l, "TOPLEFT", -8, -size / 2)
+        l.sink:SetSize(w + 16, size + 11)
+        l.sink:Show()
+        C.paintGold(l.sband, 0.5)
+        l.sband:SetPoint("LEFT", l, "TOPLEFT", -10, -size / 2)
+        l.sband:SetSize(math.min(w + 16, math.ceil(l.text:GetStringWidth()) + 80), size + 13)
+        l.sband:Show()
+        l.rule:Hide()
+        return
+    end
     if C.sectionBrush then
         if not l.brushLine then
             l.brushLine = l:CreateTexture(nil, "BORDER")
@@ -614,7 +675,10 @@ C.lay = C.lay or { questGap = 5, cardTop = 4, cardBottom = 3 }
 C.qcards, C.usedQC = {}, 0
 
 function C.resetQuestCards()
-    for i = 1, C.usedQC do ns.Theme.HideCard(C.qcards[i]) end
+    for i = 1, C.usedQC do
+        ns.Theme.HideCard(C.qcards[i])
+        if C.qcards[i].ink then C.qcards[i].ink:Hide() end
+    end
     C.usedQC, C.cardTop = 0, nil
 end
 
@@ -636,6 +700,14 @@ function C.cardEnd(y, tint)
         C.qcards[C.usedQC] = c
     end
     ns.Theme.PaintCard(c, C.content, 0, top, C.WIDTH - 2 * C.PAD, bottom - top, C.card, tint, C.cardStripe)
+    if C.painted then
+        if not c.ink then c.ink = C.content:CreateTexture(nil, "BACKGROUND", nil, -8) end
+        C.paintInk(c.ink, 0.92, C.usedQC % 2 == 0)
+        c.ink:ClearAllPoints()
+        c.ink:SetPoint("TOPLEFT", C.content, "TOPLEFT", -8, -(top - 4))
+        c.ink:SetSize(C.WIDTH - 2 * C.PAD + 16, bottom - top + 8)
+        c.ink:Show()
+    end
     C.cardTop, C.cardStripe = nil, nil
     return bottom
 end
@@ -860,6 +932,11 @@ local function addLine(y, x, text, font, color, o)
         l.chipBg:Show()
         if C.chipShape then C.paintChip(l, c, size) end
         tx = C.chipW + 4
+        if C.painted then
+            l.chipBg:Hide()
+            C.paintMedal(l, c, o.pulse, size)
+            tx = C.chipW + 8
+        end
     elseif o.icon then
         local s = o.iconSize or math.floor(size * 0.95)
         local c = o.iconColor or { 1, 1, 1 }
@@ -933,6 +1010,14 @@ local function addLine(y, x, text, font, color, o)
     l.text:SetText(text)
     l.text:SetTextColor(c[1], c[2], c[3])
     local h = math.max(math.ceil(l.text:GetStringHeight()), size, o.npc and FACE_SIZE or 0)
+    if C.painted and o.pulse and o.chip then
+        if not l.gold then l.gold = l:CreateTexture(nil, "BACKGROUND", nil, -1) end
+        C.paintGold(l.gold, 0.55)
+        l.gold:ClearAllPoints()
+        l.gold:SetPoint("LEFT", l, "TOPLEFT", tx - 14, -math.floor(size / 2))
+        l.gold:SetSize(math.min(w - tx + 14, math.ceil(l.text:GetStringWidth()) + 60), size + 14)
+        l.gold:Show()
+    end
     if o.strike then
         -- A finished objective crossed out, as wide as its text.
         if not l.strike then l.strike = l:CreateTexture(nil, "OVERLAY") end
@@ -950,6 +1035,9 @@ local function addLine(y, x, text, font, color, o)
         -- The theme's bar (C.bar: style, height); a bar with its own height and colours keeps them flat.
         local look = (o.barH or o.barColor or o.barTrack) and C.none or C.bar
         local bh = o.barH or (look and look.h) or (slim and 2 or 3)
+        -- (the painted look's bar is a short brush stroke)
+        local brush = C.painted and not (o.barH or o.barColor or o.barTrack)
+        if brush then bw, bh = math.min(bw, 170), 6 end
         -- The track: the bar's own hue, lighter (o.barTrack), else the neutral one.
         local tc = o.barTrack or C.barBg
         local gap = slim and 2 or 3
@@ -1028,6 +1116,13 @@ local function addLine(y, x, text, font, color, o)
             C.barSegments(l, tx, -(h + gap), bw, bh, o.barMax, math.max(0, math.min(1, o.bar)), look.fill or bc, tc)
         else
         ns.Theme.StyleBar(l.barBg, l.bar, l.barEdge, look ~= C.none and look or nil, bc, tc)
+        if brush then
+            if l.barEdge then l.barEdge:Hide() end
+            l.barBg:SetTexture("Interface\\AddOns\\QuestTrackerPro\\Media\\CanvasBrush.tga")
+            l.barBg:SetVertexColor(1, 1, 1, 0.22)
+            l.bar:SetTexture("Interface\\AddOns\\QuestTrackerPro\\Media\\CanvasBrush.tga")
+            l.bar:SetVertexColor(1, 0.77, 0.31, 1)
+        end
         l.barBg:Show()
         local f = math.max(0, math.min(1, o.bar))
         if f > 0 then
@@ -1145,6 +1240,7 @@ end
 
 -- A section header: arrow (down open, right closed), label, count at the right, a divider.
 local function addSection(y, key, label, count)
+    if C.painted then y = y + 6 end -- (its stroke stands clear of the block above)
     local closed = settings().closed[key]
     if C.renderedSections then C.renderedSections[#C.renderedSections + 1] = key end
     local name = (label:gsub("%s*%(%%d%)", "")):upper()
