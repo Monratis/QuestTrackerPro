@@ -13,6 +13,7 @@ local QDB, dbError, field, settings = S.QDB, S.dbError, S.field, S.settings
 --   * accept: pick the offered quest, "Accept" (turn-ins first).
 -- Never inside instances, never while Shift is held, never for repeatable quests. Turn in: never for quests that
 -- take money, never when the reward needs a choice (the player picks it). Accept: never grey or escort quests.
+-- Never at an NPC that asks a question (two or more dialogue lines to answer with).
 -- When Questie automates the same step, the player's choice decides who does it (Conflicts.lua).
 ---------------------------------------------------------------------------
 
@@ -72,8 +73,23 @@ function C.setupAutoQuests()
         return id and C_QuestLog.IsComplete and C_QuestLog.IsComplete(id) or false
     end
 
+    -- The NPC asks something: two or more plain dialogue lines (the icon of talk, not of a shop, trainer or inn)
+    -- are answers the player has to read and pick from, so the whole conversation is theirs.
+    local TALK_ICON = 132053 -- Interface/GossipFrame/GossipGossipIcon
+    local function asksQuestion()
+        local lines = 0
+        for _, o in ipairs(C_GossipInfo.GetOptions and C_GossipInfo.GetOptions() or {}) do
+            if o.icon == nil or o.icon == TALK_ICON then lines = lines + 1 end
+        end
+        return lines >= 2
+    end
+
     local function onGossip()
         if not (C_GossipInfo and C_GossipInfo.GetActiveQuests) then return end
+        if asksQuestion() then
+            stopped = true
+            return
+        end
         if allowed("turnIn") then
             for _, q in ipairs(C_GossipInfo.GetActiveQuests() or {}) do
                 local id = q.questID

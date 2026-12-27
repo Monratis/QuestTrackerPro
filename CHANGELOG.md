@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.248
+
+- Auto quests leave an NPC that asks a question alone: when there are two or more answers, you pick.
+
 ## 1.0.0.247
 
 - With Monra UI, the beast a hunter tracks in the pet training window shows as its own section in the tracker.
