@@ -176,6 +176,7 @@ Consumed primarily by **Who Won That** (`WhoWonThatAPI`) and **Monra Bag System*
 - `OpenQuestDetails(questID)`, `PointToQuest(questID)` — opens details window or sets waypoint.
 - `GetQuestItemNeeds()`, `GetQuestItemsFromNpc(npcID)`, `PointToQuestItem(itemID, npcID)` — unfinished log item needs + drop sources.
 - `GetTheme()`, `OnThemeChanged(fn)`, `OnQuestLogChanged(fn)` — theme & throttled quest-log-moved subscription (`C.questLogMoved()` prevents redundant downstream scans).
+- `SetExternalSection(key, data)`, `ShowsExternalSections()` — a companion's own section in the tracker (Monra UI: the hunter's tracked beast).
 - `OpenCleanup()`, `IsObsoleteQuestItem(itemID)` — quest item cleanup integration.
 - `IsToastShown()`, `RepositionToasts()` — coordinate toast stacking.
 - `conflictProtocol = 1`, `GetHandledConflicts()`.

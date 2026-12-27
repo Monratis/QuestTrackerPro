@@ -104,6 +104,22 @@ function API.GetPartyQuests()
     return out
 end
 
+-- A companion's own section in the tracker (Monra UI: the beast a hunter is after). data = { header, title,
+-- lines = { text, ... }, click = fn or nil, stop = fn }, nil takes it away. Nothing is saved: the companion sends it
+-- again each session.
+function API.SetExternalSection(key, data)
+    if type(key) ~= "string" then return end
+    ns.externalSections = ns.externalSections or {}
+    ns.externalSections[key] = type(data) == "table" and data or nil
+    if S.C.queueRender then S.C.queueRender() end
+end
+
+-- Whether such a section is seen: false while our tracker is switched off.
+function API.ShowsExternalSections()
+    local s = settings()
+    return s ~= nil and s.enabled and true or false
+end
+
 -- fn() a moment after the arrow or the route changes.
 function API.OnRouteChanged(fn)
     if ns.Arrow and ns.Arrow.OnState and type(fn) == "function" then ns.Arrow.OnState(fn) end

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.247
+
+- With Monra UI, the beast a hunter tracks in the pet training window shows as its own section in the tracker.
+
 ## 1.0.0.246
 
 - Flight times in routes are more accurate: the real length of each flight and the speed of timed flights.

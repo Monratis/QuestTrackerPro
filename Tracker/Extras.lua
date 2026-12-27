@@ -561,6 +561,23 @@ function C.drawPopups(y)
     return guard(y, drawPopups)
 end
 
+-- A companion's sections (API.SetExternalSection): clicks as on the game's own entries.
+local function external(y)
+    local sections = ns.externalSections
+    if not sections then return y end
+    local keys = {}
+    for key in pairs(sections) do keys[#keys + 1] = key end
+    table.sort(keys)
+    for _, key in ipairs(keys) do
+        local data = sections[key]
+        local e = { title = data.title, extra = { click = entryClick(data.title, {
+            view = data.click, viewLabel = SHOW_MAP or "Show map", stop = data.stop }) } }
+        for _, text in ipairs(data.lines) do e[#e + 1] = { text } end
+        y = section(y, "x_ext_" .. key, data.header, { e })
+    end
+    return y
+end
+
 local GROUPS = {
     { "x_ach", "TRACKER_HEADER_ACHIEVEMENTS", achievements },
     { "x_collect", "ADVENTURE_TRACKING_MODULE_HEADER_TEXT", collections },
@@ -576,6 +593,7 @@ function C.drawExtras(y)
     local ok, bonus, world = pcall(tasks)
     found.bonus, found.world = ok and bonus or {}, ok and world or {}
     if not ok then ns.lastExtraError = bonus end
+    y = guard(y, external)
     for _, g in ipairs(GROUPS) do
         y = guard(y, function(at) return section(at, g[1], _G[g[2]], g[3](found)) end)
     end
