@@ -21,15 +21,18 @@ local function isTracked(e)
     return false
 end
 
+-- (an abandoned quest can still have its line in the log for a while: the game's own word on it counts)
 local function readLog()
     local list = {}
+    local onQuest = C_QuestLog.IsOnQuest
     local header
     for i = 1, C_QuestLog.GetNumQuestLogEntries() do
         local info = C_QuestLog.GetInfo(i)
         if info then
             if info.isHeader then
                 header = info.title
-            elseif info.questID and not info.isHidden and not info.isTask then
+            elseif info.questID and not info.isHidden and not info.isTask
+                and not (onQuest and onQuest(info.questID) == false) then
                 list[#list + 1] = { id = info.questID, info = info, header = header, index = i }
             end
         end

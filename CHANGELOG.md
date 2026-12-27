@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0.245
+
+- An abandoned quest no longer stays in the tracker.
+- "Monra: Canvas" theme: the panel of route steps beside the tracker is painted in the same style.
+- "Canvas" has its own card in the theme picker.
+- /qb why opens in a window you can copy from, and also lists the quests the tracker skips.
+- Dungeon quests show for each wing of Scarlet Monastery and Blackrock Spire in Who Won That's loot book.
+
 ## 1.0.0.244
 
 - "Monra: Canvas" theme: the tracker has no window any more. Each block sits on its own stroke of ink and the world shows between them.

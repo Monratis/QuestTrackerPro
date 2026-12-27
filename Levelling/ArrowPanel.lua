@@ -30,6 +30,8 @@ local PAD = 8
 local ARROW_CLOSED, ARROW_OPEN = 44, 38
 local ROWS = 8
 local GAP = -1           -- against the tracker: the two edges are one line
+local GAP_PAINTED = 12   -- the painted look has no edges: the two inks stand a little apart
+local MEDIA = "Interface\\AddOns\\QuestTrackerPro\\Media\\"
 
 local panel, head, rowsBox, rows = nil, nil, nil, {}
 local side
@@ -63,7 +65,7 @@ local function fontSize(name)
 end
 
 local function rowHeight()
-    return math.floor(fontSize(QT.fonts.text) * 2 + 9)
+    return math.floor(fontSize(QT.fonts.text) * 2 + (look().painted and 14 or 9))
 end
 
 local function kindColor(kind)
@@ -106,6 +108,103 @@ local function detail(step)
 end
 
 ---------------------------------------------------------------------------
+-- The painted look (C.painted): no window and no rules - a stroke of ink under the title, under the arrow's block
+-- and under each step (as under each quest of the tracker), gold behind the title and the step the arrow leads to,
+-- the step numbers in the tracker's medals. Every part is put back as it was under the other looks.
+---------------------------------------------------------------------------
+-- A stroke of ink on parent over the region, a little wider than it (the stroke's ends fade out).
+local function inkUnder(tex, region, up, down, alpha, flip)
+    look().paintInk(tex, alpha, flip)
+    tex:ClearAllPoints()
+    tex:SetPoint("TOPLEFT", region, "TOPLEFT", -10, up)
+    tex:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", 18, -down)
+    tex:Show()
+end
+
+local function paintRowLook(r, c, current)
+    local painted = look().painted
+    local x = painted and PAD + 26 or PAD + 14
+    r.name:SetPoint("TOPLEFT", r, "TOPLEFT", x, painted and -6 or -4)
+    r.num:ClearAllPoints()
+    if not painted then
+        r.num:SetPoint("TOPLEFT", r, "TOPLEFT", PAD, -4)
+        if r.ink then
+            r.ink:Hide()
+            r.gold:Hide()
+            r.medal:Hide()
+            r.medalBg:Hide()
+        end
+        return
+    end
+    if not r.ink then
+        -- (the ink lies on the box, under every row: a row's ink never covers its neighbour's text)
+        r.ink = rowsBox:CreateTexture(nil, "BACKGROUND")
+        r.gold = r:CreateTexture(nil, "BACKGROUND")
+        r.medalBg = r:CreateTexture(nil, "ARTWORK", nil, 1)
+        r.medalBg:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+        r.medalBg:SetVertexColor(0.047, 0.039, 0.035, 0.95)
+        r.medalBg:SetSize(16, 16)
+        r.medalBg:SetPoint("CENTER", r, "TOPLEFT", PAD + 9, -15)
+        r.medal = r:CreateTexture(nil, "ARTWORK", nil, 2)
+        r.medal:SetTexture(MEDIA .. "Medal.tga")
+        if r.medal.SetDesaturated then r.medal:SetDesaturated(true) end
+        r.medal:SetSize(22, 22)
+        r.medal:SetPoint("CENTER", r.medalBg, "CENTER", 0, 0)
+    end
+    inkUnder(r.ink, r, 2, 2, 0.90, r.index % 2 == 0)
+    look().paintGold(r.gold, 0.5)
+    r.gold:ClearAllPoints()
+    r.gold:SetPoint("TOPLEFT", r, "TOPLEFT", x - 14, 0)
+    r.gold:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", -12, 2)
+    r.gold:SetShown(current)
+    r.num:SetPoint("CENTER", r.medalBg, "CENTER", 0, 0)
+    r.medal:SetVertexColor(c[1], c[2], c[3])
+    r.medal:Show()
+    r.medalBg:Show()
+end
+
+-- The title bar: painted, the title stands at the left with its count, as the tracker's section titles.
+local function paintHead(open, count)
+    local C = look()
+    local painted = C.painted
+    head.text:ClearAllPoints()
+    if painted then
+        head.text:SetPoint("LEFT", head, "LEFT", PAD, 0)
+    else
+        head.text:SetPoint("LEFT", head.count, "RIGHT", 4, 0)
+    end
+    head.text:SetPoint("RIGHT", head.detach, "LEFT", -3, 0)
+    head.text:SetJustifyH(painted and "LEFT" or "CENTER")
+    local n = open and count > 0 and count or nil
+    if painted and n then head.text:SetText(("%s (%d)"):format(head.title, n)) else head.text:SetText(head.title) end
+    head.count:SetText(not painted and n and tostring(n) or "")
+    head.line:SetShown(not painted)
+    local fc = painted and C.text or C.dim
+    head.fold:SetVertexColor(fc[1], fc[2], fc[3])
+    head.detach.paint(painted and C.text or C.dim)
+    if not painted then
+        if panel.headInk then
+            panel.headInk:Hide()
+            panel.blockInk:Hide()
+        end
+        return
+    end
+    if not panel.headInk then
+        panel.headInk = panel:CreateTexture(nil, "BACKGROUND", nil, -6)
+        panel.blockInk = panel:CreateTexture(nil, "BACKGROUND", nil, -7)
+    end
+    -- (one stroke per part here, not the one big one QT.skin lays under a whole window)
+    if panel.ink then panel.ink:Hide() end
+    inkUnder(panel.headInk, head, 3, 3, 0.95)
+    if head.gold then
+        head.gold:ClearAllPoints()
+        head.gold:SetPoint("TOPLEFT", head, "TOPLEFT", -6, 2)
+        head.gold:SetPoint("BOTTOMLEFT", head, "BOTTOMLEFT", -6, -2)
+        head.gold:SetWidth(math.min(head:GetWidth() - 30, math.ceil(head.text:GetStringWidth()) + 80))
+    end
+end
+
+---------------------------------------------------------------------------
 -- The card
 ---------------------------------------------------------------------------
 local function paintRow(r, step, current)
@@ -136,12 +235,14 @@ local function paintRow(r, step, current)
     local t = step.skipped and C.dim or (current and (C.questTitle or C.title) or C.text)
     r.name:SetTextColor(t[1], t[2], t[3])
     r:SetAlpha(step.skipped and 0.55 or 1)
-    r.sub:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+    local s = (C.painted and current) and C.text or C.dim -- (the dim grey is lost on the gold stroke)
+    r.sub:SetTextColor(s[1], s[2], s[3])
     r.lit:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.10)
     r.bar:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.95)
     r.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4] or 0.06)
-    r.lit:SetShown(current)
-    r.bar:SetShown(current)
+    r.lit:SetShown(current and not C.painted)
+    r.bar:SetShown(current and not C.painted)
+    paintRowLook(r, c, current)
     r:Show()
 end
 
@@ -168,6 +269,7 @@ local function makeRow(i)
     r.num:SetPoint("TOPLEFT", r, "TOPLEFT", PAD, -4)
     r.num:SetJustifyH("LEFT")
     r.num:SetText(i)
+    r.index = i
     r.name = r:CreateFontString(nil, "OVERLAY", font)
     r.name:SetPoint("TOPLEFT", r, "TOPLEFT", PAD + 14, -4)
     r.name:SetPoint("RIGHT", r, "RIGHT", -PAD, 0)
@@ -374,15 +476,14 @@ local function build()
         GameTooltip:Show()
     end)
     head.detach:SetScript("OnLeave", function(self)
-        self.paint(look().dim)
+        local C = look()
+        self.paint(C.painted and C.text or C.dim)
         GameTooltip:Hide()
     end)
     head.detach:SetScript("OnClick", function()
         GameTooltip:Hide()
         if ns.TrackerShare.C.settingChanged then ns.TrackerShare.C.settingChanged("arrowAttached", false) end
     end)
-    head.text:SetPoint("RIGHT", head.detach, "LEFT", -3, 0)
-    head.text:SetJustifyH("CENTER")
     head.text:SetWordWrap(false)
     -- A click on the bar opens or closes the route's steps (as the tracker's bar folds it).
     head:SetScript("OnClick", function()
@@ -398,7 +499,8 @@ local function build()
     end)
     head:SetScript("OnLeave", function()
         local C = look()
-        head.fold:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
+        local c = C.painted and C.text or C.dim
+        head.fold:SetVertexColor(c[1], c[2], c[3])
         GameTooltip:Hide()
     end)
     panel.sep = panel:CreateTexture(nil, "BORDER")
@@ -428,8 +530,6 @@ local function paintCard()
     QT.skin(panel, head)
     head.hl:SetColorTexture(C.hover[1], C.hover[2], C.hover[3], C.hover[4] or 0.06)
     head.fold:SetTexture(C.arrow or "Interface\\ChatFrame\\ChatFrameExpandArrow")
-    head.fold:SetVertexColor(C.dim[1], C.dim[2], C.dim[3])
-    head.detach.paint(C.dim)
     head.count:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
     local t = C.title or C.text
     head.text:SetTextColor(t[1], t[2], t[3])
@@ -472,11 +572,12 @@ function AP.Anchor()
     end
     local tabH = QT.useTabHeight and QT.useTabHeight()
     local y = tabH and -(tabH + 6) or 0
+    local gap = look().painted and GAP_PAINTED or GAP
     panel:ClearAllPoints()
     if side == "left" then
-        panel:SetPoint("TOPRIGHT", f, "TOPLEFT", -GAP, y)
+        panel:SetPoint("TOPRIGHT", f, "TOPLEFT", -gap, y)
     else
-        panel:SetPoint("TOPLEFT", f, "TOPRIGHT", GAP, y)
+        panel:SetPoint("TOPLEFT", f, "TOPRIGHT", gap, y)
     end
     panel:SetFrameStrata(f:GetFrameStrata())
     panel:SetFrameLevel(f:GetFrameLevel() + 2)
@@ -572,8 +673,8 @@ function AP.Refresh(force)
     local hh = QT.headerHeight()
     panel:SetWidth(open and W_OPEN or W_CLOSED)
     -- The bar: what the arrow leads to; opened, how many steps.
-    head.text:SetText(target.auto and L.PANEL_NEXT or L.PANEL_WAYPOINT)
-    head.count:SetText(open and #steps > 0 and tostring(#steps) or "")
+    head.title = target.auto and L.PANEL_NEXT or L.PANEL_WAYPOINT
+    paintHead(open, #steps)
     -- (the arrow in the bar: down while open, right while closed - as the tracker's)
     head.fold:SetRotation(open and (-math.pi / 2) or 0)
     local th = math.max(textHeight(), textH)
@@ -588,7 +689,7 @@ function AP.Refresh(force)
         panel.sep:ClearAllPoints()
         panel.sep:SetPoint("TOPLEFT", PAD, -top)
         panel.sep:SetPoint("TOPRIGHT", -PAD, -top)
-        panel.sep:Show()
+        panel.sep:SetShown(not look().painted)
         rowsBox:ClearAllPoints()
         rowsBox:SetPoint("TOPLEFT", panel, "TOPLEFT", 1, -(top + 3))
         rowsBox:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -1, -(top + 3))
@@ -603,6 +704,15 @@ function AP.Refresh(force)
         panel.sep:Hide()
         rowsBox:Hide()
         panel:SetHeight(top)
+    end
+    if look().painted then
+        -- (the arrow's block, from under the title to the first step)
+        panel.blockInk:ClearAllPoints()
+        panel.blockInk:SetPoint("TOPLEFT", panel, "TOPLEFT", -10, -(hh + 1))
+        panel.blockInk:SetPoint("TOPRIGHT", panel, "TOPRIGHT", 18, -(hh + 1))
+        panel.blockInk:SetHeight(top - hh + 1)
+        look().paintInk(panel.blockInk, 0.92, true)
+        panel.blockInk:Show()
     end
     panel:Show()
     if A.SyncJumpButton and C_Timer and C_Timer.After then C_Timer.After(0, A.SyncJumpButton) end
@@ -634,6 +744,7 @@ function AP.RefreshRows(steps, target)
     for i = #steps + 1, #rows do
         rows[i]:Hide()
         rows[i].step = nil
+        if rows[i].ink then rows[i].ink:Hide() end -- (it lies on the box, not on the row)
     end
 end
 

@@ -218,11 +218,22 @@ function C.setupWWTBridge()
         ["blackrock spire"] = { "lower blackrock spire", "upper blackrock spire", "blackrock spire" },
     }
 
+    -- Who Won That lists these dungeons by wing, the quest data and the log by the whole dungeon: matched exactly,
+    -- as a prefix match would pull in every wing.
+    local WING_OF = {
+        ["scarlet monastery graveyard"] = "scarlet monastery",
+        ["scarlet monastery library"] = "scarlet monastery",
+        ["scarlet monastery armory"] = "scarlet monastery",
+        ["scarlet monastery cathedral"] = "scarlet monastery",
+        ["lower blackrock spire"] = "blackrock spire",
+        ["upper blackrock spire"] = "blackrock spire",
+    }
+
     local function dungeonMatches(targetKey, candidate)
         local a = simpleName(targetKey)
         local b = simpleName(candidate)
         if not (a and b) then return false end
-        if a == b then return true end
+        if a == b or WING_OF[a] == b then return true end
         local aliases = FDJ_ALIASES[a]
         if aliases then
             for _, al in ipairs(aliases) do
@@ -542,6 +553,7 @@ function C.setupWWTBridge()
             elseif info and info.questID then
                 local q = info.questID
                 sigPut(q)
+                sigPut(Q.IsOnQuest and Q.IsOnQuest(q) and true or false)
                 sigPut(info.title or false)
                 sigPut(info.isOnMap and true or false)
                 sigPut(Q.IsComplete and Q.IsComplete(q) and true or false)

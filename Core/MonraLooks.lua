@@ -51,6 +51,8 @@ T.IsMonraLook = mine
 
 -- "monra" is a card like the other looks; the single themes are picked from it and from the dropdowns
 T.RegisterLook("monra", "THEME_MONRA", build(nil))
+-- Canvas is a layout of its own here (ink under each block), not just other colours: it gets its own card
+if Shared.THEMES.canvas then T.RegisterLook("monra_canvas", "THEME_MONRA_CANVAS", build("canvas")) end
 local OWN = { classic = true, slate = true, minimal = true } -- the tracker's own looks of these names are the richer ones
 for _, id in ipairs(Shared.ORDER) do
     if not OWN[id] then

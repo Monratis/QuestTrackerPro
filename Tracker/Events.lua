@@ -396,7 +396,7 @@ SlashCmdList.QUESTTRACKERPRO = function(msg)
     end
 end
 
--- /qb why: for each quest in the log, why the tracker lists it here or leaves it out.
+-- /qb why: for each quest in the log, why the tracker lists it here or leaves it out (in a window, to copy).
 function C.explainHere()
     if dbError then
         print("|cff66ccffQTP|r " .. dbError)
@@ -413,17 +413,30 @@ function C.explainHere()
     local super = C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID() or 0
     local log = readLog()
     local _, numQuests = C_QuestLog.GetNumQuestLogEntries()
-    print(("|cff66ccffQTP why|r here: area=%s instance=%s (%s) zone=%s watches=%d super=%s log=%d/%s collapsed=%s"):format(
+    local out = { ("here: area=%s instance=%s (%s) zone=%s watches=%d super=%s log=%d/%s collapsed=%s"):format(
         tostring(here.area), tostring(here.inInstance), tostring(here.instanceName), tostring(here.zoneText), watches,
-        tostring(super), #log, tostring(numQuests), tostring(settings().collapsed)))
+        tostring(super), #log, tostring(numQuests), tostring(settings().collapsed)), "" }
     for _, e in ipairs(log) do
         e.complete = C_QuestLog.IsComplete(e.id) and true or false
         local raw = field(QDB.Quest, e.id, "zoneOrSort")
-        print(("%s |cffffd100%d %s|r trk=%s hdr=%s sort=%s->%s obj=%s fin=%s"):format(
-            logQuestHere(e) and "|cff40ff40SHOW|r" or "|cffff5050hide|r", e.id, tostring(e.info.title),
+        out[#out + 1] = ("%s %d %s trk=%s hdr=%s sort=%s->%s obj=%s fin=%s"):format(
+            logQuestHere(e) and "SHOW" or "hide", e.id, tostring(e.info.title),
             tostring(isTracked(e)), tostring(e.header), tostring(raw), tostring(questZone(e.id)), setText(objectiveAreas(e.id)),
-            setText(finisherAreas(e.id))))
+            setText(finisherAreas(e.id)))
     end
+    -- (the log's lines the tracker leaves out: a quest the game says is not taken, a hidden one)
+    for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+        local info = C_QuestLog.GetInfo(i)
+        if info and not info.isHeader and info.questID then
+            local on = C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(info.questID)
+            if on == false or info.isHidden or info.isTask then
+                out[#out + 1] = ("skip %d %s onQuest=%s hidden=%s task=%s"):format(info.questID, tostring(info.title),
+                    tostring(on), tostring(info.isHidden), tostring(info.isTask))
+            end
+        end
+    end
+    local text = table.concat(out, "\n")
+    if ns.ShowText then ns.ShowText("Monra - Quest Buddy - why", text) else print(text) end
 end
 
 -- /qb route: the route as planned now, step by step, and why each other quest of the log is not in it.
