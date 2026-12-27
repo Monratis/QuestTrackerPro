@@ -79,7 +79,8 @@ local function buildSections(parent)
         for i, k in ipairs(order) do
             if k == key then
                 local j = i + delta
-                if j >= 1 and j <= #order then
+                -- (the first section, "important", stays first)
+                if i > 1 and j > 1 and j <= #order then
                     order[i], order[j] = order[j], order[i]
                     S().sectionOrder = order
                     sectionsChanged()
@@ -165,12 +166,13 @@ local function buildSections(parent)
                 row.key = key
                 row.check:SetChecked(not s.sectionHidden[key])
                 row.check.label:SetText(api.label(key))
-                row.up:SetEnabled(i > 1)
-                row.up.tex:SetAlpha(i > 1 and 1 or 0.25)
-                if row.up.hl then row.up.hl:SetAlpha(i > 1 and 1 or 0) end
-                row.down:SetEnabled(i < #order)
-                row.down.tex:SetAlpha(i < #order and 1 or 0.25)
-                if row.down.hl then row.down.hl:SetAlpha(i < #order and 1 or 0) end
+                local canUp, canDown = i > 2, i > 1 and i < #order
+                row.up:SetEnabled(canUp)
+                row.up.tex:SetAlpha(canUp and 1 or 0.25)
+                if row.up.hl then row.up.hl:SetAlpha(canUp and 1 or 0) end
+                row.down:SetEnabled(canDown)
+                row.down.tex:SetAlpha(canDown and 1 or 0.25)
+                if row.down.hl then row.down.hl:SetAlpha(canDown and 1 or 0) end
             end
         end
         self.group:SetChecked(s.groupDungeons ~= false)

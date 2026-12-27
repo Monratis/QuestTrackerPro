@@ -41,8 +41,9 @@ end
 end
 
 -- The tracker's sections, in their default order. The player may reorder and hide them (sectionOrder,
--- sectionHidden); an order saved before a section existed gets it at its default place.
-C.SECTIONS = { "tracked", "weekly", "important", "turnin", "missable", "log", "pickup", "next", "dungeons", "shop" }
+-- sectionHidden); an order saved before a section existed gets it at its default place. "important" is the
+-- exception: it is always first, whatever order was saved.
+C.SECTIONS = { "important", "tracked", "weekly", "turnin", "missable", "log", "pickup", "next", "dungeons", "shop" }
 
 -- Attunements and keys pinned among the important quests (the Onyxia chain is found by C.chainGroup): Attunement to
 -- the Core, Blackhand's Command, Seal of Ascension, The Dread Citadel - Naxxramas.
@@ -802,7 +803,7 @@ end
 
 function C.sectionOrder()
     local saved = settings().sectionOrder
-    local out, seen, known = {}, {}, {}
+    local out, seen, known = { "important" }, { important = true }, {}
     for _, key in ipairs(C.SECTIONS) do known[key] = true end
     if type(saved) == "table" then
         for _, key in ipairs(saved) do

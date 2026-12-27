@@ -67,7 +67,7 @@ assert(addonfile("Walk.lua"))("QuestTrackerPro", ns)
 local here, goal = { cont = 1, x = 0, y = 0 }, { cont = 1, x = 0, y = 6100 }
 local trip = ns.Flight.Trip(here, goal, 7)
 check(trip and trip.from.name == "Start" and trip.to.name == "Koniec", "the flight from here to by the goal")
-check(trip and math.abs(trip.fly - (8 + 6200 / 32)) < 0.01, "timed through the middle point: " .. tostring(trip and trip.fly))
+check(trip and math.abs(trip.fly - (8 + 6200 / 30.4)) < 0.01, "timed through the middle point: " .. tostring(trip and trip.fly))
 local back = ns.Flight.Trip(goal, here, 7)
 check(not back or back.sec > 6100 / 7, "no flight back: nothing quicker than walking")
 
@@ -114,11 +114,19 @@ check(liveTrip and liveTrip.from.id == 1 and liveTrip.to.id == 3, "points the ga
 _G.C_TaxiMap = { GetTaxiNodesForMap = function(map)
     if map ~= 1414 then return {} end
     return { { nodeID = 1, isUndiscovered = false }, { nodeID = 2, isUndiscovered = false },
-        { nodeID = 4, isUndiscovered = false } }
+        { nodeID = 4, isUndiscovered = false }, { nodeID = 9, isUndiscovered = true } }
 end }
 now = now + 100
 local foreign = ns.Flight.Trip(here, goal, 7)
 check(not (foreign and foreign.to.id == 3), "a live point of the other faction does not count as ours beside it")
+-- WoW Forever lists every point as discovered: then the game is not saying, none counts.
+_G.C_TaxiMap = { GetTaxiNodesForMap = function(map)
+    if map ~= 1414 then return {} end
+    return { { nodeID = 1, isUndiscovered = false }, { nodeID = 2, isUndiscovered = false },
+        { nodeID = 3, isUndiscovered = false } }
+end }
+now = now + 100
+check(ns.Flight.Trip(here, goal, 7) == nil and not ns.Flight.GameTells(), "all listed as discovered: no flight")
 _G.C_TaxiMap = nil
 
 -- Riding learned: timed mounted before ever being seen on a mount.

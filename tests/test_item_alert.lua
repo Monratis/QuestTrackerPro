@@ -983,7 +983,15 @@ _G.Auctionator = nil
 -- Important quests: attunements are pinned, ordinary quests are not; the section is listed first by default.
 check(QT.isImportant(7848) == true, "Attunement to the Core is an important quest")
 check(not QT.isImportant(91685), "an ordinary quest is not important")
-check(ns_ref.QT_Sections.defaults[3] == "important", "Important quests section comes right under Weekly")
+check(ns_ref.QT_Sections.defaults[1] == "important", "Important quests section is listed first")
+do
+    local q = QuestTrackerProDB.quests
+    local saved = q.sectionOrder
+    q.sectionOrder = { "tracked", "weekly", "log", "important" }
+    local order = ns_ref.QT_Sections.order()
+    check(order[1] == "important" and order[2] == "tracked", "Important quests stay on top of a saved order")
+    q.sectionOrder = saved
+end
 check(ns_ref.QT_Sections.label("important") == "Important quests", "Important quests section label")
 
 -- Vendor prices: only sure ones - the price seen at a vendor, else a known Forever price; never a guess.

@@ -235,6 +235,12 @@ local function lead(x, y)
     return view
 end
 
+-- Whether the leg from this point is a ride (a lift, the tram, a portal). A tunnel drawn along its bends (Nav.Shape)
+-- keeps its name but is walked: a point of it missed must not hold the arrow there.
+local function ridden(p)
+    return p.link and not p.shaped
+end
+
 -- Whether point i of the path is behind the player: right at it, or near it and already on along the next leg. (Going by
 -- the distance alone would aim past a corner long before it, across the wall or the drop the way goes round. A link's
 -- start - a lift, a tram - is taken from NEAR yards: there is no walking along it.)
@@ -246,13 +252,13 @@ local function passed(x, y, i, inCave)
     -- (a way shaped by the mesh - its points carry a height - has corners close together: stairs, doorways. None is
     -- passed from further than half the leg after it)
     local turn = a.z and math.max(3, math.min(TURN, dist(a.x, a.y, b.x, b.y) / 2)) or TURN
-    if d < turn or a.link then return true end
+    if d < turn or ridden(a) then return true end
     local bx, by = b.x - a.x, b.y - a.y
     local ux, uy = x - a.x, y - a.y
     if ux * bx + uy * by <= 0 then return false end
     local nextD = toLeg(x, y, a, b)
     local prev = path[i - 1]
-    if prev and not prev.link then
+    if prev and not ridden(prev) then
         local px1, py1 = a.x - prev.x, a.y - prev.y
         -- (on a road or bend up to 90 deg: once past a and closer to the next leg, move forward instead of flipping back;
         -- on a hairpin corner, wait until actually at a so the arrow does not flip through the wall)
@@ -275,7 +281,7 @@ local function advance(x, y, inCave)
         if path[j].cave and not inCave then break end
         if j > idx + 1 and (rest[idx] or 0) - (rest[j] or 0) > CFG.look then break end
         -- (nor the far end of a lift from below it)
-        if path[j - 1].link then break end
+        if ridden(path[j - 1]) then break end
         local d = dist(x, y, path[j].x, path[j].y)
         -- (a way shaped by the mesh can wind up over itself - a tower's ramp: a point a loop higher lies right above
         -- the player on the map, and is no shortcut. Only where the way between is about straight, it may be one.)
@@ -575,12 +581,13 @@ end
 local playerCave -- the cave the player is in (looked up as the arrow updates)
 
 local function usePath(pts)
+    if ns.Nav and ns.Nav.Shape then pts = ns.Nav.Shape(lastCont, pts) end
     path, idx, rest = pts, 1, {}
     aimX, aimY, fx, fy = nil, nil, nil, nil
     local n = #pts
     rest[n] = 0
     for i = n - 1, 1, -1 do
-        rest[i] = rest[i + 1] + (pts[i].link and 0 or dist(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y))
+        rest[i] = rest[i + 1] + (ridden(pts[i]) and 0 or dist(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y))
     end
     -- (the first point is where the player stood: aim past it, and skip any points already passed while waiting)
     if n > 1 then
@@ -625,9 +632,11 @@ local function wayTo()
 end
 
 local function lengthOf(pts)
+    -- (measured as usePath would draw it, to compare with what is left of the way followed)
+    if ns.Nav and ns.Nav.Shape then pts = ns.Nav.Shape(lastCont, pts) end
     local n = 0
     for i = 1, #pts - 1 do
-        if not pts[i].link then n = n + dist(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y) end
+        if not ridden(pts[i]) then n = n + dist(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y) end
     end
     return n
 end
@@ -1158,6 +1167,9 @@ function A.Slash(rest)
         ns.say(t and ("Last way%s: rough line after %s, final after %s (%s points, %d searches)"):format(
             t.picked and " (from the click)" or "", sec(t.early), sec(t.done), tostring(t.found or "-"), t.searches)
             or "No way asked for yet")
+        if ns.Nav and ns.Nav.Why and target and px and target.cont == lastCont then
+            ns.say(ns.Nav.Why(lastCont, px, py, target.x, target.y))
+        end
         return
     end
     local x, y, title = (rest or ""):match("^%s*([%d%.]+)[%s,]+([%d%.]+)%s*(.*)$")
@@ -2062,6 +2074,11 @@ A._test = {
         px, py = x, y
         usePath(pts)
         advance(x, y, inCave)
+        return idx
+    end,
+    walkOn = function(x, y) -- (one tick on the way followed: only the point aimed at moves)
+        px, py = x, y
+        advance(x, y, false)
         return idx
     end,
     lead = lead,

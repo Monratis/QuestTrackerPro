@@ -24,6 +24,7 @@ local TICK = 2           -- seconds between looks
 local NEAR = 200         -- yards: a flight master this close is "here"
 local NODE_NEAR = 120    -- yards: a flight point this close to the NPC is the NPC's
 local SCAN = 800         -- NPCs looked at a frame while finding the flight masters
+local NODES_V = 2        -- the saved flight points' format
 local NODES_TTL = 10     -- seconds to cache C_TaxiMap.GetTaxiNodesForMap results
 
 local byArea             -- canon area -> { { npc, name, area, x, y, cont, wx, wy } }, once found
@@ -41,7 +42,7 @@ local function refreshSaved()
     if type(saved) == "table" then
         for _, n in ipairs(saved) do
             if n.nodeID then savedIDs[n.nodeID] = true end
-            if n.cont ~= nil then savedConts[n.cont] = true end
+            if n.cont ~= nil and not n.seeded then savedConts[n.cont] = true end
         end
     end
     return saved
@@ -79,6 +80,35 @@ local function xyOf(p)
     if not p then return nil end
     if p.GetXY then return p:GetXY() end
     return p.x, p.y
+end
+
+local placeOf
+
+-- The flight masters whose map was opened (flightKnown) are flight paths for sure: added to the saved list, so the
+-- way can fly from them before the flight map is opened again. Marked seeded: they are not the whole list of a
+-- continent.
+local function seedKnown()
+    local k, list = known(), knownNodes()
+    if not (k and list and byNpc) then return end
+    local fresh, added = {}, false
+    for i, n in ipairs(list) do fresh[i] = n end
+    for npc in pairs(k) do
+        local fm = byNpc[npc]
+        if fm and placeOf(fm) then
+            local have = false
+            for _, n in ipairs(fresh) do
+                if n.cont == fm.cont and n.wx and (n.wx - fm.wx) ^ 2 + (n.wy - fm.wy) ^ 2 < NODE_NEAR * NODE_NEAR then
+                    have = true
+                    break
+                end
+            end
+            if not have then
+                fresh[#fresh + 1], added = { cont = fm.cont, wx = fm.wx, wy = fm.wy, seeded = true }, true
+            end
+        end
+    end
+    -- (a new table: Flight.lua reads the list again only then)
+    if added then QuestTrackerProDB.flightNodes = fresh end
 end
 
 -- Every flight master of QuestieDB, by zone (over frames: thousands of NPCs).
@@ -131,6 +161,7 @@ local function scan()
                 end
             end
             byArea, byNpc, scanning = found, npcMap, false
+            seedKnown()
         else
             C_Timer.After(0, step)
         end
@@ -139,7 +170,7 @@ local function scan()
 end
 
 -- The flight master's world place (worked out once).
-local function placeOf(fm)
+function placeOf(fm)
     if fm.cont == nil then
         local map = zone.areaToMap and (zone.areaToMap[fm.area] or zone.areaToMap[canon(fm.area)])
         fm.map = map
@@ -207,7 +238,8 @@ local function knows(fm, nodes)
     end
     if best then
         if best.nodeID and savedIDs[best.nodeID] then return true end
-        if best.isUndiscovered ~= nil then return not best.isUndiscovered end
+        -- ("discovered" means something only where the game marks others undiscovered: Flight.lua)
+        if best.isUndiscovered == false then return ns.Flight ~= nil and ns.Flight.GameTells() end
     end
     return false
 end
@@ -269,6 +301,14 @@ function C.flightLearned(npc)
     return false
 end
 
+-- Lists saved before NODES_V counted unlearned points as known: dropped, the next flight map fills them again.
+local function dropOldNodes()
+    local d = rawget(_G, "QuestTrackerProDB")
+    if type(d) ~= "table" or d.flightNodesV == NODES_V then return end
+    d.flightNodes, d.flightNodesV = nil, NODES_V
+    savedRef = nil
+end
+
 -- At the flight map: every flight point the character knows, with its place and nodeID.
 local function learnNodes()
     local list = knownNodes()
@@ -279,12 +319,14 @@ local function learnNodes()
     local unreachable = Enum and Enum.FlightPathState and Enum.FlightPathState.Unreachable or 2
     local faction = UnitFactionGroup and UnitFactionGroup("player")
     local side = faction == "Alliance" and 1 or faction == "Horde" and 2 or nil
-    local fresh, seenIds = {}, {}
+    local fresh, seenIds, notYet = {}, {}, {}
     local function isKnownNode(n)
         if n.slotIndex and TaxiNodeGetType then
             local okT, kind = pcall(TaxiNodeGetType, n.slotIndex)
             if okT and type(kind) == "string" and kind ~= "" then
-                return kind == "CURRENT" or kind == "REACHABLE" or kind == "DISTANT"
+                -- (DISTANT: a point a flight only passes through, not learned)
+                if kind == "DISTANT" and n.nodeID then notYet[n.nodeID] = true end
+                return kind == "CURRENT" or kind == "REACHABLE"
             end
         end
         return n.state ~= nil and n.state ~= unreachable
@@ -311,7 +353,7 @@ local function learnNodes()
     if not fresh[1] then return end
     -- Merge previously saved nodes so a partial flight map never wipes known flight points.
     for _, old in ipairs(list) do
-        local dup = old.nodeID and seenIds[old.nodeID]
+        local dup = old.nodeID and (seenIds[old.nodeID] or notYet[old.nodeID])
         if not dup and old.cont ~= nil and old.wx and old.wy then
             for _, cur in ipairs(fresh) do
                 if cur.cont == old.cont and cur.wx and cur.wy
@@ -323,12 +365,12 @@ local function learnNodes()
         end
         if not dup then fresh[#fresh + 1] = old end
     end
-    QuestTrackerProDB.flightNodes = fresh
+    QuestTrackerProDB.flightNodes, QuestTrackerProDB.flightNodesV = fresh, NODES_V
     savedRef = nil
 end
 
 local function tick()
-    if dbError or not settings().flightReminder then return end
+    if dbError then return end
     if InCombatLockdown() or C.onTaxi() then return end
     if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return end
     if not byArea then
@@ -336,6 +378,7 @@ local function tick()
         scan()
         return
     end
+    if not settings().flightReminder then return end
     local list = here.area and byArea[here.area]
     if not list then return end
     local pos = playerPos()
@@ -361,6 +404,7 @@ starter:RegisterEvent("PLAYER_ENTERING_WORLD")
 starter:RegisterEvent("TAXIMAP_OPENED")
 starter:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
+        dropOldNodes()
         C_Timer.NewTicker(TICK, perfed("flight masters", tick))
         return
     end

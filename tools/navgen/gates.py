@@ -99,8 +99,43 @@ OPEN_AT = {
     ],
     "kalimdor": [
         ("Ashenvale", "The Barrens", [(1325, -2242, 300), (1492, -2892, 260)]),     # The Mor'shan Rampart, the east road
+        ("Mulgore", "The Barrens", [(-2342, -1525, 280)]),                         # the road in from Camp Taurajo's side
     ],
 }
+
+
+# Ridges inside one zone the terrain alone lets one over: lines (x0, y0, x1, y1) no step crosses. A hand link's
+# tunnel goes under them.
+RIDGES = {
+    "azeroth": [
+        (-3900, -2150, -3900, -2580),             # north of Dun Algaz: in by its tunnel from the road's end
+        (-3900, -2580, -4400, -2580),
+    ],
+    "kalimdor": [
+        (2350, -3640, 2825, -3640),               # Azshara's west ridge, south of the road through it
+    ],
+}
+
+
+def cut_ridges(name, st):
+    """Steps across a RIDGES line are taken out of st (changed in place) -> how many."""
+    S = grid.SIZE
+    gone = 0
+    for x0, y0, x1, y1 in RIDGES.get(name) or []:
+        side = np.zeros((S, S), bool)
+        r0, c0 = grid.cell_of(max(x0, x1), max(y0, y1))
+        r1, c1 = grid.cell_of(min(x0, x1), min(y0, y1))
+        if x0 == x1:                              # a line west - east: the rows past it, within its columns
+            side[r0 + 1:r0 + 3, c0:c1 + 1] = True
+        else:                                     # a line north - south: the columns past it, within its rows
+            side[r0:r1 + 1, c0 + 1:c0 + 3] = True
+        for k, (dr, dc) in enumerate(grid.DIRS):
+            rs, cs = slice(max(0, -dr), S - max(0, dr)), slice(max(0, -dc), S - max(0, dc))
+            rt, ct = slice(max(0, dr), S - max(0, -dr)), slice(max(0, dc), S - max(0, -dc))
+            hit = (side[rs, cs] ^ side[rt, ct]) & st[k][rs, cs]
+            gone += int(hit.sum())
+            st[k][rs, cs] &= ~hit
+    return gone
 
 
 def zone_ids(name):

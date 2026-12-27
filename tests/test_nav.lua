@@ -129,6 +129,22 @@ local nx, ny = at(10, 11, 60, 60)
 out = Nav.CostsNow(0, ax, ay, { { x = nx, y = ny } })
 check(out[1] > 488 and out[1] < 600, "snapped to the next subcell: " .. tostring(out[1]))
 
+-- A tunnel that is not straight: the hop through it becomes its points, either way round.
+do
+    local hop = { { x = -4282, y = -2484 }, { x = -4646, y = -2707 }, { x = -4700, y = -2800 } }
+    local p = Nav.Shape(0, hop)
+    check(#p == 12 and p[2].x == -4315 and p[10].x == -4635 and p[2].link == "Dun Algaz" and p[12] == hop[3],
+        "the way follows the tunnel: " .. #p)
+    p = Nav.Shape(0, { { x = -4646, y = -2707 }, { x = -4083, y = -2625 } })
+    check(#p == 20 and p[2].x == -4635 and p[19].y == -2618, "from the road's end too, the other way round: " .. #p)
+    p = Nav.Shape(1, { { x = 1550, y = -600 }, { x = 1945, y = -735 } })
+    check(#p == 24 and p[2].x == 1548 and p[23].x == 1940, "Talondeep Path through its bends: " .. #p)
+    p = Nav.Shape(1, { { x = 6754, y = -2111 }, { x = 6903, y = -2295 } })
+    check(p[2].y == -2090 and p[#p - 1].x == 6933 and p[#p].y == -2295, "Timbermaw Hold to Winterspring")
+    local plain = { { x = 0, y = 0 }, { x = 10, y = 0 } }
+    check(Nav.Shape(0, plain) == plain, "any other way stands as it is")
+end
+
 -- An island (another connected area): no walk joins it, the straight-line guess.
 local ix, iy = at(10, 11, 4, 60)
 out = Nav.CostsNow(0, ax, ay, { { x = ix, y = iy } })
@@ -148,6 +164,9 @@ do
     o = Nav.CostsNow(0, ax, ay, { { x = ix, y = iy }, { x = bx, y = by } }, { idx = { [1] = true } })
     check(o[2] == full[2] and not o.reach, "a wanted target with no walk: the whole search")
     local p = Nav.PathNow(0, ax, ay, ix, iy)
+    check(p and not p.straight and p[#p].x == ix and p[#p].y == iy,
+        "a place cut off: the walk goes as near as the graph joins, then on to it")
+    p = Nav.PathNow(0, ax, ay, ax - 20000, ay)
     check(p and #p == 2 and p.straight, "a way only guessed is marked")
     p = Nav.PathNow(0, ax, ay, bx, by)
     check(p and not p.straight, "a walk found is not")

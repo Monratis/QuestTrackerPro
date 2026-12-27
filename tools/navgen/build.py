@@ -243,6 +243,7 @@ def build(name):
             wh, wv = wall[(0, dc)], wall[(dr, 0)]
             st[k] &= ~((wh | shifted(wv, 0, dc)) & (wv | shifted(wh, dr, 0)))
     print(name, "steps over walls taken out:", before - sum(int(x.sum()) for x in st))
+    print(name, "steps over ridges taken out:", gates.cut_ridges(name, st))
     open_ = [s.copy() for s in st]
     print(name, "steps over closed zone borders taken out:", gates.close(name, st, h))
     shut = [a & ~b for a, b in zip(open_, st)]

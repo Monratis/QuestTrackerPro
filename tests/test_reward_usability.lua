@@ -443,7 +443,7 @@ end
 
 local function loadAddon()
     local ns = {}
-    for _, file in ipairs({ "Locales.lua", "Core.lua", "Prices.lua", "VersionCheck.lua", "Theme.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "QuestTracker.lua" }) do
+    for _, file in ipairs({ "Locales.lua", "Core.lua", "Prices.lua", "VersionCheck.lua", "Theme.lua", "Conflicts.lua", "QuestProgress.lua", "QuestLinks.lua", "Flight.lua", "QuestTracker.lua" }) do
         local chunk = assert(addonfile(file))
         chunk("QuestTrackerPro", ns)
     end
@@ -735,8 +735,11 @@ local function flightRun(nodes, opened)
 end
 local first, again = flightRun({})
 check(first == 1 and again == 1, "an unknown flight master near: said once (" .. first .. ", " .. again .. ")")
-first = flightRun({ { nodeID = 1, position = { x = 0.5, y = 0.5 }, isUndiscovered = false } })
+first = flightRun({ { nodeID = 1, position = { x = 0.5, y = 0.5 }, isUndiscovered = false },
+    { nodeID = 7, position = { x = 0.9, y = 0.9 }, isUndiscovered = true } })
 check(first == 0, "a flight point the game knows there: nothing said")
+first = flightRun({ { nodeID = 1, position = { x = 0.5, y = 0.5 }, isUndiscovered = false } })
+check(first == 1, "the game lists everything as discovered: not believed, said")
 first = flightRun({ { nodeID = 1, position = { x = 0.5, y = 0.5 }, isUndiscovered = true } })
 check(first == 1, "a flight point the game marks undiscovered there: said")
 first = flightRun({}, true)
@@ -780,6 +783,24 @@ do
     for _, t in ipairs(timers) do t.fn() end
     tick()
     check(count() == 0, "a flight point saved from the flight map: nothing said")
+    -- A DISTANT node is not learned: not saved, and dropped from what was saved before.
+    do
+        setupEnv()
+        _G.bit = { band = band }
+        _G.IsInInstance = function() return false end
+        _G.QuestTrackerProDB = { flightNodesV = 2, flightNodes = { { nodeID = 9, cont = 0, wx = 1, wy = 1 } } }
+        _G.C_TaxiMap = { GetTaxiNodesForMap = function() return {} end,
+            GetAllTaxiNodes = function() return { { nodeID = 1, slotIndex = 1, position = { x = 0.5, y = 0.5 } },
+                { nodeID = 9, slotIndex = 2, position = { x = 0.1, y = 0.1 } } } end }
+        _G.TaxiNodeGetType = function(i) return i == 1 and "CURRENT" or "DISTANT" end
+        _G.GetTaxiMapID = function() return 1415 end
+        _G.UnitGUID = function(u) if u == "npc" then return "Creature-0-1-2-3-999-0000" end end
+        loadAddon()
+        fireEvent("TAXIMAP_OPENED")
+        local list = _G.QuestTrackerProDB.flightNodes
+        check(#list == 1 and list[1].nodeID == 1, "a DISTANT node is not a known flight point")
+        _G.TaxiNodeGetType = nil
+    end
     -- Regression #6: a node with state == nil and no slotIndex is NOT saved as known.
     saved = nil
     setupEnv()

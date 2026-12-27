@@ -164,6 +164,24 @@ local function attach(st, x, y)
     return p
 end
 
+-- The nearest place to (x, y) that joins the graph in connected area `comp`, looked for in wider and wider circles:
+-- its attach, or nil. For a way to be drawn whose end stands on a bit of ground joined to nothing (a hut, a rock in
+-- the water): the walk then goes as close as the graph knows.
+local NEAR_STEP, NEAR_RINGS = 40, 20 -- yards a circle, circles (800 yards)
+local function nearby(st, x, y, comp)
+    for ring = 1, NEAR_RINGS do
+        for k = 0, 15 do
+            local a = k * math.pi / 8
+            local p = attach(st, x + math.cos(a) * ring * NEAR_STEP, y + math.sin(a) * ring * NEAR_STEP)
+            if p and p.comp == comp then
+                p.walk = sqrt((x - p.ax) ^ 2 + (y - p.ay) ^ 2) * SAME_AREA
+                return p
+            end
+        end
+    end
+    return nil
+end
+
 ---------------------------------------------------------------------------
 -- The search: from one point to many, over frames
 ---------------------------------------------------------------------------
@@ -183,9 +201,22 @@ local function search(cont, x, y, targets, wantPath, upto)
     local function straight(t) return sqrt((x - t.x) ^ 2 + (y - t.y) ^ 2) end
     local src = st and attach(st, x, y)
     local goals = {}
+    -- (a way to be drawn has one target: an end off the graph, or cut off from the other, is moved to the nearest
+    -- place that does join)
+    local snapped
+    if wantPath and st and targets[1] then
+        local t = targets[1]
+        local g = attach(st, t.x, t.y)
+        if src and (not g or g.comp ~= src.comp) then
+            snapped = nearby(st, t.x, t.y, src.comp)
+        end
+        if not snapped and g and (not src or g.comp ~= src.comp) then
+            src = nearby(st, x, y, g.comp) or src
+        end
+    end
     for i, t in ipairs(targets) do
         out[i] = straight(t) * UNKNOWN
-        local g = st and src and attach(st, t.x, t.y)
+        local g = st and src and (i == 1 and snapped or attach(st, t.x, t.y))
         -- (another connected area of the continent: no walk joins them - an island, a cut-off cliff top - and no
         -- search can find one)
         if g and g.comp ~= src.comp then g = nil end
@@ -349,14 +380,14 @@ Nav._search = search
 Nav.LINKS = {
     [0] = {
         { "South Gate tunnel", -5615, -2208, -5651, -2546 },
-        { "Dun Algaz", -4646, -2707, -4282, -2484 },
+        { "Dun Algaz", -4646, -2707, -4083, -2625 },
         { "Thandol Span", -2560, -2450, -2190, -2470 },
         { "Deeprun Tram", -8380, 580, -5079, -796 },
         { "Blackrock Mountain", -7734, -1098, -7318, -1121 },
     },
     [1] = {
         { "The Great Lift", -4562, -1875, -4662, -1833 },
-        { "Talondeep Path", 1899, -746, 1575, -683 },
+        { "Talondeep Path", 1945, -735, 1550, -600 },
         { "Thunder Bluff lift", -1054, -38, -1104, -38 },
         { "Thunder Bluff lift", -1279, 179, -1246, 154 },
         { "Thunder Bluff bridge north", -1083, 217, -1142, 208 },
@@ -365,10 +396,79 @@ Nav.LINKS = {
         { "Freewind Post lift", -5388, -2504, -5412, -2462 },
         { "Freewind Post bridge", -5421, -2404, -5421, -2288 },
         { "Timbermaw to Moonglade", 6754, -2111, 7075, -2108 },
-        { "Timbermaw to Winterspring", 6754, -2111, 6758, -2200 },
+        { "Timbermaw to Winterspring", 6754, -2111, 6903, -2295 },
         { "Rut'theran portal", 8653, 970, 9952, 2419 },
     },
 }
+
+-- Ways through a link that are not straight (read off the mesh's ground): its name and points from end to end. The
+-- graph's hop through Dun Algaz comes from the Wetlands road; the mesh's own starts at the tunnels' north mouth.
+local SOUTH = { -4646, -2707, -4635, -2699, -4575, -2694, -4495, -2692, -4460, -2692, -4449, -2665, -4437, -2575,
+    -4424, -2485, -4410, -2466 }
+local function joined(tail)
+    local out = {}
+    for i, v in ipairs(SOUTH) do out[i] = v end
+    for _, v in ipairs(tail) do out[#out + 1] = v end
+    return out
+end
+Nav.SHAPES = {
+    [0] = {
+        { "Dun Algaz", joined({ -4092, -2463, -4081, -2458, -4046, -2430, -4012, -2387, -4016, -2382, -4026, -2383,
+            -4071, -2404, -4084, -2416, -4092, -2434, -4086, -2618, -4083, -2625 }) },
+        { "Dun Algaz", joined({ -4315, -2465, -4282, -2484 }) },
+    },
+}
+
+-- Kalimdor: Talondeep Path (north mouth to south) and Timbermaw Hold (from Felwood to its two other mouths).
+local TALON = { 1940, -735, 1895, -719, 1860, -733, 1835, -717, 1829, -693, 1815, -681, 1786, -670, 1751, -676,
+    1722, -664, 1700, -641, 1672, -627, 1657, -607, 1646, -604, 1616, -602, 1597, -578, 1589, -575, 1568, -581,
+    1523, -578, 1521, -582, 1524, -592, 1532, -597, 1548, -597 }
+local HALL = { 6755, -2090, 6779, -2087, 6800, -2095, 6815, -2099, 6862, -2116, 6877, -2113, 6904, -2094,
+    6933, -2085, 6946, -2082, 7003, -2072, 7014, -2082, 7020, -2108 }
+local function through(ax, ay, inner, more, bx, by)
+    local out = { ax, ay }
+    for _, v in ipairs(inner) do out[#out + 1] = v end
+    for _, v in ipairs(more) do out[#out + 1] = v end
+    out[#out + 1], out[#out + 2] = bx, by
+    return out
+end
+Nav.SHAPES[1] = {
+    { "Talondeep Path", through(1945, -735, TALON, {}, 1550, -600) },
+    { "Talondeep Path", through(1899, -746, TALON, {}, 1575, -683) }, -- (the mesh's own hop)
+    { "Timbermaw to Moonglade", through(6754, -2111, HALL, { 7045, -2108 }, 7075, -2108) },
+    { "Timbermaw to Winterspring", through(6754, -2111, HALL, { 7023, -2130, 7020, -2170, 7004, -2196, 6969, -2253,
+        6961, -2260, 6933, -2266 }, 6903, -2295) },
+}
+
+-- The way with each shaped link's straight hop (the graph's or the mesh's) replaced by its points; `pts` itself
+-- when there is none. The points are marked `shaped`: unlike a lift or the tram, their legs are walked.
+function Nav.Shape(cont, pts)
+    local out
+    for i, p in ipairs(pts) do
+        if out then out[#out + 1] = p end
+        local q = pts[i + 1]
+        for _, L in ipairs(q and not pts.straight and Nav.SHAPES[cont] or {}) do
+            local shape = L[2]
+            local n = #shape
+            local function at(a, j) return (a.x - shape[j]) ^ 2 + (a.y - shape[j + 1]) ^ 2 < 70 * 70 end
+            local forth = at(p, 1) and at(q, n - 1)
+            if forth or at(p, n - 1) and at(q, 1) then
+                if not out then
+                    out = { straight = pts.straight, refined = pts.refined }
+                    for j = 1, i do out[j] = pts[j] end
+                end
+                out[#out] = { x = p.x, y = p.y, z = p.z, link = L[1], shaped = true }
+                local from, to, step = 3, n - 3, 2
+                if not forth then from, to, step = n - 3, 3, -2 end
+                for j = from, to, step do out[#out + 1] = { x = shape[j], y = shape[j + 1], link = L[1], shaped = true } end
+                -- (the mesh's shaped stretch grows by the points put into it)
+                if out.refined and i < out.refined then out.refined = out.refined + (n - 4) / 2 end
+                break
+            end
+        end
+    end
+    return out or pts
+end
 
 -- The link from (ax, ay) to (bx, by), if these are the two ends of one (the graph's ends are snapped to ground within
 -- some yards of these): its name.
@@ -478,6 +578,7 @@ end
 -- The points of the walk the search found: from (x, y) through its subcell's anchor, the nodes (each stretch inside
 -- a tile followed down the subcells), the goal's anchor, the goal. A straight walk (same area, nothing found): the
 -- two ends. Each point { x, y, link = true when it starts a hand-made link (tram, lift, tunnel) }.
+local GUESS_LEG = 150 -- yards: a longer first or last leg is no walk the graph knows
 function Nav._pathOf(st, x, y, src, g, target, prev)
     local pts = { { x = x, y = y } }
     if not (g and g.via) then
@@ -528,7 +629,21 @@ function Nav._pathOf(st, x, y, src, g, target, prev)
     end
     pts[#pts + 1] = { x = g.ax, y = g.ay }
     pts[#pts + 1] = { x = target.x, y = target.y }
+    -- (an end on cut-off ground was snapped to the walk from far off: that leg is a guess, drawn as one)
+    for _, i in ipairs({ 2, #pts }) do
+        local a, b = pts[i - 1], pts[i]
+        if (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 > GUESS_LEG * GUESS_LEG then b.guess = true end
+    end
     return pts
+end
+
+-- Why there is no walk from (x, y) to (tx, ty), for "/qb way time".
+function Nav.Why(cont, x, y, tx, ty)
+    local st = conts[cont]
+    if not st then return "no walking graph loaded" end
+    local a, b = attach(st, x, y), attach(st, tx, ty)
+    return ("from %.0f %.0f (%s) to %.0f %.0f (%s), continent %d"):format(x, y, a and ("area " .. a.comp) or "off the graph",
+        tx, ty, b and ("area " .. b.comp) or "off the graph", cont)
 end
 
 -- Synchronous (tests, small searches): yards to each target.

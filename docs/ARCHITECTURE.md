@@ -88,7 +88,7 @@ Tracker/Exports.lua (last in Tracker/)
    - `BAG_UPDATE_DELAYED` checks `C.bagsMoved()`.
    - `ZONE_CHANGED` / `ZONE_CHANGED_INDOORS` skips redraws in open world when area/zoneText/instance/resting status did not change.
    - During flight (`C.onTaxi()`), renders defer to `C.renderAfterTaxi` until `PLAYER_CONTROL_GAINED` or the 3s ticker sees landing.
-3. `Tracker/Render.lua` builds/lays out the main tracker frame (`C.frame`), updates the `Pace` footer (`C.footH`), calls `C.renderBody()` (`Tracker/Body.lua`) which builds sections in `C.sectionOrder()` (`weekly`, `important`, `turnin`, `missable`, `log`, `pickup`, `next`, `dungeons`, `tracked`, `shop`) using line pools (`Tracker/Lines.lua`), and syncs item buttons (`Tracker/ItemButtons.lua`), waypoint arrow (`Levelling/Arrow.lua`), and arrow panel (`Levelling/ArrowPanel.lua`).
+3. `Tracker/Render.lua` builds/lays out the main tracker frame (`C.frame`), updates the `Pace` footer (`C.footH`), calls `C.renderBody()` (`Tracker/Body.lua`) which builds sections in `C.sectionOrder()` (`important` always first; by default then `tracked`, `weekly`, `turnin`, `missable`, `log`, `pickup`, `next`, `dungeons`, `shop`) using line pools (`Tracker/Lines.lua`), and syncs item buttons (`Tracker/ItemButtons.lua`), waypoint arrow (`Levelling/Arrow.lua`), and arrow panel (`Levelling/ArrowPanel.lua`).
 4. Initial login runs `C.warmThenRefresh()` (`Tracker/Settings.lua`): pre-warms `QDB.Quest.GetAllIds` and log quest fields at `5 ms` per frame (`15 s` deadline) so the first render does not hit WoW's `"script ran too long"` watchdog.
 
 ---

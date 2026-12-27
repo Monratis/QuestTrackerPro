@@ -320,5 +320,17 @@ do
     T.advancePath({ { x = 0, y = 0 }, { x = 100, y = 0 }, straight = true }, 40, 0)
     check(T.onPath(40, 0) and not T.onPath(40, 80), "a straight guess: looked at again only off its line")
 end
+-- A tunnel drawn along its bends is walked: a point of it passed wide does not hold the arrow there.
+do
+    local function pt(x) return { x = x, y = 0, link = "Tunnel", shaped = true } end
+    local way = { { x = 0, y = 0 }, pt(30), pt(60), pt(90), pt(120), pt(150), { x = 200, y = 0 } }
+    T.advancePath(way, 1, 0)
+    local at
+    for x = 2, 190, 2 do
+        -- (25 yd to the side around the point at 60)
+        at = T.walkOn(x, (x > 36 and x < 84) and 25 or 0)
+    end
+    check(at == #way, "a shaped point missed by 25 yd: the arrow goes on to the exit, idx " .. tostring(at))
+end
 print(("Arrow Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

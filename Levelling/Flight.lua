@@ -11,7 +11,7 @@ local _, ns = ...
 local F = {}
 ns.Flight = F
 
-local SPEED = 32     -- yards a second on a flight
+local SPEED = 30.4   -- yards a second on a flight (from timed flights, over the length of the curve)
 local TALK = 8       -- seconds: talking to the flight master and taking off
 local NEAR = 150     -- yards: a saved flight point is that flight master
 local WALKED = 1.3   -- a walk against the straight line
@@ -19,7 +19,7 @@ local WALKED = 1.3   -- a walk against the straight line
 local LIVE_TTL = 15  -- seconds the game's own list of discovered flight points is kept
 local MAPS = { 1414, 1415 } -- Kalimdor, Eastern Kingdoms: the maps whose flight points the game lists
 
-local known, byCont, times, savedFor, sideFor, liveAt, liveSet, liveSeen
+local known, byCont, times, savedFor, sideFor, liveAt, liveSet, liveSeen, liveTells
 
 -- Flight points the game itself says are discovered (nodeID -> true), without the flight map being open: saved
 -- nodes only come from opening that map, a flight master talked to later would be missing until then.
@@ -27,17 +27,29 @@ local function live()
     local now = GetTime and GetTime() or 0
     if liveSet and now - liveAt < LIVE_TTL and now >= liveAt then return liveSet end
     liveAt, liveSet = now, {}
+    -- (WoW Forever lists every flight point as discovered, learned or not: with none marked undiscovered the
+    -- game is not saying, and only the flight map's own answer counts)
+    local hidden = false
     if C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap then
         for _, map in ipairs(MAPS) do
             local ok, list = pcall(C_TaxiMap.GetTaxiNodesForMap, map)
             if ok and type(list) == "table" then
                 for _, n in ipairs(list) do
                     if n.nodeID and n.isUndiscovered == false then liveSet[n.nodeID] = true end
+                    if n.isUndiscovered == true then hidden = true end
                 end
             end
         end
     end
+    if not hidden then liveSet = {} end
+    liveTells = hidden
     return liveSet
+end
+
+-- Does the game's list tell discovered flight points from undiscovered ones at all?
+function F.GameTells()
+    live()
+    return liveTells
 end
 
 local function sqdist(x, y, x2, y2) return (x - x2) * (x - x2) + (y - y2) * (y - y2) end

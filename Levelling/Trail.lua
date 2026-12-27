@@ -3,7 +3,7 @@
 -- through the next numbered steps (RouteMap.lua, fainter dashes), with the goal's name, distance and time at the top.
 -- Alt + click on the world map: a waypoint there; Alt + right click: gone, the route leads again.
 --
--- A way only guessed (path.straight: no real walk known) is not drawn, only its goal's ring.
+-- A way only guessed (path.straight: no real walk known): faint dashes on the world map, only the ring on the minimap.
 --
 -- Cost: nothing without a way. With one: the minimap's dots are placed again only when the player moved or turned or
 -- the minimap zoomed (a few dozen dots, no new tables); the world map only while it shows, at most twice a
@@ -37,6 +37,13 @@ local function on()
     return ns.Arrow and ns.Arrow.Path and true or false
 end
 
+-- A leg one does not walk: a lift, the tram, a portal. The other links (bridges, tunnels) are walked like any road.
+local function ridden(link)
+    if type(link) ~= "string" then return link and true or false end
+    local name = link:lower()
+    return (name:find("lift", 1, true) or name:find("tram", 1, true) or name:find("portal", 1, true)) and true or false
+end
+
 -- The walk still ahead as dots: calls fn(x, y) every `step` yards, counted back from the way's end to the player
 -- (px, py), so they stay where they are on the ground as the player walks. Lift and tram legs are left out.
 -- wanted(ax, ay, bx, by): false skips a leg's dots (off the map).
@@ -47,9 +54,9 @@ local function beads(path, idx, px, py, step, fn, wanted)
         local bx, by, link = px, py, false
         if i > idx then
             local b = path[i - 1]
-            bx, by, link = b.x, b.y, b.link
+            bx, by, link = b.x, b.y, ridden(b.link)
         end
-        if not link then
+        if not (link or a.guess) then
             local len = sqrt((bx - a.x) ^ 2 + (by - a.y) ^ 2)
             if len > 0 then
                 if not wanted or wanted(a.x, a.y, bx, by) then
@@ -164,7 +171,7 @@ do
         local ax, ay = px, py
         for i = idx, #path do
             local b = path[i]
-            if not (i > idx and path[i - 1].link) and used < MINI_MAX then
+            if not (b.guess or i > idx and ridden(path[i - 1].link)) and used < MINI_MAX then
                 local x1, y1 = screen(ax, ay)
                 local x2, y2 = screen(b.x, b.y)
                 local t0, t1
@@ -491,7 +498,10 @@ do
             local ax, ay = here0x, here0y
             for i = vi, #vp do
                 local bx, by = proj(vp[i].x, vp[i].y)
-                if ax and bx and not (i > vi and vp[i - 1].link) and used < MAP_MAX then
+                if vp[i].guess then
+                    -- (a leg only guessed: dashes, as for a whole way guessed)
+                    dash(ax, ay, bx, by, 6 * ui, 6 * ui, THICK_NEXT * ui, col[1], col[2], col[3], 0.6)
+                elseif ax and bx and not (i > vi and ridden(vp[i - 1].link)) and used < MAP_MAX then
                     local t0, t1 = inSquare((ax - mx) / hx, (ay - my) / hy, (bx - mx) / hx, (by - my) / hy, 1)
                     if t0 then
                         local l = line(-6)
@@ -514,10 +524,18 @@ do
                     dot(x, y, DOT * ui, -2, col[1], col[2], col[3], 0.95)
                 end)
             end
+        else
+            -- No walk known (a guess): a faint dashed line all the same, so the map shows which way to head.
+            local ax, ay = here0x, here0y
+            for i = idx, #path do
+                local bx, by = proj(path[i].x, path[i].y)
+                dash(ax, ay, bx, by, 6 * ui, 6 * ui, THICK_NEXT * ui, col[1], col[2], col[3], 0.6)
+                if bx then ax, ay = bx, by end
+            end
         end
-        -- (a lift or a tram: not walked)
+        -- (a lift, the tram or a portal: not walked)
         for i = idx, #path - 1 do
-            if path[i].link then
+            if ridden(path[i].link) then
                 local ax, ay = proj(path[i].x, path[i].y)
                 local bx, by = proj(path[i + 1].x, path[i + 1].y)
                 dash(ax, ay, bx, by, 2 * ui, 4 * ui, THICK_NEXT * ui, RIDE_COLOR[1], RIDE_COLOR[2], RIDE_COLOR[3], 0.9)

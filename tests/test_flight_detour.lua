@@ -28,4 +28,14 @@ db.flightNodes = { { cont = 2, wx = 0, wy = 0 } }
 assert(C.flightDetour(1, 0, 0, 200, 0) == nil, "flight map seen only on another continent: no false detour")
 db.flightNodes = { { cont = 1, wx = 100, wy = 50, nodeID = 77 } }
 assert(C.flightLearned(1), "flightLearned recognizes flight master via saved flightNodes")
+-- Flight masters whose map was opened are saved as flight points (and do not stand for the whole continent).
+src = io.open("Tracker/FlightMasters.lua"):read("a"):gsub("\r\n", "\n")
+src = src:sub(1, src:find("local function tick()", 1, true) - 1)
+db.flightKnown, db.flightNodes = { [2] = true }, {}
+C = { friendlyNpc = function() return true end }
+S.C = C
+assert(load(src, "flight", "t", env))("x", { TrackerShare = S, L = {} })
+assert(C.flightDetour(1, 0, 0, 200, 0) == nil, "a seeded point is not the flight map seen")
+assert(#db.flightNodes == 1 and db.flightNodes[1].seeded and db.flightNodes[1].wx == 100 and db.flightNodes[1].wy == 900,
+    "the flight master of an opened map is a saved flight point")
 print("Flight Detour Tests finished: 1 passed, 0 failed")

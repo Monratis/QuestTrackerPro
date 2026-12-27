@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.0.246
+
+- Flight times in routes are more accurate: the real length of each flight and the speed of timed flights.
+- "Important quests" are always at the very top of the tracker, above Tracked and Weekly, also with your own section order.
+- The arrow no longer sends you by flight paths you have not learned. Open the flight map at a flight master once on each continent so your flight paths are read again.
+- When no walking route can be found, the world map now shows a dashed line towards the goal instead of nothing.
+- A route is found also when you or the goal stand on a spot cut off from the roads.
+- Bridges and tunnels on the way are drawn like the rest of the walk, not like a ride.
+- The way between the Wetlands and Loch Modan keeps to the road and goes through the Dun Algaz tunnels, not over the mountain.
+- Kalimdor: routes go through the Talondeep Path and Timbermaw Hold tunnels along their bends, and no longer
+  cross the ridge in western Azshara or the mountains into Mulgore.
+- A long leg to a place no walk reaches is drawn dashed, as a guess, not as a way to walk.
+
 ## 1.0.0.245
 
 - An abandoned quest no longer stays in the tracker.

@@ -10,7 +10,7 @@ LINKS = {
         # Dun Morogh - Loch Modan: the South Gate tunnel
         {"name": "South Gate tunnel", "a": (-5615, -2208), "b": (-5651, -2546), "factor": 1.15},
         # Loch Modan - Wetlands: Dun Algaz (the road through the mountain)
-        {"name": "Dun Algaz", "a": (-4646, -2707), "b": (-4282, -2484), "factor": 1.2},
+        {"name": "Dun Algaz", "a": (-4646, -2707), "b": (-4083, -2625), "yards": 1130},
         # Wetlands - Arathi: Thandol Span (over the gorge)
         {"name": "Thandol Span", "a": (-2560, -2450), "b": (-2190, -2470), "factor": 1.05},
         # Stormwind (Dwarven District) - Ironforge (out at its gates): the Deeprun Tram, the ride (about 70 s) as yards
@@ -23,7 +23,7 @@ LINKS = {
         # The Barrens - Thousand Needles: the Great Lift (the ride and the wait)
         {"name": "The Great Lift", "a": (-4562, -1875), "b": (-4662, -1833), "yards": 300},
         # Ashenvale - Stonetalon: the Talondeep Path tunnel
-        {"name": "Talondeep Path", "a": (1899, -746), "b": (1575, -683), "factor": 1.2},
+        {"name": "Talondeep Path", "a": (1945, -735), "b": (1550, -600), "yards": 545},
         # Thunder Bluff: the two lifts up onto the mesa (the ride and the wait) - their top landings are the groups
         # named "elevator" in the city's own WMOs (113782 north-east, 113761 south-west), the bottom the nearest
         # walkable ground below - and the rope bridges from the main mesa to the three rises (ends: the nearest
@@ -39,8 +39,8 @@ LINKS = {
         {"name": "Freewind Post lift", "dz": True, "a": (-5388, -2504), "b": (-5412, -2462), "yards": 150},
         {"name": "Freewind Post bridge", "dz": True, "a": (-5421, -2404), "b": (-5421, -2288), "factor": 1.1},
         # Timbermaw Hold (Felwood): the tunnel on to Moonglade and to Winterspring (the walk through the hold)
-        {"name": "Timbermaw to Moonglade", "a": (6754, -2111), "b": (7075, -2108), "yards": 450},
-        {"name": "Timbermaw to Winterspring", "a": (6754, -2111), "b": (6758, -2200), "yards": 600},
+        {"name": "Timbermaw to Moonglade", "a": (6754, -2111), "b": (7075, -2108), "yards": 420},
+        {"name": "Timbermaw to Winterspring", "a": (6754, -2111), "b": (6903, -2295), "yards": 640},
         # Rut'theran Village - Darnassus: the portal (and the walk to it)
         {"name": "Rut'theran portal", "a": (8653, 970), "b": (9952, 2419), "yards": 150},
     ],
