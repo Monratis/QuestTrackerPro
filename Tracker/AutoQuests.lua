@@ -291,7 +291,11 @@ function C.setupAutoAbandon()
         for _, r in ipairs(ok and type(now) == "table" and now or {}) do
             if r.id == q.id then still = true end
         end
-        if still and C.abandonQuestNow(q.id) then ns.say(L.QT_ABANDONED_GREY:format(q.title or ("#" .. q.id))) end
+        if still and C.abandonQuestNow(q.id) then
+            local title = q.title or ("#" .. q.id)
+            -- (a quest link: the dropped quest can be looked up again)
+            ns.say(L.QT_ABANDONED_GREY:format(ns.QL_ChatLink and ns.QL_ChatLink(q.id, nil, title) or title))
+        end
         C_Timer.After(ABANDON_GAP, function() step(queue, i + 1) end)
     end
     local function sweep()

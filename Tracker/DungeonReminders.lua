@@ -229,7 +229,11 @@ function dungeonReminders(checklist, mine)
         if name and name ~= "" then
             local open = {}
             for _, e in ipairs(mine) do
-                if not e.complete then open[#open + 1] = e.info.title or ("#" .. e.id) end
+                if not e.complete then
+                    local title = e.info.title or ("#" .. e.id)
+                    -- (a quest link: a click opens the quest window)
+                    open[#open + 1] = ns.QL_ChatLink and ns.QL_ChatLink(e.id, e.info.level, title) or title
+                end
             end
             lastDungeon = { name = name, open = open }
         end

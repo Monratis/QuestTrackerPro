@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.249
+
+- Quest names in the "left the dungeon with open quests" and "abandoned grey quest" messages are clickable links.
+
 ## 1.0.0.248
 
 - Auto quests leave an NPC that asks a question alone: when there are two or more answers, you pick.

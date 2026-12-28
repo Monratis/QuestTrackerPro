@@ -360,6 +360,7 @@ local function setupAddon()
     for _, f in ipairs(eventFrames["PLAYER_LOGIN"] or {}) do
         f:FireScript("OnEvent", "PLAYER_LOGIN")
     end
+    return ns
 end
 
 local function flushTimers()
@@ -443,6 +444,18 @@ if state.said[1] then
     check(state.said[1]:find("People's Militia", 1, true) == nil, "Warning excludes unrelated Westfall quest 12")
     check(state.said[1]:find("Goretusk Liver Pie", 1, true) == nil, "Warning excludes unrelated Westfall quest 22")
 end
+
+-- With quest links loaded the warning names each quest as a clickable link.
+local linked = setupAddon()
+linked.QL_ChatLink = function(id, _, title) return "|Hquest:" .. id .. "|h[" .. title .. "]|h" end
+state.inInstance, state.instanceType, state.instanceName, state.instanceID = true, "party", "The Deadmines", 36
+state.zoneText, state.mapID, state.mapType = "The Deadmines", 291, 4
+fireZone("PLAYER_ENTERING_WORLD", false, false)
+state.inInstance, state.instanceType, state.instanceName, state.instanceID = false, "none", nil, 0
+state.zoneText, state.mapID, state.mapType = "Westfall", 1436, 3
+fireZone("PLAYER_ENTERING_WORLD", false, false)
+check(state.said[1] and state.said[1]:find("|Hquest:166|h[The Defias Brotherhood]|h", 1, true) ~= nil,
+    "Warning links the quest")
 
 -- Case 3: Leaving while dead/ghost suppresses warning cleanly.
 setupAddon()
