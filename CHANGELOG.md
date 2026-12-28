@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0.250
+
+- Lore questions (English client): the right answer of Parqual Fintallas and Braug Dimspirit is marked green in the conversation window.
+- Restart the game after this update: it adds a new file.
+
 ## 1.0.0.249
 
 - Quest names in the "left the dungeon with open quests" and "abandoned grey quest" messages are clickable links.
