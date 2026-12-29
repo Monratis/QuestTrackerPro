@@ -29,6 +29,6 @@ required-dependencies:
   - monralib
 
 optional-dependencies:
-  - monra-bag-system
+  - monra-ui-replacement
   - who-won-that
   - openmap

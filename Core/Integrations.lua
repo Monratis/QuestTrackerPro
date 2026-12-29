@@ -90,7 +90,7 @@ local GROUPS = {
         { name = "Monra - Who Won That", folder = "WhoWonThat", feature = "INT_FEAT_WWT", toggleKey = "wwtIntegration",
             active = AnyGlobal("WhoWonThatAPI"), url = CURSE .. "who-won-that" },
         { name = "Monra UI", folder = "MonraUIBags", feature = "INT_FEAT_MBS",
-            active = Global("MonraBagSystemAPI"), url = CURSE .. "monra-bag-system" },
+            active = Global("MonraBagSystemAPI"), url = CURSE .. "monra-ui-replacement" },
         { name = "Auctionator", folder = "Auctionator", feature = "INT_FEAT_AUCTIONATOR",
             active = Global("Auctionator"), url = CURSE .. "auctionator" },
         { name = "Pawn", folder = "Pawn", feature = "INT_FEAT_PAWN",
