@@ -71,7 +71,7 @@ local function drawBody()
     local yieldingToGamepad = type(_G.MonraGamepad) == "table"
         and type(_G.MonraGamepad.IsGamepadStyle) == "function"
         and (function()
-            local ok, isPad = pcall(_G.MonraGamepad.IsGamepadStyle)
+            local ok, isPad = pcall(_G.MonraGamepad.IsPadInterface or _G.MonraGamepad.IsGamepadStyle)
             return ok and isPad == true
         end)()
     if dbError or not s.enabled or (yieldingToGamepad and s.padShow == false) then

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.252
+
+- With "Gamepad support" off (Monra Libraries), the tracker still keeps out of the way of the game's gamepad interface.
+
 ## 1.0.0.251
 
 - Controller: the tracker starts on the first quest, the upgrade window on the gear and the setup guide on Next.

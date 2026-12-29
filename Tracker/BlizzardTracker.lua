@@ -134,7 +134,7 @@ end
 local function isGamepadStyle()
     local mg = _G.MonraGamepad
     if type(mg) == "table" and type(mg.IsGamepadStyle) == "function" then
-        local ok, isPad = pcall(mg.IsGamepadStyle)
+        local ok, isPad = pcall(mg.IsPadInterface or mg.IsGamepadStyle)
         if ok then return isPad == true end
     end
     return false
