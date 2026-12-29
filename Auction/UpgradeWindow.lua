@@ -303,6 +303,7 @@ end
 
 local function makeRow(i)
     local r = CreateFrame("Button", nil, content)
+    r.padStart = true -- the pad starts on the gear, the tabs are on LB / RB
     -- an item's card, and what lights up under the mouse
     r.card = r:CreateTexture(nil, "BACKGROUND", nil, -2)
     r.card:SetPoint("TOPLEFT", PAD - 2, -2)

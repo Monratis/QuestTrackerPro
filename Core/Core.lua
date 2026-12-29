@@ -812,6 +812,7 @@ do
         hint:SetPoint("LEFT", title, "RIGHT", 10, 0)
         hint:SetText("Ctrl+A, then Ctrl+C to copy")
         local close = CreateFrame("Button", nil, w, "UIPanelCloseButton")
+        close.padSkip = true -- B closes
         close:SetPoint("TOPRIGHT", 2, 2)
         local clear = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
         clear:SetSize(80, 22)

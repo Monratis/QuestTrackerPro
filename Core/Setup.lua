@@ -1258,6 +1258,7 @@ local function MakeDots(f)
             GameTooltip:Show()
         end)
         d:SetScript("OnLeave", ns.HideTooltip)
+        d.padSkip = true -- LB / RB turn the steps
         f.dots[i] = d
     end
 end
@@ -1314,6 +1315,7 @@ local function Build()
     f.back:SetPoint("BOTTOMLEFT", PAD - 6, 16)
     f.back:SetScript("OnClick", function() f:Go(step - 1) end)
     f.next = ns.MakeButton(f, L.SU_NEXT, 110)
+    f.next.padStart = true -- A walks on through the guide, changing nothing
     f.next:SetPoint("BOTTOMRIGHT", -(PAD - 6), 16)
     f.next:SetScript("OnClick", function()
         if step < #steps then f:Go(step + 1) else f:Hide() end

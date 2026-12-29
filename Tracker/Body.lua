@@ -678,6 +678,7 @@ local function drawBody()
                     barTrack = e.complete and { C.done[1], C.done[2], C.done[3], 0.2 }
                         or { C.accent[1], C.accent[2], C.accent[3], 0.2 } })
                 l.kind, l.questID, l.title, l.head = "quest", e.id, e.info.title, true
+                l.padStart = true
                 y = y + 5
                 if e.complete then
                     local by = field(QDB.Quest, e.id, "finishedBy")

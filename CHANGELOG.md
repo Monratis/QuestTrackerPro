@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.251
+
+- Controller: the tracker starts on the first quest, the upgrade window on the gear and the setup guide on Next.
+
 ## 1.0.0.250
 
 - Lore questions (English client): the right answer of Parqual Fintallas and Braug Dimspirit is marked green in the conversation window.

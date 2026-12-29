@@ -432,6 +432,7 @@ local function acquire()
     l:SetAlpha(1)
     l.kind, l.questID, l.section, l.title, l.buy, l.advice, l.wwtWish, l.dropItem = nil, nil, nil, nil, nil, nil, nil, nil
     l.take, l.head, l.rightColor, l.weeklyDone = nil, nil, nil, nil
+    l.padStart = nil
     l.spot:Hide()
     l.chip:Hide()
     l.chipBg:Hide()

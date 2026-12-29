@@ -731,6 +731,7 @@ local function build()
     buildLinks()
 
     local x = CreateFrame("Button", nil, frame)
+    x.padSkip = true -- B closes
     x:SetSize(20, 20)
     x:SetPoint("TOPRIGHT", -10, -(FACE / 2 + 10))
     x.text = x:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
