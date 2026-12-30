@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0.255
+
+- An error window that opens by itself waits for the end of a fight and no longer takes the keyboard; it has our own close cross.
+- Theme editor: your own looks' button no longer lies under "New".
+- GatherMate2 data that is installed but off is recognised correctly.
+
 ## 1.0.0.254
 
 - Controller: the upgrade page of the auction window takes the pad as soon as it is opened.

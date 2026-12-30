@@ -857,7 +857,9 @@ function T.BuildOptions(pg, y, pageW, onApply, textSizeHere)
     -- Wide: built-ins, own looks, new and import on one line. Narrow: own looks under the built-ins.
     local mineX = wide and (12 + #T.LIST * (cardW + gap) + 8) or 12
     local row = wide and 0 or 1
-    local mine = UI.Button(pg, "", wide and 190 or 180, 26)
+    -- wide: what is left of the line before "new" and "import", which stand at its right end
+    local mineWide = math.max(100, math.min(190, 12 + fullW - 110 - gap - 140 - gap - mineX))
+    local mine = UI.Button(pg, "", wide and mineWide or 180, 26)
     mine:SetPoint("TOPLEFT", mineX, TOP - row * 30)
     UI.Arrow(mine)
     mine:SetScript("OnClick", function(self)

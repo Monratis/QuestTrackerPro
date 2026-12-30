@@ -25,7 +25,7 @@ Quest tracker and levelling guide for WoW Forever: what to do next, road-followi
 
 ## Make it yours
 
-Twelve themes are built in, and the theme editor lets you change any part of one.
+Several themes are built in, and the theme editor lets you change any part of one.
 
 ## Upgrades and dungeons
 
@@ -44,7 +44,7 @@ Twelve themes are built in, and the theme editor lets you change any part of one
 
 **`/qb`** settings · **`/qb toggle`** tracker on/off · **`/dm`** dungeon map
 
-**Requires** QuestieDB. **Works with** Monra UI, Monra - Who Won That, Monra - Libraries, Pawn, GearQuest, Auctionator.
+**Requires** QuestieDB and Monra - Libraries. **Works with** Monra UI, Monra - Who Won That, Pawn, GearQuest, Auctionator.
 
 Forever dungeon maps by **Santiago Reyes** ([Atlas de Azeroth: Forever](https://sreyesmaps.com)), used with permission (not covered by MIT). [Source and bug reports](https://github.com/Monratis/QuestTrackerPro).
 

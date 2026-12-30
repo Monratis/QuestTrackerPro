@@ -78,7 +78,8 @@ local GROUPS = {
                 -- (load on demand: installed and on is enough, Quest Tracker Pro loads it when needed)
                 local A = C_AddOns
                 local ok, state = pcall(function()
-                    return A.GetAddOnEnableState("GatherMate2_Data", UnitName("player"))
+                    -- (the character by GUID: a name does nothing there)
+                    return A.GetAddOnEnableState("GatherMate2_Data", UnitGUID and UnitGUID("player") or UnitName("player"))
                 end)
                 return AddonLoaded("GatherMate2") and ok and type(state) == "number" and state > 0
             end, url = CURSE .. "gathermate2_data" },

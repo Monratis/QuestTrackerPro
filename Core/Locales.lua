@@ -564,6 +564,7 @@ local strings = {
         THEME_ACCENT_WWT = "Monra - Who Won That",
         THEME_ACCENT_MBS = "Monra UI",
         QT_WWT_OPT = "Monra - Who Won That integration (wishlist bosses, quest item bosses, end-of-run alert, reward values)",
+        QT_WISHLIST = "Wishlist",
         QT_WWT_WISH = "Wishlist: %s (%s)",
         QT_WWT_WISH_ALERT = "Wishlist boss here: %s drops %s!",
         QT_WWT_WISH_TIP = "On your Monra - Who Won That wishlist (drops from %s)",

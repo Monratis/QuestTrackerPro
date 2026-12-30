@@ -811,9 +811,14 @@ do
         local hint = w:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         hint:SetPoint("LEFT", title, "RIGHT", 10, 0)
         hint:SetText("Ctrl+A, then Ctrl+C to copy")
-        local close = CreateFrame("Button", nil, w, "UIPanelCloseButton")
+        local close = CreateFrame("Button", nil, w)
         close.padSkip = true -- B closes
-        close:SetPoint("TOPRIGHT", 2, 2)
+        close:SetSize(24, 24)
+        close:SetPoint("TOPRIGHT", -4, -4)
+        local cross = close:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        cross:SetPoint("CENTER")
+        cross:SetText("\195\151")
+        close:SetScript("OnClick", function() w:Hide() end)
         local clear = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
         clear:SetSize(80, 22)
         clear:SetPoint("BOTTOMRIGHT", -10, 8)
@@ -845,7 +850,20 @@ do
         win = w -- published only once fully built, so a failure part-way (e.g. "script ran too long") retries next time
     end
 
-    function ns.ShowErrors()
+    -- byItself: an error opened it, not the player. Then it waits for the end of a fight and leaves the keyboard be.
+    local afterFight
+    function ns.ShowErrors(byItself)
+        if byItself and InCombatLockdown and InCombatLockdown() then
+            if not afterFight then
+                afterFight = CreateFrame("Frame")
+                afterFight:SetScript("OnEvent", function(self)
+                    self:UnregisterAllEvents()
+                    ns.ShowErrors(true)
+                end)
+            end
+            afterFight:RegisterEvent("PLAYER_REGEN_ENABLED")
+            return
+        end
         if not win then pcall(makeWindow) end
         if not win then return end
         win.mode = "errors"
@@ -854,6 +872,7 @@ do
         win.text = errorText()
         win.edit:SetText(win.text)
         win:Show()
+        if byItself then return end
         win.edit:SetFocus()
         win.edit:HighlightText()
     end
@@ -890,7 +909,7 @@ do
         byKey[key] = e
         errors[#errors + 1] = e
         print("|cffff5050Monra - Quest Buddy: Lua error|r " .. msg .. "  |cff8f949e(/qb errors)|r")
-        ns.ShowErrors()
+        ns.ShowErrors(true)
     end
 
     -- The error reporter itself must never raise: it runs inside error handlers and render recovery.

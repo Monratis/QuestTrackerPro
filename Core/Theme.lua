@@ -1930,6 +1930,7 @@ do
             if dismiss then dismiss:Hide() end
             activeAnchor = nil
         end)
+        if type(UISpecialFrames) == "table" then tinsert(UISpecialFrames, "QuestTrackerProMenu") end -- Esc closes it
         if ns.PadWindow then ns.PadWindow(menu) end -- a drop-down list takes the pad over from its window
 
         menu.sf = CreateFrame("ScrollFrame", nil, menu, "UIPanelScrollFrameTemplate")

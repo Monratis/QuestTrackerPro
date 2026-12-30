@@ -17,7 +17,7 @@ A quest tracker for **WoW Forever**, built to make levelling faster. Open the se
 - **Dungeon Map GPS** – boss order, tank routes and a compact GPS window inside dungeons (`/dm`).
 - **Dungeon reminders & clean-up** – missable dungeon quests, bank reminders, vendor items to buy, and quest item clean-up (`/qb clean`).
 
-Requires **QuestieDB**. Optional: Questie, TomTom, Pawn, GearQuestForever, ForeverDungeonJournal.
+Requires **QuestieDB** and **Monra - Libraries**. Optional: Questie, TomTom, Pawn, GearQuestForever, ForeverDungeonJournal.
 
 ## Releases
 

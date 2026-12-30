@@ -1106,7 +1106,7 @@ local function onUnit(tip)
                 shownWWT[tip] = true
                 for _, item in ipairs(wished) do
                     local label = item.name or item.link or ("#" .. tostring(item.id or "?"))
-                    tip:AddLine("|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:0|t Wishlist: " .. label, 1, 0.82, 0)
+                    tip:AddLine("|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:0|t " .. ns.L.QT_WISHLIST .. ": " .. label, 1, 0.82, 0)
                 end
                 tip:Show()
             end
@@ -1293,7 +1293,7 @@ local function platerQuestData(npcID)
         for _, item in ipairs(wished) do
             local itemName = item.name or ("#" .. tostring(item.id or "?"))
             unitQuestData[#unitQuestData + 1] = {
-                questName = "Wishlist",
+                questName = ns.L.QT_WISHLIST,
                 questText = itemName,
                 finished = false,
                 groupQuest = false,
@@ -1305,7 +1305,7 @@ local function platerQuestData(npcID)
                 isCampaignQuest = false,
             }
             if not firstName then
-                firstCur, firstTot, firstText, firstName = "0", "1", itemName, "Wishlist"
+                firstCur, firstTot, firstText, firstName = "0", "1", itemName, ns.L.QT_WISHLIST
             end
         end
     end
