@@ -173,7 +173,12 @@ do
     settings.ahUpgrades, houseOpen = true, true
     A.Available = function() return true end
     assert(addonfile("Tab.lua"))("QuestTrackerPro", ns)
+    local given, wait = 0, _G.C_Timer
+    _G.C_Timer = { After = function(_, fn) fn() end }
+    _G.MonraGamepad = { IsGamepadStyle = function() return true end, GivePad = function() given = given + 1 end }
     check(A.BuyHere(item) == true, "a buy opens our own tab")
+    check(given == 1, "with a controller the opened page takes the pad")
+    _G.MonraGamepad, _G.C_Timer = nil, wait
     check(tab ~= nil and #house.Tabs == 4 and house.Tabs[4] == tab,
         "a tab is made and listed with the game's own")
     check(tab and tab.value == "|cff3fc7ebAU_TAB|r", "its name in the class colour")

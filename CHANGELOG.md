@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.254
+
+- Controller: the upgrade page of the auction window takes the pad as soon as it is opened.
+
 ## 1.0.0.253
 
 - Upgrade window: a button's tooltip opens below it and no longer covers the window's title and tabs.

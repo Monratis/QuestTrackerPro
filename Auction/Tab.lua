@@ -1346,6 +1346,21 @@ local function buildEquipBar(parent)
     return eb
 end
 
+-- The page lies over the whole auction window: who opens it with the controller drives it (B hands the pad back to
+-- the game, which closes the auction window as on any of its pages). A frame later: the navigation is attached then.
+local function takePad(page)
+    local pad = _G.MonraGamepad
+    if not (pad and pad.GivePad and pad.IsGamepadStyle and pad.IsGamepadStyle() and C_Timer) then return end
+    C_Timer.After(0.1, function()
+        if page:IsVisible() then pad.GivePad(page) end
+    end)
+end
+
+local function dropPad(page)
+    local pad = _G.MonraGamepad
+    if pad and pad.DropPad then pad.DropPad(page) end
+end
+
 local function build()
     T = ns.Theme.Resolve()
     local s = A.Settings()
@@ -1602,13 +1617,15 @@ local function build()
         draw()
     end)
     frame:SetScript("OnShow", function(self)
+        takePad(self)
         refreshControls()
         A.Shared.Open()
         rebuild()
         -- (not on the way to a buy: the scan would get in the way of its search)
         if not buying and A.ScanOnOpen then A.ScanOnOpen() end
     end)
-    frame:SetScript("OnHide", function()
+    frame:SetScript("OnHide", function(self)
+        dropPad(self)
         closeDropdown()
         if frame.buy then frame.buy.Close() end
         A.Shared.Pace()
