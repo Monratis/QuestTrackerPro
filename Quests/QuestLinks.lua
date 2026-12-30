@@ -11,7 +11,7 @@
 -- Questie (Conflicts "linkWindow").
 --
 -- Announce: each finished objective (not every kill) is told to the party chat, the quest first:
--- "[QTP] [Kobold Camp Cleanup] Kobold Vermin slain: 8/8".
+-- "[QB] [Kobold Camp Cleanup] Kobold Vermin slain: 8/8".
 local ADDON, ns = ...
 -- (measured by /qb perf; some tests load a file without Core.lua)
 local function perfed(key, fn) return ns.Measured and ns.Measured(key, fn) or fn end
@@ -355,11 +355,11 @@ end
 local said = {}
 
 -- Called by QuestProgress.lua for each objective that got finished (text: the game's objective text, count: how
--- many are needed). Said once per objective, the quest first: "[QTP] [Quest] <objective>".
+-- many are needed). Said once per objective, the quest first: "[QB] [Quest] <objective>".
 function ns.AnnounceProgress(questID, text, count)
     if not settings().announceProgress or not IsInGroup() or IsInRaid() or ns.Conflicts.Yields("announce") then return end
     if UnitInBattleground and UnitInBattleground("player") then return end
-    local msg = ("[QTP] %s %s"):format(ns.QuestChatLink(questID), grammar(text or "", count or 0))
+    local msg = ("[QB] %s %s"):format(ns.QuestChatLink(questID), grammar(text or "", count or 0))
     local qSaid = said[questID]
     if qSaid and qSaid[msg] then return end
     -- (the game may hold addon chat back, and a failed line must not break the party update that called us)

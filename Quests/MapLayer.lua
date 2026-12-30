@@ -18,6 +18,53 @@ local MINI_MOVE = 150       -- yards walked before the minimap's set is chosen a
 -- The world map
 ---------------------------------------------------------------------------
 
+-- On OpenMap's controller view the pad's cursor is no mouse: the mark under it gets the mouse's enter and leave
+-- (its tooltip) from here. One watcher for every layer, so only one mark is ever entered.
+local layerMarks = {}       -- each world layer's function calling fn for every mark it shows
+local REACH = 12            -- screen pixels from the cursor that a small mark counts as under it
+local padHovered
+
+local function padEnter(f)
+    if f == padHovered then return end
+    local was = padHovered
+    padHovered = f
+    local leave = was and was:GetScript("OnLeave")
+    if leave then leave(was) end
+    local enter = f and f:GetScript("OnEnter")
+    if enter then enter(f) end
+end
+
+local function markAt(x, y)
+    local best, bestD
+    local function try(f)
+        local cx, cy = f:GetCenter()
+        if not (cx and f:IsVisible()) then return end
+        local scale = f:GetEffectiveScale()
+        local d = (cx * scale - x) ^ 2 + (cy * scale - y) ^ 2
+        local reach = math.max(REACH, f:GetWidth() * scale / 2)
+        if d <= reach * reach and (not bestD or d < bestD) then best, bestD = f, d end
+    end
+    for _, each in ipairs(layerMarks) do each(try) end
+    return best
+end
+
+local hoverWatch
+local function watchPadHover(map)
+    if hoverWatch then return end
+    hoverWatch = CreateFrame("Frame", nil, map)
+    local elapsed = 0
+    hoverWatch:SetScript("OnUpdate", perfed("map marks pad cursor", function(_, dt)
+        elapsed = elapsed + dt
+        if elapsed < 0.05 then return end
+        elapsed = 0
+        local x, y
+        if ns.PadMap and ns.PadMap() then x, y = ns.PadCursor(map) end
+        padEnter(x and markAt(x, y) or nil)
+    end))
+    -- (the map closed: the watcher stops with it)
+    hoverWatch:SetScript("OnHide", function() padEnter(nil) end)
+end
+
 -- A layer of marks (the quest givers here, the party's quests in PartyMap.lua): on() - drawn at all, byMap() -
 -- { [uiMapID] = { { map, x, y (percent), ... } } }, gen() - goes up with every new set, make(parent) - a new mark,
 -- set(mark, point) - shows the point on it, above - frame levels over the map art; menu - the switch in OpenMap's
@@ -59,15 +106,32 @@ local function setupWorldMap(layer)
         return x0, y0, x1, y1
     end
 
-    local function mark()
+    -- The canvas the marks go on: OpenMap's controller view's while that shows, else the map's.
+    local function surface()
+        local pad, canvas, mapID, view
+        if ns.PadMap then pad, canvas, mapID, view = ns.PadMap() end
+        if pad then return canvas, mapID, pad, view end
+        return map:GetCanvas(), map:GetMapID(), ns.StitchedMap(), nil
+    end
+
+    local function mark(canvas)
         used = used + 1
         local f = pool[used]
         if not f then
-            f = makeMark(map:GetCanvas())
+            f = makeMark(canvas)
+            f.surface = canvas
             pool[used] = f
+        elseif f.surface ~= canvas then
+            f:SetParent(canvas)
+            f.surface = canvas
         end
         return f
     end
+
+    layerMarks[#layerMarks + 1] = function(fn)
+        for i = 1, used do fn(pool[i]) end
+    end
+    watchPadHover(map)
 
     local queue
     local retries = 0
@@ -86,8 +150,7 @@ local function setupWorldMap(layer)
             return
         end
         local byMap, generation = layer.byMap(), layer.gen()
-        local mapID = map:GetMapID()
-        local canvas = map:GetCanvas()
+        local canvas, mapID, api, view = surface()
         local w, h = canvas:GetWidth(), canvas:GetHeight()
         if not mapID or w <= 0 or h <= 0 then
             for i = 1, used do pool[i]:Hide() end
@@ -101,11 +164,11 @@ local function setupWorldMap(layer)
             return
         end
         retries = 0
-        local api = ns.StitchedMap()
         local ui = UIParent:GetEffectiveScale() / canvas:GetEffectiveScale() -- canvas units of one UI unit
         local size = PIN * ui
         drawnUi = ui
-        local level = ns.MapGround(map) + 2 -- (over Blizzard's map art)
+        -- (over Blizzard's map art; the controller view has none of it, and its cursor is just over its own)
+        local level = view and canvas:GetFrameLevel() + 2 or ns.MapGround(map) + 2
         if api and api.ArtTopLevel then
             local ok, top = pcall(api.ArtTopLevel)
             if ok and type(top) == "number" then level = math.max(level, top + 1) end
@@ -114,7 +177,7 @@ local function setupWorldMap(layer)
         local x0, y0, x1, y1 = inView(canvas, w, h, api)
         local key = table.concat({ mapID, generation, ("%.1f:%.1f:%.3f"):format(w, h, size),
             ("%.3f:%.3f:%.3f:%.3f"):format(x0, y0, x1, y1), api and "s" or "", level,
-            InCombatLockdown() and "c" or "", tostring(byMap) }, "|")
+            InCombatLockdown() and "c" or "", tostring(byMap), view and "p" or "" }, "|")
         if key == drawnKey then return end
         drawnKey = key
         for i = 1, used do pool[i]:Hide() end
@@ -161,14 +224,15 @@ local function setupWorldMap(layer)
                     end
                 end
             end
-            local f = mark()
+            local f = mark(canvas)
             f:ClearAllPoints()
             f:SetPoint("CENTER", canvas, "TOPLEFT", px, -py)
             f:SetSize(size, size)
             f.ui = ui
             setMark(f, p)
             -- (a frame level on the map cannot change in combat; p.raise: over the layer's other marks)
-            if not InCombatLockdown() then f:SetFrameLevel(level + (p.raise or 0)) end
+            -- (the controller view's canvas is OpenMap's own frame, not Blizzard's map)
+            if view or not InCombatLockdown() then f:SetFrameLevel(level + (p.raise or 0)) end
             f:Show()
             if grid and not p.solo then
                 local k = math.floor(px / gap) .. ":" .. math.floor(py / gap)
@@ -247,9 +311,17 @@ local function setupWorldMap(layer)
     -- shows; a still map costs one scale read per frame. Only sizes change here: the full draw, which also
     -- picks the marks in view, waits for the map's own zoom and pan calls.)
     local keeper = CreateFrame("Frame", nil, map)
+    local seenView
     keeper:SetScript("OnUpdate", perfed("map marks scale", function()
+        -- (the controller view pans, zooms and comes up without any of the map's calls)
+        local pad, padCanvas, _, view
+        if ns.PadMap then pad, padCanvas, _, view = ns.PadMap() end
+        if view ~= seenView then
+            seenView = view
+            queue()
+        end
         if used == 0 or not drawnUi then return end
-        local cs = map:GetCanvas():GetEffectiveScale()
+        local cs = (pad and padCanvas or map:GetCanvas()):GetEffectiveScale()
         if cs <= 0 then return end
         local ui = UIParent:GetEffectiveScale() / cs
         if math.abs(ui - drawnUi) <= drawnUi * 0.01 then return end

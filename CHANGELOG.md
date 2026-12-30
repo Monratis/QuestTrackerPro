@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0.257
+
+- Upgrades search: your own scan no longer hides what it did not see; Monra Libraries' prices fill the gaps, and of
+  two prices of an item the newer one counts.
+- Controller: on OpenMap's controller view of the world map the quest marks, quest areas, routes and the arrow's trail
+  are drawn where they belong, and the pad's cursor shows their tooltips.
+- Chat messages, tooltips and settings say "QB" instead of "QTP".
+
 ## 1.0.0.256
 
 - Unfinished dungeon quests are not listed outside the dungeon, tracked or not.

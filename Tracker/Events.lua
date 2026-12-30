@@ -399,7 +399,7 @@ end
 -- /qb why: for each quest in the log, why the tracker lists it here or leaves it out (in a window, to copy).
 function C.explainHere()
     if dbError then
-        print("|cff66ccffQTP|r " .. dbError)
+        print("|cff66ccffQB|r " .. dbError)
         return
     end
     readHere()
@@ -442,7 +442,7 @@ end
 -- /qb route: the route as planned now, step by step, and why each other quest of the log is not in it.
 function C.explainRoute()
     if dbError or not ns.Route then
-        print("|cff66ccffQTP|r " .. tostring(dbError or "no route"))
+        print("|cff66ccffQB|r " .. tostring(dbError or "no route"))
         return
     end
     readHere()

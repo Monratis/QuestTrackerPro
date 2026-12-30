@@ -893,7 +893,7 @@ end
 
 function onPartyChatMsg(msg)
     if type(msg) ~= "string" or secret(msg) then return end
-    if msg:sub(1, 4) ~= "QTP:" then return end
+    if msg:sub(1, 3) ~= "QB:" and msg:sub(1, 4) ~= "QTP:" then return end -- "QTP:": older versions
     local itemID = tonumber(msg:match("|Hitem:(%d+):"))
     if itemID then
         for _, entry in pairs(pendingParty) do

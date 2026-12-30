@@ -138,6 +138,29 @@ do
     check(result.how == "done" and shippedByID[2] and shippedByID[2].price == 4200, "found among the shipped prices")
     check(shippedByID[9] and shippedByID[9].link == "item:9:v0x12754" and shippedByID[9].price == 77,
         "a shipped variant is scored by its own link")
+    -- A scan of ours that saw only some items: the rest still comes from those prices, and the newer price wins.
+    local own = { ["2"] = { m = 3900, h = { [tostring(math.floor(now / 86400))] = true } } }
+    local when = now - 60
+    A.Scan.Database = function() return own, when end
+    A.Forget()
+    find()
+    local joined = {}
+    for _, item in ipairs(result.job.found) do joined[item.itemID] = item end
+    check(joined[2] and joined[2].price == 3900, "our newer price counts")
+    check(joined[9] and joined[9].price == 77, "what our scan did not see is not lost")
+    own, when = { ["2"] = own["2"] }, now - 7200 -- (another scan: another table, as Scan.Database makes)
+    A.Forget()
+    find()
+    joined = {}
+    for _, item in ipairs(result.job.found) do joined[item.itemID] = item end
+    check(joined[2] and joined[2].price == 4200, "prices read after our scan win over it")
+
+    -- A scan days old adds nothing to newer prices: what only it saw may be long sold.
+    own, when = { ["3"] = { m = 1, h = { [tostring(math.floor(now / 86400) - 20)] = true } } }, now - 20 * 86400
+    A.Forget()
+    find()
+    for _, item in ipairs(result.job.found) do check(item.itemID ~= 3, "an old scan's auction is not listed") end
+
     _G.Auctionator, _G.MonraAHData, A.Scan, A.Day = kept, nil, nil, nil
     A.Forget()
     find()

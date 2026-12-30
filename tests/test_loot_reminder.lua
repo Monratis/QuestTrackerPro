@@ -531,8 +531,8 @@ check(#state.chatSent == 0, "No party chat message before 30s")
 advanceTime(8)
 check(#state.chatSent == 1, "Sends one combined party chat warning after 30s")
 check(state.chatSent[1] and state.chatSent[1].channel == "PARTY", "Uses PARTY channel in normal dungeon")
-check(state.chatSent[1] and state.chatSent[1].msg:find("^QTP: Alice, Bob forgot to pick up ") ~= nil,
-    "Combines Alice and Bob into QTP party message")
+check(state.chatSent[1] and state.chatSent[1].msg:find("^QB: Alice, Bob forgot to pick up ") ~= nil,
+    "Combines Alice and Bob into QB party message")
 check(state.chatSent[1] and state.chatSent[1].msg:find("from Edwin VanCleef$", 1) ~= nil,
     "Message names the boss")
 

@@ -243,7 +243,7 @@ end
 ---------------------------------------------------------------------------
 -- Our own weights (Weights.lua)
 ---------------------------------------------------------------------------
-local QTP = { id = "qtp", name = "QTP", folder = "QuestTrackerPro" }
+local QTP = { id = "qtp", name = "QB", folder = "QuestTrackerPro" }
 
 -- The spec of each talent tab, and the usual levelling spec for a character without talents.
 local TAB_SPECS = {

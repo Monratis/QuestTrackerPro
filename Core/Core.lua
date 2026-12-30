@@ -14,7 +14,7 @@ end
 
 -- /qb perf: the profiler of Monra - Libraries (MonraPerf.lua; none in a version before 1.4.1.25).
 ns.Perf = MonraPerf and MonraPerf.New({
-    addon = ADDON, title = "Monra - Quest Buddy", tag = "QTP", command = "/qb perf", marks = "render/",
+    addon = ADDON, title = "Monra - Quest Buddy", tag = "QB", command = "/qb perf", marks = "render/",
     note = "(in all counts each moment once: route, footer, card/... are inside render, arrow repath/next step inside arrow)",
     show = function(title, text) if ns.ShowText then ns.ShowText(title, text) end end,
 })
@@ -173,7 +173,7 @@ function ns.VendorNote(text)
 end
 
 function ns.say(msg)
-    print("|cff66ccffQTP:|r " .. msg)
+    print("|cff66ccffQB:|r " .. msg)
 end
 
 -- With a controller (Monra - Libraries' MonraGamepad) a window of ours is walked with the D-pad: A clicks, X

@@ -879,11 +879,34 @@ local function cannotEquipNow(item, class, have, dual)
     return false
 end
 
+local combined, combinedOwn, combinedBase -- the two sets of prices below, joined once per pair
+
+-- A scan of ours together with the prices Monra - Libraries has: of two prices of an item the one read later wins,
+-- and what only one of them saw is kept, so a scan that missed an item does not take it out of the search.
+local function withShipped(own, at)
+    local base, fetched = shippedDatabase()
+    if not base then return own end
+    if combinedOwn ~= own or combinedBase ~= base then
+        local older, newer = base, own
+        if fetched > at then older, newer = own, base end
+        combined, combinedOwn, combinedBase = {}, own, base
+        -- (all under the day of the later reading: by its own day an older price would count as no longer on sale)
+        local history = { [tostring(math.floor(math.max(at, fetched) / 86400))] = true }
+        local function take(prices)
+            for key, entry in pairs(prices) do combined[key] = { m = entry.m, h = history, l = entry.l } end
+        end
+        take(older)
+        take(newer)
+    end
+    return combined
+end
+
 -- Auctionator's database; without it our own scan of the last day, else what another addon has, else our older scan.
+-- Our scan is always filled up with Monra - Libraries' prices (withShipped).
 local function choose(pause)
     if A.OwnScanner() then
         local mine, when = A.Scan.Database()
-        if mine and time() - when < 86400 then return mine, "own" end
+        if mine and time() - when < 86400 then return withShipped(mine, when), "own" end
     end
     local db = database()
     local base, fetched = shippedDatabase()
@@ -891,11 +914,11 @@ local function choose(pause)
     if db and (not base or next(db)) then return db, "auctionator" end
     local own, at
     if A.Scan then own, at = A.Scan.Database() end
-    if own and time() - at < 86400 then return own, "own" end
+    if own and time() - at < 86400 then return withShipped(own, at), "own" end
     local other = A.OtherDatabase and A.OtherDatabase(pause)
     if other and next(other) then return other, "other" end
     if base and (not own or fetched > at) then return base, "shipped" end
-    if own then return own, "own" end
+    if own then return withShipped(own, at), "own" end
     -- (an empty table: no prices yet, which a scan of ours can change)
     return other or (A.Scan and A.Scan.Supported() and {}) or nil, "none"
 end

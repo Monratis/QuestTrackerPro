@@ -434,11 +434,42 @@ do
         return ok and st and api or nil
     end
 
+    -- World yards as a point (0..1) on the controller view's canvas: both are linear, so two corners of one zone
+    -- give the whole continent.
+    local function padProjection(api, here, zone, cont)
+        local c0, x0, y0 = QT.toWorld(zone, 0, 0)
+        local c1, x1, y1 = QT.toWorld(zone, 100, 100)
+        if c0 ~= cont or c1 ~= cont or x0 == x1 or y0 == y1 then return end
+        local function point(mx, my)
+            local ok, u, v = pcall(api.WorldFromMap, zone, mx, my)
+            if not (ok and u) then return end
+            local ok2, px, py = pcall(api.MapFromWorld, here, u, v)
+            if ok2 then return px, py end
+        end
+        local ax, ay = point(0, 0)
+        local bx, by = point(1, 1)
+        if not (ax and bx) then return end
+        return function(wx, wy)
+            return ax + (wy - y0) / (y1 - y0) * (bx - ax), ay + (wx - x0) / (x1 - x0) * (by - ay)
+        end
+    end
+
     function world.draw(force)
         if not (map and map:IsShown()) then return end
         setLabel(on() and ns.Arrow.Eta and ns.Arrow.Eta() or nil)
-        local mapID = map:GetMapID()
-        local om = openMap()
+        local pad, surface, mapID, padView
+        if ns.PadMap then pad, surface, mapID, padView = ns.PadMap() end
+        if not pad then surface, mapID = map:GetCanvas(), map:GetMapID() end
+        if surface ~= canvas then
+            clear()
+            drawnKey = nil
+            canvas = surface
+            layer:SetParent(canvas)
+            layer:ClearAllPoints()
+            layer:SetAllPoints(canvas)
+            layer:SetFrameLevel(pad and canvas:GetFrameLevel() + 3 or ns.MapGround(map) + 3)
+        end
+        local om = not pad and openMap() or nil
         local path, idx, target, ride, cont
         if on() then path, idx, target, ride, cont = ns.Arrow.Path() end
         local p = path and QT.playerPos()
@@ -446,7 +477,19 @@ do
         -- proj(world x, world y) -> canvas pixels (nil where the map has no place for it); lo/hi: where dashes are
         -- drawn at all (the map's own rectangle; on OpenMap's map more, it shows past it)
         local proj, lo, hiW, hiH, viewKey
-        if om and path and p and p.wx and p.cont == cont then
+        if pad then
+            local c = path and idx and p and p.wx and p.cont == cont and C_Map.GetBestMapForUnit("player")
+            local at = c and padProjection(pad, mapID, c, cont)
+            if at then
+                proj = function(wx, wy)
+                    local x, y = at(wx, wy)
+                    return x * w, y * h
+                end
+                -- (the whole world: the view shows any part of it)
+                lo, hiW, hiH = 0, 1, 1
+                viewKey = padView
+            end
+        elseif om and path and p and p.wx and p.cont == cont then
             proj = function(wx, wy)
                 local ok, x, y = pcall(om.CanvasFromWorldPos, cont, wx, wy)
                 if ok and x and y then return x * w, y * h end
@@ -626,8 +669,15 @@ do
         layer:SetFrameLevel(ns.MapGround(map) + 3)
         local elapsed = 0
         local watch = CreateFrame("Frame", nil, map)
+        local seenPad = false
         watch:SetScript("OnUpdate", perfed("trail watch", function(_, dt)
             elapsed = elapsed + dt
+            -- (the controller view comes up and goes without any of the map's calls)
+            local pad = ns.PadMap and ns.PadMap() and true or false
+            if pad ~= seenPad then
+                seenPad = pad
+                elapsed = 1
+            end
             if elapsed < 0.5 then return end
             elapsed = 0
             world.draw(false)

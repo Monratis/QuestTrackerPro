@@ -35,6 +35,7 @@ function C.setupMapAreas()
     local pending
     local hover              -- the circle the mouse came in by: it alone keeps the tooltip up to date
     local routeTip           -- the tooltip is up for a route (not over a circle)
+    local onPad              -- drawn on OpenMap's controller view (the map's own cursor position is not of it)
 
     -- How far the point (px, py) is from a circle's center or a route segment.
     local function distance(c, px, py)
@@ -45,10 +46,32 @@ function C.setupMapAreas()
         return math.sqrt((px - c.x - t * vx) ^ 2 + (py - c.y - t * vy) ^ 2)
     end
 
+    -- The canvas drawn on now.
+    local function canvasNow()
+        if onPad then
+            local pad, canvas = ns.PadMap()
+            if pad then return canvas end
+        end
+        return map:GetCanvas()
+    end
+
+    -- The cursor on the canvas drawn on (0..1): the map's own, or the pad's on OpenMap's controller view.
+    local function cursorOnCanvas()
+        if not onPad then return map:GetNormalizedCursorPosition() end
+        local pad, canvas = ns.PadMap()
+        local x, y
+        if pad then x, y = ns.PadCursor(map) end
+        if not x then return end
+        local left, top, scale = canvas:GetLeft(), canvas:GetTop(), canvas:GetEffectiveScale()
+        local w, h = canvas:GetWidth(), canvas:GetHeight()
+        if not (left and top and w > 0) then return end
+        return (x / scale - left) / w, (top - y / scale) / h, x, y
+    end
+
     -- Whether anything drawn is under the cursor.
     local function anyUnderCursor()
-        local nx, ny = map:GetNormalizedCursorPosition()
-        local canvas = map:GetCanvas()
+        local nx, ny = cursorOnCanvas()
+        local canvas = canvasNow()
         local w, h = canvas:GetWidth(), canvas:GetHeight()
         if not (nx and w > 0) then return false end
         for _, c in ipairs(shown) do
@@ -58,11 +81,19 @@ function C.setupMapAreas()
     end
 
     local function tipUnderCursor(owner)
-        local nx, ny = map:GetNormalizedCursorPosition()
-        local canvas = map:GetCanvas()
+        local nx, ny, px, py = cursorOnCanvas()
+        local canvas = canvasNow()
         local w, h = canvas:GetWidth(), canvas:GetHeight()
         if not (nx and w > 0) then return end
-        GameTooltip:SetOwner(owner, "ANCHOR_CURSOR")
+        if px then
+            -- (by the pad's cursor: the mouse's is somewhere else)
+            local s = UIParent:GetEffectiveScale()
+            GameTooltip:SetOwner(owner, "ANCHOR_NONE")
+            GameTooltip:ClearAllPoints()
+            GameTooltip:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", px / s + 20, py / s + 20)
+        else
+            GameTooltip:SetOwner(owner, "ANCHOR_CURSOR")
+        end
         local seen, any = {}, false
         for _, c in ipairs(shown) do
             if distance(c, nx * w, ny * h) <= c.r then
@@ -135,12 +166,14 @@ function C.setupMapAreas()
         if routes.EnableMouse then routes:EnableMouse(false) end
         local lastNx, lastNy
         routes:SetScript("OnUpdate", perfed("quest area routes", function(self)
-            if not hasRoutes or hover then
+            -- (the pad's cursor enters no circle: on the controller view they are found from here too)
+            if not (hasRoutes or onPad) or hover then
                 routeTip = nil
                 lastNx, lastNy = nil, nil
                 return
             end
-            if not canvas:IsMouseOver() then
+            local nx, ny = cursorOnCanvas()
+            if not nx or (not onPad and not self:IsMouseOver()) then
                 if routeTip then
                     routeTip = nil
                     if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
@@ -148,12 +181,12 @@ function C.setupMapAreas()
                 lastNx, lastNy = nil, nil
                 return
             end
-            local nx, ny = map:GetNormalizedCursorPosition()
             if nx == lastNx and ny == lastNy then return end
             lastNx, lastNy = nx, ny
             if anyUnderCursor() then
                 -- Another pin's tooltip (a quest icon) stays.
-                if routeTip or not GameTooltip:IsShown() then
+                -- (a mark's tooltip that took over from ours stays too)
+                if (routeTip and GameTooltip:GetOwner() == self) or not GameTooltip:IsShown() then
                     routeTip = true
                     tipUnderCursor(self)
                 end
@@ -289,6 +322,13 @@ function C.setupMapAreas()
                 out.circles[#out.circles + 1] = c
             end
             -- Where its NPCs walk: the whole route, not just where they stand.
+            -- (the controller view's canvas is the whole world: a route as wide as on the zone's own map)
+            local path1 = onPad and a.paths and a.paths[1]
+            if path1 then
+                local x0 = toShown(api, path1.map, mapID, 0, 0)
+                local x1 = toShown(api, path1.map, mapID, 1, 0)
+                if x0 and x1 then out.width = math.max(1, ROUTE * math.abs(x1 - x0) * w) end
+            end
             for _, path in ipairs(a.paths or {}) do
                 local px, py
                 for _, q in ipairs(path.pts) do
@@ -311,8 +351,10 @@ function C.setupMapAreas()
             clear()
             return
         end
-        local mapID = map:GetMapID()
-        local canvas = map:GetCanvas()
+        local pad, canvas, mapID
+        if ns.PadMap then pad, canvas, mapID = ns.PadMap() end
+        if not pad then canvas, mapID = map:GetCanvas(), map:GetMapID() end
+        onPad = pad and true or false
         local w, h = canvas:GetWidth(), canvas:GetHeight()
         if not mapID or w <= 0 then
             clear()
@@ -333,14 +375,15 @@ function C.setupMapAreas()
             clear()
             return
         end
-        local api = ns.StitchedMap()
+        local api = pad or ns.StitchedMap()
         -- Over the map art: OpenMap's reaches up to its own level.
-        local level = ns.MapGround(map) + 2
+        local level = pad and canvas:GetFrameLevel() + 2 or ns.MapGround(map) + 2
         if api and api.ArtTopLevel then
             local ok, top = pcall(api.ArtTopLevel)
             if ok and type(top) == "number" then level = math.max(level, top + 1) end
         end
-        local lkey = table.concat({ questState(focus), mapID, ("%.1f:%.1f"):format(w, h), api and "s" or "" }, "|")
+        local lkey = table.concat({ questState(focus), mapID, ("%.1f:%.1f"):format(w, h), api and "s" or "",
+            pad and "p" or "" }, "|")
         local key = table.concat({ lkey, level, InCombatLockdown() and "c" or "" }, "|")
         if key == drawnKey then return end
         clear()
@@ -359,11 +402,17 @@ function C.setupMapAreas()
             end
         end
         local rf = routeFrame()
+        if rf:GetParent() ~= canvas then
+            rf:SetParent(canvas)
+            rf:ClearAllPoints()
+            rf:SetAllPoints(canvas)
+        end
         if not InCombatLockdown() then rf:SetFrameLevel(level) end
         rf:SetAlpha(0.45)
         local complete = lay.complete
         for _, c in ipairs(lay.circles) do
             local f = circle()
+            if f:GetParent() ~= canvas then f:SetParent(canvas) end
             f:ClearAllPoints()
             f:SetPoint("CENTER", canvas, "TOPLEFT", c.x, -c.y)
             f:SetSize(2 * c.r, 2 * c.r)
@@ -435,6 +484,8 @@ function C.setupMapAreas()
             queue()
         end)
         pcall(api.RegisterCallback, owner, "OpenMap_ViewChanged", function() queue() end)
+        -- (the controller view came up or went)
+        pcall(api.RegisterCallback, owner, "OpenMap_Showing", function() queue() end)
     end
     local ev = CreateFrame("Frame")
     ev:RegisterEvent("QUEST_LOG_UPDATE")

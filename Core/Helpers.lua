@@ -22,6 +22,29 @@ function ns.StitchedMap()
     end
 end
 
+-- OpenMap's controller view (the game's Gamepad UI): a canvas of its own over the world map, with Blizzard's made
+-- see-through under it, so marks have to go on that one. While it is on screen: its API, the canvas, the uiMapID
+-- the canvas covers and a string that changes as the view pans or zooms.
+function ns.PadMap()
+    local api = _G.OpenMapAPI
+    if not (api and api.GetPadMap and api.WorldFromMap and api.MapFromWorld) then return end
+    local ok, canvas, mapID, u, v, zoom = pcall(api.GetPadMap)
+    if not (ok and canvas and mapID) then return end
+    return api, canvas, mapID, ("%.4f:%.4f:%.3f"):format(u or 0, v or 0, zoom or 0)
+end
+
+-- The controller's cursor on the world map (the game's own, as OpenMap's controller view reads it): screen pixels,
+-- or nil while the pad is not on the map.
+function ns.PadCursor(map)
+    local soft = _G.SoftCursor
+    if not (soft and soft:IsShown()) then return end
+    if map.IsCanvasGamepadFocus and not map:IsCanvasGamepadFocus() then return end
+    local left, bottom, w, h = soft:GetRect()
+    if not left then return end
+    local scale = soft:GetEffectiveScale()
+    return (left + w / 2) * scale, (bottom + h / 2) * scale
+end
+
 -- A draw run inside Blizzard's map calls (OnShow, OnMapChanged): an error of ours is reported but never stops the
 -- map's own code, nor the next draws (failed() clears what would hold them back).
 function ns.SafeDraw(draw, failed)

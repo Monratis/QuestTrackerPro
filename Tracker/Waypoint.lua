@@ -123,10 +123,12 @@ do
     -- Where the focus is on the map shown now (0..1 of its canvas), or nil. Kept per shown map (and stitched or
     -- not): a still map, or one only panned, costs no API call per frame.
     local function placeOnShown(map)
-        local here = map:GetMapID()
+        local pad, _, here
+        if ns.PadMap then pad, _, here = ns.PadMap() end
+        if not pad then here = map:GetMapID() end
         if not (focus and here) then return end
-        local api = openMapStitched()
-        local key = here .. (api and ":s" or "")
+        local api = pad or openMapStitched()
+        local key = here .. (pad and ":p" or api and ":s" or "")
         local w = focus.where
         if w and w.key == key then return w.x, w.y end
         local fx, fy = focus.x / 100, focus.y / 100
@@ -157,6 +159,14 @@ do
         return px, py
     end
 
+    -- The canvas the beacon is on: OpenMap's controller view's while that shows, else the map's.
+    local function surface(map)
+        local pad, canvas
+        if ns.PadMap then pad, canvas = ns.PadMap() end
+        if pad then return canvas, true end
+        return map:GetCanvas(), false
+    end
+
     local function hideBeacon()
         if beacon then
             beacon:SetScript("OnUpdate", nil)
@@ -176,7 +186,11 @@ do
     local function update(self)
         local map = _G.WorldMapFrame
         if not (focus and map and map:IsShown()) then return hideBeacon() end
-        local canvas = map:GetCanvas()
+        local canvas, pad = surface(map)
+        if self:GetParent() ~= canvas then
+            self:SetParent(canvas)
+            if pad then self:SetFrameLevel(math.min(canvas:GetFrameLevel() + 100, 9000)) end
+        end
         local w, h = canvas:GetWidth(), canvas:GetHeight()
         local cs = canvas:GetEffectiveScale()
         local nx, ny = placeOnShown(map)
