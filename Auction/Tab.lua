@@ -139,7 +139,8 @@ local function button(parent, width, onClick, primary)
         over = true
         look()
         if self.tipTitle then
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            -- below the button: above it lie the window's title and tabs
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
             GameTooltip:SetText(self.tipTitle, 1, 1, 1)
             if self.tip then GameTooltip:AddLine(self.tip, nil, nil, nil, true) end
             GameTooltip:Show()

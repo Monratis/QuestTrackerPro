@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.253
+
+- Upgrade window: a button's tooltip opens below it and no longer covers the window's title and tabs.
+
 ## 1.0.0.252
 
 - With "Gamepad support" off (Monra Libraries), the tracker still keeps out of the way of the game's gamepad interface.
