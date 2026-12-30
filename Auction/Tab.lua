@@ -1350,7 +1350,8 @@ end
 -- the game, which closes the auction window as on any of its pages). A frame later: the navigation is attached then.
 local function takePad(page)
     local pad = _G.MonraGamepad
-    if not (pad and pad.GivePad and pad.IsGamepadStyle and pad.IsGamepadStyle() and C_Timer) then return end
+    -- (inside another window that window has the controller)
+    if page.padHosted or not (pad and pad.GivePad and pad.IsGamepadStyle and pad.IsGamepadStyle() and C_Timer) then return end
     C_Timer.After(0.1, function()
         if page:IsVisible() then pad.GivePad(page) end
     end)
@@ -1468,6 +1469,7 @@ local function build()
         coin:SetSize(13, 13)
         coin:SetPoint("RIGHT", -4, 0)
         local edit = CreateFrame("EditBox", nil, wrap)
+        edit.monraField = true -- the pad keyboard may fill it
         edit:SetPoint("LEFT", wrap, "LEFT", 5, 0)
         edit:SetPoint("RIGHT", coin, "LEFT", -3, 0)
         edit:SetHeight(14)
@@ -1764,6 +1766,7 @@ local function ownTab(page)
 end
 
 local missing, own, placeOwn -- the notice, our own tab where there is no tab library, and what puts it in its place
+local home -- the page's own place, while another window shows it
 
 local function addTab()
     if not A.TabOn() or not AuctionHouseFrame then return end
@@ -1838,6 +1841,10 @@ function A.BuyHere(item)
         ns.say(L.AU_BUY_WAIT)
         return true
     end
+    if home and frame:IsVisible() then
+        openBuy(item)
+        return true
+    end
     buying = true
     if own then selectOwn() else lib:SetSelected(TAB_ID) end
     buying = false
@@ -1863,6 +1870,63 @@ end
 
 function A.CloseDropdown()
     closeDropdown()
+end
+
+-- Another auction window (Monra UI's) shows the page inside its own frame, at the page's own size scaled to fit.
+function A.CanHost()
+    return A.TabOn() and A.Available()
+end
+
+-- into: the frame to show it in; nil gives it back to the game's auction window. False when it cannot be shown.
+function A.Host(into)
+    if into then
+        if not A.CanHost() then return false end
+        addTab()
+        if not frame then return false end
+        frame:Hide()
+        home = home or { wide = frame:GetWidth(), high = frame:GetHeight() }
+        frame.padHosted = true
+        frame:SetParent(into)
+        frame:ClearAllPoints()
+        frame:SetPoint("CENTER", into, "CENTER")
+        frame:SetSize(home.wide, home.high)
+        frame:SetScale(math.min(into:GetWidth() / home.wide, into:GetHeight() / home.high))
+        frame:SetFrameLevel(into:GetFrameLevel() + 2)
+        if frame.gamepadNav then frame.gamepadNav.Refresh() end
+        frame:Show()
+    elseif home then
+        home = nil
+        frame:Hide()
+        frame.padHosted = nil
+        frame:SetParent(AuctionHouseFrame)
+        frame:SetScale(1)
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT", 6, -28)
+        frame:SetPoint("BOTTOMRIGHT", -6, 30)
+        frame:SetFrameLevel(AuctionHouseFrame:GetFrameLevel() + 10)
+        if frame.gamepadNav then frame.gamepadNav.Refresh() end
+    end
+    return true
+end
+
+-- The buy dialog while it is up: the window around the page keeps the controller on it.
+function A.Popup()
+    local buy = frame and frame.buy
+    return buy and buy:IsShown() and buy or nil
+end
+
+-- True when there was a dialog to answer: closed, unless a purchase is still waiting for its answer.
+function A.ClosePopup()
+    local buy = A.Popup()
+    if not buy then return false end
+    if not buy.Busy() then buy.Close() end
+    return true
+end
+
+local api = _G.QuestTrackerProAPI
+if api then
+    api.CanHostUpgrades, api.HostUpgrades = A.CanHost, A.Host
+    api.UpgradesPopup, api.CloseUpgradesPopup = A.Popup, A.ClosePopup
 end
 
 -- At login every addon is loaded: the price source and the scoring addons can be looked for.

@@ -12,7 +12,8 @@ local QDB, dbError, field, settings = S.QDB, S.dbError, S.field, S.settings
 --   * turn in: pick the finished quest, "Continue", "Complete Quest";
 --   * accept: pick the offered quest, "Accept" (turn-ins first).
 -- Never inside instances, never while Shift is held, never for repeatable quests. Turn in: never for quests that
--- take money, never when the reward needs a choice (the player picks it). Accept: never grey or escort quests.
+-- take money, never when the reward needs a choice (the player picks it). Accept: never grey or escort quests, nor
+-- quests with a reward to choose (the player sees what is offered).
 -- Never at an NPC that asks a question (two or more dialogue lines to answer with).
 -- When Questie automates the same step, the player's choice decides who does it (Conflicts.lua).
 ---------------------------------------------------------------------------
@@ -146,7 +147,7 @@ function C.setupAutoQuests()
         if not allowed("accept") then return end
         local id = GetQuestID()
         if not id or id == 0 then return end
-        if not takeable(id) then
+        if not takeable(id) or GetNumQuestChoices() > 1 then
             stopped = true
             return
         end

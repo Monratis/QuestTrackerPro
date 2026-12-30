@@ -10,6 +10,7 @@ local function check(cond, msg)
 end
 
 local options, picked, handler = {}, {}, nil
+local choices = 0
 local C = {}
 local env = setmetatable({
     C = C, ns = { Conflicts = { Yields = function() return false end }, QuestTrivialRange = function() return 5 end },
@@ -29,6 +30,7 @@ local env = setmetatable({
     },
     AcceptQuest = function() picked[#picked + 1] = "accept" end,
     GetQuestID = function() return 9 end,
+    GetNumQuestChoices = function() return choices end,
 }, { __index = _G })
 assert(load(src:sub(from, to - 1), "autoQuests", "t", env))()
 C.setupAutoQuests()
@@ -46,6 +48,15 @@ fire("GOSSIP_CLOSED")
 options = { { icon = 132060 }, { icon = 132052 }, { icon = 132053 } } -- shop, inn, one talk line
 fire("GOSSIP_SHOW")
 check(picked[1] == 5, "services and a single line do not stop the turn-in")
+
+fire("GOSSIP_CLOSED")
+picked, choices = {}, 2
+fire("QUEST_DETAIL")
+check(#picked == 0, "a quest with a reward to choose is left for the player to accept")
+fire("GOSSIP_CLOSED")
+choices = 1
+fire("QUEST_DETAIL")
+check(picked[1] == "accept", "a single reward is no choice: accepted")
 
 print(("Auto Dialogue Tests finished: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

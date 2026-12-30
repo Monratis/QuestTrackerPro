@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0.256
+
+- Unfinished dungeon quests are not listed outside the dungeon, tracked or not.
+- Auto accept stops at a quest with a reward to choose.
+- The level-up card is smaller, and works better with a controller.
+- Monra UI's auction window can show the upgrades page inside itself.
+- Controller: the on-screen keyboard fills the price and search fields.
+
 ## 1.0.0.255
 
 - An error window that opens by itself waits for the end of a fight and no longer takes the keyboard; it has our own close cross.

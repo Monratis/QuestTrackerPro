@@ -925,6 +925,7 @@ local function build()
     end)
     -- The trainer page's search, where the other pages have the scale.
     local box = CreateFrame("EditBox", nil, frame)
+    box.monraField = true -- the pad keyboard may fill it
     box:SetAutoFocus(false)
     box:SetFontObject(QT.fonts.text)
     box:SetTextInsets(6, 6, 0, 0)

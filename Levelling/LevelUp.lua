@@ -16,10 +16,12 @@ local U = {}
 ns.LevelUp = U
 
 local FACE, WIDTH, PAD = 64, 300, 14
+local SHRINK = 0.7  -- the card is laid out at full size and drawn this much smaller
 local SPELL_ICON, GEAR_ROW = 25, 32
 local SPELLS_SHOWN, GEAR_SHOWN, DUNGEONS_SHOWN = 9, 3, 2
 local STAYS = 20    -- seconds on screen; the mouse on it holds it
-local AFTER = 6     -- seconds it stays once the mouse has left
+local AFTER = 6     -- seconds it stays once the mouse or the controller has left
+local PAD_STAYS = 35 -- on screen with a controller: View has to be held first
 local FADE = 1.5    -- the last seconds it fades
 local LONGEST = 45  -- and never longer than this, whatever rests on it
 local AHEAD_EVERY = 60 -- seconds between two looks whether the next level's upgrades are still at hand
@@ -207,7 +209,7 @@ end
 ---------------------------------------------------------------------------
 local function setFont(fs, extra)
     local file, size, flags = _G[QT.fonts.text]:GetFont()
-    size = math.max(9, math.floor((size or 12) + extra + 0.5))
+    size = math.max(10, math.floor((size or 12) + extra + 1.5))
     fs:SetFont(file or STANDARD_TEXT_FONT, size, flags or "")
     fs:SetShadowOffset(1, -1)
     fs:SetShadowColor(0, 0, 0, 1)
@@ -435,6 +437,7 @@ local function buildLater()
         GameTooltip:Hide()
     end)
     b:Hide()
+    b.padStart = true -- (shown only where the gear would be)
     frame.later = b
 end
 
@@ -466,6 +469,7 @@ local function buildLinks()
         end)
         b.label:SetText(addon[1])
         b:Hide()
+        b.padStart = i == 1
         frame.links[i] = b
     end
 end
@@ -599,9 +603,13 @@ function paint(data)
     for i = used.line + 1, #pool.line do pool.line[i]:Hide() end
     for i = used.row + 1, #pool.row do pool.row[i]:Hide() end
     frame:SetSize(WIDTH, y)
+    -- (with a controller: the best upgrade first, else the first spell; the card itself is a stop only when there is
+    -- nothing else on it, so that B can still close it)
+    if pool.row[1] then pool.row[1].padStart = true end
+    frame.padSkip = used.row > 0 or found ~= nil and (found.pending or found.missing) or false
     -- (a low screen or a large UI scale: the whole panel shrinks to fit)
     local room = (UIParent:GetHeight() or 768) - 90
-    frame:SetScale(math.min(MonraScale and MonraScale.Get() or 1, room / y))
+    frame:SetScale(math.min((MonraScale and MonraScale.Get() or 1) * SHRINK, room / y))
 end
 
 ---------------------------------------------------------------------------
@@ -705,13 +713,16 @@ local function build()
     if frame then return end
     frame = CreateFrame("Frame", "QuestTrackerProLevelUp", UIParent)
     frame:SetFrameStrata("FULLSCREEN_DIALOG") -- (above the toasts, which share the top of the screen)
-    frame:SetPoint("TOP", UIParent, "TOP", 0, -90)
+    frame:SetPoint("TOP", UIParent, "TOP", 0, -90 / SHRINK) -- (offsets are scaled with the frame)
     frame:SetSize(WIDTH, 200)
     frame:SetClampedToScreen(true)
     frame:EnableMouse(true)
     frame:Hide()
     if UISpecialFrames then table.insert(UISpecialFrames, "QuestTrackerProLevelUp") end
-    if ns.PadWindow then ns.PadWindow(frame, { beside = true, withRoot = true, onCancel = close }) end
+    if ns.PadWindow then
+        ns.PadWindow(frame, { beside = true, withRoot = true, onCancel = close, prompts = {
+            { key = "A", label = "Select" }, { key = "X", label = "Ignore spell" }, { key = "B", label = "Close" } } })
+    end
 
     -- (soft to every side: it reaches past the panel, so that the texts stand on its solid middle)
     frame.ground = frame:CreateTexture(nil, "BACKGROUND")
@@ -756,6 +767,12 @@ local function build()
     frame:SetScript("OnUpdate", function(self)
         local now = GetTime()
         if self:IsMouseOver() then closeAt = math.max(closeAt, now + AFTER) end
+        -- (never closes under the controller's hands)
+        local pad = _G.MonraGamepad
+        if pad and pad.HasPad and pad.HasPad(self) then
+            closeAt = math.max(closeAt, now + AFTER)
+            shownAt = math.max(shownAt, now + AFTER - LONGEST)
+        end
         local ends = math.min(closeAt, shownAt + LONGEST)
         if now >= ends then
             self:Hide()
@@ -825,7 +842,9 @@ local function show(data)
     watch()
     last = data
     shownAt = GetTime()
-    closeAt = shownAt + STAYS
+    local pad = _G.MonraGamepad
+    local withPad = pad and pad.IsGamepadStyle and pad.IsGamepadStyle()
+    closeAt = shownAt + (withPad and PAD_STAYS or STAYS)
     frame:RegisterEvent("PLAYER_REGEN_DISABLED")
     frame:RegisterEvent("UNIT_PORTRAIT_UPDATE")
     frame:SetAlpha(1)
@@ -850,6 +869,13 @@ end
 function U.Preview()
     local level = plain(UnitLevel("player")) or 10
     show(last or { level = level, from = level - 1, talents = 1 })
+    -- (asked for by the player: the controller drives it at once; a frame later, when the navigation is attached)
+    local pad = _G.MonraGamepad
+    if pad and pad.GivePad and pad.IsGamepadStyle and pad.IsGamepadStyle() and C_Timer then
+        C_Timer.After(0.1, function()
+            if frame:IsShown() then pad.GivePad(frame) end
+        end)
+    end
 end
 
 ---------------------------------------------------------------------------

@@ -203,7 +203,7 @@ function ns.PadWindow(frame, opts)
         opts.auto = true
         if frame.CloseButton then frame.CloseButton.padSkip = true end
         if pad.CreatePromptBar then
-            local prompts = { { key = "A", label = "Select" }, { key = "X", label = "Right-click" },
+            local prompts = opts.prompts or { { key = "A", label = "Select" }, { key = "X", label = "Right-click" },
                 { key = "LT/RT", label = "Scroll" }, { key = "B", label = opts.beside and "Back" or "Close" } }
             if opts.onTab then table.insert(prompts, 3, { key = "LB/RB", label = "Tab" }) end
             opts.promptBar = pad.CreatePromptBar(frame, prompts, { height = 24, below = true })

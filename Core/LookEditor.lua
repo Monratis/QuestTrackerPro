@@ -911,6 +911,7 @@ function T.BuildOptions(pg, y, pageW, onApply, textSizeHere)
     local nameLbl = UI.Text(pg, L.LOOK_NAME, UI.dim)
     nameLbl:SetPoint("TOPLEFT", 12, second - 6)
     local name = CreateFrame("EditBox", nil, pg)
+    name.monraField = true -- the pad keyboard may fill it
     name:SetSize(210, 22)
     name:SetPoint("TOPLEFT", 66, second)
     UI.Box(name, UI.sunken, UI.line)

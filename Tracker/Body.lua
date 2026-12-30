@@ -10,6 +10,7 @@ local addLogQuest, addSection, areaName, buildIndex, buyText, buysHere = S.addLo
 local canon, dbError, difficultyRGB, dungeonChecklist, dungeonReminders, field = S.canon, S.dbError, S.difficultyRGB, S.dungeonChecklist, S.dungeonReminders, S.field
 local finisherAreas, here, isTracked, journalItem, journalText, lines = S.finisherAreas, S.here, S.isTracked, S.journalItem, S.journalText, S.lines
 local logQuestHere, names, playerPos, questItem, questZone, readHere = S.logQuestHere, S.names, S.playerPos, S.questItem, S.questZone, S.readHere
+local objectiveAreas = S.objectiveAreas
 local readLog, setBlizzardMuted, settings, shopReminders, syncItems, toast = S.readLog, S.setBlizzardMuted, S.settings, S.shopReminders, S.syncItems, S.toast
 local tooHard, updateScrollBar, wants = S.tooHard, S.updateScrollBar, S.wants
 local showAlert = S.showAlert
@@ -57,6 +58,20 @@ function C.routeQuests(all)
         if not (z and S.zone.dungeons[z]) and (not off[e.id] or e.id == wanted) then list[#list + 1] = e end
     end
     return list
+end
+
+-- Unfinished and done only in a dungeon: not listed outside, tracked or not. A finished one stays (its turn-in),
+-- and so does one with something to do in this zone; a quest leading to a dungeon quest is not one.
+function C.awayInDungeon(e)
+    if e.complete then return false end
+    local areas = objectiveAreas(e.id)
+    if here.area and areas[here.area] then return false end
+    local function dungeon(a) return a and S.zone.dungeons[a] and not (C.BATTLEGROUNDS or {})[a] and true or false end
+    if dungeon(questZone(e.id)) then return true end
+    for a in pairs(areas) do
+        if not dungeon(a) then return false end
+    end
+    return next(areas) ~= nil
 end
 
 local function drawBody()
@@ -151,9 +166,13 @@ local function drawBody()
     end
     local picked = C.picked and C.picked()
     for _, e in ipairs(all) do
+        -- (the one picked on the map and a timed one are still shown)
+        e.away = not here.dungeon and e.id ~= picked and not C.hasTimer(e.id) and C.awayInDungeon(e) or false
         -- (a finished quest a member still works on here counts as of this place; the one picked on the map is
         -- listed wherever it is)
-        if e.id == picked or logQuestHere(e) or (e.together and e.together.helps and here.area and questZone(e.id) == here.area) then
+        if e.away then
+            if not s.collapsed and e.buys then others[#others + 1] = e end
+        elseif e.id == picked or logQuestHere(e) or (e.together and e.together.helps and here.area and questZone(e.id) == here.area) then
             mine[#mine + 1] = e
         elseif not s.collapsed then
             if isTracked(e) or C.hasTimer(e.id) then
@@ -232,7 +251,7 @@ local function drawBody()
         local moved = {}
         for _, e in ipairs(mine) do moved[e] = true end
         for _, e in ipairs(all) do
-            if not moved[e] then
+            if not moved[e] and not e.away then
                 local d = C.questDistance(e.id, e.complete and "turnin" or "objective", pos)
                 if e.id == doing or (d and d <= C.NEAR_TOP) then
                     moved[e] = true
@@ -513,7 +532,7 @@ local function drawBody()
     if not (s.sectionHidden or {}).important then
         local pinned = {}
         for _, e in ipairs(all) do
-            if not pinned[e.id] and not C.isWeekly(e.id, e.info.title) and C.isImportant(e.id) then
+            if not pinned[e.id] and not e.away and not C.isWeekly(e.id, e.info.title) and C.isImportant(e.id) then
                 pinned[e.id] = true
                 e.later = false
                 e.timed = C.hasTimer(e.id)
