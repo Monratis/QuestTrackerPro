@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0.259
+
+- Tightened vertical spacing between consecutive collapsed section headers in plain themes.
+
 ## 1.0.0.258
 
 - World map panel API for Monra UI (`Tracker/PanelAPI.lua`) and improved map focus/selection syncing (`Tracker/API.lua`, `MapLayer.lua`, `MapList.lua`, `QuestAreas.lua`, `GoThere.lua`, `Sections.lua`).

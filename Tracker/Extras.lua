@@ -101,7 +101,7 @@ end
 -- A section of entries { title, extra, { { text, finished, failed }, ... } }.
 local function section(y, key, label, entries)
     if #entries == 0 then return y end
-    if y > 0 then y = y + (C.lay.sectionGap or 4) end
+    if y > 0 then y = y + (C.sectionGap and C.sectionGap(y) or C.lay.sectionGap or 4) end
     local closed
     y, closed = addSection(y, key, label or key, #entries)
     if closed then return y end

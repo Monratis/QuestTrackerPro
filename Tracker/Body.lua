@@ -915,7 +915,7 @@ local function drawBody()
             end
         end
         for i, g in ipairs(groups) do
-            if i > 1 then y = y + (C.lay.sectionGap or 4) end
+            if i > 1 then y = y + C.sectionGap(y) end
             y, closed = addSection(y, g.key, g.label, #g.list + #g.avail)
             if closed then
                 offerItems(g.list)
@@ -981,7 +981,7 @@ local function drawBody()
         elseif R[key] then
             local start = y
             -- (the game's header art reaches below the title bar and above a section's label: room for both)
-            if y > 0 then y = y + (C.lay.sectionGap or 4) elseif C.sectionArt or C.cardAll then y = 7 end
+            if y > 0 then y = y + C.sectionGap(y) elseif C.sectionArt or C.cardAll then y = 7 end
             if not R[key]() then y = start end
             if C.perfOn then C.perfMark(key) end
         end

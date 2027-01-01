@@ -1239,14 +1239,27 @@ function C.setLootGlow(questMap)
 end
 end
 
+-- Space before the next section header: consecutive collapsed plain headers stay tight.
+function C.sectionGap(y)
+    if C.lastClosedY == y then
+        if C.sectionArt or C.sectionPlate or C.sectionBrush or C.painted then
+            return C.lay.sectionGap or 4
+        end
+        return 0
+    end
+    return C.lay.sectionGap or 4
+end
+
 -- A section header: arrow (down open, right closed), label, count at the right, a divider.
 local function addSection(y, key, label, count)
+    C.lastClosedY = nil
     if C.painted then y = y + 6 end -- (its stroke stands clear of the block above)
     local closed = settings().closed[key]
     if C.renderedSections then C.renderedSections[#C.renderedSections + 1] = key end
     local name = (label:gsub("%s*%(%%d%)", "")):upper()
     local l
     local sec = C.section
+    local plainClosed = closed and not (C.sectionArt or C.sectionPlate or C.sectionBrush or C.painted)
     if sec and sec.style == "flush" then
         -- The theme's own header: its icon (dim when folded), the title flush left, the count in brackets or at the right.
         local title = (label:gsub("%s*%(%%d%)", ""))
@@ -1265,13 +1278,17 @@ local function addSection(y, key, label, count)
             markW = (C.cardAll and not sec.icon) and 6 or nil, rightPad = C.sectionPlate and 6 or nil,
             center = sec.align == "center" })
         l.section = key
-        return y + (C.lay.headGap or 1), closed
+        local outY = y + (plainClosed and 0 or (C.lay.headGap or 1))
+        if closed then C.lastClosedY = outY end
+        return outY, closed
     end
     y, l = addLine(y, 0, name, FONT_TEXT, C.accent, {
         icon = C.arrow, iconSize = 12, iconColor = C.accent, rotate = closed and 0 or -math.pi / 2,
         right = tostring(count), rule = true, center = true })
     l.section = key
-    return y + 1, closed
+    local outY = y + (plainClosed and 0 or 1)
+    if closed then C.lastClosedY = outY end
+    return outY, closed
 end
 
 -- For the Tracker/ files after this one.

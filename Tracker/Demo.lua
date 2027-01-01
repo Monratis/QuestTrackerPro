@@ -34,7 +34,7 @@ local function renderDemo(s, fold)
     local y, closed, l = C.sectionArt and 7 or 0, nil, nil
     local function section(key, label, count)
         y = C.cardEnd(y)
-        if y > (C.sectionArt and 7 or 0) then y = y + (C.lay.sectionGap or 4) end
+        if y > (C.sectionArt and 7 or 0) then y = y + C.sectionGap(y) end
         y, closed = addSection(y, "demo:" .. key, label, count)
         return not closed
     end
