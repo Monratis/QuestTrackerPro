@@ -633,6 +633,29 @@ ns.QT_Refresh()
 flushDue(1)
 checkEq(ns.InitDB().quests.closed.weekly, nil, "After the reset the weekly section opens again")
 
+-- 6c. A weekly completed in the log but not turned in, gone after the reset, does not mark the new week done.
+do
+    local oldIsComplete = _G.C_QuestLog.IsComplete
+    local base = state.serverTime
+    state.weeklyReset = 3600
+    state.inLog, state.done = true, false
+    _G.C_QuestLog.IsComplete = function(id) return id == 96088 end
+    ns.QT_Refresh()
+    flushDue(1)
+    state.inLog = false
+    state.serverTime = base + 3601
+    state.weeklyReset = 604800 - 3601
+    _G.C_QuestLog.IsComplete = function() return false end
+    ns.QT_Refresh()
+    flushDue(1)
+    checkEq(ns.InitDB().quests.weeklyDoneUntil, nil, "A completed weekly gone after the reset is not marked done this week")
+    hdr = findWeeklyHeader()
+    check(hdr ~= nil, "Weekly is offered again after a stale completion disappears")
+    checkEq(hdr and hdr.right:GetText(), "6d", "Available weekly after the reset shows this week's countdown")
+    _G.C_QuestLog.IsComplete = oldIsComplete
+    state.serverTime = base
+end
+
 -- 7. Duplicate NPC & 9999 level deduplication
 local targets = QT.lookTargets(96088)
 checkEq(#targets, 3, "Titan Relics lookTargets deduplicates Shade of Eranikus to 3 total bosses")

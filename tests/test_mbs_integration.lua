@@ -215,6 +215,10 @@ local state = {
     progressTitle = "",
     progressCompletable = false,
     progressRequired = {},
+    merchant = {},
+    bought = {},
+    itemExtra = {},
+    npcs = {},
 }
 
 local function findAlertFrame()
@@ -239,6 +243,10 @@ local function setupAddon(preDB)
     state.progressTitle = ""
     state.progressCompletable = false
     state.progressRequired = {}
+    state.merchant = {}
+    state.bought = {}
+    state.itemExtra = {}
+    state.npcs = {}
 
     _G.QuestTrackerProDB = preDB
     _G.QuestTrackerProAPI = nil
@@ -423,7 +431,20 @@ local function setupAddon(preDB)
     _G.GetRepairAllCost = function() return state.repairCost, state.repairCost > 0 end
     _G.GetMoney = function() return 1000000 end
     _G.RepairAllItems = function() state.repairs = state.repairs + 1; state.repairCost = 0 end
-    _G.GetMerchantNumItems = function() return 0 end
+    _G.GetMerchantNumItems = function() return #state.merchant end
+    _G.GetMerchantItemID = function(index)
+        local item = state.merchant[index]
+        return item and item.id
+    end
+    _G.GetMerchantItemInfo = function(index)
+        local item = state.merchant[index]
+        if not item then return nil end
+        return item.name or "", 134400, item.price or 10, 1, -1, true, false, nil
+    end
+    _G.GetMerchantItemMaxStack = function() return 0 end
+    _G.BuyMerchantItem = function(index, count)
+        state.bought[#state.bought + 1] = { index = index, count = count or 1 }
+    end
     _G.Minimap = makeFrame("Frame", "Minimap")
     _G.GameTooltip = makeFrame("GameTooltip", "GameTooltip")
     _G.WorldMapFrame = makeFrame("Frame", "WorldMapFrame")
@@ -451,10 +472,17 @@ local function setupAddon(preDB)
             end,
             GetAllIds = function() return { 2935, 7820 } end,
         },
-        Npc = { Get = function() return nil end },
+        Npc = {
+            Get = function(id, key)
+                local npc = state.npcs[id]
+                if npc and key then return npc[key] end
+            end,
+        },
         Object = { Get = function() return nil end },
         Item = {
             Get = function(id, key)
+                local extra = state.itemExtra[id]
+                if extra and key and extra[key] ~= nil then return extra[key] end
                 if id == 4589 and key == "name" then return "Long Elegant Feather" end
                 if id == 4306 and key == "name" then return "Silk Cloth" end
             end,
@@ -852,6 +880,36 @@ fireEvent("QUEST_LOG_UPDATE")
 _G.print = realPrint
 check(#printed == 0, "Perf: switched off, nothing is measured or printed")
 _G.debugprofilestop = nil
+
+-- Auto-buy matches an item objective by its whole name, never by a substring ("Linen Cloth" is not
+-- "Bolt of Linen Cloth"); both counter layouts ("Linen Cloth: 0/10", "0/10 Linen Cloth") count as the item.
+local function autoBuyCount(objectives)
+    local nsShop = setupAddon({ setupDone = true })
+    nsShop.InitDB().quests.shopAutoBuy = true
+    nsShop.InitDB().quests.autoSellJunk = false
+    nsShop.InitDB().quests.autoRepair = false
+    state.items[4306] = { name = "Linen Cloth", quality = 1, price = 10 }
+    state.itemExtra[4306] = { vendors = { 70001 } }
+    state.npcs[70001] = { name = "Cloth Vendor", spawns = { [1638] = { { 41, 62 } } } }
+    state.merchant = { { id = 4306, price = 10 } }
+    state.questLog = { { questID = 7820, title = "A Donation of Silk", isHeader = false } }
+    state.questObjectives[7820] = objectives
+    fireEvent("ZONE_CHANGED_NEW_AREA")
+    visitVendor()
+    local count = 0
+    for _, b in ipairs(state.bought) do count = count + b.count end
+    return count
+end
+
+check(autoBuyCount({ { text = "Bolt of Linen Cloth: 0/10", finished = false, numFulfilled = 0, numRequired = 10 } }) == 0,
+    "Auto-buy: a longer item name containing ours is not bought")
+check(autoBuyCount({ { text = "Bolt of Linen Cloth: 0/10", finished = false, numFulfilled = 0, numRequired = 10 },
+    { text = "Linen Cloth: 0/10", finished = false, numFulfilled = 0, numRequired = 10 } }) == 10,
+    "Auto-buy: the exact objective is bought, not the longer one first")
+check(autoBuyCount({ { text = "Linen Cloth: 0/10", finished = false, numFulfilled = 0, numRequired = 10 } }) == 10,
+    "Auto-buy: counter after the name (Name: 0/10) buys what is missing")
+check(autoBuyCount({ { text = "0/10 Linen Cloth", finished = false, numFulfilled = 0, numRequired = 10 } }) == 10,
+    "Auto-buy: counter before the name (0/10 Name) buys what is missing")
 
 print(("MBS Integration Tests finished: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

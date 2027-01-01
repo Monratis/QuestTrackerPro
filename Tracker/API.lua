@@ -513,7 +513,12 @@ function C.setupWWTBridge()
 
     local function pointToQuest(questID)
         if dbError or type(questID) ~= "number" then return false end
+        C.mapFocus = questID
         if onQuest(questID) then
+            if C_QuestLog.SetSelectedQuest then pcall(C_QuestLog.SetSelectedQuest, questID) end
+            if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then
+                pcall(C_SuperTrack.SetSuperTrackedQuestID, questID)
+            end
             local complete = C_QuestLog.IsComplete and C_QuestLog.IsComplete(questID)
             local title = (C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID))
                 or field(QDB.Quest, questID, "name") or ("#" .. questID)
@@ -521,12 +526,14 @@ function C.setupWWTBridge()
             if complete or not (entry and journalWaypoint(entry.q.objectiveMap, title)) then
                 C.goThere(questID, complete and "turnin" or "objective", title)
             end
+            if C.redrawMapAreas then C.redrawMapAreas() end
             return true
         end
         local title = field(QDB.Quest, questID, "name") or ("#" .. questID)
         if not journalWaypoint(journalStartPoint(questID), title) then
             C.goThere(questID, "giver", title)
         end
+        if C.redrawMapAreas then C.redrawMapAreas() end
         return true
     end
 

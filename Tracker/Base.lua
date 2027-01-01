@@ -785,6 +785,9 @@ end
 -- from QuestieDB; the quest's areas are the red circles there (setupMapAreas).
 local function showInLog(questID)
     if C_QuestLog.SetSelectedQuest then C_QuestLog.SetSelectedQuest(questID) end
+    if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID and onQuest(questID) then
+        pcall(C_SuperTrack.SetSuperTrackedQuestID, questID)
+    end
     local p = C.nextStep and C.nextStep(questID)
     local mapID = p and p.map
     if not mapID or mapID == 0 then mapID = GetQuestUiMapID and GetQuestUiMapID(questID) end

@@ -89,8 +89,8 @@ local function setupWorldMap(layer)
 
     -- The part of the canvas the map's window shows (0..1 of the canvas), a little past its edges.
     -- When in doubt the whole canvas: a mark too many is drawn off-screen, never one too few on it.
-    local function inView(canvas, w, h, api)
-        local sc = map.ScrollContainer
+    local function inView(canvas, w, h, api, view)
+        local sc = view and (canvas.GetParent and canvas:GetParent()) or map.ScrollContainer
         -- Blizzard's map zoomed out shows the whole canvas (its window's place may not be laid out yet).
         if not api and sc and sc.IsZoomedOut and sc:IsZoomedOut() then return -0.05, -0.05, 1.05, 1.05 end
         local cl, ct = canvas:GetLeft(), canvas:GetTop()
@@ -98,6 +98,7 @@ local function setupWorldMap(layer)
         if sc then l, r, t, b = sc:GetLeft(), sc:GetRight(), sc:GetTop(), sc:GetBottom() end
         if not (cl and ct and l and r and t and b) or r - l < 1 or t - b < 1 then return -0.05, -0.05, 1.05, 1.05 end
         local cs, ss = canvas:GetEffectiveScale(), sc:GetEffectiveScale()
+        if not (cs and cs > 0 and ss and ss > 0) then return -0.05, -0.05, 1.05, 1.05 end
         local mx, my = 0.02, 0.02
         local x0, y0 = (l * ss / cs - cl) / w - mx, (ct - t * ss / cs) / h - my
         local x1, y1 = (r * ss / cs - cl) / w + mx, (ct - b * ss / cs) / h + my
@@ -135,6 +136,7 @@ local function setupWorldMap(layer)
 
     local queue
     local retries = 0
+    local openMapRetries = 0
 
     -- What the shown marks were drawn for: the same again (the settling redraws after the map opens, an event
     -- that changed nothing, the map opened again as it was) keeps them as they are.
@@ -169,15 +171,20 @@ local function setupWorldMap(layer)
         drawnUi = ui
         -- (over Blizzard's map art; the controller view has none of it, and its cursor is just over its own)
         local level = view and canvas:GetFrameLevel() + 2 or ns.MapGround(map) + 2
+        local hasArtTop = not (api and api.ArtTopLevel)
         if api and api.ArtTopLevel then
             local ok, top = pcall(api.ArtTopLevel)
-            if ok and type(top) == "number" then level = math.max(level, top + 1) end
+            if ok and type(top) == "number" then
+                level = math.max(level, top + 1)
+                hasArtTop = true
+            end
         end
         level = level + (layer.above or 4) -- over the red quest areas
-        local x0, y0, x1, y1 = inView(canvas, w, h, api)
+        local x0, y0, x1, y1 = inView(canvas, w, h, api, view)
+        local kind = view and "p" or (api and "s" or "b")
         local key = table.concat({ mapID, generation, ("%.1f:%.1f:%.3f"):format(w, h, size),
-            ("%.3f:%.3f:%.3f:%.3f"):format(x0, y0, x1, y1), api and "s" or "", level,
-            InCombatLockdown() and "c" or "", tostring(byMap), view and "p" or "" }, "|")
+            ("%.3f:%.3f:%.3f:%.3f"):format(x0, y0, x1, y1), kind, level,
+            InCombatLockdown() and "c" or "", tostring(byMap), hasArtTop and "t" or "" }, "|")
         if key == drawnKey then return end
         drawnKey = key
         for i = 1, used do pool[i]:Hide() end
@@ -190,7 +197,8 @@ local function setupWorldMap(layer)
         local function put(p, x, y)
             -- (p.plain: a place OpenMap's own map marks itself, so ours stays off it)
             if api and p.plain then return end
-            if used >= MAX_MAP or x < x0 or x > x1 or y < y0 or y > y1 then return end
+            -- (solo marks - turn-in "?" - are never dropped behind objective dots hitting MAX_MAP)
+            if (not p.solo and used >= MAX_MAP) or x < x0 or x > x1 or y < y0 or y > y1 then return end
             local px, py = x * w, y * h
             -- (a solo mark - a turn-in among objective dots - never joins a dot, nor takes one in)
             if grid and not p.solo then
@@ -230,9 +238,9 @@ local function setupWorldMap(layer)
             f:SetSize(size, size)
             f.ui = ui
             setMark(f, p)
-            -- (a frame level on the map cannot change in combat; p.raise: over the layer's other marks)
+            -- (a frame level on the map cannot change in combat; p.raise / solo: over the layer's other marks)
             -- (the controller view's canvas is OpenMap's own frame, not Blizzard's map)
-            if view or not InCombatLockdown() then f:SetFrameLevel(level + (p.raise or 0)) end
+            if view or not InCombatLockdown() then f:SetFrameLevel(level + (p.raise or (p.solo and 2 or 0))) end
             f:Show()
             if grid and not p.solo then
                 local k = math.floor(px / gap) .. ":" .. math.floor(py / gap)
@@ -244,12 +252,15 @@ local function setupWorldMap(layer)
                 cell[#cell + 1] = { px = px, py = py, f = f, p = p }
             end
         end
+        local missingArt = not hasArtTop
+        local missingZones = false
         if api then
             -- Where a zone lies on the stitched map does not change while its view moves: worked out once per
-            -- shown map and set of givers, not on every step of a drag.
-            if not (corners and corners.map == mapID and corners.gen == generation) then
-                corners = { map = mapID, gen = generation, zones = {} }
+            -- shown map, view kind and set of givers, not on every step of a drag.
+            if not (corners and corners.map == mapID and corners.gen == generation and corners.kind == kind) then
+                corners = { map = mapID, gen = generation, kind = kind, zones = {} }
             end
+            local deferred = {}
             for from, list in pairs(byMap) do
                 local z = corners.zones[from]
                 if z == nil then
@@ -259,23 +270,47 @@ local function setupWorldMap(layer)
                     if ax and bx then
                         z = { ax, ay, bx, by }
                         corners.zones[from] = z
+                    else
+                        missingZones = true
                     end
                 end
-                -- The zone's corners on the view: out of sight, or too small to read, it has none.
-                if z and math.abs(z[3] - z[1]) * w / ui >= MIN_ZONE
-                    and math.max(z[1], z[3]) >= x0 and math.min(z[1], z[3]) <= x1
+                -- The zone's corners on the view: out of sight, it has none. Regular marks wait until the zone
+                -- is big enough to read (MIN_ZONE); solo marks (turn-in "?") always show in view (e.g. cities).
+                if z and math.max(z[1], z[3]) >= x0 and math.min(z[1], z[3]) <= x1
                     and math.max(z[2], z[4]) >= y0 and math.min(z[2], z[4]) <= y1 then
+                    local bigEnough = math.abs(z[3] - z[1]) * w / ui >= MIN_ZONE
                     for _, p in ipairs(list) do
-                        if p.shownOn ~= corners then
-                            p.sx, p.sy = toShown(api, from, mapID, p.x / 100, p.y / 100)
-                            p.shownOn = p.sx and corners or nil
+                        if p.solo or bigEnough then
+                            if p.shownOn ~= corners then
+                                p.sx, p.sy = toShown(api, from, mapID, p.x / 100, p.y / 100)
+                                p.shownOn = p.sx and corners or nil
+                            end
+                            if p.sx then
+                                if p.solo then put(p, p.sx, p.sy)
+                                else deferred[#deferred + 1] = p end
+                            end
                         end
-                        if p.sx then put(p, p.sx, p.sy) end
                     end
                 end
             end
+            for _, p in ipairs(deferred) do put(p, p.sx, p.sy) end
         else
-            for _, p in ipairs(byMap[mapID] or {}) do put(p, p.x / 100, p.y / 100) end
+            local deferred = {}
+            for _, p in ipairs(byMap[mapID] or {}) do
+                if p.solo then put(p, p.x / 100, p.y / 100)
+                else deferred[#deferred + 1] = p end
+            end
+            for _, p in ipairs(deferred) do put(p, p.x / 100, p.y / 100) end
+        end
+        -- OpenMap may still be building its stitched art / zone rects on first open: retry shortly.
+        if missingArt or missingZones then
+            if openMapRetries < 40 then
+                openMapRetries = openMapRetries + 1
+                drawnKey = nil
+                queue(0.15)
+            end
+        else
+            openMapRetries = 0
         end
     end
 
@@ -295,6 +330,7 @@ local function setupWorldMap(layer)
     end
     local function now()
         retries = 0
+        openMapRetries = 0
         safeDraw()
         settleToken = settleToken + 1
         local token = settleToken
@@ -345,9 +381,19 @@ local function setupWorldMap(layer)
         local owner = {}
         pcall(api.RegisterCallback, owner, "OpenMap_StitchedChanged", function()
             corners = nil
+            drawnKey = nil
+            retries = 0
+            openMapRetries = 0
             queue()
         end)
         pcall(api.RegisterCallback, owner, "OpenMap_ViewChanged", function() queue() end)
+        pcall(api.RegisterCallback, owner, "OpenMap_Showing", function()
+            corners = nil
+            drawnKey = nil
+            retries = 0
+            openMapRetries = 0
+            queue()
+        end)
     end
     -- A switch in OpenMap's menu (and on its map, when starred there).
     if layer.menu and api and api.RegisterMenuToggle then

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0.258
+
+- World map panel API for Monra UI (`Tracker/PanelAPI.lua`) and improved map focus/selection syncing (`Tracker/API.lua`, `MapLayer.lua`, `MapList.lua`, `QuestAreas.lua`, `GoThere.lua`, `Sections.lua`).
+- EasyTank sharing: validates that addon messages come from a group/guild channel or a whisper from a group/guild member.
+- Auction search: base items without a suffix only match auctions without an item suffix.
+- Updated CurseForge links for QuestieDB and Monra - Libraries.
+
 ## 1.0.0.257
 
 - Upgrades search: your own scan no longer hides what it did not see; Monra Libraries' prices fill the gaps, and of

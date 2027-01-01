@@ -133,14 +133,14 @@ function C.setupMapAreas()
             local lastNx, lastNy
             local function follow(self)
                 if hover ~= self then return end
-                local nx, ny = map:GetNormalizedCursorPosition()
+                local nx, ny = cursorOnCanvas()
                 if nx == lastNx and ny == lastNy then return end
                 lastNx, lastNy = nx, ny
                 tipUnderCursor(self)
             end
             f:SetScript("OnEnter", function(self)
                 hover = self
-                lastNx, lastNy = map:GetNormalizedCursorPosition()
+                lastNx, lastNy = cursorOnCanvas()
                 tipUnderCursor(self)
                 self:SetScript("OnUpdate", follow)
             end)
@@ -301,8 +301,41 @@ function C.setupMapAreas()
         drawnKey = nil
     end
 
-    -- The quest's state: its areas change only with it (objectives done, complete).
+    -- The quest whose areas are shown on the map: explicitly focused first, then the quest open in the map's
+    -- details pane, then the player's picked / super-tracked quest.
+    local function activeFocus()
+        if C.mapFocus and C.mapFocus > 0 then return C.mapFocus, true end
+        local qm = _G.QuestMapFrame
+        local df = qm and qm.DetailsFrame
+        if df and df.IsShown and df:IsShown() then
+            local dq = df.questID
+            if not (issecretvalue and issecretvalue(dq)) and type(dq) == "number" and dq > 0 then
+                return dq, true
+            end
+        end
+        if C.picked then
+            local pq = C.picked()
+            if type(pq) == "number" and pq > 0 and S.onQuest and S.onQuest(pq) then return pq, false end
+        end
+        local ST = C_SuperTrack
+        if ST and ST.GetSuperTrackedQuestID then
+            local sq = ST.GetSuperTrackedQuestID()
+            if not (issecretvalue and issecretvalue(sq)) and type(sq) == "number" and sq > 0
+                and S.onQuest and S.onQuest(sq) then
+                return sq, false
+            end
+        end
+        return nil, false
+    end
+    C.getMapFocus = function()
+        local id = activeFocus()
+        return id
+    end
+
+    -- The quest's state: its areas change only with it (in log or giver, objectives done, complete).
     local function questState(id)
+        local inLog = S.onQuest and S.onQuest(id)
+        if not inLog then return id .. ":g" end
         local s = { id, C_QuestLog.IsComplete(id) and "c" or "" }
         for _, obj in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
             s[#s + 1] = obj.finished and "1" or "0"
@@ -346,7 +379,7 @@ function C.setupMapAreas()
 
     local function draw()
         pending = nil
-        local focus = C.mapFocus
+        local focus, explicit = activeFocus()
         if dbError or not focus or not settings().mapAreas or not map:IsShown() then
             clear()
             return
@@ -370,6 +403,9 @@ function C.setupMapAreas()
         for i = 1, C_QuestLog.GetNumQuestLogEntries() do
             local info = C_QuestLog.GetInfo(i)
             if info and not info.isHeader and info.questID == focus then title = info.title or ("#" .. focus) end
+        end
+        if not title and explicit and S.field and S.QDB then
+            title = S.field(S.QDB.Quest, focus, "name") or ("#" .. focus)
         end
         if not title then
             clear()
@@ -489,10 +525,25 @@ function C.setupMapAreas()
     end
     local ev = CreateFrame("Frame")
     ev:RegisterEvent("QUEST_LOG_UPDATE")
+    ev:RegisterEvent("SUPER_TRACKING_CHANGED")
     -- (drawn in combat at the map's default level: set right once it ends)
     ev:RegisterEvent("PLAYER_REGEN_ENABLED")
     ev:SetScript("OnEvent", perfed("quest area events", function()
         if map:IsShown() then queue() end
     end))
+    -- Global Blizzard function hooks (taint-safe): selecting or closing a quest on the map redraws its areas.
+    if hooksecurefunc then
+        if type(_G.QuestMapFrame_ShowQuestDetails) == "function" then
+            hooksecurefunc("QuestMapFrame_ShowQuestDetails", function()
+                C.mapFocus = nil
+                if map:IsShown() then C.redrawMapAreas() end
+            end)
+        end
+        if type(_G.QuestMapFrame_CloseQuestDetails) == "function" then
+            hooksecurefunc("QuestMapFrame_CloseQuestDetails", function()
+                if map:IsShown() then queue() end
+            end)
+        end
+    end
 end
 

@@ -34,6 +34,48 @@ local function isMe(sender)
     return UnitIsUnit and UnitIsUnit(name, "player") or name == UnitName("player")
 end
 
+-- A sender name as given and without its "-Realm" suffix (the group and guild APIs differ).
+local function nameForms(sender)
+    local name = Ambiguate and Ambiguate(sender, "none") or sender
+    if name == sender then return { sender } end
+    return { sender, name }
+end
+
+local function inGroup(sender)
+    for _, name in ipairs(nameForms(sender)) do
+        if (UnitInParty and UnitInParty(name)) or (UnitInRaid and UnitInRaid(name)) then return true end
+    end
+    return false
+end
+
+local function inGuild(sender)
+    local forms = nameForms(sender)
+    for _, name in ipairs(forms) do
+        if UnitIsInMyGuild and UnitIsInMyGuild(name) then return true end
+    end
+    -- (a guild member far away: the roster knows them)
+    if not (GetNumGuildMembers and GetGuildRosterInfo) then return false end
+    for i = 1, GetNumGuildMembers() or 0 do
+        local member = GetGuildRosterInfo(i)
+        if member and not (issecretvalue and issecretvalue(member)) then
+            local short = Ambiguate and Ambiguate(member, "none") or member
+            for _, name in ipairs(forms) do
+                if name == member or name == short then return true end
+            end
+        end
+    end
+    return false
+end
+
+local GROUP_CHANNELS = { PARTY = true, RAID = true, INSTANCE_CHAT = true, GUILD = true }
+
+-- Only channels that already imply membership, or a whisper from someone in our group or guild (the guild digest
+-- flow answers by whisper).
+local function trusted(channel, sender)
+    if GROUP_CHANNELS[channel] then return true end
+    return channel == "WHISPER" and sender and (inGroup(sender) or inGuild(sender))
+end
+
 local function groupChannel()
     if not IsInGroup() then return nil end
     if IsInGroup(LE_PARTY_CATEGORY_INSTANCE) and not IsInGroup(LE_PARTY_CATEGORY_HOME) then return "INSTANCE_CHAT" end
@@ -287,6 +329,7 @@ events:SetScript("OnEvent", function(_, event, prefix, text, channel, sender)
     if event == "CHAT_MSG_ADDON" then
         if issecretvalue and (issecretvalue(text) or issecretvalue(sender)) then return end
         if prefix ~= PREFIX or type(text) ~= "string" or not enabled() or isMe(sender) then return end
+        if not trusted(channel, sender) then return end
         if text:sub(1, #SPOTS_TAG) == SPOTS_TAG then
             onSpots(text, sender)
         elseif text:sub(1, #DIGEST_TAG) == DIGEST_TAG and (channel == "GUILD" or channel == "WHISPER") then

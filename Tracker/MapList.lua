@@ -86,13 +86,18 @@ local function tag(row)
     end
     fs:SetText(text)
     fs:SetTextColor(color[1], color[2], color[3])
+    local function num(v)
+        if issecretvalue and issecretvalue(v) then return nil end
+        return type(v) == "number" and v or nil
+    end
     local edge
     for _, part in ipairs({ row.Checkbox, row.TagText, row.TagTexture, row.StorylineTexture }) do
-        local left = part and part:IsShown() and part:GetLeft()
+        local left = part and part:IsShown() and num(part:GetLeft())
         if left and (not edge or left < edge) then edge = left end
     end
-    local start, right = row.Text:GetLeft(), row:GetRight()
-    if not (edge and start and right) or edge - (start + row.Text:GetStringWidth()) < fs:GetStringWidth() + 8 then
+    local start, right = num(row.Text:GetLeft()), num(row:GetRight())
+    local tw, fw = num(row.Text:GetStringWidth()), num(fs:GetStringWidth())
+    if not (edge and start and right and tw and fw) or edge - (start + tw) < fw + 8 then
         fs:Hide()
         return
     end

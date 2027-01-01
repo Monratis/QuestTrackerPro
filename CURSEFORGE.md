@@ -44,7 +44,7 @@ Several themes are built in, and the theme editor lets you change any part of on
 
 **`/qb`** settings · **`/qb toggle`** tracker on/off · **`/dm`** dungeon map
 
-**Requires** QuestieDB and Monra - Libraries. **Works with** Monra UI, Monra - Who Won That, Pawn, GearQuest, Auctionator.
+**Requires** [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) and [Monra - Libraries](https://www.curseforge.com/wow/addons/monralib) (the CurseForge app installs both for you). **Works with** Monra UI, Monra - Who Won That, Pawn, GearQuest, Auctionator.
 
 Forever dungeon maps by **Santiago Reyes** ([Atlas de Azeroth: Forever](https://sreyesmaps.com)), used with permission (not covered by MIT). [Source and bug reports](https://github.com/Monratis/QuestTrackerPro).
 

@@ -228,6 +228,20 @@ a.event("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", {})
 run(1)
 check(none == 0, "nothing on sale")
 
+-- (a plain item never takes a suffixed listing, even a cheaper one)
+a = ask({ itemID = 7, name = "Boar Belt" })
+a.event("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { owl })
+run(1)
+check(none == 1 and #sent == 1, "a plain item skips another suffix's listing")
+
+local plain = { itemKey = { itemID = 7, itemSuffix = 0 }, minPrice = 5 }
+names[0] = "Boar Belt"
+a = ask({ itemID = 7, name = "Boar Belt" })
+a.event("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { owl, plain })
+run(1)
+check(sent[#sent] == "search 0", "and searches its own plain key")
+a.answered = true
+
 -- Nothing is asked of the server while Auctionator scans
 S.scanning = true
 local waiting = ask(suffixed)

@@ -25,15 +25,19 @@ local function frame(level)
 end
 
 local canvas, pad = frame(3), frame(20)
-local showing = false
+local artTop = 86
+local showing, stitched = false, false
+local callbacks = {}
 _G.WorldMapFrame = frame(1)
 WorldMapFrame.GetCanvas = function() return canvas end
 WorldMapFrame.GetMapID = function() return 1411 end
 _G.OpenMapAPI = {
+    IsStitched = function() return stitched end,
     GetPadMap = function() if showing then return pad, 947, 0.5, 0.5, 4 end end,
     WorldFromMap = function(_, x, y) return x / 2, y / 2 end,
     MapFromWorld = function(_, u, v) return u, v end,
-    ArtTopLevel = function() return 86 end,
+    ArtTopLevel = function() return artTop end,
+    RegisterCallback = function(_, event, fn) callbacks[event] = fn end,
 }
 local keeper, hover
 _G.CreateFrame = function(_, _, parent)
@@ -92,6 +96,47 @@ check(entered == 0, "pad cursor gone from it: it is left")
 showing = false
 keeper.scripts.OnUpdate(keeper, 0.1)
 check(mark.parent == canvas and mark.level > 2000, "view closed: back on the map's canvas")
+
+-- OpenMap_Showing callback is registered
+check(type(callbacks.OpenMap_Showing) == "function", "OpenMap_Showing callback is registered")
+
+-- Solo turn-in "?" mark shows even in a small zone (city) on OpenMap stitched map
+stitched = true
+local soloMark
+local soloCount = 0
+_G.OpenMapAPI.WorldFromMap = function(from, x, y)
+    if from == 1453 then return 0.5 + x * 0.05, 0.5 + y * 0.05 end -- tiny city zone (< MIN_ZONE)
+    return x, y
+end
+local redrawSolo = ns.MapLayer.world({
+    on = function() return true end,
+    gen = function() return 2 end,
+    byMap = function() return { [1453] = { { map = 1453, x = 50, y = 50, solo = true } } } end,
+    make = function(parent)
+        soloCount = soloCount + 1
+        soloMark = frame(0)
+        soloMark.parent = parent
+        return soloMark
+    end,
+    set = function() end,
+})
+redrawSolo()
+check(soloMark and soloMark.shown and soloMark.level > 86, "solo turn-in '?' shows in tiny city zone on OpenMap")
+
+-- Retry runs when ArtTopLevel() was nil on first open and then becomes ready
+artTop = nil
+local retryCount = 0
+local origAfter = C_Timer.After
+_G.C_Timer.After = function(delay, fn)
+    if retryCount < 1 then
+        retryCount = retryCount + 1
+        artTop = 120
+        fn()
+    end
+end
+redrawSolo()
+_G.C_Timer.After = origAfter
+check(soloMark.level > 120, "mark lifts above OpenMap art once ArtTopLevel becomes ready")
 
 print(("Pad Map Tests finished: %d failed"):format(failed))
 if failed > 0 then os.exit(1) end

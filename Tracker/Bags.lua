@@ -478,6 +478,14 @@ function C.setupMerchant()
         end
     end
 
+    -- An objective text without its counter ("Linen Cloth: 0/10" or "0/10 Linen Cloth"), lower-cased and trimmed.
+    local function objectiveName(text)
+        local s = C.lower(text)
+        local name = s:match("^(.-):%s*%d+%s*/%s*%d+%s*$") or s:match("^%s*%d+%s*/%s*%d+%s+(.+)$")
+        if not name then name = s end
+        return name:match("^%s*(.-)%s*$")
+    end
+
     -- How many more of the item the quest needs: an item objective by its log progress, any other item 1 if not
     -- in the bags. An objective the log does not name (not loaded yet) needs nothing: never buy on a guess.
     local function missing(questID, c)
@@ -485,7 +493,7 @@ function C.setupMerchant()
         if c.objective then
             local lower = C.lower(name)
             for _, obj in ipairs(C_QuestLog.GetQuestObjectives(questID) or C.none) do
-                if obj.text and C.lower(obj.text):find(lower, 1, true) then
+                if obj.text and objectiveName(obj.text) == lower then
                     if obj.finished then return 0 end
                     return math.max(0, (obj.numRequired or 1) - (obj.numFulfilled or 0))
                 end
@@ -704,7 +712,7 @@ function C.setupMerchant()
                 local quality, noValue, locked, count, id, link = slotData(bag, slot)
                 if quality == 0 and not noValue and not locked and id and not mbsAsks("IsItemPinned", link or id) then
                     local price = (itemInfo and select(11, itemInfo(id))) or 0
-                    if price > 0 then list[#list + 1] = { bag = bag, slot = slot, value = price * (count or 1) } end
+                    if price > 0 then list[#list + 1] = { bag = bag, slot = slot, id = id, value = price * (count or 1) } end
                 end
             end
         end
@@ -745,8 +753,8 @@ function C.setupMerchant()
                 return
             end
             -- Still the same grey item there (nothing moved in the meantime).
-            local quality, _, locked = slotData(s.bag, s.slot)
-            if quality == 0 and not locked then
+            local quality, noValue, locked, _, id = slotData(s.bag, s.slot)
+            if id == s.id and quality == 0 and not noValue and not locked then
                 use(s.bag, s.slot)
                 sellEarned, sellSold = sellEarned + s.value, sellSold + 1
             end

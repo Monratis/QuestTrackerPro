@@ -334,23 +334,27 @@ end
 
 -- The weekly's state, from the quest log (all: readLog's entries). Remembers the weeklies in the log, so the
 -- turn-in of one (complete, or flagged done, when it leaves the log) marks the week done until the reset.
--- Returns nil when one is in the log, else { name, giver, done, resetIn }.
+-- A completion only counts in the week it was seen: a completed weekly that vanishes at the reset was not
+-- turned in. Returns nil when one is in the log, else { name, giver, done, resetIn }.
 function C.weeklyCheck(all)
     if (UnitLevel("player") or 0) < C.WEEKLY_LEVEL then return nil end
     local s = settings()
     if type(s.weeklyLog) ~= "table" then s.weeklyLog = {} end
     local now = (GetServerTime and GetServerTime()) or (time and time()) or 0
+    local resetAt = now + (C.weeklyResetSeconds() or 7 * 86400)
     local inLog = {}
     for _, e in ipairs(all) do
         if C.isWeekly(e.id, e.info.title) then
             inLog[e.id] = true
-            s.weeklyLog[e.id] = { title = e.info.title, complete = e.complete or nil }
+            s.weeklyLog[e.id] = { title = e.info.title, complete = e.complete or nil, resetAt = resetAt }
         end
     end
     for id, was in pairs(s.weeklyLog) do
         if not inLog[id] then
-            if (type(was) == "table" and was.complete) or done(id) then
-                s.weeklyDoneUntil = now + (C.weeklyResetSeconds() or 7 * 86400)
+            local complete = type(was) == "table" and was.complete and type(was.resetAt) == "number"
+                and now < was.resetAt
+            if complete or done(id) then
+                s.weeklyDoneUntil = resetAt
                 s.weeklyDoneName = type(was) == "table" and was.title or nil
                 s.weeklyDoneId = id
             end

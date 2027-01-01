@@ -376,7 +376,8 @@ function A.AskAuctions(item, opts)
             local info = AH.GetItemKeyInfo(entry.itemKey)
             if not info then
                 waiting = true
-            elseif (not item.suffix or info.itemName == item.name)
+            elseif (item.suffix and info.itemName == item.name
+                or not item.suffix and (entry.itemKey.itemSuffix or 0) == 0)
                 and (not best or (entry.minPrice or 0) < (best.minPrice or 0)) then
                 best = entry
             end
@@ -557,7 +558,9 @@ function A.OpenInAuctionator(item)
         local best, info
         for _, entry in ipairs(this.found) do
             local known = AH.GetItemKeyInfo(entry.itemKey)
-            if known and not known.isCommodity and (not item.suffix or known.itemName == item.name)
+            if known and not known.isCommodity
+                and (item.suffix and known.itemName == item.name
+                    or not item.suffix and (entry.itemKey.itemSuffix or 0) == 0)
                 and (not best or (entry.minPrice or 0) < (best.minPrice or 0)) then
                 best, info = entry, known
             end

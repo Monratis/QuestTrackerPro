@@ -481,18 +481,28 @@ do
         return d
     end
 
-    -- The nearest spot still to do for a quest in the log (the turn-in once it is complete): { area, x, y, map }.
+    -- The nearest spot still to do for a quest in the log (the turn-in once it is complete, or the giver if not taken): { area, x, y, map }.
     function C.nextStep(questID)
         local pos = playerPos()
+        if S.onQuest and not S.onQuest(questID) then
+            return nearest(questID, "giver", pos)
+        end
         local complete = C_QuestLog.IsComplete(questID)
         local p = nearest(questID, complete and "turnin" or "objective", pos)
         if not p and not complete then p = nearest(questID, "turnin", pos) end
         return p
     end
 
-    -- Where a quest in the log is still to be done (the turn-in once it is complete): { { label, pts, paths } },
+    -- Where a quest is still to be done (the turn-in once complete, or the giver if not taken): { { label, pts, paths } },
     -- complete.
     function C.questAreas(questID)
+        if S.onQuest and not S.onQuest(questID) then
+            local out = {}
+            for _, g in ipairs(groups(questID, "giver")) do
+                out[#out + 1] = { label = g.label, pts = g.pts, paths = g.paths }
+            end
+            return out, false
+        end
         local complete = C_QuestLog.IsComplete(questID)
         local out = {}
         for _, g in ipairs(groups(questID, complete and "turnin" or "objective")) do
